@@ -376,6 +376,13 @@ pub mod runs {
                 path: "/api/runs/current/inner-voice/connectors",
             };
 
+            /// Return a wrap-up reminder from the Run's cached subscription usage.
+            /// Route contract: `POST /api/runs/current/inner-voice/subscription-usage`.
+            pub const SUBSCRIPTION_USAGE: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/inner-voice/subscription-usage",
+            };
+
             /// Return an Inner Voice reminder about For You suggestions linked to this thread.
             /// Route contract: `POST /api/runs/current/inner-voice/suggestions`.
             pub const SUGGESTIONS: crate::Route = crate::Route {

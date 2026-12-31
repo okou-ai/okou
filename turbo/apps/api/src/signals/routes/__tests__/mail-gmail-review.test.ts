@@ -155,10 +155,10 @@ test("keeps Gmail attachments out of batch headers and scoped to each full messa
       headers: { ...headers, accept: "application/x-ndjson" },
     },
   );
-  if (!(response.body instanceof Blob)) {
+  if (!(response.body instanceof ReadableStream)) {
     throw new Error("Missing batch stream");
   }
-  const line = await response.body.text();
+  const line = await new Response(response.body).text();
   expect(JSON.parse(line)).toMatchObject({
     draft: {
       gmailMessageId: messageId,
@@ -815,10 +815,10 @@ test("opens a challenged batch member with an independent full preview grant", a
       headers: { ...box.headers, accept: "application/x-ndjson" },
     },
   );
-  if (!(response.body instanceof Blob)) {
+  if (!(response.body instanceof ReadableStream)) {
     throw new Error("Missing batch stream");
   }
-  const line = await response.body.text();
+  const line = await new Response(response.body).text();
   expect(JSON.parse(line)).toMatchObject({
     draft: { gmailReview: "approval", detailAvailable: false },
   });

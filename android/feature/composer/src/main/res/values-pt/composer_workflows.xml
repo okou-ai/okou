@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">Fluxo de trabalho</string>
     <string name="composer_personal_skill">Habilidade pessoal</string>
     <string name="composer_workspace_skill">Habilidade do espaço de trabalho</string>
+    <string name="composer_project_skill">Habilidade do projeto</string>
     <string name="composer_skills_loading">Carregando habilidades</string>
     <string name="composer_skills_failed">Não foi possível carregar as habilidades</string>
     <string name="composer_slash_no_match">Nenhum fluxo de trabalho ou habilidade correspondente</string>
+    <string name="composer_okou_skill">Skill do Okou</string>
+    <string name="composer_skill_all">Todas as skills</string>
+    <string name="composer_skill_empty">Nenhuma skill disponível</string>
+    <string name="composer_skill_loading">Carregando skills</string>
+    <string name="composer_skill_no_match">Nenhuma skill correspondente</string>
+    <string name="composer_skill_read_failed">Skills temporariamente indisponíveis</string>
+    <string name="composer_skill_search">Pesquisar skills</string>
+    <string name="composer_skill_title">Skills</string>
 </resources>

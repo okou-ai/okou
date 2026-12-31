@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
@@ -504,14 +505,12 @@ test(
       title: "Shared conversation",
       messages: [{ content: "Review my rollout" }],
     });
-    const peerShares = await accept(
-      catalog.list({
-        headers: session(peer.actor),
-        query: { chatThreadId: conflicting.threadId, kind: "shared-thread" },
-      }),
-      [200],
+    const peerShares = await readPersonalArtifacts(
+      context,
+      session(peer.actor),
+      { chatThreadId: conflicting.threadId, kind: "shared-thread" },
     );
-    expect(peerShares.body.artifacts).toStrictEqual([]);
+    expect(peerShares.artifacts).toStrictEqual([]);
   },
 );
 
@@ -580,14 +579,10 @@ test(
         release.resolve();
       });
     const created = await publishing;
-    const after = await accept(
-      catalog.list({
-        headers,
-        query: { kind: "file", keyword: filename },
-      }),
-      [200],
-    );
-    expect(after.body.artifacts).toStrictEqual([]);
+    const after = await readPersonalArtifacts(context, headers, {
+      kind: "file",
+    });
+    expect(after.artifacts).toStrictEqual([]);
 
     const read = await accept(
       share.get({ params: { id: created.body.id } }),

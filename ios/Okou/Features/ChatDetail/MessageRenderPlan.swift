@@ -16,17 +16,15 @@ struct MessageRenderPlan: Sendable {
 
     let webURL: URL
     let action: MessageActionContext?
-    let permissionMember: WorkspaceMemberID?
     let artifacts: ArtifactOrigin?
 
     @MainActor
     init(
-      webURL: URL, action: MessageActionContext?, permissionMember: WorkspaceMemberID?,
+      webURL: URL, action: MessageActionContext?,
       artifacts: MessageArtifactStore?
     ) {
       self.webURL = webURL
       self.action = action
-      self.permissionMember = permissionMember
       self.artifacts = artifacts.map { .init(webURL: $0.webURL, apiURL: $0.apiURL) }
     }
   }
@@ -34,22 +32,11 @@ struct MessageRenderPlan: Sendable {
   indirect enum Unit: Sendable {
     case group([Unit], spacing: CGFloat)
     case markdown(AttributedString, stableHeight: Bool)
-    case connector(ChatConnectorAction)
-    case permission(ChatPermissionAction)
-    case permissionBatch(ChatPermissionBatchAction)
-    case unavailablePermission
-    case gmailAttachment(ChatGmailAttachmentRequest)
-    case mailDraft(String)
-    case mailDraftBatch(ChatMailDraftBatchAction)
-    case computerAuthorization(ChatComputerAuthorizationAction)
+    case chatAction(UUID, URL)
     case browserSession(ChatBrowserSessionAction)
     case browserUserAction(ChatBrowserUserActionLink)
     case elicitation(ChatElicitation?)
-    case bankingAction(ChatBankingAction)
-    case walletAction(ChatWalletAction)
-    case subscriptionReset(ChatSubscriptionResetAction)
     case planUpgrade(ChatPlanUpgradeAction)
-    case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
     case htmlPreview(code: String?, original: AttributedString, size: MessageHTMLPreviewSize)
@@ -66,12 +53,8 @@ struct MessageRenderPlan: Sendable {
       case .table:
         // Only tables without attachments or local times are lifted out of Markdown.
         true
-      case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
-        .mailDraftBatch, .gmailAttachment,
-        .computerAuthorization, .browserSession,
-        .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
-        .planUpgrade,
-        .remoteDeviceApproval, .diagram, .htmlPreview:
+      case .chatAction, .browserSession, .browserUserAction, .elicitation,
+        .planUpgrade, .diagram, .htmlPreview:
         false
       }
     }
@@ -85,7 +68,7 @@ struct MessageRenderPlan: Sendable {
       switch self {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
-      case .result(let card) where card.stack == nil && card.gallery == nil:
+      case .result(let card) where card.gallery == nil:
         .artifact(card.resource, label: card.label)
       case .table(let table): .table(table)
       default: nil
@@ -107,42 +90,26 @@ struct MessageRenderPlan: Sendable {
   init(content parsed: AttributedString, source: String, context: Context) {
     let streaming = context.action?.isStreaming == true
     let content = streaming ? Self.streamingPrefix(parsed) : parsed
-    if let artifacts = context.artifacts {
-      resources = MessageArtifactBody.resources(content, resolve: artifacts.resource)
-    } else {
-      resources = []
-    }
+    resources =
+      context.artifacts.map { artifacts in
+        MessageArtifactBody.resources(content, resolve: artifacts.resource)
+      } ?? []
     if let action = context.action {
-      let attachment = action.attachmentEventID.flatMap {
-        ChatGmailAttachmentRequest(source: source, threadID: action.threadID, eventID: $0)
-      }
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, isStreaming: action.isStreaming,
-        gmailAttachment: attachment
+        isStreaming: action.isStreaming
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
           guard Self.hasText(fragment) else { return nil }
           return Self.artifactUnits(fragment, source: source, context: context)
-        case .connector(let action): return .connector(action)
-        case .permission(let action): return .permission(action)
-        case .permissionBatch(let action): return .permissionBatch(action)
-        case .unavailablePermission: return .unavailablePermission
-        case .gmailAttachment(let request): return .gmailAttachment(request)
-        case .mailDraft(let id): return .mailDraft(id)
-        case .mailDraftBatch(let action): return .mailDraftBatch(action)
-        case .computerAuthorization(let action): return .computerAuthorization(action)
+        case .chatAction(let id, let url): return .chatAction(id, url)
         case .browserSession(let action): return .browserSession(action)
         case .browserUserAction(let action): return .browserUserAction(action)
         case .elicitation(let form):
           return action.separatesQuestions && form?.isChatQuestion == true
             ? nil : .elicitation(form)
-        case .bankingAction(let action): return .bankingAction(action)
-        case .walletAction(let action): return .walletAction(action)
-        case .subscriptionReset(let action): return .subscriptionReset(action)
         case .planUpgrade(let action): return .planUpgrade(action)
-        case .remoteDeviceApproval(let action): return .remoteDeviceApproval(action)
         }
       }
       root = .group(units, spacing: 12)
@@ -186,7 +153,6 @@ struct MessageRenderPlan: Sendable {
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
-      galleryEnabled: context.action?.mediaGalleryEnabled == true,
       markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)

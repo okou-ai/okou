@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   mailContract,
   type MailDraft,
@@ -10,8 +11,14 @@ import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
 
 export const TIMESTAMP = "2026-08-01T10:00:00.000Z";
 
-export function mailUrl(id: string): string {
-  return `https://app.okou.ai/mail/drafts/${id}`;
+export function mailUrl(context: TestContext, id: string): string {
+  const draftId = id.toLowerCase();
+  const path = mockReview(
+    context,
+    { actionType: "email.review", arguments: { draftId } },
+    draftId,
+  );
+  return "https://app.okou.ai" + path;
 }
 
 export function gmailDraft(overrides: Partial<MailDraft> = {}): MailDraft {
@@ -75,6 +82,13 @@ export function labelledButton(
   return found;
 }
 
+export async function confirmMailAction(sending = true) {
+  const dialog = await screen.findByRole("dialog", {
+    name: sending ? "Send 1 email?" : "Discard this draft?",
+  });
+  click(action(sending ? "Send" : "Discard", dialog));
+}
+
 export function action(name: string, container: ParentNode): HTMLElement {
   const found = queryAllByRoleFast("button", container).find((candidate) => {
     return candidate.textContent?.trim() === name;
@@ -98,7 +112,7 @@ export function createChatCapabilityMailHelpers(context: TestContext) {
       }
       return respond(200, {
         mailDraftId: id,
-        mailDraftUrl: mailUrl(id),
+        mailDraftUrl: "https://app.okou.ai/actions/" + id,
         mailDraft: draft,
       });
     });

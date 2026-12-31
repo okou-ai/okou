@@ -4,7 +4,6 @@ import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
 import ai.okou.android.completeOnExit
 import android.net.Uri
 import java.io.IOException
@@ -27,8 +26,7 @@ class BrowserCardRefreshTest {
         private val scope: TestScope,
         state: BrowserUserActionState = BrowserUserActionState.PENDING,
         includeSession: Boolean = false,
-    ) : BrowserAuthorizationService, BrowserUserActionService, BrowserSessionService {
-        val target = BrowserAuthorizationTarget("token", BROWSER_TEST_THREAD, "Continue")
+    ) : BrowserUserActionService, BrowserSessionService {
         val continuation = FakeBrowserContinuation()
         val request = browserInputRequest
         private val input =
@@ -40,16 +38,12 @@ class BrowserCardRefreshTest {
                 ),
                 state = state,
             )
-        private val authorizationTimes = mutableListOf<Long>()
         private val inputTimes = mutableListOf<Long>()
         private val sessionTimes = mutableListOf<Long>()
-        val authorizationFailures = mutableListOf<ApiFailure>()
         val inputFailures = mutableListOf<ApiFailure>()
         var beforeRead: suspend (Int) -> Unit = {}
         var beforeCommand: suspend () -> Unit = {}
 
-        val authorization =
-            BrowserAuthorizationModel(this, continuation, {}, ::authorizationFailed, scope)
         val actions = BrowserUserActionModel(this, continuation, {}, ::inputFailed, scope)
         private val sessions =
             if (includeSession) BrowserSessionModel(this, { throw it }, scope) else null
@@ -57,38 +51,13 @@ class BrowserCardRefreshTest {
         val session
             get() = checkNotNull(sessions).currentEntry(BROWSER_TEST_THREAD)
 
-        val approval
-            get() = authorization.currentEntry(target)
-
         val entry
             get() = checkNotNull(actions.currentEntry(request))
-
-        private fun authorizationFailed(error: ApiFailure) {
-            assertNull(approval.browserId)
-            assertEquals(
-                if (approval.followup.isReceipt) ApprovalState.Authorized
-                else ApprovalState.Unavailable,
-                approval.approval,
-            )
-            authorizationFailures += error
-        }
 
         private fun inputFailed(error: ApiFailure) {
             assertNull(entry.action)
             assertNull(entry.editor)
             inputFailures += error
-        }
-
-        override suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot {
-            authorizationTimes += scope.testScheduler.currentTime
-            beforeRead(authorizationTimes.size)
-            return BrowserAuthorizationSnapshot(
-                "id",
-                BROWSER_TEST_THREAD,
-                "2026-12-08T01:00:00Z",
-                null,
-                false,
-            )
         }
 
         override suspend fun read(request: BrowserUserActionRequest): BrowserUserAction {
@@ -102,8 +71,6 @@ class BrowserCardRefreshTest {
             beforeRead(sessionTimes.size)
             return BrowserSessionSummary(BrowserSessionStatus.Live)
         }
-
-        override suspend fun allowBrowser(token: String) = beforeCommand()
 
         override suspend fun preflight(request: BrowserUserActionRequest): BrowserUserAction {
             beforeCommand()
@@ -130,14 +97,12 @@ class BrowserCardRefreshTest {
         ): Unit = error("Unexpected upload")
 
         fun activate() {
-            authorization.activate(target)
             actions.activate(request)
             sessions?.activate(BROWSER_TEST_THREAD)
             scope.runCurrent()
         }
 
         fun deactivate() {
-            authorization.deactivate(target)
             actions.deactivate(request)
             sessions?.deactivate(BROWSER_TEST_THREAD)
             scope.runCurrent()
@@ -145,20 +110,17 @@ class BrowserCardRefreshTest {
 
         fun resync() {
             val changes = ChatChanges(resync = true)
-            authorization.onChatChanges(changes)
             actions.onChatChanges(changes)
             sessions?.onChatChanges(changes)
             scope.runCurrent()
         }
 
         fun assertReads(vararg times: Long) {
-            assertEquals("Authorization", times.toList(), authorizationTimes)
             assertEquals("Input", times.toList(), inputTimes)
             if (sessions != null) assertEquals("Session", times.toList(), sessionTimes)
         }
 
         fun assertReady() {
-            assertEquals(BrowserAuthorizationModel.Entry(ApprovalState.Ready, "id"), approval)
             assertTrue(entry.canStart)
             if (sessions != null) {
                 assertEquals(BrowserSessionStatus.Live, session.summary?.status)
@@ -168,7 +130,6 @@ class BrowserCardRefreshTest {
         }
 
         fun assertReadFailed() {
-            assertEquals(ApprovalState.ReadFailed, approval.approval)
             assertEquals(BrowserActionProblem.ReadFailed, entry.problem)
             assertNull(entry.operation)
             assertTrue(session.failed)
@@ -218,7 +179,6 @@ class BrowserCardRefreshTest {
         cards.deactivate()
         advanceTimeBy(1_000)
         cards.activate()
-        assertTrue(cards.approval.reading)
         assertEquals(BrowserActionOperation.Reading, cards.entry.operation)
         assertTrue(cards.session.reading)
         advanceUntilIdle()
@@ -259,7 +219,6 @@ class BrowserCardRefreshTest {
         cards.deactivate()
         advanceTimeBy(10_000)
         cards.assertReads(0)
-        assertTrue(cards.authorization.state.value.isEmpty())
         assertNull(cards.actions.currentEntry(cards.request))
         assertNull(cards.session.summary)
         assertFalse(cards.session.failed)
@@ -289,10 +248,9 @@ class BrowserCardRefreshTest {
     }
 
     @Test
-    fun receiptsAfterResumeSettleBothCardsBeforeTheRetry() = runTest {
+    fun receiptAfterResumeSettlesInputBeforeTheRetry() = runTest {
         val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
         cards.activate()
-        val browserId = checkNotNull(cards.approval.browserId)
         val eventId = checkNotNull(cards.entry.followupEventId)
         cards.beforeRead = {
             if (it == 2) throw httpError(429, retryAfter = 9)
@@ -304,13 +262,10 @@ class BrowserCardRefreshTest {
         advanceTimeBy(1_000)
         cards.activate()
         advanceTimeBy(1_000)
-        cards.continuation.setReceipt(BROWSER_TEST_THREAD, browserId, FollowupDelivery.Revoked)
         cards.continuation.setReceipt(BROWSER_TEST_THREAD, eventId, FollowupDelivery.Sent)
         advanceUntilIdle()
         assertEquals(FollowupState.Sent, cards.entry.followup)
         assertNull(cards.entry.operation)
-        assertEquals(FollowupState.Revoked, cards.approval.followup)
-        assertFalse(cards.approval.reading)
         cards.assertReads(0, 0)
     }
 
@@ -318,7 +273,6 @@ class BrowserCardRefreshTest {
     fun resyncAfterReceiptPreservesSessionLossFromDispatchedReads() = runTest {
         val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
         cards.activate()
-        val browserId = checkNotNull(cards.approval.browserId)
         val eventId = checkNotNull(cards.entry.followupEventId)
         val retry = SuspendGate()
         val failure = httpError(401)
@@ -331,19 +285,14 @@ class BrowserCardRefreshTest {
             cards.resync()
             advanceUntilIdle()
             cards.assertReads(0, 0, 9_000)
-            cards.continuation.setReceipt(BROWSER_TEST_THREAD, browserId, FollowupDelivery.Revoked)
             cards.continuation.setReceipt(BROWSER_TEST_THREAD, eventId, FollowupDelivery.Sent)
             cards.resync()
-            assertEquals(FollowupState.Revoked, cards.approval.followup)
             assertEquals(FollowupState.Sent, cards.entry.followup)
             retry.release.complete(Unit)
             advanceUntilIdle()
         }
         cards.assertReads(0, 0, 9_000)
-        assertEquals(listOf(failure), cards.authorizationFailures)
         assertEquals(listOf(failure), cards.inputFailures)
-        assertEquals(FollowupState.Revoked, cards.approval.followup)
-        assertNull(cards.approval.browserId)
         assertEquals(BrowserActionProblem.Unavailable, cards.entry.problem)
         assertNull(cards.entry.action)
     }
@@ -358,9 +307,6 @@ class BrowserCardRefreshTest {
 
         assertFalse(cards.actions.open(cards.request))
         assertNull(cards.entry.editor)
-        cards.authorization.cancel(cards.target)
-        cards.authorization.allow(cards.target)
-        assertEquals(ApprovalState.Ready, cards.approval.approval)
 
         cards.activate()
         advanceUntilIdle()
@@ -464,19 +410,17 @@ class BrowserCardRefreshTest {
             advanceUntilIdle()
         }
         if (cached) cards.assertReads(0, 0) else cards.assertReads(0)
-        assertEquals(BrowserAuthorizationModel.Entry(ApprovalState.Unavailable), cards.approval)
         val problem =
             if (error is ApiFailure.Http && error.status == 410) BrowserActionProblem.Expired
             else BrowserActionProblem.Unavailable
         assertEquals(BrowserActionEntry(cards.request, problem = problem), cards.entry)
         if (text != null) assertEquals("", text.input.text.toString())
         val expected = if (session) listOf(error) else emptyList()
-        assertEquals(expected, cards.authorizationFailures)
         assertEquals(expected, cards.inputFailures)
     }
 
     @Test
-    fun sessionLossDuringFollowupClearsBothCardsWithoutRereading() = runTest {
+    fun sessionLossDuringFollowupClearsInputWithoutRereading() = runTest {
         val cards = Cards(this, BrowserUserActionState.SUCCEEDED)
         val gate = SuspendGate()
         val failure = httpError(401)
@@ -486,26 +430,23 @@ class BrowserCardRefreshTest {
         }
         completeOnExit(gate.release) {
             cards.activate()
-            cards.authorization.allow(cards.target)
             cards.actions.continueRequest(cards.request)
             cards.resync()
             gate.release.complete(Unit)
             advanceUntilIdle()
         }
         cards.assertReads(0)
-        assertEquals(listOf(failure), cards.authorizationFailures)
         assertEquals(listOf(failure), cards.inputFailures)
         assertFalse(cards.entry.canContinue)
     }
 
     @Test
-    fun ordinaryRefreshFailurePreservesTheOpenEditorAndReadyApproval() = runTest {
+    fun ordinaryRefreshFailurePreservesTheOpenEditor() = runTest {
         val cards = Cards(this)
         cards.activate()
         val text = cards.openEditor()
         cards.beforeRead = { throw httpError(400) }
         cards.resync()
-        assertEquals(BrowserAuthorizationModel.Entry(ApprovalState.Ready, "id"), cards.approval)
         assertEquals(BrowserActionProblem.ReadFailed, cards.entry.problem)
         assertEquals(text, cards.entry.editor?.textInputs?.get("password"))
         assertEquals("draft", text.input.text.toString())
@@ -519,7 +460,6 @@ class BrowserCardRefreshTest {
         cards.beforeRead = { gate.hold() }
         completeOnExit(gate.release) {
             cards.resync()
-            cards.authorization.allow(cards.target)
             assertFalse(cards.actions.open(cards.request))
             gate.release.complete(Unit)
             advanceUntilIdle()
@@ -531,7 +471,6 @@ class BrowserCardRefreshTest {
             throw httpError(403)
         }
         completeOnExit(command.release) {
-            cards.authorization.allow(cards.target)
             assertTrue(cards.actions.open(cards.request))
             cards.resync()
             cards.assertReads(0, 0)
@@ -539,7 +478,6 @@ class BrowserCardRefreshTest {
             advanceUntilIdle()
         }
         cards.assertReads(0, 0)
-        assertEquals(BrowserAuthorizationModel.Entry(ApprovalState.Unavailable), cards.approval)
         assertEquals(BrowserActionProblem.Unavailable, cards.entry.problem)
         assertNull(cards.entry.editor)
         assertNull(cards.entry.action)

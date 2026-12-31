@@ -1,3 +1,4 @@
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import {
   catalogFixture,
   connectorFixtureAccount,
@@ -207,7 +208,9 @@ export function mockSavedConnectorAccounts(
   readAccounts: () =>
     | readonly ConnectorAccountConnection[]
     | Promise<readonly ConnectorAccountConnection[]>,
+  readPolicies?: Parameters<typeof mockAccountDirectory>[2],
 ): void {
+  mockAccountDirectory(context, readAccounts, readPolicies);
   context.mocks.api(connectedConnectorsContract.list, async ({ respond }) => {
     const targets = new Map(
       (await readAccounts()).map((account) => {

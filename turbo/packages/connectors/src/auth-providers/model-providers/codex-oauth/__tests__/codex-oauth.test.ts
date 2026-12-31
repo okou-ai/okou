@@ -65,31 +65,31 @@ describe("connector/providers/codex-oauth", () => {
       expect(result.refreshToken).toBeNull();
     });
 
-    it("classifies refresh_token_expired into ChatgptRefreshError", async () => {
-      const handler = http.post(TOKEN_URL, () => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "refresh_token_expired",
-              message: "token expired",
-            },
-          },
-          { status: 401 },
+    it.each(["refresh_token_expired", "token_expired"])(
+      "classifies 401 %s as an expired refresh token",
+      async (upstreamCode) => {
+        server.use(
+          http.post(TOKEN_URL, () => {
+            return HttpResponse.json(
+              { error: { code: upstreamCode } },
+              { status: 401 },
+            );
+          }),
         );
-      });
-      server.use(handler);
 
-      await expect(
-        refreshChatgptToken(
-          CODEX_PUBLIC_CLIENT_ID,
-          "old-rt",
-          testRefreshSignal(),
-        ),
-      ).rejects.toMatchObject({
-        name: "ChatgptRefreshError",
-        code: "refresh_token_expired",
-      });
-    });
+        await expect(
+          refreshChatgptToken(
+            CODEX_PUBLIC_CLIENT_ID,
+            "old-rt",
+            testRefreshSignal(),
+          ),
+        ).rejects.toMatchObject({
+          name: "ChatgptRefreshError",
+          code: "refresh_token_expired",
+          upstreamCode,
+        });
+      },
+    );
 
     it("classifies refresh_token_reused into ChatgptRefreshError", async () => {
       const handler = http.post(TOKEN_URL, () => {
@@ -194,15 +194,17 @@ describe("connector/providers/codex-oauth", () => {
       ).toBe(true);
     });
 
-    it("classifies 401 refresh-token validation refusals with unmapped codes as refresh_token_invalidated", async () => {
+    it.each([
+      "Could not validate your refresh token. Please try signing in again.",
+      "Could not validate your token. Please try signing in again.",
+    ])("classifies a 401 validation refusal: %s", async (message) => {
       server.use(
         http.post(TOKEN_URL, () => {
           return HttpResponse.json(
             {
               error: {
                 code: "token_validation_failed",
-                message:
-                  "Could not validate your refresh token. Please try signing in again.",
+                message,
               },
             },
             { status: 401 },

@@ -1,29 +1,22 @@
+import { gmailAction$ } from "../services/gmail-actions";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-import { email, object, uuid } from "zod";
-import {
-  gmailAutomationEventConfigSchema,
-  type GmailAutomationEventConfig,
-  type GmailTriggerMailbox,
+
+import type {
+  GmailAutomationEventConfig,
+  GmailTriggerMailbox,
 } from "@okouai/api-contracts/contracts/workflows";
-import {
-  gmailTriggerId,
-  gmailTriggerLink,
-} from "@okouai/api-contracts/validators/gmail-trigger";
-import { chatEvents } from "@okouai/db/schema/chat-event";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
+
 import { workflows } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { gmailWatchStates } from "@okouai/db/schema/gmail-event";
 import { nowDate } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
-import { canonicalChatEventContent } from "../services/canonical-chat-event-read.service";
-import { chatThreadOrganizationCondition } from "../services/chat-thread-organization.service";
+
 import { gmailTriggerAccounts$ } from "../services/gmail-trigger-mailbox.service";
 import { userWorkflowCondition } from "../services/workflow-visibility";
-import { safeJsonParse } from "../utils";
 
 export function gmailTriggerInput(eventConfig: GmailAutomationEventConfig) {
   return eventConfig.event === "new_message"
@@ -44,15 +37,6 @@ export function triggerMailboxAddress(
   })?.email;
 }
 
-const target = object({
-  workflowId: uuid(),
-  mailbox: email().optional(),
-  eventConfig: gmailAutomationEventConfigSchema,
-});
-const receipt = alias(chatEvents, "gmail_trigger_receipt");
-
-// A link is a proposal, never consent. Load its exact filters and workflow
-// from the owner's assistant output, even after an OAuth round trip.
 export const loadGmailTriggerCard$ = command(
   async (
     { get, set },
@@ -63,45 +47,13 @@ export const loadGmailTriggerCard$ = command(
     const { orgId, userId } = auth;
     const id = gmailTriggerId(threadId, sourceEventId);
     const db = set(writeDb$);
-    const [source] = await db
-      .select({ content: canonicalChatEventContent(), submitted: receipt.id })
-      .from(chatEvents)
-      .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))
-      .leftJoin(
-        receipt,
-        and(
-          eq(receipt.id, id),
-          eq(receipt.chatThreadId, threadId),
-          eq(receipt.eventType, "input.prompt"),
-        ),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          chatThreadOrganizationCondition(orgId),
-          eq(chatEvents.id, sourceEventId),
-          eq(chatEvents.eventType, "output.message"),
-        ),
-      );
+    const action = await set(gmailAction$, threadId, sourceEventId, signal);
     signal.throwIfAborted();
-    const sourceUrl =
-      source?.content && gmailTriggerLink(source.content, threadId);
-    if (!sourceUrl || source?.submitted) {
+    if (action?.request.actionType !== "gmail.trigger") {
       return null;
     }
-    const params = new URLSearchParams(
-      sourceUrl.slice(sourceUrl.indexOf("?") + 1),
-    );
-    const parsed = target.safeParse({
-      workflowId: params.get("workflowId"),
-      mailbox: params.get("mailbox") ?? undefined,
-      eventConfig: safeJsonParse(params.get("config") ?? ""),
-    });
-    if (!parsed.success || params.size !== (parsed.data.mailbox ? 3 : 2)) {
-      return null;
-    }
-    const { workflowId, mailbox, eventConfig } = parsed.data;
+    const { workflowId, mailbox, eventConfig } = action.request.arguments;
+    const sourceUrl = action.url;
     const [workflow] = await db
       .select({
         name: workflows.name,
@@ -162,6 +114,7 @@ export const loadGmailTriggerCard$ = command(
     }
     return {
       workflowId,
+      action: action.row,
       id,
       preview: {
         sourceUrl,

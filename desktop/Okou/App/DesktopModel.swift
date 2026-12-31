@@ -72,6 +72,8 @@ final class DesktopModel: ObservableObject {
     didSet { if oldValue != showWorkspaces { didChange?() } }
   }
   @Published var signingIn = false
+  @Published var showSignInSheet = false
+  private var signInDismissal: CheckedContinuation<Void, Never>?
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
@@ -139,8 +141,7 @@ final class DesktopModel: ObservableObject {
     guard !compatibility.required else { return false }
     switch destination {
     case .signIn, .connecting, .retry: return true
-    case .chat: return windowMode == .status && chatPane == .opening
-    case .workspace, .status: return false
+    case .workspace, .status, .chat: return false
     }
   }
   private var localConnectionKey: String? {
@@ -217,7 +218,10 @@ final class DesktopModel: ObservableObject {
     ][runtime.status] ?? runtime.status
   }
 
-  init(configuration: DesktopConfiguration, profile: DesktopProfile) throws {
+  init(
+    configuration: DesktopConfiguration, profile: DesktopProfile,
+    send: @escaping @MainActor @Sendable (DesktopEvent) -> Void
+  ) throws {
     self.configuration = configuration
     self.profile = profile
     guard
@@ -245,7 +249,8 @@ final class DesktopModel: ObservableObject {
       appVersion: version, hostTicketKeys: previewCredential?.isEmpty == false)
     chromeNode = node
     chat = DesktopChat(
-      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview)
+      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview,
+      send: send)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -418,6 +423,7 @@ final class DesktopModel: ObservableObject {
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
+    dismissSignInSheet()
     requestRequiredUpdate?()
     didChange?()
   }
@@ -524,13 +530,26 @@ final class DesktopModel: ObservableObject {
       await self.sessionCoordinator.synchronize(refreshSource: !self.clerkSession.snapshot.loaded)
     }
   }
-  func signIn() {
+  func signIn(appleInBrowser: Bool = false) {
+    guard destination == .signIn, !compatibility.required else { return }
     perform {
       self.signingIn = true
       defer { self.signingIn = false }
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        guard self.startupComplete, !self.compatibility.required else { return }
+        if appleInBrowser {
+          // Developer ID builds lack the entitlement for Clerk's native Apple button.
+          _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        } else {
+          // Clerk may publish an active session before its post-auth steps finish.
+          // Wait for the sheet to close before verifying or presenting a workspace.
+          await withCheckedContinuation { continuation in
+            self.signInDismissal = continuation
+            self.showSignInSheet = true
+          }
+        }
       }
+      guard self.startupComplete, !self.compatibility.required else { return }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()
         if self.organizations.count == 1, let only = self.organizations.first {
@@ -538,6 +557,11 @@ final class DesktopModel: ObservableObject {
         } else { self.showWorkspaces = true }
       }
     }
+  }
+  func dismissSignInSheet() {
+    showSignInSheet = false
+    signInDismissal?.resume()
+    signInDismissal = nil
   }
   func openOkou(onOpened: () -> Void) {
     if NSWorkspace.shared.open(configuration.platformUrl) {
@@ -547,16 +571,19 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool,
+    onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
       identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
-      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      preferences: preferences, settings: settings, onRequest: onRequest,
+      onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
+    try? preferences.setChatSession(nil)
     computers.reset()
     perform {
       self.showWorkspaces = false
@@ -797,6 +824,7 @@ final class DesktopModel: ObservableObject {
     authTask?.cancel()
     chromeConnectionTask?.cancel()
     startupComplete = false
+    dismissSignInSheet()
     permissionRevision += 1
     permissionEvents?.stop()
     permissionEvents = nil

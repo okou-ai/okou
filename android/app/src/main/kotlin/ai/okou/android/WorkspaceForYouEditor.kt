@@ -33,7 +33,6 @@ internal fun WorkspaceForYouEditor(
     direction: ForYouDirection,
     open: Boolean,
     inset: Dp,
-    onVoiceBusy: (Boolean) -> Unit,
     modifier: Modifier,
     snackbar: SnackbarHostState,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit,
@@ -89,7 +88,6 @@ internal fun WorkspaceForYouEditor(
                 )
             },
         horizontalInset = inset,
-        onVoiceBusy = onVoiceBusy,
     )
 }
 

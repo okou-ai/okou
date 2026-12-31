@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.AttachmentFailure as Failure
 import ai.okou.android.chat.EditableComposerDraft as Draft
+import ai.okou.android.feature.composer.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -13,9 +14,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
-import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -47,29 +46,10 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
 
     private fun withDraft(
         draft: Draft = Draft(),
-        transcript: CompletableDeferred<String>? = null,
         test: (ChatComposerModel) -> Unit,
     ) =
         withDraftComposer(
             draft = draft,
-            wrapService = { service ->
-                if (transcript == null) service
-                else
-                    object : ChatComposerService by service {
-                        override val voiceService: VoiceService =
-                            object : VoiceService by checkNotNull(service.voiceService) {
-                                override suspend fun readClip(file: File?, fileId: String?) =
-                                    encodeVoiceWav(ShortArray(3200), 3200)
-
-                                override suspend fun dictate(
-                                    wav: ByteArray,
-                                    text: String,
-                                    start: Int,
-                                    end: Int,
-                                ) = transcript.await()
-                            }
-                    }
-            },
             block = test,
         )
 
@@ -116,9 +96,9 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
     @Test
     fun restoredVoiceDraftShowsTheLimitUntilRemovingAClipEnablesSend() {
         val clips = List(2) { restoredVoiceClip().copy(size = MaxVoiceBytes / 2 + 1) }
-        withDraft(Draft(dirty = true, attachments = clips), CompletableDeferred()) { model ->
+        withDraft(Draft(dirty = true, attachments = clips)) { model ->
             val target = openField(model)
-            val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
+            val limit = compose.activity.getString(R.string.voice_limit)
             awaitLabel(limit).assertIsDisplayed()
             desc("Send").assertIsNotEnabled()
             compose.onAllNodesWithContentDescription("Remove voice draft")[0].performClick()
@@ -137,14 +117,35 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
         val draft = Draft(dirty = true, attachments = listOf(first, failed))
         withDraft(draft) { model ->
             val target = openField(model)
-            waitExists(hasText("Upload failed"))
+            waitExists(hasText("File unavailable"))
             desc("Send").assertEnabledAndClick()
             assertDisplayed("Voice message · Clip 2 of 2")
             text("Return to editing").performClick()
-            text("Upload failed").scrollAndAssertDisplayed()
+            text("File unavailable").scrollAndAssertDisplayed()
             onIdle {
                 assertEquals(draft.attachments, model.uiState.value.attachments(target))
             }
+        }
+    }
+
+    @Test
+    fun failedVoiceUploadStillShowsUploadFailed() {
+        val clip = restoredVoiceClip()
+        val failed =
+            clip.copy(
+                key = uuid(),
+                staged = true,
+                reference = null,
+                failure = Failure.UploadFailed,
+            )
+        withDraft(Draft(dirty = true, attachments = listOf(failed))) { model ->
+            val file = model.attachmentFile(failed.key)
+            checkNotNull(file.parentFile).mkdirs()
+            file.writeBytes(byteArrayOf(1))
+            openField(model)
+            waitExists(hasText("Upload failed"))
+            text("Upload failed").scrollAndAssertDisplayed()
+            text("File unavailable").assertDoesNotExist()
         }
     }
 
@@ -181,6 +182,46 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposer
             val status = unmergedText("File exceeds 512 MiB")
             assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
             assertTrue(filename.bounds().bottom <= status.bounds().top)
+        }
+    }
+
+    @Test
+    fun unavailableAttachmentShowsFileUnavailableAndReselectAtLargeFontScale() {
+        val unavailable =
+            DraftChatAttachment(
+                "d4f0f5c4-7f44-4d88-8b2f-27d70d4e2a61",
+                "clip.mp4",
+                "video/mp4",
+                size = 0L,
+                failure = Failure.SourceUnavailable,
+            )
+        withAttachment(unavailable, fontScale = 2f) { _, _ ->
+            desc("clip.mp4").assert(hasStateDescription("File unavailable"))
+            val filename = unmergedText("clip.mp4")
+            val status = unmergedText("File unavailable")
+            assertFalse(status.textLayoutResult().multiParagraph.didExceedMaxLines)
+            assertTrue(filename.bounds().bottom <= status.bounds().top)
+            text("Choose file again").assertIsDisplayed()
+            unmergedText("Upload failed").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedUploadAttachmentShowsUploadFailedAndRetry() {
+        val failed =
+            DraftChatAttachment(
+                "8b6a4e4e-8d19-4c72-9d5f-67652c0fa0f1",
+                "report.pdf",
+                "application/pdf",
+                size = 2048L,
+                staged = true,
+                failure = Failure.UploadFailed,
+            )
+        withAttachment(failed) { _, _ ->
+            desc("report.pdf").assert(hasStateDescription("Upload failed"))
+            unmergedText("Upload failed").assertIsDisplayed()
+            text("Retry attachment").assertIsDisplayed()
+            unmergedText("File unavailable").assertDoesNotExist()
         }
     }
 }

@@ -36,7 +36,6 @@ function coreEnvSchema() {
     CLERK_PUBLISHABLE_KEY: string().min(1),
     MCP_RESOURCE_URL: url().optional(),
     MCP_OAUTH_ISSUER: url().optional(),
-    MCP_CLERK_ENABLED: zEnum(["true", "false"]).default("false"),
     SECRETS_ENCRYPTION_KEY: string().length(64),
     SECRETS_KMS_KEY_ID: string().min(1).optional(),
     OFFICIAL_RUNNER_SECRET: string().length(64),

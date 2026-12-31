@@ -262,6 +262,7 @@ fun ForYouScreen(
     isCurrentDestination: () -> Boolean,
     hasDirectionInput: (String) -> Boolean,
     attemptedOption: (String) -> String?,
+    onRetry: (() -> Unit)? = null,
     directionEditor:
         @Composable
         (
@@ -270,7 +271,6 @@ fun ForYouScreen(
             Dp,
             Modifier,
             SnackbarHostState,
-            (Boolean) -> Unit,
             (Boolean) -> Unit,
         ) -> Unit,
 ) {
@@ -334,7 +334,6 @@ fun ForYouScreen(
     val inputSettled by remember(scene) { derivedStateOf { scene.progress == 1f } }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var voiceBusy by remember { mutableStateOf(false) }
     LaunchedEffect(direction == null) {
         if (direction == null && written != null) {
             focus.clearFocus()
@@ -345,8 +344,7 @@ fun ForYouScreen(
     // As iOS: beside the card an empty input folds back, one with words only lowers the keyboard.
     val collapse = {
         if (direction != null) {
-            if (!voiceBusy && !hasDirectionInput(direction.cardId))
-                model.closeDirection(direction.cardId)
+            if (!hasDirectionInput(direction.cardId)) model.closeDirection(direction.cardId)
             else {
                 focus.clearFocus()
                 keyboard?.hide()
@@ -385,7 +383,7 @@ fun ForYouScreen(
                         room,
                         inset,
                         maxHeight,
-                        retry = model::load,
+                        retry = onRetry ?: model::load,
                     ) { front, selected ->
                         val cardId = front.card.id
                         pages.cardPositions.Content(cardId) {
@@ -500,7 +498,6 @@ fun ForYouScreen(
                                     modifier,
                                     snackbar,
                                     { feedbackInOptions = it },
-                                    { voiceBusy = it },
                                 )
                             }
                         }

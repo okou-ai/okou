@@ -11,11 +11,8 @@ import { StandaloneAgent } from "./remote-agent.tsx";
 import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
-import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
-import { SelectedRemoteDevice } from "./remote-device-directory.tsx";
+import { RemoteAccessDialogs } from "./remote-device-directory.tsx";
 import { useBuiltinConnectorConnectHandlers } from "./connector-account-dialogs.tsx";
-import { remoteResource$ } from "../../signals/remote-resource-detail.ts";
 import type { ReactNode } from "react";
 import type { Computed } from "ccstate";
 import {
@@ -28,7 +25,6 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Filter } from "lucide-react";
-import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { PublicConnectorCatalogDiscoveryResponse } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { connectorDirectoryPageSignals } from "../../signals/okou-page/settings/connector-directory-page.ts";
@@ -56,7 +52,6 @@ import {
   connectorsCategoryFilter$,
   setConnectorsCategoryFilter$,
   setConnectorsSearch$,
-  relatedCatalogItems$,
 } from "../../signals/okou-page/settings/connectors.ts";
 import {
   buildConnectorShelves,
@@ -84,19 +79,14 @@ import {
   ConnectorShelfChips,
   ConnectorShelfSection,
 } from "./components/settings/connector-shelf.tsx";
-import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 
 import { openBuiltinAccountManager$ } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import {
-  managedConnectorAccessSlug$,
-  setConnectorAccessManagement$,
-} from "../../signals/okou-page/settings/connector-access-management.ts";
+import { setConnectorAccessManagement$ } from "../../signals/okou-page/settings/connector-access-management.ts";
 import {
   ConnectorCardSkeletons,
   ConnectorsConnectedPanel,
 } from "./connected-connectors-panel.tsx";
 import {
-  DialogFlow,
   Button,
   DropdownMenu,
   DropdownMenuTrigger,
@@ -216,7 +206,7 @@ function ConnectorsDirectoryToolbar() {
   );
 }
 
-function DirectoryCategoryFilterMenu({
+export function DirectoryCategoryFilterMenu({
   categories,
   categoryCounts,
   categoryFilter,
@@ -331,6 +321,21 @@ function DirectoryCategoryFilterMenu({
   );
 }
 
+export function useDirectoryCategories(
+  catalog: Loadable<PublicConnectorCatalogDiscoveryResponse>,
+  categoryFilter: string | null,
+) {
+  const categoryCounts = discoveryCategoryCounts(catalog);
+  const categories = categoryFilterSections(
+    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
+    categoryCounts,
+  );
+  const active = categories.find((section) => {
+    return section.category === categoryFilter;
+  });
+  return { categories, categoryCounts, active };
+}
+
 function DirectoryControls() {
   const { t } = useTranslation();
   const scope = useGet(connectorsScope$);
@@ -341,14 +346,10 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const categoryCounts = discoveryCategoryCounts(catalog);
-  const categories = categoryFilterSections(
-    connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
-    categoryCounts,
+  const { categories, categoryCounts, active } = useDirectoryCategories(
+    catalog,
+    categoryFilter,
   );
-  const active = categories.find((section) => {
-    return section.category === categoryFilter;
-  });
   const breadcrumb = customScope ? undefined : active?.label;
   return (
     <>
@@ -755,34 +756,6 @@ function SettingsConnectorCard({
   );
 }
 
-function ManagedConnectorAccessDialog() {
-  const connectorSlug = useGet(managedConnectorAccessSlug$);
-  return connectorSlug ? (
-    <ManagedConnectorAccessDialogBody connectorSlug={connectorSlug} />
-  ) : null;
-}
-
-function ManagedConnectorAccessDialogBody({
-  connectorSlug,
-}: {
-  readonly connectorSlug: ConnectorSlug;
-}) {
-  const catalogItemsLoadable = useLastLoadable(relatedCatalogItems$);
-  if (catalogItemsLoadable.state !== "hasData") {
-    return null;
-  }
-  const connectorLabel =
-    catalogItemsLoadable.data.find((connector) => {
-      return connector.slug === connectorSlug;
-    })?.label ?? connectorSlug;
-  return (
-    <ConnectorAccessManagementDialog
-      connectorSlug={connectorSlug}
-      connectorLabel={connectorLabel}
-    />
-  );
-}
-
 function renderDirectoryCard(connector: PlatformConnectorCatalogStatusItem) {
   return <SettingsConnectorCard key={connector.slug} connector={connector} />;
 }
@@ -790,6 +763,7 @@ function renderDirectoryCard(connector: PlatformConnectorCatalogStatusItem) {
 /** Only the discovery content builds shelves and category groups. */
 function BuiltinDirectoryPanel() {
   const { t } = useTranslation();
+  const targets = useLastLoadable(connectedConnectorTargetKeys$);
   const catalog = useLoadable(filteredConnectorCatalogItems$);
   const discovery = useLastLoadable(connectorCatalogDiscovery$);
   const search = useGet(connectorsSearch$);
@@ -797,10 +771,19 @@ function BuiltinDirectoryPanel() {
   if (catalog.state !== "hasData") {
     return <ConnectorCardSkeletons />;
   }
+  const items =
+    targets.state === "hasData"
+      ? [...catalog.data].sort((a, b) => {
+          return (
+            Number(targets.data.has(`builtin:${b.slug}`)) -
+            Number(targets.data.has(`builtin:${a.slug}`))
+          );
+        })
+      : catalog.data;
   const categoryCounts = discoveryCategoryCounts(discovery);
   const categoryMetadata = connectorCategoryLabels([
     ...Object.keys(categoryCounts ?? {}),
-    ...catalog.data.map((connector) => {
+    ...items.map((connector) => {
       return connector.category;
     }),
   ]);
@@ -808,7 +791,7 @@ function BuiltinDirectoryPanel() {
     return $.connectors.catalog.otherCategory;
   });
   const browse = buildConnectorsBrowseModel({
-    catalogItems: catalog.data,
+    catalogItems: items,
     categoryMetadata,
     categoryCounts,
     otherCategoryLabel,
@@ -836,7 +819,7 @@ function BuiltinDirectoryPanel() {
     );
   }
   return groupConnectorsByCategory(
-    catalog.data,
+    items,
     categoryMetadata,
     otherCategoryLabel,
   ).map((group) => {
@@ -893,32 +876,6 @@ function ConnectorsCurrentScopeContent() {
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
-function RemoteAccessDialogs() {
-  const scope = useGet(connectorsScope$);
-  const session = useGet(authenticatedSessionKey$);
-
-  const resource = useGet(remoteResource$);
-  const deviceId = useGet(selectedRemoteDeviceId$);
-  if (scope === "remote-control" && deviceId) {
-    return (
-      <DialogFlow
-        key={session}
-        maxWidth="xl"
-        height={600}
-        finalFocus={() => {
-          return (
-            document.getElementById(`remote-device-${deviceId}`) ??
-            document.getElementById("remote-directory-add")
-          );
-        }}
-      >
-        <SelectedRemoteDevice connection={resource} />
-      </DialogFlow>
-    );
-  }
-  return null;
-}
-
 export function ConnectorsPage() {
   const scope = useGet(connectorsScope$);
   const directory = isRemoteAccessScope(scope) ? (
@@ -930,6 +887,7 @@ export function ConnectorsPage() {
 }
 
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
+  const scope = useGet(connectorsScope$);
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
   const agentId = useGet(agentConnection$);
@@ -957,7 +915,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   return (
     <>
       {directory}
-      <RemoteAccessDialogs />
+      {scope === "remote-control" && <RemoteAccessDialogs />}
     </>
   );
 }
@@ -980,7 +938,6 @@ function ConnectorsDirectoryPage() {
       </main>
 
       <CustomConnectorDirectoryDialogs />
-      <ManagedConnectorAccessDialog />
     </div>
   );
 }

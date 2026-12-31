@@ -54,7 +54,9 @@ export interface ResponseWithBody<TBody = unknown> {
 export type ResponseSchema<TBody = unknown> =
   ContractSchema<TBody> | ResponseWithBody<TBody>;
 
-export type ResponseMap = Record<number, ResponseSchema>;
+export type ResponseMap = Record<number, ResponseSchema> & {
+  readonly default?: ResponseSchema;
+};
 
 export interface AppRouteSpec {
   readonly method: HttpMethod;
@@ -64,6 +66,8 @@ export interface AppRouteSpec {
   readonly pathParams?: ContractSchema;
   readonly body?: ContractSchema;
   readonly contentType?: string;
+  /** Preserve upstream redirects and return the unread Fetch Response. */
+  readonly responseMode?: "proxy";
   readonly responses: ResponseMap;
   readonly summary?: string;
 }
@@ -118,9 +122,12 @@ type ResponseStatus<TKey> = TKey extends number
     : never;
 
 type ResponseUnion<TResponses extends ResponseMap> = {
-  readonly [Status in keyof TResponses]: Status extends number | `${number}`
+  readonly [Status in keyof TResponses]: Status extends
+    number | `${number}` | "default"
     ? {
-        readonly status: ResponseStatus<Status>;
+        readonly status: Status extends "default"
+          ? number
+          : ResponseStatus<Status>;
         readonly body: ResponseBody<TResponses[Status]>;
       }
     : never;
@@ -189,20 +196,8 @@ export interface AnyRouteTypeSlots {
   readonly response: unknown;
 }
 
-type RuntimeRouteSpec = {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly headers?: ContractSchema;
-  readonly query?: ContractSchema;
-  readonly pathParams?: ContractSchema;
-  readonly body?: ContractSchema;
-  readonly contentType?: string;
-  readonly responses: ResponseMap;
-  readonly summary?: string;
-};
-
 export type AppRoute<TTypes extends AnyRouteTypeSlots = AnyRouteTypeSlots> =
-  RuntimeRouteSpec & {
+  AppRouteSpec & {
     readonly __types?: TTypes;
   };
 
@@ -237,10 +232,6 @@ export function isNoBody(value: unknown): value is NoBodyMarker {
   return typeof value === "object" && value !== null && noBodySymbol in value;
 }
 
-function isTypeMarker(value: unknown): value is TypeMarker<unknown> {
-  return typeof value === "object" && value !== null && typeSymbol in value;
-}
-
 function isZodLikeSchema(value: unknown): value is ZodLikeSchema {
   return (
     typeof value === "object" &&
@@ -258,19 +249,7 @@ function responseBodySchema(response: ResponseSchema): ContractSchema {
   return response;
 }
 
-function validateSchema(schema: ContractSchema, body: unknown): unknown {
-  if (isNoBody(schema)) {
-    return body;
-  }
-
-  if (isTypeMarker(schema)) {
-    return body;
-  }
-
-  if (!isZodLikeSchema(schema)) {
-    return body;
-  }
-
+function validateSchema(schema: ZodLikeSchema, body: unknown): unknown {
   const result = schema.safeParse(body);
   if (!result.success) {
     throw new Error(
@@ -309,14 +288,18 @@ export function validateResponse<
   TResponse extends ResponseForValidation,
 >(args: { readonly appRoute: R; readonly response: TResponse }): TResponse {
   const response = args.response;
-  const schema = args.appRoute.responses[response.status];
-  if (!schema) {
-    return args.response;
+  const { responses } = args.appRoute;
+  const schema = responses[response.status] ?? responses.default;
+  const bodySchema = schema && responseBodySchema(schema);
+  // Type-only contracts have nothing to parse. Preserve the original object,
+  // including Fetch Response methods and its single-use body.
+  if (!isZodLikeSchema(bodySchema)) {
+    return response;
   }
 
   let body: unknown;
   try {
-    body = validateSchema(responseBodySchema(schema), response.body);
+    body = validateSchema(bodySchema, response.body);
   } catch (error) {
     if (isFrameworkErrorResponse(response)) {
       return response;

@@ -9,36 +9,9 @@ final class ConnectorActionResources {
     let components: [String?]
 
     init(_ action: ChatConnectorAction) {
-      let kind: String
-      let target: ChatConnectorTarget?
-      let account: String?
-      switch action.kind {
-      case .connect(let slug):
-        kind = "connect"
-        // A custom slug is resolved by the service, not substituted for a custom connector ID.
-        target = .builtin(slug)
-        account = nil
-      case .reconnect(let value, let id):
-        kind = "reconnect"
-        target = value
-        account = id
-      case .memberApproval(let value, let id, _):
-        kind = "member-approval"
-        target = value
-        account = id
-      case .configuration(let value, let id):
-        kind = "configuration"
-        target = value
-        account = id
-      case .unavailable:
-        kind = "unavailable"
-        target = nil
-        account = nil
-      }
       components = [
-        kind, action.threadID?.lowercased(), target?.kind,
-        target?.connectorSlug, target?.customConnectorId?.lowercased(),
-        account?.lowercased(), action.isMemberApproval ? action.id : nil
+        action.threadID?.lowercased(), action.target.kind, action.target.connectorSlug,
+        action.target.customConnectorId?.lowercased(), action.connectionID?.lowercased()
       ]
     }
 
@@ -112,7 +85,6 @@ final class ConnectorActionResources {
 
   fileprivate func load(_ action: ChatConnectorAction) async throws -> ChatConnectorStatus? {
     guard !closed else { throw CancellationError() }
-    if action.kind == .unavailable { return nil }
     return try await service.status(action)
   }
 

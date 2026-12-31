@@ -3,13 +3,21 @@ import {
   connectorSlugSchema,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import { pathname$, replaceSearchParams$, searchParams$ } from "../../route.ts";
+import {
+  sidebarSection$,
+  pathname$,
+  replaceSearchParams$,
+  searchParams$,
+} from "../../route.ts";
 import { ROUTES } from "../../route-paths.ts";
 
 const PARAM = "connectorPermissions";
 
 export const managedConnectorAccessSlug$ = computed((get) => {
-  if (get(pathname$) !== ROUTES.connectors) {
+  if (
+    get(pathname$) !== ROUTES.connectors &&
+    get(sidebarSection$) !== "connectors"
+  ) {
     return null;
   }
   return (

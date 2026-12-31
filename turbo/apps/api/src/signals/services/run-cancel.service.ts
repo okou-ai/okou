@@ -1,10 +1,7 @@
 import { requestIO } from "../context/request-io";
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
-import {
-  publishDesktopShellAuthorizationChangedSafely$,
-  publishRunQueueChangedForOrgSafely$,
-} from "../external/realtime";
+import { publishRunQueueChangedForOrgSafely$ } from "../external/realtime";
 import { requireRunnerControl } from "../external/runner-control";
 import { tapError } from "../utils";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -54,12 +51,7 @@ export const dispatchCancelSideEffects$ = command(
         ),
       );
     }
-    await Promise.all([
-      result.chatThreadId !== null
-        ? set(publishDesktopShellAuthorizationChangedSafely$, result)
-        : Promise.resolve(),
-      set(publishRunQueueChangedForOrgSafely$, result.orgId),
-    ]);
+    await set(publishRunQueueChangedForOrgSafely$, result.orgId);
     signal.throwIfAborted();
 
     // Terminal callbacks are dispatched once by the first cancellation. A

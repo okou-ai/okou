@@ -420,6 +420,7 @@ private val ImageUsageAliases =
         "flux-pro-1.1-ultra" to "fal-ai/flux-pro/v1.1-ultra",
         "flux-2-pro" to "fal-ai/flux-2-pro",
         "qwen-image-3" to "alibaba/qwen-image-3/text-to-image",
+        "qwen-image-3.5" to "alibaba/qwen-image-3.5",
         "ideogram-4" to "ideogram/v4",
         "seedream4" to "fal-ai/bytedance/seedream/v4/text-to-image",
         "nano-banana-2" to "fal-ai/nano-banana-2",

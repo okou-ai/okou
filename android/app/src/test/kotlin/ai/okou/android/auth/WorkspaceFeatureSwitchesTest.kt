@@ -35,7 +35,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 val defaultModelStore = DefaultModelStore(preferences, backgroundScope)
                 val settings =
                     WorkspaceSettingsModel(
-                        resources.last(),
+                        resources.last().settings,
                         checkNotNull(model.uiState.value.ready).identity,
                         defaultModelStore,
                         initialWorkspaceAdmin = false,
@@ -85,7 +85,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
         withSettingsSwitchTest(
             tempPrefix = "switches-settings",
             configure = { resource ->
-                resource.readFeatureSwitches = { throw ApiFailure.Network(IOException("offline")) }
+                resource.settings =
+                    object : WorkspaceSettingsService by resource.settings {
+                        override suspend fun featureSwitches(): EnabledFeatureSwitches =
+                            throw ApiFailure.Network(IOException("offline"))
+                    }
             },
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
@@ -109,7 +113,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                     hideChatReplyAvatar = true,
                 )
             assertEquals(expectedValue, populated.conversationOptions.value)
-            runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
+            runStep { switches.applyEffective(mapOf("geminiAntigravity" to true)) }
             val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("hideChatReplyAvatar" to false)) }

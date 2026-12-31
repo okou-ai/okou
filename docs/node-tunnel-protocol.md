@@ -47,6 +47,30 @@ handshake deadline expires or a binary frame arrives in place of a reply,
 discard that socket and stop automatic dialing for the failed exchange.
 Fresh demand starts a new handshake with a new challenge and ticket.
 
+When a Control dial fails, the adapter can close the WebSocket with private
+code `4000` and one fixed reason. The browser recognizes the following reasons
+only for the dial exchange. It exposes the reason as the code on
+`LocalBridgeResponseError` and includes it in the error message.
+
+- `invalid_dial` indicates that the adapter could not read a valid dial request.
+  `authorization_timeout` includes time spent waiting for the browser's ticket.
+- `ticket_invalid`, `ticket_expired` and `wrong_audience` come from ticket
+  verification. An unavailable verification key also yields `ticket_invalid`.
+- `bridge_grant_missing`, `nonce_mismatch`, `wrong_service` and `host_changed`
+  identify a failed grant or local identity check.
+- `invalid_target`, `invalid_routes` and `endpoint_setup_failed` identify
+  failures preparing the iroh connection.
+- `connect_start`, `handshake_failed` and `connection_failed` distinguish a
+  failure to start the connection, a failed QUIC handshake and other iroh
+  connection errors. `dial_timeout` covers both an iroh timeout and expiry
+  of the adapter's dial deadline. The adapter can also observe `access_revoked`
+  or `shutdown` while connecting.
+
+Never forward raw errors, credentials, addresses or unknown close text.
+Older browsers ignore the close details. A peer without a recognized reason
+or an abrupt disconnection still produces the generic close error. The
+browser's own handshake deadline and caller cancellation remain local.
+
 The resident node checks Host and Origin. It signs the newline-separated
 values `okou-loopback-v3`, local connection ID, browser challenge and fresh
 node nonce with its registered iroh key. The existing connect request verifies
@@ -63,8 +87,11 @@ The initial socket owns the QUIC connection, carries cancellation IDs and
 answers `stats` requests with the selected path, RTT and relay hostnames.
 Each additional socket presents the session handle and verifies a separate
 listener key before carrying one bidirectional stream. Binary messages contain
-up to 64 KiB of stream bytes. An empty binary message closes one direction.
-A reset interrupts both halves even when the data socket is blocked.
+up to 64 KiB of stream bytes. Only an empty binary message signals FIN for
+one direction. A WebSocket close before FIN interrupts the transfer, even
+when the WebSocket closes cleanly. If the V3 control stream ends first, the
+session ends and any download still waiting for its own FIN is interrupted.
+A local reset cancels both halves even when the data socket is blocked.
 
 Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
@@ -114,6 +141,35 @@ connections. Registration and state sync return HTTP 426. A host that
 advertises `node.update.v1` can also receive `updateRequested` when renewing
 its presence token. Only the current registration receives that notification.
 The host selects and verifies the release through its own updater.
+
+In standalone `--service` mode, abnormal failures recover in-process rather than
+exiting on every failure into a service-manager restart loop. Process-scoped
+state (`RunningNode`, the `<config>.doctor` Unix socket, and macOS screen
+permission monitoring) stays alive across retries while each registration
+attempt creates a fresh `NodeContext` and ephemeral `IrohHost` (awaiting
+`127.0.0.1:18443` loopback teardown between attempts). Unexpected presence
+listener termination, `realtime-token` HTTP 401/409 rejections, and a
+five-minute continuous offline watchdog end the attempt cleanly without waiting
+on local detached terminals. Normal retries use memory-held jittered
+exponential backoff (5 seconds up to 5 minutes). A `v3-access` HTTP 409 gets
+one immediate registration retry so outdated hosts can discover HTTP 426.
+A 409 from `unregister` for the same endpoint preserves that retry. A 401
+from `unregister` cancels it, but preserves any explicit upgrade requirement.
+HTTP 401 and repeated or other HTTP 409 rejections back off for 15–30 minutes.
+Both retry backoff and the unhealthy timer reset only after 60 seconds of
+continuous online attachment. Managed `--service` installations check the
+release manifest immediately on HTTP 426, or after five minutes of continuous
+unhealthiness (rate-limited to a 15–30 minute cooldown with per-version failure
+deduplication), and exit cleanly once only after promoting a verified candidate
+strictly newer than the running version. Healthy online hosts never self-update
+on ordinary releases, foreground `okou-node run` retains single-attempt
+fast-fail behavior, and `SIGTERM`/`SIGINT` cancels backoff sleeps and in-flight
+update downloads immediately.
+
+Before registration, presence token renewal and recovery updates, the service
+checks that its startup credential still matches the configured credential.
+If that check fails, the service backs off without adopting another account.
+It checks again before replacing the executable after a download.
 
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
@@ -188,7 +244,7 @@ for Chrome). The dialer sends `reauth` on the active connection. It stops
 on renewal failure and never replays a stream.
 
 Hosts advertising `node.agent-pty.v1` and `node.terminal.v1` accept
-`agent-pty` and, with `node.agent.v1`, `agent-sessions` for non-owner CLI
+`agent-pty` and `agent-sessions` requests for non-owner CLI
 Control tickets. The first uses a separate pool of up to 16 Agent PTYs.
 The second opens the local coding Agent protocol. Neither grants the human
 `terminal` or `desktop` operation. On either protocol, an input with
@@ -348,7 +404,6 @@ opening target streams. On failure the node sends `error` and closes the link.
     "mkdirParents",
     "removeRecursive",
     "renameOverwrite",
-    "transfer",
     "tree"
   ],
   "limits": {
@@ -1029,143 +1084,157 @@ Reads time out after 10 seconds and reject output above 512 KiB or 1,000
 status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
-The public CLI uses rsync over `svc:exec`. Native directory transfers use
-individual file offers on one upgraded stream.
+The public CLI uses rsync over `svc:exec`. Native file and directory transfers
+use one upgraded stream (`okou-tree/1`).
 
-#### Single-file transfer
+#### Large-file compression
 
-Require `transfer` in the welcome before opening the file operation. Desktop
-and standalone hosts support this extension. Use one authenticated file
-stream per regular file. Send HTTP/1.1 `POST /v1/fs/transfer` with
-`Connection: Upgrade`, `Upgrade: okou-transfer/1` and a JSON body of at most
-64 KiB. Use one of the following request bodies. The path is the exact remote
-file address under the existing file grant. The local address stays local.
+`okou-tree/1` splits each pure-`copy` file larger than 8 MiB into consecutive
+1 MiB chunks. The last chunk can be shorter. Derive each chunk's logical length
+from the remaining file size.
 
-```json
-{
-  "direction": "upload",
-  "path": "~/note",
-  "file": {
-    "stamp": { "size": 42, "mtime": 1728000000, "mtimeNs": 123456789 },
-    "mode": 493
-  }
-}
-```
+Encode each chunk independently. For chunks of at least 4 KiB, send a
+four-byte big-endian payload length followed by the payload. A length equal
+to the logical length means raw bytes. A smaller positive length means a
+Zstandard frame. Send a tail below 4 KiB as raw bytes without a prefix.
+Count length prefixes as control bytes.
 
-```json
-{ "direction": "download", "path": "~/note", "existing": null }
-```
+Reject zero or oversized lengths. Bound decoding by the logical length
+and require that many output bytes. Write each chunk to the unpublished
+stage before reading the next. A bad or incomplete chunk aborts the stage.
+The sender verifies the source and commits once per tree batch.
 
-For a download, set `existing` to the destination's `stamp` to offer it for
-comparison, or `null` to request a copy. The receiver retains its local
-version check either way. Size is the unsigned byte count. Modification time
-uses signed whole Unix seconds and a nanosecond fraction from 0 to 999999999.
-The source must supply `mode` as an integer from 0 to 511 containing only the
-nine ordinary Unix permission bits (493 represents octal `0755`). Never send
-special bits, ownership or access control lists.
+#### Adaptive block reuse
 
-No query options or HTTP preconditions apply. Reject directories, unknown
-directions and unsupported versions before staging. The sender needs a
-reliable byte count. If a source reports zero length but yields data, reject
-it as unsupported before offering or skipping the file.
+`okou-tree/1` negotiates block reuse with the `Okou-Reuse: sha256` HTTP upgrade
+header. Reuse applies only when the receiver has random-access basis storage,
+the destination is a writable, readable regular file, both source and basis are
+at least 4 KiB, and the raw basis signature is strictly smaller than one
+quarter of the offered source size. Sequential-only receivers never advertise
+`Okou-Reuse` and never scan existing destination files.
 
-- `204` means skipped. The native quick check requires equal size, seconds
-  and nonzero, equal nanosecond fractions. It assumes accurate timestamps.
-  An edit that preserves both size and timestamp can go undetected. Local
-  version tokens guard against concurrent changes on one endpoint only.
-- `101 Switching Protocols` accepts the stream. Each control record below
-  uses the tunnel's four-byte big-endian length and up to 64 KiB of UTF-8
-  JSON. On download the host first sends one metadata record with the same
-  fields as `file`. On upload the open request already supplied that record.
-- For a writable file of at most 4 KiB with a whole-second timestamp, the
-  native receiver requests a direct copy to save a round trip. A read-only
-  target still participates in comparison so an unchanged repeat can skip
-  without attempting a replacement.
-- If the offered size and whole-second time match and both fractions are
-  zero, the host requests a content check by including
-  `Okou-Compare: sha256` in the `101` response. Both sides hash
-  their own file. After any download metadata, the sender supplies exactly
-  32 raw SHA-256 bytes and waits for a framed JSON boolean. Closing the
-  stream during comparison cancels the scan, even after all 32 bytes arrive.
-  On `true`, the sender rechecks the source and sends the framed JSON string
-  `"unchanged"` or `"sourceChanged"`. Only `"unchanged"` confirms a skip.
-  A missing or invalid confirmation fails the check without staging data.
-  On `false`, continue with the full payload, including when the receiver
-  has write access but lacks read permission. Reject an unsupported check
-  or malformed reply. Without the header, proceed directly to the payload.
-- The sender streams exactly `size` raw bytes, checks that the source is
-  still current and sends the JSON string `"commit"` or `"sourceChanged"`.
-  The receiver requires the explicit commit even for an empty file. End of
-  stream, incomplete records and source changes discard the unpublished stage.
-- The receiver flushes the stage, sets its modification time, syncs it and
-  checks the pinned parent. Before exclusive creation it applies the source
-  mode subject to the receiver's creation defaults (umask or inherited
-  permissions). A version-checked replacement retains the destination's
-  access rules as in PUT. A skip leaves permissions untouched. A completed
-  publication returns the JSON string `"committed"`.
-  The receiver can send `{"failed":{"code":"…","message":"…"}}` early,
-  including the usual file error reason when available. The sender must
-  read replies while writing to avoid waiting on a full stream. It accepts
-  `"committed"` only after writing the entire `"commit"` record.
+Derive a deterministic power-of-two block size from the basis length: start at
+1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
+to 4 MiB if needed so every basis has at most 65,536 blocks. A file signature
+encodes `[basis_size: u64][block_size: u32][block_count: u32]` (big-endian)
+followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
+`weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
+XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
+whole-file matches are still verified with a full 32-byte SHA-256 digest).
+The final block may be shorter than `block_size`. If opening
+the verified basis fails with permission denied, the receiver sends an empty
+zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
+the sender falls back to literal ops.
 
-After attempting commit, a sender without a valid receipt must report an
-unknown outcome and must not replay the write. The receiver already knows
-its local result if the receipt cannot be delivered. A single-file transfer
-never changes transport on failure.
+Before each delta payload, the receiver sends one length-prefixed signature
+frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
+`[raw_len: u32][wire]` (1 B to 2.5 MiB raw, Zstd-compressed when smaller; because
+`raw_len <= 2.5 MiB`, its first byte is always `0x00`), whereas a receiver failure
+sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
+first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
+`"`). Closing the stream during signature computation cancels the scan.
+The sender rejects any non-empty signature whose `basis_size` violates the
+4 KiB or one-quarter cost gate.
+
+Delta instructions use two opcodes:
+
+- `0x01` (`CopyBlocks`): `[start_block: u32][block_count: u32]` (`count > 0`,
+  `start + count <= block_count`).
+- `0x02` (`Literal`): `[len: u32][bytes]` (`1 <= len <= 1 MiB`).
+
+For files larger than 8 MiB, the sender streams delta chunks framed as
+`[raw_len: u32][wire_len: u32][wire]` (each chunk up to 1 MiB + 64 KiB raw,
+Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
+end-to-end SHA-256 digest of the complete target file. For packed batches up to
+8 MiB that include at least one reuse file, the receiver sends the concatenated
+signatures for all reuse files in batch order (opening at most one basis
+descriptor at a time), and the sender sends one packed frame
+`[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
+smaller) containing each `copy` file's raw bytes and each `reuse` file's
+`[op_len: u32][ops][digest: 32]` in traversal order.
+
+The receiver verifies every block reference against the basis signature, checks
+the exact reconstructed byte length and 32-byte end-to-end SHA-256 over the
+actual written bytes, rechecks the basis `FileVersion`, and publishes only
+after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
 
-Desktop and standalone advertise `tree` independently of `transfer`.
+Desktop and standalone hosts advertise `tree` in `fsFeatures`.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
-with `Connection: Upgrade`, `Upgrade: okou-tree/1`
-and a JSON body such as
-`{"direction":"upload","path":"~/project"}`. Use `download` for the reverse
-direction. Require the feature and a matching 101 response. The same size,
-label, condition and path rules as single-file transfer apply. Each endpoint
-uses an exact path without a trailing slash. The parent must already exist.
-A directory merges its contents into that path and keeps unrelated children.
-Pin the destination parent and record the current root before requesting a
-download or accepting an upload. The first offer must not redirect the copy
-to a different parent, merge into a replaced directory or overwrite an edit
-made during negotiation. Inspect child destinations as their batches arrive.
+with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
+`Okou-Reuse: sha256`, and a JSON body of at most 64 KiB such as
+`{"direction":"upload","path":"~/project"}` (for a file, symbolic link, or
+directory). Use `download` for the reverse direction. Require the `tree`
+feature and a matching `101 Switching Protocols` response. No query options or
+HTTP preconditions apply. Each control record uses the tunnel's four-byte
+big-endian length and up to 64 KiB of UTF-8 JSON. Each endpoint uses an exact
+path without a trailing slash, and the local path stays local. The parent must
+already exist. A directory merges its contents into that path and keeps
+unrelated children. Pin the destination parent and record the current root
+before requesting a download or accepting an upload. The first offer must not
+redirect the copy to a different parent, merge into a replaced directory or
+overwrite an edit made during negotiation. Inspect child destinations as their
+batches arrive.
 
-The receiver budgets its own open directories, including open ancestors across
-window boundaries and directories active in a local publication wave.
-A receiver with a soft file descriptor limit of at least 4,096 uses
-1,024 slots. With 1,024 to 4,095 descriptors it uses 384 slots.
-With 256 to 1,023 descriptors one receiver can reserve 164 slots.
-Concurrent receivers use 68 slots. Below 256 descriptors the limit
-is 68 slots.
+Both endpoints share a process-wide descriptor budget derived dynamically from
+the process soft file descriptor limit, reserving headroom for sockets and
+non-transfer services across every limit tier
+(`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
+shared transfer slots at `>= 1,024` descriptors, `160` at `256`, and `80` at
+`128`). Each transfer caps its own local preparation and writeback bursts (`18`
+open directories and `56` concurrent staged publication descriptors on Linux;
+`32` open directories and `32` concurrent staged publication descriptors on
+non-Linux hosts), acquiring
+pool leases only for local filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
-handles on `"leave"` and between windows. Unchanged existing directories whose
-modification times already match the offer recheck their identity and version
-at commit without reopening a write descriptor. New directories and existing
+handles on `"leave"` and between windows rather than retaining verification
+handles across network round trips. At commit time, both endpoints group
+skipped-file checks by directory and open at most one transient read-only /
+`O_PATH` (`O_NOFOLLOW`) directory descriptor at a time for directories with
+multiple skipped entries, verifying the directory identity or version before
+checking each child and closing it before moving to the next directory.
+Unchanged existing directories whose modification times already match the offer
+recheck their identity and version at commit without reopening a write
+descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
-and close bottom-up as soon as their last operation finishes.
-The sender only keeps directory cursors for the current traversal and
-opens regular files as needed. Before reading a digest or file data,
-reopen without following a replacement link and verify the open file
-against the offered version.
+and close bottom-up as soon as their last operation finishes (on macOS, volume
+`sync_all` barriers run once per batch after all waves complete).
+The sender keeps only directory cursors for the current traversal stack and
+opens at most one source file or transient verification directory at a time. A nonempty
+regular file can be skipped by precise metadata even without read access.
+The sender needs a reliable byte count: probe reported zero lengths for EOF
+before offering the file, rejecting non-empty zero-length sources as
+unsupported. For every digest or copy, open without following a replacement
+link and verify the open file against the offered version before reading. A
+denied read fails the transfer.
 
-After upgrade the source streams depth-first arrays of up to 256 entries
-in 64 KiB length-prefixed JSON frames. Continue without waiting for a reply
+After upgrade the source streams the manifest in depth-first order. Each
+manifest frame starts with a four-byte big-endian compressed length followed
+by a Zstd frame containing up to 64 KiB of UTF-8 JSON. Bound the compressed
+length by `ZSTD_compressBound(65536)` before allocating. Enforce the decoded
+limit during decompression, even for frames without a content size.
+
+Each array contains 1 to 256 entries. Continue without waiting for a reply
 while the last array contained exactly 256 entries, the window has fewer
-than 2,048 entries and the root directory is still open. A short array ends
-the window, including when the next entry would exceed the frame size.
+than 8,192 entries and the root directory is still open. A short array ends
+the window, including when the next entry would exceed the decoded size.
 Reject frames exceeding the frame or window entry limits before preparing
 them, and reject depth, name, or attribute errors during manifest preparation
 before requesting file data or mutating the destination.
-Never send an empty array. Offered file sizes do not limit the manifest.
+Offered file sizes do not limit the manifest.
 
-Files and directories carry a name and `[size, mtime, mtimeNs, mode]` with
-the same units, numeric ranges and validation as single-file offers.
-`{"sameAttrs":["next",12]}` offers a 12-byte file using the modification
-time and mode of the preceding regular file in the same array. The first
-regular file in every array must carry its own attributes. A link
-contains a name and literal UTF-8 target. The string `"leave"` closes one
-directory. For example, a directory containing a file and a link is one array.
+Files and directories carry a name and `[size, mtime, mtimeNs, mode]`. Size is
+the unsigned byte count. Modification time uses signed whole Unix seconds and a
+nanosecond fraction from 0 to 999999999. The source must supply `mode` as an
+integer from 0 to 511 containing only the nine ordinary Unix permission bits
+(493 represents octal `0755`); never send special bits, ownership or access
+control lists.
+A link contains a name and literal UTF-8 target. The string `"leave"` closes
+one directory. A decoded manifest for a directory with a file and a link
+looks like this.
 
 ```json
 [
@@ -1186,44 +1255,64 @@ empty directories. Never descend through child links. Create a symbolic link
 only if its name was absent at inspection and is still free at commit. Skip
 an existing link only if its version and literal target still match. Reject
 other conflicts. Source hard links are copied as independent files. A source
-enumeration failure can send `{"scanError":"…"}` in place of
-the next array. EOF before the root is complete indicates interruption.
+enumeration failure can send `{"scanError":"…"}` in the next compressed
+manifest frame in place of the array. EOF before the root is complete
+indicates interruption.
 
 Reject known destination conflicts before requesting any file data for the
 window. This includes a link offered over a non-link or a different literal
-link target. Reject a copy that would replace a read-only file or replace
-two names for the same destination inode in one window. Replacing either
-name can change the other name's version. Check these rules again after
-digest comparison, counting only copies. Skips are allowed. Recheck the
-original destinations at commit. Earlier batches and directories created
+link target. Reject a copy or reuse that would replace a read-only file or
+replace two names for the same destination inode in one window. Replacing
+either name can change the other name's version. Check these rules again after
+digest comparison, counting only copies and reuses. Skips are allowed. Recheck
+the original destinations at commit. Earlier batches and directories created
 during publication can remain after a rejection.
 
 After the last array in a window the receiver replies with the zero-based
-indices of regular files it needs, for example `{"copy":[0,3],"compare":[2]}`.
+indices of regular files it needs, for example
+`{"copy":[0,3],"compare":[2]}` or, when `Okou-Reuse: sha256` was negotiated,
+`{"copy":[0],"compare":[2],"reuse":[3]}`.
 Number only regular files in traversal order, starting over at each window.
-Both lists must be strictly increasing, disjoint and in range. Omitted files
-are skips. Apply the single-file metadata rule. Matching whole-second stamps
-require comparison even for small files. The sender provides one raw 32-byte
-SHA-256 digest per comparison in order. If any digests were requested the
-receiver replies again with an empty `compare` list and only adds copies for
-mismatches or unreadable files. An all-skip window uses
-`{"copy":[],"compare":[]}`.
+All lists must be strictly increasing, disjoint and in range. Omit `reuse`
+when empty; reject non-empty `reuse` if `Okou-Reuse: sha256` was not
+negotiated or for files below 4 KiB. Omitted files are skips. The quick check
+skips only when size, whole seconds, and nonzero nanosecond fractions all
+match (assuming accurate timestamps; local version tokens guard against
+concurrent changes on one endpoint only). Matching whole-second stamps
+(`mtimeNs == 0`) require digest comparison even for small files. The sender
+provides one raw 32-byte SHA-256 digest per comparison in order. Closing the
+stream during comparison cancels the scan. If any digests were requested the
+receiver replies again with an empty `compare` list and only adds `copy` or
+eligible `reuse` entries for mismatches or unreadable files. An all-skip window
+uses `{"copy":[],"compare":[]}`.
 
-Both endpoints partition only the final `copy` list, in order. Start a new
+Both endpoints partition the combined final `copy` and `reuse` indices in
+traversal order. Start a new
 data batch before adding a file that would exceed 8 MiB.
 Stream a larger file alone. An empty list still requires one commit.
-The peers know the batch size from the requested file sizes. For batches
-from 4 KiB through 8 MiB concatenate the file contents in order. Send a
+The peers know the batch size from the requested file sizes. For pure-`copy`
+batches from 4 KiB through 8 MiB concatenate the file contents in order. Send a
 four-byte big-endian encoded length followed by the block. If compression
 reduces its size, send a Zstandard frame. Otherwise send the original block.
 A length equal to the expected size means raw bytes. A smaller length means
 Zstandard. Reject zero, larger lengths and decoded sizes that do not match
-exactly. Limit decoding to the expected size. Other batches use the original
-file bytes with no length prefix, including single files over 8 MiB.
+exactly. Limit decoding to the expected size. Pure-`copy` batches below 4 KiB
+use raw bytes without a length prefix. A pure-`copy` file over 8 MiB follows
+the [large-file rules](#large-file-compression). Batches containing any `reuse`
+file exchange a signature frame first and follow the
+[adaptive block reuse](#adaptive-block-reuse) rules (streaming for a single
+file over 8 MiB, packed for batches up to 8 MiB), opening at most one basis
+file descriptor at a time.
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the
-sender can start writing one more length-prefixed block. The receiver can decode that block while publishing the
+sender can start writing one more length-prefixed pure-`copy` block, and for a
+following packed (`<= 8 MiB`) `reuse` batch the receiver can send that next
+batch's signature frame (first byte `0x00`) before `"committed"` (first byte
+`"`) while publishing the current batch so the sender can encode and start
+writing the packed reuse payload while awaiting `"committed"` (streaming
+`> 8 MiB` reuse batches remain unpipelined). The receiver can
+decode or buffer that next block while publishing the
 previous one. Neither endpoint may discard the earlier outcome because the
 next block failed. At the last commit the sender can instead stream
 the entire following manifest window. Keep reading failures during writes.
@@ -1234,8 +1323,11 @@ Publish up to 48 files concurrently. With a 68-directory budget, publish
 up to two. A 164-directory receiver can use 48 while no other receiver
 needs the shared slots. Otherwise it also uses two. A second receiver
 can wait for local writeback to finish before opening directories.
-Keep the single-file sync and
-replacement guarantees. Where available on Linux, create new buffered files
+For each published file, flush the stage, set its modification time, sync it,
+and check the pinned parent; apply the source mode subject to creation defaults
+(umask or inherited permissions) before exclusive creation, retain existing
+access rules on version-checked replacement as in PUT, and leave skipped files
+untouched. Where available on Linux, create new buffered files
 as unnamed inodes in the destination directory and link them exclusively
 after sync. Other files use private named stages. Recheck each directory and
 its links on the sender before the commit that publishes or closes it, and
@@ -1309,62 +1401,35 @@ input history replay or chat metadata in the terminal protocol.
 
 #### Read-only Agent directory
 
-Home and Devices can subscribe to each personal computer that advertises
-`node.agent.catalog.v1`, `node.agent.v1` and `node.terminal.v1`.
-Home merges sessions into a single list ordered by status across computers.
-`LocalCodingAgents` controls only rendering above the home composer. It
-does not control capabilities, discovery, subscription, stream admission,
-the Agent tab, standalone windows or MCP.
+At authenticated bootstrap the browser reads
+`GET /api/remote-devices/agent-catalog/hosts` for the current member. Cold
+starts and compacted cursors use a partial index on unrevoked personal
+hosts with `hasLocalAgentSession`. Ably's member-scoped
+`computerUseHostsChanged` invalidation advances the same sequence as
+Devices via `?since=`. A host is added on its first live session and
+removed on its last exit or revocation. Older hosts must upgrade to report
+this bit. Discovery never probes the whole device directory.
 
-In Devices, open the computer's menu and choose **Pair browser**. Run
-`okou-node agent-pair <connection-id> <browser-public-key>` on the computer
-and copy its public key back to that browser. Check the computer before
-doing this. A server ticket alone cannot enroll a new key. The same command
-with `--revoke` withdraws the local approval. Forgetting a computer in the
-browser removes its local key. This does not revoke any other browser or
-change the user's independent remote-control permission.
+The host shares its session monitor with the Agent service. The API can
+observe whether a computer has any live sessions and when that changes.
+Session names, folders, tools and per-session status travel inside the
+iroh Control connection. Registration ignores legacy tool advertisements.
 
-A connected host requests a catalog admission through its authenticated
-`v3-access` route with `catalog: true`. A visible Home or Devices page batches the
-paired connection IDs in `POST /api/remote-devices/agent-catalog/subscriptions`.
-One WebSocket per side connects to the account's in-memory relay using a
-short-lived, single-use subprotocol ticket. Admissions expire after five
-minutes. During planned host renewal, the browser retains visible rows
-without allowing new attachments until it has a fresh permit. An actual
-disconnect removes the rows. A viewer follows the admitted computer IDs
-within its own organization and account. When consuming a host ticket, the
-relay checks that its endpoint still owns the online registration. It rejects
-the ticket if the peer changed during that check. A new endpoint can serve the
-existing viewer after a fresh authenticated subscription.
-The relay has no history or offline delivery. It can observe device
-membership, presence, traffic sizes and timing.
-
-Browser and host authenticate messages using RFC 9180 Auth mode with
-DHKEM(P-256, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM. Each subscription has
-a fresh challenge. Responses bind that challenge, the host endpoint, a
-temporary viewer permit, epoch, revision and chunk sequence. Start with a
-snapshot, apply consecutive status changes and request a new snapshot on
-a gap. Live rows include the immutable instance, tool, name, last folder
-component and status. The directory omits terminal bytes, prompts, full
-paths, native resume IDs and ended sessions. The browser keeps session
-rows in memory only. Pairing keys belong to the browser, organization,
-user and computer, independently of login sessions.
-
-Opening a row still requires a fresh Control connection and a signed
-`agent` grant. The browser pins the endpoint from the authenticated directory.
-The request `attachExact` carries `name`, `instanceId` and `permit`. The host
-checks current browser approval and the instance under the native input
-lock. It refuses stale selections without falling back to a name. The
-Home panel and standalone window use the instance UUID as a URL selector.
-URLs can correlate visits to the same instance. They carry no session name,
-permit or terminal content. Each window obtains its own permit from the
-paired computer. This assumes trusted browser code and devices and does
-not alter other remote services or local agents' own model-provider traffic.
+A visible browser opens a regular `agent` stream for each active personal
+computer using the same permissions and reverification as the Agent panel.
+It sends only `list`. Home, Devices, the sidebar and composer share the live
+rows in memory. Search is local. Hiding the page, leaving the account or
+losing the last session on a computer releases the corresponding streams.
+Opening a session uses a separate authorized stream on the same Control
+connection. It resolves the instance UUID from the panel's own list.
+The URL can correlate visits to the same instance but needs no session name
+or folder. Hosts without instance IDs still support the ordinary Agent panel.
 
 #### Local Agent sessions
 
 A browser can request a signed `agent`
-operation on a host advertising both `node.terminal.v1` and `node.agent.v1`.
+operation on a host advertising `node.terminal.v1`. The host determines
+Agent availability inside the encrypted connection.
 The same Control session, exec access, and terminal reverification apply.
 The transport still opens `terminal`. The host selects the Agent protocol
 only from the verified, single-use grant. An ordinary terminal grant
@@ -1391,7 +1456,12 @@ The host runs one fixed installer at a time without a PTY or stdin.
 Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
-Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
+A live session can include an immutable UUID in `instanceId`. For an exact
+selection, send it with `attach`. The host checks it against the active writer
+or under the native input lock before opening a writer. A stale reference
+cannot select a replacement session with the same name.
+
+Send `start` (agent, name, cwd), `attach` (name, optional instanceId), or `resume` (name) to open a
 viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
 name, cols and rows, followed by the visible grid and live terminal output.
 Viewers of one session share a single native attachment. Use the current
@@ -1500,9 +1570,30 @@ and output. Local machine access is not a credential isolation boundary.
 ## Sandbox nodes
 
 For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
-its stdin and process handle. CLI exit or cancellation closes the pipe. The
-Guest waits for the child and kills it if it fails to exit. A fresh instance
-and socket are created for every eligible Run, including reuse of a warm Guest.
+its stdin and process handle. CLI exit or cancellation closes the pipe.
+The Guest immediately prepares the Run result and either reports it through
+`/complete` or stages it for the Runner. In parallel, the Sandbox node
+stops accepting connections, removes local sockets and drains existing work
+for up to one second. Already accepted QUIC handshakes can finish during this
+window so the node can send `(403, shutdown)` before serving any requests.
+This also covers connections on a listener retired during relay credential
+renewal. If the host fails while the Run is still active, pending QUIC
+handshakes abort immediately. Connected peers see a link failure even
+when host teardown also withdraws the publisher. If the Run socket
+fails to accept a connection, the node exits with an error after cleanup
+without waiting for the Guest to close the control pipe.
+
+The Guest enforces a two-second child exit limit starting at pipe closure.
+The network drain can use only the time spent preparing and reporting or
+staging the result. As soon as that work ends, the Guest kills any remaining
+node and reaps it alongside the final telemetry flush, even if the API has
+acknowledged completion. This can interrupt an unfinished handshake. The
+Runner needs Guest exit for both completion handoff and sandbox reuse.
+The Guest gives only the node a private temporary directory for outbound
+stream sockets. After reaping the child, the Guest removes that directory
+and any remaining Run socket, including after a crash or forced exit.
+A fresh instance and socket are created for every eligible Run, including reuse
+of a warm Guest.
 Proactive Runs and scheduled or event-driven automations receive no node
 capabilities and start no Sandbox node. For an agent-initiated prompt, the API
 records the verified source Run's eligibility with the queue entry. A child
@@ -1539,12 +1630,26 @@ rejection, Web waits for the next demand event. It skips the last rejected
 publication while the view stays open. Web never retries a generic
 `policy_denied` based on its message.
 
-A Node can close QUIC with application code 403 while a client awaits
-`welcome` or `reauthOk`. The reason `shutdown` ends the session and its
-pending control read. The same code with `access_revoked` indicates
-revocation. When the Node shuts down during hello, Web treats the diagnostics
-publication as withdrawn. A later demand requires a fresh grant for the same
-Thread and Run with a changed endpoint or epoch.
+From opening the control stream until Web takes ownership of the session,
+the QUIC application closes `(403, shutdown)` and `(0, publication_withdrawn)`
+retire the diagnostics publication. Web releases the session and waits for
+new demand. It then requires a fresh grant for the same Thread and Run with
+a changed endpoint or epoch. A peer abort without an explicit application
+close remains reportable, including when the handshake never finishes.
+
+Shutdown during `reauth` also ends the session and its pending control read.
+Code 403 with `access_revoked` indicates revocation. A protocol `error` reply
+retains its meaning even if its code or message matches a transport close.
+
+After handoff, the publisher can disappear while Web opens the Context
+stream or writes the initial request. Only the exact QUIC application closes
+`(0, publication_withdrawn)` and `(403, shutdown)` indicate expected teardown
+at this stage. These closes also pause updates quietly during snapshot reads.
+
+After the first body chunk, a QUIC read timeout likewise pauses updates
+without an error report. In each case Web clears stale live statistics and
+waits for the next demand to reconnect. Timeouts before the first chunk
+and other unexpected connection losses remain reportable.
 
 The publisher sends newline-delimited JSON snapshots. When available,
 `context` carries the runtime name, token usage (`input`), window size
@@ -1619,6 +1724,15 @@ relay credential changes. Registration requires an unbound Run. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
+On a state update the sandbox can include `irohTransport.relayStatus`.
+Its `connectedIndex` is the zero-based position of a connected home in
+that request's `relayUrls`, or null if none of the advertised relays was
+connected at sampling time. An omitted status means unknown. The API adds
+`run_id` and `relay_state` to the existing `request_lifecycle` record and
+resolves `relay_region` from its authorized directory. It never
+stores this observation or uses it for routing. A connection can become
+ready after the snapshot without another address update.
+
 Registration returns the node and Run IDs, verification keys, subject, relay
 credentials and `v3Channel`. Send the registered `endpointId` to
 `POST /api/node-tunnel/v3/realtime-token` for Ably presence and subscription
@@ -1633,6 +1747,14 @@ seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
 its endpoint and `scope` to one service. They grant no device access.
 The receiver verifies those claims on admission and renewal. Built-in
 Context and custom agent sessions stay bound to their individual publishers.
+
+When both address lists are empty, the API publishes a relay wake and
+records `relay_wake_published` with the Run ID. A browser grant can include
+`target.relayWakeRequested` to identify that decision for this dial.
+Publication alone cannot confirm delivery. On a QUIC timeout, the browser
+reports the Run ID, elapsed dial time, relay candidate count and wake
+decision (unknown if omitted). The sandbox's home region does not identify
+the path taken by the browser.
 
 The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only

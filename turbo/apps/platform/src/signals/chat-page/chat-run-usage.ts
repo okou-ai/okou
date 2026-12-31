@@ -12,14 +12,11 @@ import { chatThreadEstimatesChangedEvent } from "@okouai/api-contracts/validator
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { runEstimateEnabled$ } from "../external/feature-switch.ts";
-import { logger } from "../log.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { onDomEventFn } from "../utils.ts";
 import { createActiveRunSubscription } from "./active-run-subscription.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
-
-const L = logger("ChatRunUsage");
 
 export const emptyChatRunUsage$ = computed(
   (): Promise<ChatEventUsagePayload | undefined> => {
@@ -115,11 +112,6 @@ export function createChatRunUsageSignals({
           topic: chatThreadEstimatesChangedEvent(threadId),
           invalidations: [reloadEstimates$],
           reconcile: true,
-          options: {
-            onError: (error) => {
-              L.warn("Run estimate subscription unavailable", error);
-            },
-          },
         },
         signal,
       );

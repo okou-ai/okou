@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import {
@@ -137,7 +138,7 @@ function automaticSiblingAccountInsert(
           false, NULL, false
         WHERE NOT EXISTS (SELECT 1 FROM ${preferred})
         ${conflict}
-        RETURNING id, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`;
+        RETURNING id, ${connectorMutation()} as stream_seq, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`;
 }
 
 function automaticCredentialInsert(
@@ -240,13 +241,13 @@ export const publishAutomaticConnection$ = command(
   ): Promise<readonly { readonly connectionId: string }[]> => {
     const db = set(writeDb$);
     const metadata = automaticConnectionMetadata(input);
-    const values = automaticConnectionValues(input);
     const preferred = db.$with("automatic_default_account").as(
       db
         .insert(connectors)
-        .values({ ...values, isDefault: true })
+        .values({ ...automaticConnectionValues(input), isDefault: true })
         .onConflictDoNothing(automaticDefaultAccountConflict())
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           id: connectors.id,
           auditEventId:
             connectorAccountAuditSql("account.connected").as("audit_event_id"),
@@ -281,6 +282,7 @@ export const publishAutomaticConnection$ = command(
                 ),
               )
               .returning({
+                streamSeq: connectorMutation().as("stream_seq"),
                 id: connectors.id,
                 auditEventId: connectorAccountAuditSql(
                   "account.reconnected",

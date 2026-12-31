@@ -1,5 +1,4 @@
 import { resetSignal } from "./utils.ts";
-import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
   type AgentAction,
@@ -26,7 +25,7 @@ import {
 } from "./terminal-stream.ts";
 import {
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
   searchParams$,
   replaceSearchParams$,
 } from "./route.ts";
@@ -41,19 +40,24 @@ interface Dialog {
   readonly kind: "new" | "end";
   readonly agent?: Agent;
 }
-type Action = Exclude<
-  AgentAction,
-  { type: "list" | "install" | "attachExact" }
->;
+type Action = Exclude<AgentAction, { type: "list" | "install" }>;
 type Installation = { agent: Agent; status: "pending" | "failed" };
 
-function createSelection(standalone: boolean) {
+function createSelection(standalone: boolean, catalog$: State<Catalog>) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
+  const reference$ = computed((get) => {
+    return get(params$).get(standalone ? "agentRef" : "pnl_agentRef");
+  });
   const session$ = computed((get) => {
-    const target = get(currentCatalogTarget$);
-    if (target !== undefined) {
-      return target?.name;
+    if (!standalone && get(params$).get("pnl_tool") !== "agent") {
+      return undefined;
+    }
+    const instance = get(reference$);
+    if (instance !== null) {
+      return get(catalog$).sessions.find((row) => {
+        return row.instanceId === instance && row.state !== "ended";
+      })?.name;
     }
     return get(params$).get(key) ?? undefined;
   });
@@ -64,14 +68,17 @@ function createSelection(standalone: boolean) {
     const params = new URLSearchParams(get(params$));
     params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
+      if (!standalone) {
+        params.set("pnl_tool", "agent");
+      }
       params.set(key, name);
     } else {
       params.delete(key);
     }
-    set(standalone ? replaceSearchParams$ : replacePanelParams$, params);
+    set(standalone ? replaceSearchParams$ : updatePanelSearchParams$, params);
   });
 
-  return { session$, select$ };
+  return { session$, select$, reference$ };
 }
 type Catalog = AgentCatalog & { latency?: number };
 
@@ -248,8 +255,11 @@ export function createAgentPanel(
   location: "sidebar" | "standalone",
   projectCwd$?: Computed<string | undefined>,
 ) {
-  const { session$, select$ } = createSelection(location === "standalone");
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
+  const { session$, select$, reference$ } = createSelection(
+    location === "standalone",
+    catalog$,
+  );
   const phase$ = state<Phase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
@@ -265,12 +275,15 @@ export function createAgentPanel(
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
     const { sessions } = get(catalog.view$);
-    const target = get(currentCatalogTarget$);
-    if (target === null) {
+    const requested = get(session$);
+    if (get(reference$) !== null && !requested) {
       set(phase$, "unavailable");
       return;
     }
-    const requested = get(session$);
+    if (location === "sidebar" && !requested) {
+      set(phase$, "empty");
+      return;
+    }
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
     });
@@ -281,17 +294,11 @@ export function createAgentPanel(
     }
     set(phase$, "pending");
     set(select$, session.name);
-    set(
-      input.send$,
-      target
-        ? {
-            type: "attachExact",
-            name: target.name,
-            instanceId: target.instanceId,
-            permit: target.permit,
-          }
-        : { type: "attach", name: session.name },
-    );
+    set(input.send$, {
+      type: "attach",
+      name: session.name,
+      instanceId: session.instanceId,
+    });
   });
 
   const action$ = command(({ get, set }, action: Action) => {
@@ -312,7 +319,7 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      if (get(currentCatalogTarget$) === undefined) {
+      if (get(reference$) === null) {
         set(select$, undefined);
       }
       if (get(dialog.dialog$)?.kind === "end") {
@@ -351,36 +358,46 @@ export function createAgentPanel(
       };
     }),
     ...dialog,
-    sync$: command(
-      (
-        { get, set },
-        connectionId: string,
-        selectionChanged: boolean,
-        signal: AbortSignal,
-      ) => {
-        if (
-          !get(connection.opened$) ||
-          (selectionChanged && get(currentCatalogTarget$) !== undefined)
-        ) {
-          set(connection.open$, connectionId, signal);
-          return;
-        }
-        const phase = get(phase$);
-        // Removing the name from a live panel selects the same default as
-        // opening it. A stop or detach clears the name after leaving "ready".
-        if (
-          selectionChanged &&
-          (phase === "ready" ||
-            ((phase === "unavailable" || phase === "empty") && get(session$)))
-        ) {
-          set(attach$);
-        }
-      },
-    ),
+    sync$: agentSync(connection, phase$, session$, reference$, attach$),
     action$,
   });
 }
 
+function agentSync(
+  connection: ReturnType<typeof createTerminalStream>,
+  phase$: State<Phase>,
+  session$: Computed<string | undefined>,
+  reference$: Computed<string | null>,
+  attach$: Command<void, []>,
+) {
+  return command(
+    (
+      { get, set },
+      connectionId: string,
+      selectionChanged: boolean,
+      signal: AbortSignal,
+      passive?: boolean,
+    ) => {
+      if (
+        !get(connection.opened$) ||
+        (!passive && get(phase$) === "denied" && selectionChanged) ||
+        (selectionChanged && get(reference$) !== null)
+      ) {
+        set(connection.open$, connectionId, signal, passive);
+        return;
+      }
+      const phase = get(phase$);
+      // An explicit selection can arrive while the list is already open.
+      if (
+        selectionChanged &&
+        (phase === "ready" ||
+          ((phase === "unavailable" || phase === "empty") && get(session$)))
+      ) {
+        set(attach$);
+      }
+    },
+  );
+}
 export const standaloneAgent = createAgentPanel("standalone");
 
 // Detach and the final catalog can arrive in either order. A viewer can
@@ -537,7 +554,9 @@ function createAgentReader({
             case "detached":
             case "stopped":
             case "unavailable": {
-              if (frame.type === "detached" && !controlledId()) {
+              // A final catalog can disarm input before this viewer detaches.
+              // Ignore the previous viewer only once a switch is underway.
+              if (frame.type === "detached" && get(phase$) !== "ready") {
                 break;
               }
               viewer = undefined;

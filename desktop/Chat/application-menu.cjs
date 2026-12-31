@@ -4,8 +4,8 @@ const {
   BrowserWindow,
   clipboard,
   dialog,
-  ipcMain,
   Menu,
+  MenuItem,
 } = require("electron");
 const {
   chatCloseAction,
@@ -15,14 +15,16 @@ const {
 } = require("./policy.cjs");
 
 // The verified page owns navigation and layout. Only the main process owns
-// native actions, shortcuts and the private pipe to the Mac app.
+// native actions and shortcuts.
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, refresh, updates, quit },
+  { ready, settings, canRetry, retry, updates, quit, onZoom },
 ) {
   const contents = win.webContents;
   let subscribed = false;
+  let canCreateProject = false;
+  let canCloseTab = false;
   let list = null;
   let canUpdate = false;
   const active = () =>
@@ -30,6 +32,9 @@ function installApplicationMenu(
     ready() &&
     win.isFocused() &&
     internal(contents.getURL(), origin);
+  const recovery = () => !win.isDestroyed() && win.isFocused() && canRetry();
+  const canRefresh = () =>
+    (active() || recovery()) && BrowserWindow.getAllWindows().length === 1;
   const chatItem = (id, action) => ({
     ...action,
     id,
@@ -37,17 +42,29 @@ function installApplicationMenu(
       if (active() && item(id).enabled) return action.click();
     },
   });
-  const pageItem = (id, label, accelerator) => ({
+  // The renderer resolves user bindings at keydown, including while recording.
+  const pageItem = (id, label) => ({
     id,
     label,
-    accelerator,
     click() {
       if (active() && subscribed && item(id).enabled) {
         contents.send("chat:command", id);
       }
     },
   });
+  // Electron's zoom-changed event covers the mouse wheel only. Keep the
+  // built-in menu actions and follow the zoom of the chat window alone.
+  function zoomItem(role) {
+    const item = new MenuItem({ id: role, role });
+    const zoom = item.click;
+    item.click = (event, focused, target) => {
+      zoom(event, focused, target);
+      if (target === contents && internal(contents.getURL(), origin)) onZoom();
+    };
+    return item;
+  }
   function performClose(action) {
+    if (action === "closeTab") contents.send("chat:command", action);
     if (action === "home") contents.send("chat:home");
     if (action === "close") win.close();
   }
@@ -71,18 +88,18 @@ function installApplicationMenu(
         { role: "hideOthers" },
         { role: "unhide" },
         separator,
-        { label: "Quit Chat", accelerator: "Command+Q", click: quit },
+        { label: "Quit Okou", accelerator: "Command+Q", click: quit },
       ],
     },
     {
       label: "File",
       submenu: [
-        pageItem("newChat", "New Chat", "Shift+Command+O"),
+        pageItem("newChat", "New Chat"),
+        pageItem("newProject", "Create Project…"),
         // Keep Command-L in the page so a focused terminal or remote
         // desktop can receive it. An explicit menu click copies this URL.
         chatItem("copyLink", {
           label: "Copy Current Link",
-          toolTip: "⌘L in a chat",
           click: () =>
             clipboard.writeText(contents.getURL()).catch(() => {
               if (!win.isDestroyed())
@@ -99,7 +116,9 @@ function installApplicationMenu(
           click() {
             const focused = BrowserWindow.getFocusedWindow();
             if (focused !== win) focused?.close();
-            else if (active()) performClose(chatCloseAction(contents, origin));
+            else if (recovery()) win.close();
+            else if (active())
+              performClose(chatCloseAction(contents, origin, canCloseTab));
           },
         },
       ],
@@ -116,18 +135,28 @@ function installApplicationMenu(
         { role: "pasteAndMatchStyle" },
         { role: "selectAll" },
         separator,
-        pageItem("searchWorkspace", "Search Workspace…", "Shift+Command+F"),
+        // The page chooses the search shortcut for the current sidebar.
+        pageItem("searchWorkspace", "Search Workspace…"),
       ],
     },
     {
       label: "View",
       submenu: [
-        pageItem("toggleChatList", "Show Chat List", "Command+B"),
-        chatItem("refresh", refresh),
+        pageItem("toggleChatList", "Show Chat List"),
+        {
+          id: "refresh",
+          label: "Refresh Okou",
+          accelerator: "Command+R",
+          click() {
+            if (!canRefresh()) return;
+            if (recovery()) retry();
+            else contents.reload();
+          },
+        },
         separator,
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        zoomItem("resetZoom"),
+        zoomItem("zoomIn"),
+        zoomItem("zoomOut"),
         separator,
         { role: "togglefullscreen", id: "fullscreen" },
       ],
@@ -143,14 +172,7 @@ function installApplicationMenu(
     },
     {
       role: "help",
-      submenu: [
-        // A bare '?' belongs to the editor while typing. The page already
-        // handles it when focus is outside a text field.
-        {
-          ...pageItem("showShortcuts", "Keyboard Shortcuts"),
-          toolTip: "Press ? outside a text field",
-        },
-      ],
+      submenu: [pageItem("showShortcuts", "Keyboard Shortcuts")],
     },
   ]);
   const item = (id) => menu.getMenuItemById(id);
@@ -161,13 +183,15 @@ function installApplicationMenu(
     const full = focused?.isFullScreen();
     item("settings").enabled = chat;
     item("updates").enabled = chat && canUpdate;
-    item("refresh").enabled =
-      chat && BrowserWindow.getAllWindows().length === 1;
-    item("close").enabled = focused === win ? chat : !!focused;
+    item("refresh").enabled = canRefresh();
+    item("close").enabled = focused === win ? chat || recovery() : !!focused;
+    const action = chat && chatCloseAction(contents, origin, canCloseTab);
     item("close").label =
-      chat && chatCloseAction(contents, origin) === "home"
-        ? "Return Home"
-        : "Close Window";
+      action === "closeTab"
+        ? "Close Tab"
+        : action === "home"
+          ? "Return Home"
+          : "Close Window";
     for (const id of [
       "newChat",
       "copyLink",
@@ -175,6 +199,7 @@ function installApplicationMenu(
       "showShortcuts",
     ])
       item(id).enabled = page;
+    item("newProject").enabled = page && canCreateProject;
     item("toggleChatList").enabled = page && list !== null;
     item("toggleChatList").label =
       list === "shown" ? "Hide Chat List" : "Show Chat List";
@@ -182,10 +207,19 @@ function installApplicationMenu(
     item("fullscreen").enabled = !!focused;
     item("minimize").enabled = item("zoom").enabled = !!focused && !full;
   }
-  Menu.setApplicationMenu(menu);
-  update();
-  for (const event of ["browser-window-focus", "browser-window-blur"])
-    app.on(event, update);
+  function focused() {
+    // A SwiftUI viewer may have installed its own AppKit menu on focus.
+    if (!win.isDestroyed()) Menu.setApplicationMenu(menu);
+    update();
+  }
+  if (win.isFocused()) focused();
+  else update();
+  app.on("browser-window-focus", focused);
+  app.on("browser-window-blur", update);
+  win.once("closed", () => {
+    app.off("browser-window-focus", focused);
+    app.off("browser-window-blur", update);
+  });
   function observeWindow(window) {
     for (const event of ["enter-full-screen", "leave-full-screen", "closed"])
       window.on(event, update);
@@ -195,23 +229,30 @@ function installApplicationMenu(
     observeWindow(popup);
     update();
   });
+  contents.on("did-navigate", update);
   contents.on("did-navigate-in-page", update);
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {
       subscribed = false;
+      canCloseTab = false;
       list = null;
       update();
     }
   });
-  ipcMain.on("chat:menu-state", (event, listening, state) => {
-    if (!trustedFrame(event, contents, origin) || !ready()) return;
-    subscribed = listening === true;
-    list = state === "shown" || state === "hidden" ? state : null;
-    update();
-  });
+  contents.ipc.on(
+    "chat:menu-state",
+    (event, listening, state, newProject, closeTab) => {
+      if (!trustedFrame(event, contents, origin) || !ready()) return;
+      subscribed = listening === true;
+      canCreateProject = newProject === true;
+      canCloseTab = subscribed && closeTab === true;
+      list = state === "shown" || state === "hidden" ? state : null;
+      update();
+    },
+  );
   contents.on("before-input-event", (event, input) => {
     if (!active()) return;
-    const action = commandWAction(input, contents, origin);
+    const action = commandWAction(input, contents, origin, canCloseTab);
     if (!action) return;
     event.preventDefault();
     performClose(action);

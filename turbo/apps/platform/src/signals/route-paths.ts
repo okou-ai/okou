@@ -1,9 +1,5 @@
-import { remoteBatchPath } from "@okouai/api-contracts/validators/remote-device-approval";
 import { MCP_ELICITATION_PATH_PREFIX } from "@okouai/api-contracts/validators/mcp-elicitation";
-import {
-  CONNECTOR_PERMISSION_PATHS,
-  INTEGRATION_SETTINGS_PATHS,
-} from "@okouai/core/integration-routes";
+import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import {
   HOSTED_SITE_AUTHORIZATION_PATH,
   HOSTED_SITE_ACCESS_PATH,
@@ -29,34 +25,21 @@ export const ROUTES = {
   legacySharedArtifact: "/share/artifacts/:artifactShareId",
   sharedThread: "/share/threads/:id",
   browser: "/browsers/:browserThreadId",
-  mailDraftBatch: "/mail/drafts/batch",
-  mailDraft: "/mail/drafts/:mailDraftId",
-  subscriptionReset: "/subscriptions/:subscriptionId/reset",
+  action: "/actions/:actionId",
   browserUserAction: "/browser/actions/:browserActionToken",
-  browserAuthorize: "/browser/authorize/:requestToken",
   ideas: "/ideas",
   connectors: "/connectors",
-  remoteBatch: remoteBatchPath,
   computers: "/computers",
-  connectorPermissions: CONNECTOR_PERMISSION_PATHS.single,
-  connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,
   me: "/me",
-  bankingAccess: "/banking/access",
   elicitation: `${MCP_ELICITATION_PATH_PREFIX}/:elicitationRequestId`,
-  connectorAccountMemberApproval:
-    "/connectors/accounts/:approvalConnectionId/member-approval",
   bankingConnectReturn: "/banking/connect/return",
   bankingConnectReturnResult: "/banking/connect/return/:bankingConnectStatus",
   feishuOAuthCallback: "/connectors/feishu/callback",
   larkOAuthCallback: "/integrations/lark/callback",
   connectorOAuthReturn: "/connectors/oauth/return",
-  connectorOAuthConfirm: "/connectors/oauth/confirm",
   connectorCallback: "/connectors/:connectorSlug/callback",
   connectorCallbackResult: "/connectors/:connectorSlug/callback/:status",
   connectorRedirecting: "/connectors/:connectorSlug/redirecting",
-  directedConnect: "/connectors/:connectorSlug/connect",
-  directedReconnect: "/connectors/:connectorSlug/reconnect/:connectionId",
-  directedAuthorize: "/connectors/:connectorSlug/authorize",
   settings: "/settings",
   settingsBilling: "/settings/billing",
   settingsEmail: INTEGRATION_SETTINGS_PATHS.email,

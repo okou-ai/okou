@@ -638,7 +638,7 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   expect(screen.getByText("Credits", { exact: true })).toBeVisible();
   expect(screen.getByText("0", { exact: true })).toBeVisible();
 });
-test("personal-providers-tab-011 an external workspace member can connect either empty personal group", async () => {
+test("personal-providers-tab-011 an external workspace member can connect each empty personal group", async () => {
   const org = { id: "org_guest", name: "Partner team" };
   context.mocks.data.org({ ...org, role: "member" });
   await setupPage({
@@ -649,7 +649,7 @@ test("personal-providers-tab-011 an external workspace member can connect either
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
     },
   });
-  for (const name of ["Claude", "ChatGPT (Codex)"]) {
+  for (const name of ["Claude", "ChatGPT (Codex)", "Google AI"]) {
     const section = await providerGroup(name);
     await section.findByText("No accounts connected.");
     expect(section.button("Connect account")).toBeEnabled();
@@ -663,12 +663,8 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   click(area.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Claude" });
   await within(dialog).findByRole("textbox");
+  expect(within(dialog).getByText("claude auth login")).toBeInTheDocument();
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
-  expect(
-    within(dialog).getByText(
-      "Sign in with your Claude subscription to use Claude models with Claude Code-backed agents.",
-    ),
-  ).toBeVisible();
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
@@ -1007,12 +1003,19 @@ test("Models picks up a new anonymous Codex reset after a clock correction", asy
   mockMonotonicNow(60_000, context.signal);
   click(getAction("button", "Models", dialog));
   const codex = await providerGroup("ChatGPT (Codex)");
-  await waitFor(() => {
-    expect(codex.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
-      "datetime",
-      publishedReset,
-    );
-  });
+  const expectReset = () => {
+    return waitFor(() => {
+      expect(codex.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
+        "datetime",
+        publishedReset,
+      );
+    });
+  };
+  await expectReset();
+  // The next reset also arrives while Models stays open.
+  publishedReset = "2026-03-21T10:45:00Z";
+  mockMonotonicNow(120_000, context.signal);
+  await expectReset();
   for (const request of requests) {
     expect(request.url).toBe(forecast);
     expect(request.credentials).toBe("omit");

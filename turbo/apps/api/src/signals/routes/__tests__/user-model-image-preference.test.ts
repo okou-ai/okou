@@ -23,6 +23,45 @@ function signIn() {
 }
 
 describe("member image preference", () => {
+  it("round-trips one Qwen preference across model versions and clients", async () => {
+    signIn();
+    const saved = await accept(
+      preferences.updateImageModel({
+        headers,
+        body: { selectedImageModel: "alibaba/qwen-image-3.5" },
+      }),
+      [200],
+    );
+    const updated = await accept(
+      preferences.update({
+        headers,
+        body: { selectedModel: null, serviceTier: null },
+      }),
+      [200],
+    );
+    const nativeHeaders = {
+      ...headers,
+      "X-Client-Type": "iOS",
+      "X-Client-Version": "0.122.1",
+    };
+    const models = await accept(
+      setupApp({ context, routes: modelsV2Routes })(modelsV2Contract).list({
+        headers: nativeHeaders,
+      }),
+      [200],
+    );
+    for (const preference of [
+      saved.body,
+      updated.body,
+      models.body.preference,
+    ]) {
+      expect(preference.selectedImageModel).toBe(
+        "alibaba/qwen-image-3/text-to-image",
+      );
+      expect(preference.selectedExpandedImageModel).toBeUndefined();
+    }
+  });
+
   it("keeps Nano Banana 3 preferences readable by installed iOS clients", async () => {
     signIn();
     await accept(

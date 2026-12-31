@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -26,6 +27,7 @@ import {
   deletionTarget$,
   type DeletionTarget,
   ownedSharedArtifact$,
+  ownedDialogImage$,
   type ArtifactDeletionOrigin,
 } from "../../signals/artifact-deletion.ts";
 import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-library-viewport.ts";
@@ -77,7 +79,12 @@ export function ArtifactMoreMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
-              iconSize={origin === "page" ? "md" : "sm"}
+              iconSize={
+                origin === "page" || origin === "workspace" ? "md" : "sm"
+              }
+              className={
+                origin === "workspace" ? SIDEBAR_MENU_REVEAL_CLASS : undefined
+              }
               highlightWhenOpen
             />
           }
@@ -129,21 +136,23 @@ function usePreviewFavorite(
   };
 }
 
-export function ArtifactLightboxFavoriteMenu({
+export function ArtifactLightboxMenu({
   url,
+  artifactId,
 }: {
   readonly url: string;
+  readonly artifactId?: string;
 }) {
-  const { favorite, pending } = usePreviewFavorite("dialog", undefined, url);
-  return favorite || pending ? (
-    <ArtifactMoreMenu>
-      {favorite ? (
-        <ArtifactFavoriteMenuItem {...favorite} />
-      ) : (
-        <ArtifactMenuLoading />
-      )}
-    </ArtifactMoreMenu>
-  ) : null;
+  const detail = useLoadable(ownedDialogImage$);
+  const target = detail.state === "hasData" ? detail.data : null;
+  return (
+    <ArtifactDeleteButton
+      origin="dialog"
+      favoriteUrl={url}
+      target={target && target.id === artifactId ? target : undefined}
+      pending={!!artifactId && detail.state === "loading"}
+    />
+  );
 }
 
 export function ArtifactPageDeleteButton({
@@ -170,7 +179,7 @@ export function ArtifactDeleteButton({
 }: {
   readonly artifactId?: string;
   readonly favoriteUrl: string;
-  readonly origin?: "sidebar" | "page";
+  readonly origin?: "sidebar" | "dialog" | "page";
   readonly pending?: boolean;
   readonly target?: ArtifactSummary;
 }) {
@@ -183,7 +192,7 @@ export function ArtifactDeleteButton({
   const request = useSet(requestArtifactDeletion$);
   const signal = useViewSignal();
   const menu = useArtifactPanelMenu("more");
-  const loading = origin === "sidebar" && (pending || favoritePending);
+  const loading = origin !== "page" && (pending || favoritePending);
   if (!target && !favorite && !loading) {
     return null;
   }
@@ -234,7 +243,7 @@ export function ArtifactDeleteDialog({
   const target = useGet(deletionTarget$);
   if (
     target?.origin !== origin ||
-    (origin !== "row" && target.id !== artifactId)
+    (origin !== "row" && origin !== "workspace" && target.id !== artifactId)
   ) {
     return null;
   }

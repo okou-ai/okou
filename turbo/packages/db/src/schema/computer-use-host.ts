@@ -29,6 +29,9 @@ export const computerUseHosts = pgTable(
       uniqueIndex("idx_computer_use_hosts_gateway_credential_hash")
         .on(table.nodeCredentialHash)
         .where(sql`gateway_credential_hash IS NOT NULL AND revoked_at IS NULL`),
+      index("idx_computer_use_hosts_with_sessions")
+        .on(table.orgId, table.userId, table.id)
+        .where(sql`has_local_agent_session AND revoked_at IS NULL`),
       index("idx_computer_use_hosts_org_user").on(table.orgId, table.userId),
     ];
   },

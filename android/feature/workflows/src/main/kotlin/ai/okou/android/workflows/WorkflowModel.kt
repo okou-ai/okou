@@ -56,6 +56,9 @@ internal sealed interface WorkflowSharing {
     data class Shared(val access: WorkflowAccess) : WorkflowSharing
 }
 
+// One identity per uninterrupted period of ownership with the same displayed title.
+internal class WorkflowDeleteTarget(val id: String, val title: String)
+
 class WorkflowState
 private constructor(
     internal val membership: WorkflowMembership,
@@ -63,6 +66,7 @@ private constructor(
     internal val rules: Map<String, List<WorkflowAutomation>>?,
     val connections: Set<String>?,
     internal val detail: WorkflowDetail?,
+    internal val deleteTarget: WorkflowDeleteTarget?,
     private val fileCompleteness: Lazy<Boolean>,
     internal val detailReadStart: WorkflowReadStart?,
     val catalogFailure: WorkflowReadFailure?,
@@ -85,6 +89,14 @@ private constructor(
 
     internal val filesComplete by fileCompleteness
 
+    private fun deleteTargetFor(updated: WorkflowDetail?): WorkflowDeleteTarget? {
+        if (updated === detail) return deleteTarget
+        if (updated == null || !updated.canManage) return null
+        val title = workflowDisplayTitle(updated.name, updated.displayName)
+        return deleteTarget?.takeIf { it.id == updated.id && it.title == title }
+            ?: WorkflowDeleteTarget(updated.id, title)
+    }
+
     // Role and rule updates can replace the detail while retaining both immutable file lists.
     private fun fileCompletenessFor(updated: WorkflowDetail?): Lazy<Boolean> {
         val files = updated?.files
@@ -106,6 +118,7 @@ private constructor(
         rules = null,
         connections = null,
         detail = null,
+        deleteTarget = null,
         fileCompleteness = lazyOf(false),
         detailReadStart = null,
         catalogFailure = catalogFailure,
@@ -166,6 +179,7 @@ private constructor(
             rules = rules,
             connections = connections,
             detail = detail,
+            deleteTarget = deleteTargetFor(detail),
             fileCompleteness = fileCompletenessFor(detail),
             detailReadStart = detailReadStart,
             catalogFailure = catalogFailure,
@@ -189,6 +203,7 @@ private constructor(
             rules == other.rules &&
             connections == other.connections &&
             detail == other.detail &&
+            deleteTarget === other.deleteTarget &&
             detailReadStart == other.detailReadStart &&
             catalogFailure == other.catalogFailure &&
             rulesFailure == other.rulesFailure &&
@@ -209,6 +224,7 @@ private constructor(
         result = 31 * result + (rules?.hashCode() ?: 0)
         result = 31 * result + (connections?.hashCode() ?: 0)
         result = 31 * result + (detail?.hashCode() ?: 0)
+        result = 31 * result + (deleteTarget?.hashCode() ?: 0)
         result = 31 * result + (detailReadStart?.hashCode() ?: 0)
         result = 31 * result + (catalogFailure?.hashCode() ?: 0)
         result = 31 * result + (rulesFailure?.hashCode() ?: 0)
@@ -291,6 +307,7 @@ internal data class WorkflowWriteIssue(
     val ruleId: String? = null,
     val rejectedDraft: WorkflowEdit? = null,
     val confirmedFailure: Boolean = false,
+    val failedDeletion: FeedbackReceipt<WorkflowDeleteTarget>? = null,
 )
 
 internal typealias ChatRuleGroups = Map<ChatWorkflow, List<WorkflowAutomation>>
@@ -372,7 +389,6 @@ class WorkflowModel(
         CoalescedRead(
             scope = viewModelScope,
             canRead = ::canReadChat,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 chat.value =
                     chat.value.copy(
@@ -405,7 +421,7 @@ class WorkflowModel(
     private val pendingRuleReads = mutableSetOf<WorkflowRuleOwners>()
     private var detailLoad: Job? = null
     private var detailRetryWait: Job? = null
-    private var detailPendingRefresh = false
+    private var pendingDetail: DetailRefresh? = null
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
@@ -531,7 +547,7 @@ class WorkflowModel(
         if (!foreground) {
             // A kept shared-access retry only reads the role; preserve a full detail refresh.
             if (rulesChanged && detailLoad != null && detailRetryWait === detailLoad) {
-                detailPendingRefresh = true
+                queueDetailRefresh()
             }
             return
         }
@@ -671,7 +687,7 @@ class WorkflowModel(
         }
         if (selected == workflowId && detailLoad?.isActive == true) {
             if (detailRetryWait === detailLoad) {
-                detailPendingRefresh = true
+                queueDetailRefresh()
             } else {
                 cancelDetailRead()
                 loadDetail(workflowId)
@@ -777,7 +793,7 @@ class WorkflowModel(
     private fun cancelDetailRead(keepScheduledRetry: Boolean = false) {
         val retiring = detailLoad
         if (retiring != null && keepScheduledRetry && detailRetryWait === retiring) return
-        detailPendingRefresh = false
+        pendingDetail = null
         retiring?.cancel()
         detailLoad = null
         if (detailRetryWait === retiring) detailRetryWait = null
@@ -996,7 +1012,12 @@ class WorkflowModel(
                         range.pendingRefresh = false
                         retryReads(
                             canRead = ::current,
-                            awaitRetry = range::awaitRetry,
+                            awaitRetry = { wait ->
+                                range.retryWait = owner
+                                if (range === connectionsRead) delay(wait)
+                                else awaitWorkflowRetry(wait)
+                                range.retryWait = null
+                            },
                             publishFailure = { if (!range.pendingRefresh) failure(it) },
                         ) { remaining ->
                             range.pendingRefresh = false
@@ -1157,16 +1178,25 @@ class WorkflowModel(
             loadDetail(detail.id, accessOnly = true)
     }
 
+    private enum class DetailRefresh {
+        Sync,
+        AfterWrite,
+    }
+
+    private fun queueDetailRefresh() {
+        if (pendingDetail == null) pendingDetail = DetailRefresh.Sync
+    }
+
     private fun loadDetail(id: String, accessOnly: Boolean = false, joinOnly: Boolean = false) {
         // The route may still be visible while a confirmed deletion is waiting to pop.
         if (mutable.value.deletedId == id) return
         if (detailLoad?.isActive == true) {
             // A full refresh also reads the role. A role read alone cannot replace a full refresh.
-            if (!joinOnly && !accessOnly && selected == id) detailPendingRefresh = true
+            if (!joinOnly && !accessOnly && selected == id) queueDetailRefresh()
             return
         }
         if (!canReadDetail(id)) return
-        detailPendingRefresh = false
+        pendingDetail = null
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = coroutineContext.job
@@ -1176,15 +1206,15 @@ class WorkflowModel(
                     if (!current()) return@launch
                     readStart = WorkflowReadStart(id, markContentReadStart(readClock))
                     mutable.value = mutable.value.copy(detailReadStart = readStart)
-                    if (accessOnly) loadAccess(id, ::current) else readDetail(id, ::current)
-                    while (current() && detailPendingRefresh) {
-                        readDetail(id, ::current)
+                    if (accessOnly || readDetail(id, ::current)) loadAccess(id, ::current)
+                    while (current() && pendingDetail != null) {
+                        if (readDetail(id, ::current)) loadAccess(id, ::current)
                     }
                 } finally {
                     if (detailLoad === owner) {
                         detailLoad = null
                         if (detailRetryWait === owner) detailRetryWait = null
-                        detailPendingRefresh = false
+                        pendingDetail = null
                     }
                     if (readStart != null && mutable.value.detailReadStart === readStart) {
                         mutable.value = mutable.value.copy(detailReadStart = null)
@@ -1215,9 +1245,10 @@ class WorkflowModel(
         return detail
     }
 
-    private suspend fun readDetail(id: String, canRead: () -> Boolean) {
+    // Only a confirmed shared detail needs a follow-up role read.
+    private suspend fun readDetail(id: String, canRead: () -> Boolean): Boolean {
         repository.hydrate()
-        if (!canRead()) return
+        if (!canRead()) return false
         val state = mutable.value
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
@@ -1235,16 +1266,17 @@ class WorkflowModel(
                         },
                 )
         }
+        var needsAccess = false
         retryReads(
             canRead = canRead,
             awaitRetry = ::awaitDetailRetry,
-            publishFailure = { if (!detailPendingRefresh) publishDetailFailure(it) },
+            publishFailure = { if (pendingDetail == null) publishDetailFailure(it) },
         ) { remaining ->
-            detailPendingRefresh = false
+            pendingDetail = null
             val sequence = repository.nextSequence()
             val response = read { fetchVisibleWorkflow(id) }
             if (!canRead()) {
-                detailPendingRefresh = false
+                pendingDetail = null
                 return@retryReads null
             }
             val detail = response.getOrNull()
@@ -1255,32 +1287,34 @@ class WorkflowModel(
                     null
                 }
                 error?.isWorkspaceSessionFailure() == true -> {
-                    detailPendingRefresh = false
+                    pendingDetail = null
                     error
                 }
                 detail != null -> {
                     publishDetail(detail, sequence)
-                    if (mutable.value.detail?.visibility == WorkflowDetailVisibility.PUBLIC)
-                        loadAccess(id, canRead)
+                    needsAccess =
+                        mutable.value.detail?.visibility == WorkflowDetailVisibility.PUBLIC
                     null
                 }
                 error != null -> {
-                    if (detailPendingRefresh && !rerunWhileRetriesRemain(remaining)) {
-                        detailPendingRefresh = false
-                    }
+                    if (!rerunWhileRetriesRemain(remaining)) pendingDetail = null
                     error
                 }
                 else -> null
             }
         }
+        return needsAccess
     }
 
     private suspend fun loadAccess(id: String, canRead: () -> Boolean) {
         retryReads(
             canRead = canRead,
             awaitRetry = ::awaitDetailRetry,
-            publishFailure = { if (!detailPendingRefresh) publishDetailFailure(it) },
+            publishFailure = { if (pendingDetail == null) publishDetailFailure(it) },
         ) { remaining ->
+            // A role cannot confirm a write. Read the workflow first without restarting this retry.
+            if (pendingDetail == DetailRefresh.AfterWrite && !readDetail(id, canRead))
+                return@retryReads null
             readCurrentAccess(id, canRead, remaining)
         }
     }
@@ -1308,9 +1342,9 @@ class WorkflowModel(
             if (access == null) {
                 if (
                     failure?.isWorkspaceSessionFailure() == true ||
-                        detailPendingRefresh && !rerunWhileRetriesRemain(remainingRetries)
+                        !rerunWhileRetriesRemain(remainingRetries)
                 ) {
-                    detailPendingRefresh = false
+                    pendingDetail = null
                 }
                 return failure
             }
@@ -1322,7 +1356,7 @@ class WorkflowModel(
             }
             publishAccess(detail, access, sequence)
             return null
-        } while (!detailPendingRefresh)
+        } while (pendingDetail == null)
         return null
     }
 
@@ -1353,7 +1387,7 @@ class WorkflowModel(
 
     private fun publishUnavailableWorkflow(id: String, deleted: Boolean = false) {
         if (selected == id) {
-            detailPendingRefresh = false
+            if (detailRetryWait != null) cancelDetailRead() else pendingDetail = null
             readsAfterWrite.remove(WorkflowReadScope.Detail)
         }
         pendingRuleReads.forEach { it.remove(id) }
@@ -1393,13 +1427,15 @@ class WorkflowModel(
     }
 
     private suspend fun awaitDetailRetry(waitMillis: Long) {
-        val owner = currentCoroutineContext().job
-        detailRetryWait = owner
-        try {
-            delay(waitMillis)
-        } finally {
-            if (detailRetryWait === owner) detailRetryWait = null
-        }
+        detailRetryWait = currentCoroutineContext().job
+        awaitWorkflowRetry(waitMillis)
+        detailRetryWait = null
+    }
+
+    private suspend fun awaitWorkflowRetry(waitMillis: Long) {
+        delay(waitMillis)
+        // A write can outlast the delay. Keep the same retry budget until it settles.
+        mutable.first { !it.writing }
     }
 
     private suspend fun retryReads(
@@ -1555,15 +1591,26 @@ class WorkflowModel(
         }
     }
 
-    internal fun deleteWorkflow(id: String): Boolean {
-        if (selected != id || mutable.value.editing != null) return false
-        return mutate {
-            operations.deleteWorkflow(id)
+    internal fun deleteWorkflow(reviewed: WorkflowDeleteTarget): Boolean {
+        fun canDelete(): Boolean {
+            val state = mutable.value
+            return state.deleteTarget === reviewed && state.editing == null
+        }
+        if (!canDelete()) return false
+        return mutate(reviewedDeletion = reviewed) {
+            operations.deleteWorkflow(reviewed.id) {
+                if (!canDelete()) throw CancellationException("Workflow changed before deletion")
+            }
             currentCoroutineContext().ensureActive()
             if (!authorized()) return@mutate
-            publishUnavailableWorkflow(id, deleted = true)
+            publishUnavailableWorkflow(reviewed.id, deleted = true)
             readsAfterWrite.add(WorkflowReadScope.Catalog)
         }
+    }
+
+    internal fun dismissDeleteFailure(receipt: FeedbackReceipt<WorkflowDeleteTarget>) {
+        val state = mutable.value
+        if (state.issue?.failedDeletion === receipt) mutable.value = state.copy(issue = null)
     }
 
     internal fun share(
@@ -1660,6 +1707,7 @@ class WorkflowModel(
         contentWrite: ContentWrite? = null,
         ruleId: String? = null,
         toggleTo: Boolean? = null,
+        reviewedDeletion: WorkflowDeleteTarget? = null,
         action: suspend (WorkflowDetail) -> Unit,
     ): Boolean {
         val state = mutable.value
@@ -1683,7 +1731,8 @@ class WorkflowModel(
         if (catalogRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Catalog)
         if (rulesRead.job?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Rules)
         if (detailLoad?.isActive == true) readsAfterWrite.add(WorkflowReadScope.Detail)
-        stopWorkflowReads()
+        stopWorkflowReads(keepScheduledRetry = true)
+        if (detailLoad != null) pendingDetail = DetailRefresh.AfterWrite
         chatRead.cancel()
         val toggles =
             when {
@@ -1777,6 +1826,8 @@ class WorkflowModel(
                                                 ruleId,
                                                 rejectedDraft,
                                                 confirmedFailure = !checkingFiles && rejected,
+                                                failedDeletion =
+                                                    reviewedDeletion?.let(::FeedbackReceipt),
                                             ),
                                     )
                             }
@@ -1956,7 +2007,7 @@ class WorkflowModel(
                 connectionsRead.pendingRefresh = false
                 connectionsRead.receipt = null
             }
-            if (detailLoad !== callerJob) cancelDetailRead() else detailPendingRefresh = false
+            if (detailLoad !== callerJob) cancelDetailRead() else pendingDetail = null
             cancelWriteUnlessCaller(callerJob)
             details.clear()
             ruleStore.clear()
@@ -2009,16 +2060,6 @@ internal class WorkflowRangeRead {
     var pendingRefresh = false
 
     fun isNewerThan(sequence: Long): Boolean = (receipt?.value ?: 0L) > sequence
-
-    suspend fun awaitRetry(waitMillis: Long) {
-        val owner = currentCoroutineContext().job
-        retryWait = owner
-        try {
-            delay(waitMillis)
-        } finally {
-            if (retryWait === owner) retryWait = null
-        }
-    }
 
     fun cancel(keepScheduledRetry: Boolean = false) {
         val retiring = job

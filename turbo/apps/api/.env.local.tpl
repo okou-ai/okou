@@ -16,8 +16,6 @@ CLERK_WEBHOOK_SIGNING_SECRET=op://Development/clerk/CLERK_WEBHOOK_SIGNING_SECRET
 # Use the exact MCP resource and issuer configured in Clerk.
 # MCP_RESOURCE_URL=https://api.example.test/mcp
 # MCP_OAUTH_ISSUER=https://your-instance.clerk.accounts.dev
-# Switch /mcp and Debug's delegated identity check together. Keep off for legacy grants.
-# MCP_CLERK_ENABLED=false
 
 # Required: API and app URLs
 OKOU_API_BACKEND_URL=https://api.vm7.ai:8443

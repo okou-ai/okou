@@ -108,9 +108,14 @@ internal class ThisPhoneCatalogPlanTest {
                 onSessionFailure = { throw it },
             )
         try {
-            runStep { model.setOpen(true) }
+            runStep {
+                model.setOpen(true)
+                model.select(device.id)
+            }
             var result: RemoteDeviceMutationResult? = null
-            runStep { model.deleteDevice(device.id) { result = it } }
+            runStep {
+                model.deleteDevice(checkNotNull(model.uiState.value.deleteTarget)) { result = it }
+            }
             assertEquals(listOf(device.id), service.deleteCalls)
             runStep { phone.start(null) }
             assertEquals(device.id, phone.link.value.linkedId)

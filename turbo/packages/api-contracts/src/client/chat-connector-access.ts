@@ -31,17 +31,6 @@ export const chatConnectorAccessContract: ClientDescriptor<
       503: true,
     },
   },
-  approveAccount: {
-    method: "POST",
-    path: "/api/connector-account-access/:connectionId/approve",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   accountPolicies: {
     method: "GET",
     path: "/api/connector-account-access/policies",

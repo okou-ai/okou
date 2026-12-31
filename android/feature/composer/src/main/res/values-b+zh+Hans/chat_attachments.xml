@@ -10,6 +10,7 @@
     <string name="chat_attachment_remove">移除 %1$s</string>
     <string name="chat_attachment_reselect">重新选择文件</string>
     <string name="chat_attachment_retry">重试附件</string>
+    <string name="chat_attachment_unavailable">文件不可用</string>
     <string name="chat_attachment_uploading">上传 %1$d%%</string>
     <string name="chat_attachment_waiting">等待上传…</string>
 </resources>

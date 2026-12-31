@@ -141,6 +141,7 @@ fun ChatCardHeader(
     @DrawableRes icon: Int?,
     modifier: Modifier = Modifier,
     titleMaxLines: Int = Int.MAX_VALUE,
+    leadingIcon: (@Composable () -> Unit)? = null,
     details: @Composable ColumnScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -150,14 +151,16 @@ fun ChatCardHeader(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ChatCardDefaults.glyphGap),
     ) {
-        if (icon != null) {
+        if (leadingIcon != null || icon != null) {
             Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
-                Icon(
-                    painterResource(icon),
-                    contentDescription = null,
-                    modifier = Modifier.size(OkouIconSize.inline),
-                    tint = colors.onSurfaceVariant,
-                )
+                if (leadingIcon != null) leadingIcon()
+                else if (icon != null)
+                    Icon(
+                        painterResource(icon),
+                        contentDescription = null,
+                        modifier = Modifier.size(OkouIconSize.inline),
+                        tint = colors.onSurfaceVariant,
+                    )
             }
         }
         Column(
@@ -208,6 +211,7 @@ fun ChatCardSummary(
     wrapsDetails: Boolean = false,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
     media: (@Composable () -> Unit)? = null,
 ) {
     val lines = listOfNotNull(status, subtitle).filter { it.isNotEmpty() }
@@ -220,7 +224,13 @@ fun ChatCardSummary(
             horizontalArrangement = Arrangement.spacedBy(ChatCardDefaults.trailingGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ChatCardHeader(title, icon, Modifier.weight(1f), titleMaxLines = 1) {
+            ChatCardHeader(
+                title,
+                icon,
+                Modifier.weight(1f),
+                titleMaxLines = 1,
+                leadingIcon = leadingIcon,
+            ) {
                 when {
                     wrapsDetails -> Text(lines.joinToString("\n"))
                     accessibility ->

@@ -49,6 +49,8 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
       readonly userId: string;
       readonly customConnectorId: string;
       readonly sourceId: string;
+      readonly accountUpdatedAt?: Date;
+      readonly definitionUpdatedAt?: Date;
     },
   ): Promise<CurrentCustomConnectorAuthRefsResolution> => {
     const db = get(db$);
@@ -85,7 +87,12 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
       .from(definitionPlan.from)
       .leftJoin(definitionPlan.join.table, definitionPlan.join.on)
       .where(definitionPlan.where);
-    if (connectorRows.length === 0) {
+    if (
+      connectorRows.length === 0 ||
+      (args.definitionUpdatedAt &&
+        connectorRows[0]?.connector.updatedAt.getTime() !==
+          args.definitionUpdatedAt.getTime())
+    ) {
       return { kind: "unavailable" };
     }
     const { definitions, connectorIds, memberConnectorIds } =
@@ -103,6 +110,12 @@ export const readCurrentCustomConnectorAuthRefs$ = command(
         connectorIds,
         memberConnectorIds,
       });
+    }
+    if (
+      args.accountUpdatedAt &&
+      storageRows[0]?.updatedAt.getTime() !== args.accountUpdatedAt.getTime()
+    ) {
+      return { kind: "unavailable" };
     }
     const [runtime] = customConnectorRuntimeDataFromRows(
       connectorRows,

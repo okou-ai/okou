@@ -191,7 +191,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
     }
     if (site.item) {
       detach(
-        choose(websitePreview(site.item), text, true, lifetime),
+        choose(websitePreview(site.item), text, lifetime),
         Reason.DomCallback,
       );
       return;
@@ -206,7 +206,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
       },
     );
     detach(
-      applyReference(`${reference}\n${text}`, true, lifetime),
+      applyReference(`${reference}\n${text}`, lifetime),
       Reason.DomCallback,
     );
   };

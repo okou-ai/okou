@@ -2,12 +2,14 @@ import {
   instructionsContract,
   type InstructionsRequest,
 } from "@okouai/api-contracts/contracts/instructions";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { mockedClerk } from "../../__tests__/mock-auth.ts";
 import { click, fill, setupPage } from "../../__tests__/page-helper.ts";
-import { testContext } from "../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../signals/__tests__/test-helpers.ts";
 import { getButtonByName } from "../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { findFastControl } from "../okou-page/__tests__/chat-message-experience-test-helpers.ts";
 
@@ -78,32 +80,10 @@ async function openInstructions() {
   await screen.findByText("Use concise updates.", { exact: true });
 }
 
-async function startWorkspaceInstructions(path = personal) {
-  const workspaces = [
-    { id: "org_alpha", name: "Alpha" },
-    { id: "org_beta", name: "Beta" },
-  ];
-  const memberships = workspaces.map((w) => {
-    return {
-      id: "membership-" + w.id,
-      organization: w,
-      role: "org:member",
-    };
-  });
-  let active = workspaces[0]!;
-  const clerk = context.mocks.clerk();
-  mockedClerk.setActive.mockImplementation(({ organization }) => {
-    const next = workspaces.find((w) => {
-      return w.id === organization;
-    });
-    if (!next) {
-      throw new Error("Unknown workspace");
-    }
-    active = next;
-    mockedClerk.sessionGetToken.mockResolvedValue(next.id);
-    clerk.organization({ activeOrg: active, memberships });
-    clerk.stateChanged();
-    return Promise.resolve();
+async function startWorkspaceInstructions(name = "Alpha") {
+  const active = { id: "org_" + name.toLowerCase(), name };
+  const runtime = createTestRuntime(context, {
+    preserveStorageOnDispose: true,
   });
   context.mocks.api(instructionsContract.get, ({ respond }) => {
     return respond(200, {
@@ -115,13 +95,14 @@ async function startWorkspaceInstructions(path = personal) {
     });
   });
   await setupPage({
-    context,
-    path,
+    context: runtime,
+    path: personal,
     auth: {
       user: { id: member, fullName: "Taylor Member" },
-      organization: { activeOrg: active, memberships },
+      organization: { activeOrg: active, memberships: [{ id: active.id }] },
     },
   });
+  return runtime;
 }
 
 const findInstructionsEditor = () => {
@@ -141,15 +122,6 @@ async function reopen(container?: HTMLElement) {
   click(await findFastControl("button", "My Okou", container));
   click(await findFastControl("tab", "Instructions", container));
   return findInstructionsEditor();
-}
-
-async function changeWorkspace(name: string) {
-  click(await screen.findByLabelText("Switch workspace"));
-  const menu = await screen.findByRole("menu");
-  click(await within(menu).findByText(name, { exact: true }));
-  await waitFor(() => {
-    return expect(menu).not.toBeInTheDocument();
-  });
 }
 
 test("my-okou-001 Clearing personal Instructions saves an empty document at its original revision", async () => {
@@ -260,18 +232,24 @@ test("my-okou-007 A personal draft survives leaving its section and dismissing S
 });
 
 test("my-okou-010 Switching back to Alpha restores only its personal Instructions draft", async () => {
-  await startWorkspaceInstructions();
+  const first = await startWorkspaceInstructions();
   await screen.findByText("Alpha saved instructions");
   await fill(await findInstructionsEditor(), "Alpha local draft");
-  await dismiss();
-  await changeWorkspace("Beta");
-  await reopen();
+  await screen.findByText("Unsaved changes");
+  first.dispose();
+  cleanup();
+
+  const second = await startWorkspaceInstructions("Beta");
   await screen.findByText("Beta saved instructions");
   await fill(await findInstructionsEditor(), "Beta local draft");
   await screen.findByText("Unsaved changes");
-  await dismiss();
-  await changeWorkspace("Alpha");
-  await expect(reopen()).resolves.toHaveTextContent("Alpha local draft");
+  second.dispose();
+  cleanup();
+
+  await startWorkspaceInstructions();
+  await expect(findInstructionsEditor()).resolves.toHaveTextContent(
+    "Alpha local draft",
+  );
   await expect(findInstructionsEditor()).resolves.not.toHaveTextContent(
     "Beta local draft",
   );

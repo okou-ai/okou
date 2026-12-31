@@ -23,4 +23,5 @@
     <string name="conversation_fork_title">Crear rama del chat</string>
     <string name="conversation_fork_from">Rama de %1$s</string>
     <string name="conversation_fork_created">Se creó un chat nuevo</string>
+    <string name="conversation_trigger_skill">Activación de skill</string>
 </resources>

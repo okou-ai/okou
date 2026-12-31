@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.localFilePreviewKind
@@ -59,12 +58,6 @@ internal class ConversationLinkHost(
         restoreKey = null
     }
 
-    private fun nativeMail(link: ConversationLink): MailReviewLink? {
-        val url = (link as? ConversationLink.Web)?.url ?: return null
-        // Recheck the current model when tapped, even before the next composition.
-        return mail?.reviewLink(url.toString(), BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
-    }
-
     @Composable
     override fun rememberActions(
         onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
@@ -82,17 +75,11 @@ internal class ConversationLinkHost(
             ConversationLinkActions(
                 open = { link, key ->
                     val source = ConversationLinkSource(key, currentReadingAnchor())
-                    val review = nativeMail(link)
-                    if (review != null && cards != null) {
-                        cards.showMailReview(
-                            ConversationCardOverlay.MailReview(review, link, source, threadId),
-                        )
-                    } else currentOnLink?.invoke(link, source)
+                    currentOnLink?.invoke(link, source)
                 },
                 restoreKey = restoreKey,
                 restored = { currentRestored() },
                 canOpenTrigger = { currentCanOpenTrigger(it) },
-                isNativeMail = { nativeMail(it) != null },
                 canOpenNonMail = canOpenNonMail,
             )
         }
@@ -108,17 +95,11 @@ internal class ConversationLinkHost(
         ConversationLinkActions(
             open = { link, key ->
                 val source = ConversationLinkSource(key, readingAnchor())
-                val review = nativeMail(link)
-                if (review != null && cards != null) {
-                    cards.showMailReview(
-                        ConversationCardOverlay.MailReview(review, link, source, threadId),
-                    )
-                } else onLink?.invoke(link, source)
+                onLink?.invoke(link, source)
             },
             restoreKey = restoreKey,
             restored = restored,
             canOpenTrigger = canOpenTrigger,
-            isNativeMail = { nativeMail(it) != null },
             canOpenNonMail = onLink != null,
         )
 

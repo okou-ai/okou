@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.39.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.10...runner-supervisor-v0.39.11) (2026-12-31)
+
+## [0.39.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.9...runner-supervisor-v0.39.10) (2026-12-31)
+
+## [0.39.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.8...runner-supervisor-v0.39.9) (2026-12-30)
+
+## [0.39.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.7...runner-supervisor-v0.39.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
 ## [0.39.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.6...runner-supervisor-v0.39.7) (2026-12-29)
 
 

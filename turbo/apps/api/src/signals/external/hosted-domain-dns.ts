@@ -3,13 +3,16 @@ import {
   HostedDomainDependencyError,
 } from "./hosted-domain-request";
 import { joinAll } from "../utils";
+import { hostedSiteApexHostname } from "../../lib/hosted-site-hostname";
 import { array, number, object, string, type infer as zInfer } from "zod";
 import type {
   hostedDomainRecordCheckSchema,
   hostedDomainCheckSchema,
 } from "@okouai/api-contracts/contracts/hosted-site-domains";
 
-type Check = zInfer<typeof hostedDomainCheckSchema>;
+type DnsCheck = zInfer<typeof hostedDomainCheckSchema> & {
+  observedValues: string[];
+};
 const answerSchema = object({
   Status: number(),
   Answer: array(
@@ -43,24 +46,20 @@ export async function verifyDomainOwnership(
   hostname: string,
   challenge: string,
   signal: AbortSignal,
-): Promise<Check> {
+): Promise<DnsCheck> {
   const name = `_okou-challenge.${hostname}`;
   const result = await queryHostedDomainDns(name, "TXT", signal);
-  const values = (result.Answer ?? [])
+  const observedValues = (result.Answer ?? [])
     .filter((answer) => {
       return answer.type === 16 && normalize(answer.name) === name;
     })
     .map((answer) => {
-      return Array.from(
-        answer.data.matchAll(/"((?:[^"\\]|\\.)*)"/gu),
-        (match) => {
-          return JSON.parse(`"${match[1]}"`) as string;
-        },
-      ).join("");
+      return hostedDomainTxtValues(answer.data);
     });
-  return values.includes(`okou-verification=${challenge}`)
-    ? { status: "passed", message: "Ownership verified" }
+  return observedValues.includes(`okou-verification=${challenge}`)
+    ? { observedValues, status: "passed", message: "Ownership verified" }
     : {
+        observedValues,
         status: "failed",
         message:
           result.Status === 3
@@ -68,63 +67,114 @@ export async function verifyDomainOwnership(
             : "The TXT record does not match. Update it and click Verify again.",
       };
 }
+async function addressesFor(hostname: string, signal: AbortSignal) {
+  const [a, aaaa] = await joinAll([
+    queryHostedDomainDns(hostname, "A", signal),
+    queryHostedDomainDns(hostname, "AAAA", signal),
+  ]);
+  if (a.Status !== 0 || aaaa.Status !== 0) {
+    return [];
+  }
+  const addresses = [...(a.Answer ?? []), ...(aaaa.Answer ?? [])]
+    .filter((answer) => {
+      return (
+        (answer.type === 1 || answer.type === 28) &&
+        normalize(answer.name) === normalize(hostname)
+      );
+    })
+    .map((answer) => {
+      return answer.data.toLowerCase();
+    });
+  return [...new Set(addresses)].sort();
+}
+
+async function verifyApexRouting(
+  hostname: string,
+  target: string,
+  apexAddresses: readonly string[],
+  signal: AbortSignal,
+): Promise<DnsCheck> {
+  const [observedValues, expected] = await joinAll([
+    addressesFor(hostname, signal),
+    apexAddresses.length ? apexAddresses : addressesFor(target, signal),
+  ]);
+  // Allocated addresses are an allowlist. Flattening needs the entire current
+  // target set, including IPv6. Shared addresses alone never activate a site.
+  const matches =
+    observedValues.length > 0 &&
+    (apexAddresses.length > 0 || observedValues.length === expected.length) &&
+    observedValues.every((address) => {
+      return expected.includes(address);
+    });
+  return {
+    observedValues,
+    status: matches ? "passed" : "pending",
+    message: matches
+      ? "DNS connection verified"
+      : "The root domain does not resolve to the expected addresses. Check its DNS records and click Verify again.",
+  };
+}
+
 export async function verifyDomainRouting(
   hostname: string,
   target: string,
   apexAddresses: readonly string[],
   signal: AbortSignal,
-): Promise<Check> {
+): Promise<DnsCheck> {
   const seen = new Set<string>();
   let current = hostname;
+  let observedValues: string[] = [];
   for (let depth = 0; depth < 8; depth++) {
     if (seen.has(current)) {
       return {
+        observedValues,
         status: "failed",
         message: "Your DNS records contain a CNAME loop",
       };
     }
     seen.add(current);
     const result = await queryHostedDomainDns(current, "CNAME", signal);
-    const cnames = result.Answer?.filter((answer) => {
-      return answer.type === 5 && normalize(answer.name) === current;
-    });
-    if (cnames && cnames.length > 1) {
+    const cnames = (result.Answer ?? [])
+      .filter((answer) => {
+        return answer.type === 5 && normalize(answer.name) === current;
+      })
+      .map((answer) => {
+        return normalize(answer.data);
+      });
+    if (depth === 0) {
+      observedValues = cnames;
+    }
+    if (cnames.length > 1) {
       return {
+        observedValues,
         status: "failed",
         message: "Remove conflicting CNAME records and click Verify again.",
       };
     }
-    const cname = cnames?.[0];
+    const cname = cnames[0];
     if (!cname) {
+      // Only NODATA at the apex itself can represent flattening. Never
+      // accept a different visible CNAME just because it shares CDN IPs.
+      if (
+        depth === 0 &&
+        result.Status === 0 &&
+        hostedSiteApexHostname(hostname)
+      ) {
+        return verifyApexRouting(hostname, target, apexAddresses, signal);
+      }
       break;
     }
-    current = normalize(cname.data);
+    current = cname;
     if (current === normalize(target)) {
-      return { status: "passed", message: "DNS connection verified" };
-    }
-  }
-  if (apexAddresses.length) {
-    const [a, aaaa] = await joinAll([
-      queryHostedDomainDns(hostname, "A", signal),
-      queryHostedDomainDns(hostname, "AAAA", signal),
-    ]);
-    const addresses = [...(a.Answer ?? []), ...(aaaa.Answer ?? [])]
-      .filter((answer) => {
-        return answer.type === 1 || answer.type === 28;
-      })
-      .map((answer) => {
-        return answer.data.toLowerCase();
-      });
-    if (
-      addresses.length &&
-      addresses.every((address) => {
-        return apexAddresses.includes(address);
-      })
-    ) {
-      return { status: "passed", message: "DNS connection verified" };
+      return {
+        observedValues,
+        status: "passed",
+        message: "DNS connection verified",
+      };
     }
   }
   return {
+    observedValues,
     status: "pending",
     message:
       "Point your domain to the provided CNAME target. For a root domain, use supported flattening or the allocated Apex Proxying addresses.",

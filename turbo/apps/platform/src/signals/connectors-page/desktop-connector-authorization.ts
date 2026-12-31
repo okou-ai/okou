@@ -8,12 +8,32 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import type { ApiClientFactory } from "../api-client.ts";
-import { readConnectorOAuthCompletion } from "../okou-page/settings/connector-accounts.ts";
+import { isChatActionLocation } from "../integration-continuation.ts";
+import {
+  ConnectorConnectionError,
+  readConnectorOAuthCompletion,
+} from "../okou-page/settings/connector-accounts.ts";
 
 export function connectorStartHeaders(): Record<string, string> {
-  return window.okouDesktop?.connector
-    ? { [CONNECTOR_RETURN_HEADER]: "desktop" }
-    : {};
+  const actionId = /^\/actions\/([a-f0-9-]{36})$/u.exec(
+    window.location.pathname,
+  )?.[1];
+  return {
+    ...(window.okouDesktop?.connector
+      ? { [CONNECTOR_RETURN_HEADER]: "desktop" }
+      : {}),
+    ...(actionId ? { "X-Okou-Chat-Action": actionId } : {}),
+  };
+}
+
+// Standalone connection pages render failures next to the retry action.
+// Directory and settings launches keep their existing transient notice.
+function connectionFailure(message: string) {
+  if (isChatActionLocation(window.location)) {
+    throw new ConnectorConnectionError(message);
+  }
+  toast.error(message);
+  return null;
 }
 
 // The system browser can hand back a ticket, but only this window has
@@ -61,16 +81,15 @@ export async function authorizeDesktopConnector(
     return null;
   }
   if (ticket === "failed" || ticket === "expired") {
-    toast.error(
+    return connectionFailure(
       ticket === "failed"
         ? i18n.t(($) => {
             return $.connectors.connectDialog.errors.authorizationWindow;
           })
         : i18n.t(($) => {
-            return $.connectors.callback.oauthRecovery;
+            return $.connectors.connectDialog.errors.expired;
           }),
     );
-    return null;
   }
   const response = await accept(
     client(connectorOAuthCompletionContract).complete({
@@ -82,20 +101,28 @@ export async function authorizeDesktopConnector(
   );
   signal.throwIfAborted();
   if (response.status !== 200 || response.body.status !== "success") {
-    toast.error(
+    return connectionFailure(
       response.status === 200 && response.body.status === "error"
         ? response.body.message
         : i18n.t(($) => {
             return $.connectors.callback.oauthRecovery;
           }),
     );
-    return null;
   }
-  return await readConnectorOAuthCompletion(
+  const connectionId = await readConnectorOAuthCompletion(
     client,
     target,
     account,
     attemptId,
     signal,
   );
+  signal.throwIfAborted();
+  if (!connectionId && isChatActionLocation(window.location)) {
+    throw new ConnectorConnectionError(
+      i18n.t(($) => {
+        return $.connectors.callback.oauthRecovery;
+      }),
+    );
+  }
+  return connectionId;
 }

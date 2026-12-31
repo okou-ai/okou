@@ -80,7 +80,7 @@ export async function diagnosePermissionRequest(
           }) ?? null;
         const managedAction =
           definition !== null
-            ? managedCustomConnectorLandingAction(definition, origin)
+            ? await managedCustomConnectorLandingAction(definition, origin)
             : null;
         if (managedAction) {
           throw new Error(

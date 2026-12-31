@@ -66,7 +66,7 @@ struct ComposerVoiceInputTray: View {
   let voice: ComposerVoiceInputStore
   let canSend: Bool
   let send: @MainActor () async -> Void
-  /// Sending or transcribing uploads the recording, so it waits for the reader's permission.
+  /// Sharing permission is required before uploading a recording.
   let requireSharing: @MainActor (@escaping @MainActor () -> Void) -> Void
   @ResolvedValue private var recording: ComposerVoiceInputStore.Content?
   @State private var lastSampleAt = Date.distantPast
@@ -105,10 +105,7 @@ struct ComposerVoiceInputTray: View {
             levels: state.levels, lastSampleAt: lastSampleAt, interval: sampleInterval,
             isLive: state.phase == .recording)
         } else if state.phase == .processing {
-          HStack(spacing: OkouSpace.sm) {
-            ProgressView().controlSize(.small).tint(OkouColor.mutedForeground)
-            Text("Preparing text…")
-          }
+          ProgressView().controlSize(.small).tint(OkouColor.mutedForeground)
         } else if state.phase == .saved {
           Text("Recording saved")
         }
@@ -124,37 +121,18 @@ struct ComposerVoiceInputTray: View {
           .tint(OkouColor.mutedForeground)
           .accessibilityLabel("Uploading recording…")
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          // Reserve the transcription button's space so the spinner replaces the send arrow.
-          .padding(.trailing, state.voiceOnly ? 0 : OkouControl.minimumTarget + OkouSpace.xs)
       } else if state.phase == .recording || state.phase == .saved {
-        if state.canSendAudio {
-          Button {
-            requireSharing { Task { await voice.finish(asAudio: true, send: send) } }
-          } label: {
-            OkouToolbarIcon("arrow-up")
-          }
-          .buttonStyle(.borderedProminent)
-          .buttonBorderShape(.circle)
-          .tint(OkouColor.primary)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .accessibilityLabel("Send recording")
-          .disabled(!canSend || !state.canUseRecording)
+        Button {
+          requireSharing { Task { await voice.finish(send: send) } }
+        } label: {
+          OkouToolbarIcon("arrow-up")
         }
-
-        if !state.voiceOnly {
-          Button {
-            requireSharing { Task { await voice.finish(asAudio: false) } }
-          } label: {
-            OkouToolbarIcon("check")
-          }
-          .buttonStyle(.bordered)
-          .buttonBorderShape(.circle)
-          .tint(OkouColor.foreground)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .accessibilityLabel("Transcribe recording")
-          .accessibilityIdentifier("finish-voice-input")
-          .disabled(!state.canUseRecording)
-        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.circle)
+        .tint(OkouColor.primary)
+        .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+        .accessibilityLabel("Send recording")
+        .disabled(!canSend || !state.canUseRecording)
       }
     }
     .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)

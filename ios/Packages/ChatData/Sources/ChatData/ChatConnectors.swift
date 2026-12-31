@@ -79,7 +79,9 @@ public struct ChatCustomConnector: Decodable, Sendable {
     public var id: String { key }
   }
   public var usesBrowserAuthorization: Bool { authMode == "oauth" || authMode == "automatic" }
-  public var managed: Bool { oauthConfig?.providerAdapter == "feishu" }
+  public var managed: Bool {
+    oauthConfig?.providerAdapter == "feishu" || oauthConfig?.providerAdapter == "teams"
+  }
 }
 
 public struct ChatConnectorStatus: Sendable {
@@ -87,7 +89,6 @@ public struct ChatConnectorStatus: Sendable {
   public let builtin: ChatBuiltinConnector?
   public let custom: ChatCustomConnector?
   public let account: ChatConnectorAccount?
-  public let memberAccessAllowed: Bool
   public var label: String { builtin?.label ?? custom?.displayName ?? "Connector" }
   public var mutationConnectionID: String? {
     if let custom, custom.managed {
@@ -170,55 +171,11 @@ public struct ChatConnectorService: Sendable {
     } catch let error as APIClientError where error.statusCode == 404 { return nil }
   }
 
-  private func statusAccount(
-    for action: ChatConnectorAction, target: ChatConnectorTarget, exactID: String?,
-    custom: ChatCustomConnector?
-  ) async throws -> ChatConnectorAccount? {
-    if let custom, custom.managed {
-      switch action.kind {
-      case .connect: return nil
-      case .configuration:
-        if let exactID, exactID.lowercased() != custom.connectedAccountId?.lowercased() {
-          throw APIClientError.invalidResponse
-        }
-        return nil
-      default: break
-      }
-    }
-    if let exactID {
-      return try await self.account(id: exactID, target: target)
-    } else if case .configuration = action.kind {
-      return nil
-    } else {
-      return try await defaultAccount(target: target)
-    }
-  }
-
   private func readStatus(_ action: ChatConnectorAction) async throws -> ChatConnectorStatus? {
     var builtin: ChatBuiltinConnector?
     var custom: ChatCustomConnector?
-    let target: ChatConnectorTarget
-    var exactID: String?
-    switch action.kind {
-    case .unavailable: return nil
-    case .connect(let slug):
-      if slug.hasPrefix("_") {
-        struct List: Decodable, Sendable { let connectors: [ChatCustomConnector] }
-        let list: List = try await client.request("/api/custom-connectors")
-        guard let connector = list.connectors.first(where: { $0.slug == slug }) else { return nil }
-        guard UUID(uuidString: connector.id) != nil else { throw APIClientError.invalidResponse }
-        custom = connector
-        target = .custom(connector.id)
-      } else {
-        target = .builtin(slug)
-      }
-    case .reconnect(let selectedTarget, let id), .memberApproval(let selectedTarget, let id, _):
-      target = selectedTarget
-      exactID = id
-    case .configuration(let selectedTarget, let id):
-      target = selectedTarget
-      exactID = id
-    }
+    let target = action.target
+    let exactID = action.connectionID
     if let slug = target.connectorSlug {
       struct Response: Decodable, Sendable { let connector: ChatBuiltinConnector }
       let response: Response = try await client.request("/api/connector-catalog/\(slug)")
@@ -228,9 +185,17 @@ public struct ChatConnectorService: Sendable {
       custom = try await client.request("/api/custom-connectors/\(id)")
       guard custom?.id.lowercased() == id.lowercased() else { throw APIClientError.invalidResponse }
     }
-    if case .reconnect = action.kind, custom?.managed == true { return nil }
-    let account = try await statusAccount(
-      for: action, target: target, exactID: exactID, custom: custom)
+    let account: ChatConnectorAccount?
+    if let exactID, custom?.managed == true {
+      guard exactID.lowercased() == custom?.connectedAccountId?.lowercased() else {
+        throw APIClientError.invalidResponse
+      }
+      account = nil
+    } else if let exactID {
+      account = try await self.account(id: exactID, target: target)
+    } else {
+      account = nil
+    }
     if let builtin, exactID != nil || account?.ready != true,
       !builtin.authMethods.contains(where: {
         $0.grantKind != "managed" && (account == nil || $0.id == account?.authMethod)
@@ -239,40 +204,7 @@ public struct ChatConnectorService: Sendable {
       return nil
     }
     if custom?.managed == true, custom?.connected == nil { throw APIClientError.incompatibleData }
-    var memberAccessAllowed = false
-    if case .memberApproval = action.kind {
-      let policies = try await ChatComposerAccess(client: client).accountPolicies(target: target)
-      guard let policy = policies.first(where: { $0.connectionId.lowercased() == exactID }) else {
-        return nil
-      }
-      memberAccessAllowed = policy.enabled
-    }
-    return ChatConnectorStatus(
-      target: target, builtin: builtin, custom: custom, account: account,
-      memberAccessAllowed: memberAccessAllowed)
-  }
-
-  private func defaultAccount(target: ChatConnectorTarget) async throws -> ChatConnectorAccount? {
-    var query = target.query + [URLQueryItem(name: "limit", value: "1")]
-    if target.connectorSlug != nil {
-      query.append(URLQueryItem(name: "includeScopeMismatch", value: "true"))
-    }
-    let response: ChatConnectorAccounts = try await client.request(
-      "/api/connector-accounts/connections", query: query)
-    guard
-      response.connections.allSatisfy({
-        $0.target == target && UUID(uuidString: $0.id) != nil
-      })
-    else { throw APIClientError.invalidResponse }
-    let account = response.defaultConnection
-    if let account {
-      guard account.target == target, UUID(uuidString: account.id) != nil else {
-        throw APIClientError.invalidResponse
-      }
-    } else if !response.connections.isEmpty {
-      throw ChatConnectorInputError.noDefaultAccount
-    }
-    return account
+    return ChatConnectorStatus(target: target, builtin: builtin, custom: custom, account: account)
   }
 
   public func account(
@@ -296,34 +228,6 @@ public struct ChatConnectorService: Sendable {
       query: [URLQueryItem(name: "connectorSlug", value: slug)])
   }
 
-  public func hasSubmittedContinuation(_ action: ChatConnectorAction) async throws -> Bool {
-    guard case .memberApproval(_, _, let requestID) = action.kind, let threadID = action.threadID
-    else { throw APIClientError.invalidResponse }
-    return try await client.hasSubmittedInput(threadID: threadID, requestID: requestID)
-  }
-
-  public func approve(
-    _ action: ChatConnectorAction, status: ChatConnectorStatus,
-    duration: ChatPermissionAction.Duration = .hour
-  ) async throws {
-    guard case .memberApproval(let target, let id, _) = action.kind, target == status.target,
-      status.account?.id.lowercased() == id.lowercased(), status.account?.ready == true
-    else {
-      throw APIClientError.invalidResponse
-    }
-    struct Body: Encodable {
-      let target: ChatConnectorTarget
-      let expiresIn: String?
-    }
-    try await client.reverify()
-    let result: ChatConnectorAccountPolicy = try await client.request(
-      "/api/connector-account-access/\(id)/approve", method: "POST",
-      body: JSONEncoder().encode(
-        Body(target: target, expiresIn: duration == .hour ? nil : duration.rawValue)))
-    guard result.connectionId.lowercased() == id.lowercased(), result.enabled else {
-      throw APIClientError.invalidResponse
-    }
-  }
   public func start(
     status: ChatConnectorStatus, method: ChatConnectorMethod?,
     values: [String: String], options: [String: String], proof: ChatConnectorProof,

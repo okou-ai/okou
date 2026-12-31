@@ -1,4 +1,4 @@
-import { boolean, literal, number, object } from "zod";
+import { boolean, literal, number, object, string } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { orgResponseSchema, updateOrgRequestSchema } from "./orgs";
@@ -52,7 +52,9 @@ export const orgContract = c.router({
     method: "POST",
     path: "/api/org/reverification/consent",
     headers: authHeadersSchema,
-    body: object({}).strict(),
+    body: object({
+      mcpSignupClientId: string().min(1).max(2048).optional(),
+    }).strict(),
     responses: {
       200: object({ ok: literal(true) }),
       401: apiErrorSchema,

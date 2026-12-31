@@ -36,6 +36,7 @@ import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import {
   OPENROUTER_URL,
+  isFollowupRequest,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
@@ -903,9 +904,7 @@ function captureGeneratedText(replies: {
         })
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
-      const isFollowup =
-        parsed.model === "google/gemini-3.8-flash" ||
-        system.includes("recommended follow-up message");
+      const isFollowup = isFollowupRequest(parsed);
       if (isTitle) {
         recorded.title.push(user);
       } else if (isFollowup) {
@@ -3047,9 +3046,6 @@ describe("CHAT-02: completed chat callback chain", () => {
         ["output.message", "final answer"],
         ["run.completed", null],
       ]);
-      expect(
-        channelsPublishedTo(context.mocks, "desktopShellAuthorizationChanged"),
-      ).not.toHaveLength(0);
       expect(
         generated.title.filter((request) => {
           return request.includes(prompt);

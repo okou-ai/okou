@@ -8,6 +8,8 @@ import {
   FeishuSetupPage,
 } from "../../views/okou-page/feishu-card.tsx";
 import { FeishuConnectErrorPage } from "../../views/okou-page/feishu-connect-error-page.tsx";
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
+import { channelSettingsParams } from "./feishu-settings-route.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -17,7 +19,6 @@ import { updatePage$ } from "../react-router.ts";
 import {
   feishuPlatform$,
   feishuPlatformName,
-  feishuInstallations$,
   initializeFeishuSetup$,
   reloadFeishuInstallations$,
   resetFeishuSettingsUi$,
@@ -58,9 +59,16 @@ export const setupFeishuSettingsPage$ = command(
       return;
     }
 
+    set(showFeishuSettingsResult$);
+    if (get(desktopWorkspaceMode$)) {
+      set(detachedNavigateTo$, ROUTES.home, {
+        searchParams: channelSettingsParams(new URLSearchParams(), platform),
+        replace: true,
+      });
+      return;
+    }
     set(resetFeishuSettingsUi$);
     set(reloadFeishuInstallations$);
-    set(showFeishuSettingsResult$);
     set(updatePage$, createElement(FeishuSettingsPage), "sidebar");
     set(updateDocumentTitle$, feishuPlatformName(platform));
 
@@ -81,6 +89,23 @@ export const setupFeishuSetupPage$ = command(
       return;
     }
 
+    signal.throwIfAborted();
+    const installationId = get(pathParams$)?.installationId;
+    const target =
+      typeof installationId === "string"
+        ? installationId
+        : (get(searchParams$).get("appId") ?? "new");
+    if (get(desktopWorkspaceMode$)) {
+      set(detachedNavigateTo$, ROUTES.home, {
+        searchParams: channelSettingsParams(
+          new URLSearchParams(),
+          platform,
+          target,
+        ),
+        replace: true,
+      });
+      return;
+    }
     set(resetFeishuSettingsUi$);
     signal.addEventListener(
       "abort",
@@ -101,28 +126,8 @@ export const setupFeishuSetupPage$ = command(
       ),
     );
     await set(hideAppSkeleton$, signal);
-    const installations = await get(feishuInstallations$);
+    await set(initializeFeishuSetup$, target, signal);
     signal.throwIfAborted();
-    const installationId = get(pathParams$)?.installationId;
-    const appId = get(searchParams$).get("appId");
-    const bot = installations.find((item) => {
-      return installationId
-        ? item.id === installationId
-        : appId !== null && item.appId === appId;
-    });
-    if ((installationId || appId) && !bot) {
-      set(
-        detachedNavigateTo$,
-        platform === "lark" ? ROUTES.settingsLark : ROUTES.settingsFeishu,
-        { replace: true },
-      );
-      return;
-    }
-    set(initializeFeishuSetup$, {
-      appId: bot?.appId ?? "",
-      step: bot && !bot.setupCompleted ? "redirect" : "create",
-      ...(bot ? { installationId: bot.id } : {}),
-    });
     await set(startFeishuSettingsRealtime$, signal);
   },
 );

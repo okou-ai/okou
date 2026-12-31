@@ -12,7 +12,6 @@ import { apiClient$ } from "../../api-client.ts";
 import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
-/** Staff members who opted into the Antigravity pilot may connect accounts. */
 export const antigravitySignInEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.GeminiAntigravity];
 });

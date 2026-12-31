@@ -139,6 +139,56 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun connectorDeletionKeepsTheReviewedNameUntilRenameOrLossOfOwnership() {
+        compose.withConnectorHub(configure = ::seedOwnerPairFixture) { fixture, model ->
+            val target = Target.Custom(MGMT_OWNER_HTTP_ID)
+            fun refresh(name: String, owner: Boolean) {
+                fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) {
+                    it.copy(displayName = name, accessMode = "editor", accessOwner = owner)
+                }
+                compose.runOnIdle {
+                    model.invalidateRealtime(
+                        setOf(target),
+                        accountAccessChanged = false,
+                        resync = false,
+                    )
+                }
+                waitIdle {
+                    val ui = model.uiState.value
+                    val current = ui.detail.data?.customDefinition
+                    current?.displayName == name &&
+                        current.access ==
+                            CustomConnectorAccess(CustomConnectorAccessMode.Editor, owner) &&
+                        ui.detail.startedAt == null &&
+                        ui.customConnectors.startedAt == null
+                }
+            }
+            fun openDelete(name: String) {
+                openMoreMenu()
+                compose.popupItem("Delete").performClick()
+                compose.waitText("Delete $name?")
+            }
+            openCustomRow(MGMT_OWNER_HTTP_ID)
+            compose.waitText("Workspace · Can view")
+            openDelete("Billing API")
+            refresh("Billing API", owner = true)
+            text("Delete").assertIsEnabled()
+            refresh("Payroll API", owner = true)
+            assertMissing("Delete", "Delete Payroll API?")
+            openDelete("Payroll API")
+            refresh("Payroll API", owner = false)
+            assertMissing("Delete")
+            refresh("Payroll API", owner = true)
+            assertMissing("Delete")
+            assertTrue(fixture.customDeleteRequests.isEmpty())
+            openDelete("Payroll API")
+            text("Delete").performClick()
+            waitGone(hasText("Delete Payroll API?"))
+            assertEquals(listOf(MGMT_OWNER_HTTP_ID), fixture.customDeleteRequests.toList())
+        }
+    }
+
+    @Test
     fun connectedCategoryShowsBuiltinsWhileTheCustomCatalogIsPendingOrDenied() {
         val custom = CountDownLatch(1)
         compose.withConnectorHub({

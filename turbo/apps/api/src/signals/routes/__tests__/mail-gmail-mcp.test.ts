@@ -1,3 +1,4 @@
+import { env } from "../../../lib/env";
 import { cronCheckMailBouncesContract } from "@okouai/api-contracts/contracts/cron";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
@@ -260,10 +261,14 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
       return response.body;
     },
   );
-  expect(mailDraftUrl).toContain("/mail/drafts/" + mailDraftId);
-  expect(
-    (await accept(linkFrom(mcp.connectionId), [200])).body.mailDraftId,
-  ).toBe(mailDraftId);
+  const action = new URL(mailDraftUrl);
+  expect(action.origin).toBe(env("APP_URL"));
+  expect(action.pathname).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
+  expect(action.search + action.hash).toBe("");
+  expect((await accept(linkFrom(mcp.connectionId), [200])).body).toMatchObject({
+    mailDraftId,
+    mailDraftUrl,
+  });
   const replacement = await connectGmail(actor, {
     connectorSlug: target.connectorSlug,
     subject: "replacement-" + actor.userId,

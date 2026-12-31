@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
-import okhttp3.MultipartBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*
@@ -223,29 +222,6 @@ class ChatCommandBindingsTest {
             assertEquals("cancelled", runCatching { api.reverify() }.exceptionOrNull()?.message)
             assertEquals(1, server.requestCount)
             assertEquals("/api/org/reverification", server.requireRequest().path)
-        }
-    }
-
-    @Test
-    fun segmentAcceptsSpeechAndExplicitSilence() = runTest {
-        val body =
-            MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("options", "{}")
-                .build()
-        withMockApiTransport(tokens = { "test-session" }) { server, transport ->
-            server.enqueueBody("""{"transcript":"Hello","language":"en"}""")
-            server.enqueue(MockResponse().setResponseCode(204))
-            val api = ApiClient(transport)
-            assertEquals("Hello", api.transcribeVoice(body))
-            assertNull(api.transcribeVoice(body))
-            repeat(2) {
-                val request = server.requireRequest()
-                assertEquals("/api/voice-io/transcribe/segment", request.path)
-                val actual = request.getHeader("Content-Type")?.substringBefore(';')
-                assertEquals("multipart/form-data", actual)
-                assertEquals("Bearer test-session", request.getHeader("Authorization"))
-            }
         }
     }
 

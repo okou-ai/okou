@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
@@ -26,6 +27,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,11 @@ import okio.Path.Companion.toOkioPath
 internal const val TEST_APP_VERSION = "1.2.3"
 
 internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
+
+// Keep foreground sync offline in tests without an API fixture.
+internal val offlineWorkspaceTokens = WorkspaceTokenProvider {
+    throw ApiFailure.Network(IOException("No API fixture"))
+}
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
@@ -253,7 +260,7 @@ open class TestOkouApplication : OkouApplication() {
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
     var initialPreferences: MemberPreferences? = null
-    internal var beforePreferenceRead: () -> Unit = {}
+    internal var beforePreferenceRead: suspend () -> Unit = {}
     internal var preferenceWrite:
         suspend (MemberPreferencesUpdate, () -> MemberPreferences) -> MemberPreferences =
         { _, save ->
@@ -268,11 +275,12 @@ open class TestOkouApplication : OkouApplication() {
     var realtimeService: RealtimeService = TestRealtimeService()
     var composerService: ChatComposerService = TestChatComposerService()
     var journalStore: ComposerJournalStore? = null
-    var recoveryService: AssistantRecoveryService = TestAssistantRecoveryService()
+    var settingsService: WorkspaceSettingsService? = null
+    var recoveryService: AssistantRecoveryService? = null
     override val composerJournal
         get() = journalStore ?: super.composerJournal
 
-    var instructionsService: PersonalInstructionsService? = null
+    var instructionsService: PersonalInstructionsService = TestPersonalInstructionsService()
     internal var proactivePreferencesService:
         ai.okou.android.settings.ProactivePreferencesService? =
         null
@@ -292,25 +300,84 @@ open class TestOkouApplication : OkouApplication() {
 
     override fun createAuthentication(): Authentication = TestAuthentication()
 
+    internal fun createMemberPreferences(identity: WorkspaceIdentity): MemberPreferencesService {
+        val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
+        fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
+        return object : MemberPreferencesService {
+            override suspend fun preferences(): MemberPreferences {
+                beforePreferenceRead()
+                return stored()
+            }
+
+            override suspend fun updatePreferences(
+                update: MemberPreferencesUpdate,
+            ): MemberPreferences =
+                preferenceWrite(update) {
+                    val current = stored()
+                    val updated =
+                        current.copy(
+                            timezone = update.timezone ?: current.timezone,
+                            colorTheme = update.colorTheme ?: current.colorTheme,
+                            locale = update.locale ?: current.locale,
+                            theme = update.theme ?: current.theme,
+                        )
+                    preferences[key] = updated
+                    updated
+                }
+        }
+    }
+
     override fun createWorkspaceSession(
         identity: WorkspaceIdentity,
         tokens: WorkspaceTokenProvider,
     ): WorkspaceSession {
-        val key = Triple(identity.apiOrigin, identity.userId, identity.workspaceId)
-        fun stored() = preferences.getOrPut(key) { initialPreferences ?: testPreferences() }
         val fixture = chatService
-        val canonical = lazy {
-            CanonicalWorkspaceSession(identity, tokens, { this }, installedVersion.name)
-        }
-        return object :
-            WorkspaceSession,
-            AssistantRecoveryService by recoveryService,
-            RealtimeService by realtimeService,
-            ai.okou.android.chat.WorkspaceSearchService by searchService {
+        val backend =
+            fixture
+                ?: CanonicalWorkspaceSession(
+                    identity,
+                    offlineWorkspaceTokens,
+                    { this },
+                    installedVersion.name,
+                )
+        val remoteSettings = settingsService ?: fixture?.settings
+        val recovery =
+            recoveryService
+                ?: TestAssistantRecoveryService {
+                    remoteSettings?.userModels()
+                        ?: UserModelCatalog(
+                            DefaultModelPreference(null, null, emptyMap()),
+                            emptyList(),
+                        )
+                }
+        return object : WorkspaceSession {
+            override val memberPreferences = createMemberPreferences(identity)
+            override val personalInstructions = instructionsService
+            override val settings =
+                object :
+                    TestWorkspaceSettingsService(remoteSettings ?: backend.settings, recovery) {
+                    override val proactivePreferences = proactivePreferencesService
 
+                    override suspend fun featureSwitches() =
+                        remoteSettings?.featureSwitches() ?: EnabledFeatureSwitches(emptyList())
+
+                    override suspend fun emailSubscription() =
+                        checkNotNull(remoteSettings) {
+                                "No email subscription backend in this fixture"
+                            }
+                            .emailSubscription()
+
+                    override suspend fun updateEmailSubscription(subscribed: Boolean) =
+                        checkNotNull(remoteSettings) {
+                                "No email subscription backend in this fixture"
+                            }
+                            .updateEmailSubscription(subscribed)
+                }
+            override val realtime = realtimeService
+            override val search = searchService
             override val chatList = fixture?.chatList ?: testChats
             override val composer = composerService
-            override val artifacts = (fixture ?: canonical.value).artifacts
+            override val artifacts = backend.artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage
             override val conversation =
@@ -325,109 +392,17 @@ open class TestOkouApplication : OkouApplication() {
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
             override val mailDrafts = fixture?.mailDrafts
-            override val browserAuthorizations = fixture?.browserAuthorizations
             override val browserSessions = fixture?.browserSessions
             override val browserUserActions = fixture?.browserUserActions
-            override val memberConfirmations = fixture?.memberConfirmations
-            override val remoteDevices = fixture?.remoteDevices
             override val remoteDeviceDirectory = remoteDeviceDirectoryService
             override val chromeProfileDiscovery = fixture?.chromeProfileDiscovery
-            override val proactivePreferences = proactivePreferencesService
-
-            override suspend fun usagePackCredits() =
-                (fixture ?: canonical.value).usagePackCredits()
-
-            override suspend fun orgMembers() = (fixture ?: canonical.value).orgMembers()
-
-            override suspend fun subscriptionTokenUsage(
-                range: ModelUsageRange,
-                timezone: String,
-            ) = (fixture ?: canonical.value).subscriptionTokenUsage(range, timezone)
-
-            override suspend fun usageRecord(
-                range: ModelUsageRange,
-                timezone: String,
-                page: Int,
-                pageSize: Int,
-            ) = (fixture ?: canonical.value).usageRecord(range, timezone, page, pageSize)
-
-            override suspend fun usageMembers(
-                range: ModelUsageRange,
-                timezone: String,
-            ) = (fixture ?: canonical.value).usageMembers(range, timezone)
-
-            override suspend fun userModels() =
-                if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()
-                else
-                    fixture?.userModels()
-                        ?: UserModelCatalog(
-                            DefaultModelPreference(null, null, emptyMap()),
-                            emptyList(),
-                        )
-
-            override suspend fun updateDefaultModelPreference(
-                update: DefaultModelPreferenceUpdate,
-            ) = (fixture ?: canonical.value).updateDefaultModelPreference(update)
-
-            override suspend fun featureSwitches() =
-                fixture?.featureSwitches() ?: EnabledFeatureSwitches(emptyList())
-
-            override suspend fun labFeatureSwitches() =
-                (fixture ?: canonical.value).labFeatureSwitches()
-
-            override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-                (fixture ?: canonical.value).updateFeatureSwitches(switches)
-
-            override suspend fun resetFeatureSwitches() =
-                (fixture ?: canonical.value).resetFeatureSwitches()
-
-            override val modelAccountService
-                get() = (fixture ?: canonical.value).modelAccountService
-
-            override suspend fun activateModelAccount(accountId: String) =
-                (fixture ?: canonical.value).activateModelAccount(accountId)
-
-            override suspend fun emailSubscription() =
-                checkNotNull(fixture) { "No email subscription backend in this fixture" }
-                    .emailSubscription()
-
-            override suspend fun updateEmailSubscription(subscribed: Boolean) =
-                checkNotNull(fixture) { "No email subscription backend in this fixture" }
-                    .updateEmailSubscription(subscribed)
-
-            override suspend fun personalInstructions() =
-                checkNotNull(instructionsService).personalInstructions()
-
-            override suspend fun updatePersonalInstructions(content: String, ifVersion: String) =
-                checkNotNull(instructionsService).updatePersonalInstructions(content, ifVersion)
 
             override suspend fun organization() =
                 testOrganization(identity.workspaceId)
                     .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
-            override suspend fun preferences(): MemberPreferences {
-                beforePreferenceRead()
-                return stored()
-            }
-
-            override suspend fun updatePreferences(
-                update: MemberPreferencesUpdate,
-            ): MemberPreferences =
-                preferenceWrite(update) {
-                    val updated =
-                        stored()
-                            .copy(
-                                timezone = update.timezone ?: stored().timezone,
-                                colorTheme = update.colorTheme ?: stored().colorTheme,
-                                locale = update.locale ?: stored().locale,
-                                theme = update.theme ?: stored().theme,
-                            )
-                    preferences[key] = updated
-                    updated
-                }
-
             override fun close() {
-                if (canonical.isInitialized()) canonical.value.close()
+                if (fixture == null) backend.close()
             }
         }
     }

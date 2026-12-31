@@ -1,5 +1,142 @@
 # Changelog
 
+## [0.155.3](https://github.com/okou-ai/okou/compare/ios-v0.155.2...ios-v0.155.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+## [0.155.2](https://github.com/okou-ai/okou/compare/ios-v0.155.1...ios-v0.155.2) (2026-12-31)
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+## [0.155.1](https://github.com/okou-ai/okou/compare/ios-v0.155.0...ios-v0.155.1) (2026-12-31)
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+
+## [0.155.0](https://github.com/okou-ai/okou/compare/ios-v0.154.0...ios-v0.155.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
+## [0.154.0](https://github.com/okou-ai/okou/compare/ios-v0.153.0...ios-v0.154.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+## [0.153.0](https://github.com/okou-ai/okou/compare/ios-v0.152.0...ios-v0.153.0) (2026-12-31)
+
+
+### Features
+
+* sync artifact favorites per workspace member across clients ([#61671](https://github.com/okou-ai/okou/issues/61671)) ([45be131](https://github.com/okou-ai/okou/commit/45be1318d1806d53b12d9dc61618cd4080b5f9b6))
+
+## [0.152.0](https://github.com/okou-ai/okou/compare/ios-v0.151.0...ios-v0.152.0) (2026-12-31)
+
+
+### Features
+
+* **app:** show live local agent sessions in the workspace sidebar ([#61698](https://github.com/okou-ai/okou/issues/61698)) ([add1344](https://github.com/okou-ai/okou/commit/add13443c75efa5810d1e5f532dbb950e46d99f2))
+
+
+### Bug Fixes
+
+* **ci:** restore all deployment inputs after partial release retries ([#61728](https://github.com/okou-ai/okou/issues/61728)) ([6b513d0](https://github.com/okou-ai/okou/commit/6b513d0a1f2d950af11244b0d8aca31d8560f32c))
+
+## [0.151.0](https://github.com/okou-ai/okou/compare/ios-v0.150.0...ios-v0.151.0) (2026-12-31)
+
+
+### Features
+
+* rank local artifact mentions by chat, project and recent edits ([#61708](https://github.com/okou-ai/okou/issues/61708)) ([3ad9622](https://github.com/okou-ai/okou/commit/3ad96220b33e4d2f3808f65b5607941ecc7f6606))
+
+
+### Refactoring
+
+* join personal device checkpoints with live access across clients ([#61655](https://github.com/okou-ai/okou/issues/61655)) ([d7aca89](https://github.com/okou-ai/okou/commit/d7aca89889e1e930afed6d9643517201852e736a))
+
+## [0.150.0](https://github.com/okou-ai/okou/compare/ios-v0.149.0...ios-v0.150.0) (2026-12-31)
+
+
+### Features
+
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+
+
+### Refactoring
+
+* unify the google rollout for gmail, drive and slides ([#61150](https://github.com/okou-ai/okou/issues/61150)) ([9eb6acb](https://github.com/okou-ai/okou/commit/9eb6acbb4c9427d21adfff0459774e1763c38a42))
+* use the personal artifact directory on all clients ([#61629](https://github.com/okou-ai/okou/issues/61629)) ([9d49d67](https://github.com/okou-ai/okou/commit/9d49d67de77a5aa1ce5fc9dc359b849b55c46572))
+
+## [0.149.0](https://github.com/okou-ai/okou/compare/ios-v0.148.0...ios-v0.149.0) (2026-12-31)
+
+
+### Features
+
+* sync built-in connector accounts and permissions from member event streams ([#61589](https://github.com/okou-ai/okou/issues/61589)) ([25308cb](https://github.com/okou-ai/okou/commit/25308cbed82a46608e0c0706d9b74cd867c3f120))
+* sync personal remote devices across web, ios and android ([#61588](https://github.com/okou-ai/okou/issues/61588)) ([ae3fb69](https://github.com/okou-ai/okou/commit/ae3fb69504b780083d6b20b0b43502ddaf4e7ebe))
+
+## [0.148.0](https://github.com/okou-ai/okou/compare/ios-v0.147.1...ios-v0.148.0) (2026-12-30)
+
+
+### Features
+
+* sync personal artifact lists across web, ios and android ([#61505](https://github.com/okou-ai/okou/issues/61505)) ([83eb526](https://github.com/okou-ai/okou/commit/83eb5260fae09f5cf79828e34debcd25bca24fa0))
+* unify chat approval requests across clients ([#61503](https://github.com/okou-ai/okou/issues/61503)) ([f296456](https://github.com/okou-ai/okou/commit/f296456cdace080f9b03033093639b647bd74c79))
+
+## [0.147.1](https://github.com/okou-ai/okou/compare/ios-v0.147.0...ios-v0.147.1) (2026-12-30)
+
+
+### Refactoring
+
+* retire nine fully rolled out feature switches ([#61433](https://github.com/okou-ai/okou/issues/61433)) ([7fbaef3](https://github.com/okou-ai/okou/commit/7fbaef3009b8f13a1f52335e321a19936b413709))
+
+## [0.147.0](https://github.com/okou-ai/okou/compare/ios-v0.146.0...ios-v0.147.0) (2026-12-30)
+
+
+### Features
+
+* **image:** replace qwen image 3 with qwen image 3.5 on fal ([#61445](https://github.com/okou-ai/okou/issues/61445)) ([450bdcc](https://github.com/okou-ai/okou/commit/450bdccfc660841f4a4b2be0884b4c9047a9ef7e))
+
+## [0.146.0](https://github.com/okou-ai/okou/compare/ios-v0.145.4...ios-v0.146.0) (2026-12-30)
+
+
+### Features
+
+* **app:** gate the client rename from workflows to skills ([#61451](https://github.com/okou-ai/okou/issues/61451)) ([8e36cb0](https://github.com/okou-ai/okou/commit/8e36cb04f6dd1d7f5770033d13fc060f240cae02))
+
+## [0.145.4](https://github.com/okou-ai/okou/compare/ios-v0.145.3...ios-v0.145.4) (2026-12-30)
+
+
+### CI
+
+* **ios:** keep trusted queue builds eligible as main advances ([#61431](https://github.com/okou-ai/okou/issues/61431)) ([f6f09f8](https://github.com/okou-ai/okou/commit/f6f09f83bfea3c38033e1f96857848c90033c4d6))
+
+## [0.145.3](https://github.com/okou-ai/okou/compare/ios-v0.145.2...ios-v0.145.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* explain regional restrictions when linking a codex subscription ([#61340](https://github.com/okou-ai/okou/issues/61340)) ([460ca13](https://github.com/okou-ai/okou/commit/460ca13c2f1818cd9ecee64a7250e463e2715a03))
+
+## [0.145.2](https://github.com/okou-ai/okou/compare/ios-v0.145.1...ios-v0.145.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **ios:** prevent late for you refreshes from overriding suggestions ([#61305](https://github.com/okou-ai/okou/issues/61305)) ([cac8f8b](https://github.com/okou-ai/okou/commit/cac8f8b2a855edd8ed76cceabee960c7e762a8b4))
+
 ## [0.145.1](https://github.com/okou-ai/okou/compare/ios-v0.145.0...ios-v0.145.1) (2026-12-30)
 
 

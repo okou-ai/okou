@@ -692,3 +692,16 @@ test("Discord reports denied status globally and restores the card on a later no
   await expect(findDiscordButton("More options")).resolves.toBeEnabled();
   expect(within(card()).getByText("Connected")).toBeInTheDocument();
 });
+
+test("Works shows the popup error on the Discord card and allows another attempt", async () => {
+  statusService(context, () => {
+    return {};
+  });
+  context.mocks.browser.open(null);
+  await visit();
+  click(await findDiscordButton("Connect"));
+  await expect(within(card()).findByRole("alert")).resolves.toHaveTextContent(
+    "The Discord authorization popup was blocked.",
+  );
+  await expect(findDiscordButton("Connect")).resolves.toBeEnabled();
+});

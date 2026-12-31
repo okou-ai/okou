@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -224,6 +225,7 @@ fun ConversationRoute(
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
+    onRetryLoad: () -> Unit = model::retry,
     debugRunLinksEnabled: Boolean = false,
     chatFormsEnabled: Boolean = false,
     showReplyAvatars: Boolean = true,
@@ -670,16 +672,13 @@ fun ConversationRoute(
                         !waitingForAnchor &&
                         !waitingForSearch &&
                         (hasContent || missing)
-                val positionOnFirstMeasure =
-                    canPosition && hasContent && !missing && !transcriptShown && pendingFind == null
                 val showTimeline =
                     !hasContent ||
                         missing ||
                         pendingFind != null ||
                         transcriptShown ||
                         positioned ||
-                        positionOnFirstMeasure ||
-                        restored != null && (waitingForAnchor || waitingForSearch)
+                        restored != null
                 val visibleTimeline = if (showTimeline) timeline else emptyList()
                 val ratingModel =
                     model.responseFeedback?.takeIf {
@@ -832,43 +831,33 @@ fun ConversationRoute(
                             )
                         }
                 val jumpIndex = if (pendingFind == null) -1 else foundIndex
-                val row = (if (jumpIndex >= 0) jumpIndex else restoredIndex) + 1
-                val offset =
-                    if (jumpIndex < 0 && restoredIndex >= 0 && restoredAnchor != null)
-                        with(density) {
-                            restoredAnchor.offsetDp.dp.roundToPx() -
-                                DefaultTimelineEndClearance.roundToPx()
-                        }
-                    else 0
                 if (showTimeline && hasContent && !missing && !transcriptShown) {
-                    SideEffect {
-                        if (positionOnFirstMeasure) {
-                            // Set the scroll request as the transcript replaces the loading rows.
-                            position.requestScrollToItem(row, offset)
+                    SideEffect { transcriptShown = true }
+                }
+                if (canPosition) {
+                    if (jumpIndex >= 0) {
+                        LaunchedEffect(linkPosition, searchTarget, pendingFind, jumpIndex) {
+                            // A gesture can cancel the scroll without cancelling this entry.
+                            coroutineScope {
+                                launch { position.scrollToItem(jumpIndex + 1) }.join()
+                            }
                             positioned = true
                         }
-                        transcriptShown = true
-                    }
-                }
-                LaunchedEffect(
-                    linkPosition,
-                    searchTarget,
-                    canPosition,
-                    positionOnFirstMeasure,
-                    pendingFind,
-                    jumpIndex,
-                    row,
-                    offset,
-                ) {
-                    if (!canPosition || positionOnFirstMeasure) return@LaunchedEffect
-                    if (pendingFind == null) {
-                        position.scrollToItem(row, offset)
                     } else {
-                        // A reader's gesture can cancel the scroll without cancelling this entry.
-                        coroutineScope { launch { position.scrollToItem(row, offset) }.join() }
-                        if (interactive && jumpIndex < 0) pendingFind.finishPositioning()
+                        val offset =
+                            if (restoredIndex >= 0 && restoredAnchor != null)
+                                with(density) {
+                                    restoredAnchor.offsetDp.dp.roundToPx() -
+                                        DefaultTimelineEndClearance.roundToPx()
+                                }
+                            else 0
+                        SideEffect {
+                            // A cached row can already be visible. Let it measure for the saved
+                            // offset before the list scrolls past its partially measured height.
+                            position.requestScrollToItem(restoredIndex + 1, offset)
+                            positioned = true
+                        }
                     }
-                    positioned = true
                 }
                 if (interactive && positioned && pendingFind != null && jumpIndex < 0) {
                     LaunchedEffect(pendingFind) { pendingFind.finishPositioning() }
@@ -1368,11 +1357,10 @@ fun ConversationRoute(
                     }
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-                // iOS keeps the newest avatar moving after its run ends and holds the older ones.
+                // Playback pauses when the page loses input. Keep the same avatar through Back.
                 val liveAvatarRow by
                     remember(
                         timeline,
-                        interactive,
                         showReplyAvatars,
                         shareSelectionActive,
                         baseTurnActionsFor,
@@ -1383,7 +1371,7 @@ fun ConversationRoute(
                     ) {
                         derivedStateOf {
                             timeline
-                                .takeIf { showReplyAvatars && interactive && !shareSelectionActive }
+                                .takeIf { showReplyAvatars && !shareSelectionActive }
                                 ?.liveAvatarRow { row ->
                                     baseTurnActionsFor(row)
                                         ?.isVisibleFor(
@@ -1419,6 +1407,9 @@ fun ConversationRoute(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
+                        val viewportHeight = constraints.maxHeight
+                        val scrollAhead =
+                            remember(viewportHeight) { MarkdownScrollAhead(viewportHeight) }
                         val emptyViewport =
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
@@ -1427,6 +1418,7 @@ fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalShowReplyAvatars provides showReplyAvatars,
                             LocalHtmlViewport provides htmlViewport,
+                            LocalMarkdownScrollAhead provides scrollAhead,
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
@@ -1442,6 +1434,7 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
                                     .focusable()
@@ -1756,6 +1749,13 @@ fun ConversationRoute(
                                                     ) {
                                                         ConversationMessageRow(
                                                             entry,
+                                                            measureFromEnd = {
+                                                                position.replyMarkdownDemand(
+                                                                    index + 1,
+                                                                    entryKey,
+                                                                    viewportHeight,
+                                                                )
+                                                            },
                                                             artifacts = visibleArtifacts,
                                                             retryRejectedSend =
                                                                 if (
@@ -1831,7 +1831,7 @@ fun ConversationRoute(
                                                     )
                                             firstReadFailed ->
                                                 ConversationLoadFailure(
-                                                    model::retry,
+                                                    onRetryLoad,
                                                     Modifier.height(emptyViewport),
                                                 )
                                             transcript != null && queue.isEmpty() ->
@@ -2119,10 +2119,36 @@ private fun LazyListState.restoreSharePosition(
     requestScrollToItem(position.index.coerceAtMost(rows.size), position.offset)
 }
 
+/** Read at measure time so a first-frame scroll request includes the saved offset. */
+internal fun LazyListState.replyMarkdownDemand(
+    itemIndex: Int,
+    itemKey: String,
+    viewportHeight: Int,
+): MarkdownDemand {
+    val first = firstVisibleItemIndex
+    // Only a pin above the viewport can refer to a partially measured reply.
+    // A visible top needs the true beginning even if the body has been replaced.
+    if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) {
+        val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        if (row?.topAnchorOffset == firstVisibleItemScrollOffset && !showsTopOf(row))
+            return MarkdownDemand.Pinned
+    }
+    // The reply can still be in the bottom padding after an older row becomes first.
+    if (first > itemIndex) return MarkdownDemand.Top(viewportHeight)
+    val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
+    return MarkdownDemand.Viewport(viewportHeight, offset, keepNextPage = !isScrollInProgress)
+}
+
+// The next item in reverse order starts at the reply's top edge.
+private val LazyListItemInfo.topAnchorOffset: Int
+    get() = -(offset + size)
+
+private fun LazyListState.showsTopOf(row: LazyListItemInfo) =
+    row.offset + row.size <= layoutInfo.viewportEndOffset
+
 private fun LazyListState.keepReplyTop(key: String) {
     val reply = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
-    // The next item in reverse order starts at the reply's top edge.
-    requestScrollToItem(reply.index + 1, -(reply.offset + reply.size))
+    requestScrollToItem(reply.index + 1, reply.topAnchorOffset)
 }
 
 private fun LazyListItemInfo.readingAnchor(
@@ -2203,8 +2229,16 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     val newIndex = timeline.indexOfFirst { it.key == message.key } + 1
     if (newIndex == 0) return
     if (finishChanged) {
+        // A new final message can reuse the turn key but has no retained blocks.
+        // Keep the reading offset when the old top was offscreen.
+        val previous = previousTimeline.getOrNull(message.index - 1) as? ConversationMessage
+        val current = timeline[newIndex - 1] as? ConversationMessage
+        if (previous?.message?.id != current?.message?.id && !showsTopOf(message)) {
+            requestScrollToItem(newIndex, -message.offset)
+            return
+        }
         // A finish can add or remove space below a trailing frame. Keep the reply's top fixed.
-        requestScrollToItem(newIndex + 1, -(message.offset + message.size))
+        requestScrollToItem(newIndex + 1, message.topAnchorOffset)
     } else if (newIndex != message.index) {
         requestScrollToItem(newIndex, -message.offset)
     }

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.52.9](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.8...guest-contracts-v0.52.9) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** skip real subscription requests for mock codex ([#61716](https://github.com/okou-ai/okou/issues/61716)) ([33d385f](https://github.com/okou-ai/okou/commit/33d385fd7d51514c9c2e648e326c7ef4d54bc4b3))
+
+## [0.52.8](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.7...guest-contracts-v0.52.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **guest-agent:** omit session_source when backing session files are missing ([#61316](https://github.com/okou-ai/okou/issues/61316)) ([2a3e066](https://github.com/okou-ai/okou/commit/2a3e0660fab91941a87df1b3c2abc1a39aef674e))
+
 ## [0.52.7](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.6...guest-contracts-v0.52.7) (2026-12-29)
 
 ## [0.52.6](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.5...guest-contracts-v0.52.6) (2026-12-28)

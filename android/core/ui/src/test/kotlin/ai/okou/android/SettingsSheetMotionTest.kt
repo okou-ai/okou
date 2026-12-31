@@ -22,6 +22,7 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SettingsSheetMotionTest : CoreUiActivityFixture() {
+    private val scale = mutableFloatStateOf(1f)
     private val parentScroll = ScrollState(0)
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)
@@ -98,6 +99,72 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     }
 
     @Test
+    fun rtlBackTitleAndBodyEnterTogetherAndSettleWhenMotionIsDisabled() {
+        renderPredictiveBack(direction = LayoutDirection.Rtl)
+        val restingLeft = body(0).bounds().left
+        val back = compose.onNodeWithContentDescription("Back")
+        val title = compose.onNodeWithText("Level 1")
+        compose.withManualClock {
+            compose.onNodeWithTag("action-0").performClick()
+            awaitPage(1)
+            compose.advanceAndSettle(64)
+            val offset = body(1).bounds().left - restingLeft
+            assertTrue(offset < 0.dp)
+            val movingBack = back.bounds().left
+            val movingTitle = title.bounds().left
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            compose.drawFrames(2)
+            assertEquals(restingLeft, body(1).bounds().left)
+            assertEquals(offset.value, (movingBack - back.bounds().left).value, 0.5f)
+            assertEquals(offset.value, (movingTitle - title.bounds().left).value, 0.5f)
+            assertEquals(Lifecycle.State.DESTROYED, lifecycles[0]?.currentState)
+        }
+        back.performClick()
+        body(0).assertIsDisplayed()
+        back.assertDoesNotExist()
+    }
+
+    @Test
+    fun backStaysInPlaceBetweenChildrenAndLeavesWithTheLastChild() {
+        renderPredictiveBack(direction = LayoutDirection.Rtl)
+        val back = compose.onNodeWithContentDescription("Back")
+        back.assertDoesNotExist()
+        openNextPage()
+        val position = back.assertIsDisplayed().bounds()
+        compose.withManualClock {
+            compose.onNodeWithTag("action-1").performClick()
+            awaitPage(2)
+            compose.advanceAndSettle(96)
+            assertEquals(position, back.assertIsEnabled().bounds())
+            compose.onNodeWithText("Level 2").assertIsDisplayed()
+            compose.onNodeWithText("Level 1").assertDoesNotExist()
+
+            // Reverse before the title finishes entering. Only the live page may handle Back.
+            back.performClick()
+            awaitPage(1)
+            compose.advanceAndSettle(240)
+            assertEquals(position, back.bounds())
+            compose.onNodeWithText("Level 1").assertIsDisplayed()
+            back.performClick()
+            awaitPage(0)
+            back.assertDoesNotExist()
+            compose.advanceAndSettle(64)
+            val title = compose.onNodeWithText("Level 0")
+            val movingTitle = title.bounds().left
+            val movingBody = body(0).bounds().left
+            compose.advanceAndSettle(240)
+            val offset = movingBody - body(0).bounds().left
+            assertTrue(offset > 0.dp)
+            assertEquals(offset.value, (movingTitle - title.bounds().left).value, 0.5f)
+        }
+        compose.onNodeWithText("Level 0").assertIsDisplayed()
+        assertEquals(2, backs)
+        pressBack()
+        assertDismissed()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun childBackEnforcesExitLifecycleAndPreservesParentRetainedScroll() {
         renderPredictiveBack(longParent = true)
@@ -136,7 +203,6 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                     keyboardHides++
                 }
             }
-        val scale = mutableFloatStateOf(1f)
         val snackbar = SnackbarHostState()
         val pageColors = listOf(Color.Red, Color.Blue, Color.Green)
         compose.setOkouContent {

@@ -103,18 +103,6 @@ function isUserVisibleFunctionName(value) {
 function getInternalAllowedLiterals() {
   return [
     [
-      "src/signals/open-browser-stream.ts\u0000Session unavailable",
-      "Internal stream refusal message. The viewer renders the localized phase from the status code.",
-    ],
-    [
-      "src/lib/agent-catalog.ts\u0000ECDH",
-      "Web Crypto key agreement algorithm identifier",
-    ],
-    [
-      "src/views/okou-page/agent-session-pairing.tsx\u0000okou-node agent-pair {…} {…}{…}",
-      "Literal shell command to run on the paired computer",
-    ],
-    [
       "src/lib/desktop/clipboard.ts\u0000clipboard-read",
       "Permissions API descriptor required by the browser",
     ],

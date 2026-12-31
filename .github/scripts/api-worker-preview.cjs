@@ -762,14 +762,12 @@ async function main(mode) {
     mtls_certificates: googleCertificates,
     r2_buckets: storageBindings(runtime, account),
     durable_objects: {
-      bindings: [
-        { name: "VOICE_UPLOADS", class_name: "VoiceUpload" },
-        { name: "AGENT_CATALOG", class_name: "AgentCatalogRelay" },
-      ],
+      bindings: [{ name: "VOICE_UPLOADS", class_name: "VoiceUpload" }],
     },
     migrations: [
       { tag: "voice-v1", new_sqlite_classes: ["VoiceUpload"] },
       { tag: "agent-catalog-v1", new_sqlite_classes: ["AgentCatalogRelay"] },
+      { tag: "agent-catalog-v2", deleted_classes: ["AgentCatalogRelay"] },
     ],
   };
   const packed = packSecrets(validated);

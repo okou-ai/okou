@@ -135,3 +135,36 @@ private final class ComputerCheckQueue {
     return try await service.checkComputer(computer)
   }
 }
+
+/// Publish restored titles immediately. Only a completed read can supply connections.
+@MainActor
+final class SavedComputerDirectory {
+  private let sync: ChatSync
+  private let graph: CCState.Store
+  private let rows = CCState.State([SavedComputer]())
+  let value: Computed<[SavedComputer]>
+
+  init(sync: ChatSync, graph: CCState.Store) {
+    self.sync = sync
+    self.graph = graph
+    let rows = rows
+    value = Computed { try $0(rows) }
+  }
+
+  func list() async throws -> [ChatRemoteDevice]? {
+    do {
+      return try await sync.refreshComputers { [graph, rows] saved in
+        try Task.checkCancellation()
+        try graph.set(rows, saved)
+      }
+    } catch {
+      try Task.checkCancellation()
+      if let status = (error as? APIClientError)?.statusCode, [401, 403, 404].contains(status) {
+        try graph.set(rows, [])
+        try await sync.forgetComputers()
+        if status == 404 { return nil }
+      }
+      throw error
+    }
+  }
+}

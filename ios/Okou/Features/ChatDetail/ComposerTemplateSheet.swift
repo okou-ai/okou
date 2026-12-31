@@ -145,7 +145,7 @@ struct ComposerTemplatePreview: View {
             if let item = id.flatMap(catalog.template(id:)) ?? followed.flatMap(catalog.template) {
               let part = content.document.templates.first(where: item.matches)
               TemplatePreview(
-                template: item, chosen: part, allowsThemes: catalog.access.themes,
+                template: item, chosen: part,
                 use: { themeID in
                   draft.choose(item, format: nil, themeID: themeID)
                   used()

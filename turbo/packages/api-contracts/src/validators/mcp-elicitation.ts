@@ -15,7 +15,7 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
-import { connectorSlugSchema } from "../contracts/connector-identity";
+import { connectorSlugSchema } from "@okouai/connectors/connector-identity";
 
 export const MCP_ELICITATION_PATH_PREFIX = "/elicitation" as const;
 export const MCP_ELICITATION_MAX_URL_BYTES = 8192;
@@ -381,6 +381,9 @@ export type McpElicitationField = zInfer<typeof mcpElicitationFieldSchema>;
 export type McpElicitationRequestedSchema = zInfer<
   typeof mcpElicitationRequestedSchema
 >;
+export const WORKSPACE_SOURCE =
+  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+
 export type McpElicitationPayload = zInfer<typeof mcpElicitationPayloadSchema>;
 export type McpElicitationAction = zInfer<typeof mcpElicitationActionSchema>;
 export type McpElicitationContentValue = string | number | boolean | string[];
@@ -515,16 +518,14 @@ export function decodeBase64UrlUtf8(encoded: string): string | null {
   }
 }
 
-// Only links can request member verification. A provider's form cannot
-// choose how the client submits an answer.
+// A member confirmation is part of the server-owned action only.
 export const toolGrantSchema = strictObject({
   slug: connectorSlugSchema,
   toolName: string().regex(/^[A-Za-z0-9_.-]{1,128}$/u),
 });
 export type ToolGrant = zInfer<typeof toolGrantSchema>;
 
-// The member callback is also the durable, plain-text receipt in Chat.
-// Keep old transcripts readable when a consumed tool form is gone.
+// Sent by the server only after committing the decision.
 export function toolCallbackMessage(
   { slug, toolName }: ToolGrant,
   requestId: string,
@@ -536,32 +537,7 @@ export function toolCallbackMessage(
         `okou mcp call --elicitation-id ${requestId} -- builtin:${slug} ${toolName}`;
 }
 
-/** Read a historical decision for display only. A receipt never authorizes a tool call. */
-export function readToolCallback(message: string, requestId: string) {
-  const refused = message.startsWith("Declined the ");
-  if (!refused && !message.startsWith("Do not start a new call.")) {
-    return;
-  }
-  const parts = refused
-    ? /^Declined the (\S+) tool (\S+)\. Do not retry\.$/u.exec(message)
-    : / -- builtin:(\S+) (\S+)$/u.exec(message);
-  if (!parts) {
-    return;
-  }
-  const target = toolGrantSchema.safeParse({
-    slug: parts[1],
-    toolName: parts[2],
-  });
-  if (
-    !target.success ||
-    message !== toolCallbackMessage(target.data, requestId, refused)
-  ) {
-    return;
-  }
-  return { ...target.data, refused };
-}
-
-const elicitationActionPayloadSchema = union([
+export const elicitationActionPayloadSchema = union([
   mcpElicitationPayloadSchema,
   strictObject({
     v: literal(1),
@@ -569,13 +545,27 @@ const elicitationActionPayloadSchema = union([
     grant: toolGrantSchema.optional(),
   }),
 ]);
-type ElicitationActionPayload = zInfer<typeof elicitationActionPayloadSchema>;
+export type ElicitationActionPayload = zInfer<
+  typeof elicitationActionPayloadSchema
+>;
+
+export function isChatQuestion(payload: McpElicitationPayload): boolean {
+  const { properties } = payload.requestedSchema;
+  return (
+    Object.keys(properties).length > 0 &&
+    !(
+      payload.source &&
+      WORKSPACE_SOURCE.test(payload.source) &&
+      ("decision" in properties || "approval_choice" in properties)
+    )
+  );
+}
 
 export interface BuildElicitationActionUrlArgs {
   readonly origin: string;
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: ElicitationActionPayload;
+  readonly payload: McpElicitationPayload;
 }
 
 export class ElicitationUrlTooLongError extends Error {}
@@ -585,17 +575,16 @@ export function buildElicitationActionUrl(
 ): string {
   const parsedRequestId = idSchema.parse(args.requestId);
   const parsedThreadId = idSchema.parse(args.threadId);
-  const parsedPayload = elicitationActionPayloadSchema.parse(
-    "confirmation" in args.payload
-      ? args.payload
-      : {
-          ...args.payload,
-          requestedSchema: normalizeRequestedSchema(
-            args.payload.requestedSchema,
-          ),
-        },
-  );
+  const parsedPayload = mcpElicitationPayloadSchema.parse({
+    ...args.payload,
+    requestedSchema: normalizeRequestedSchema(args.payload.requestedSchema),
+  });
 
+  if (!isChatQuestion(parsedPayload)) {
+    throw new Error(
+      "Only ordinary chat questions can be encoded in a form link.",
+    );
+  }
   const encodedPayload = encodeBase64UrlUtf8(JSON.stringify(parsedPayload));
   const url = new URL(
     `${MCP_ELICITATION_PATH_PREFIX}/${parsedRequestId.toLowerCase()}`,
@@ -619,7 +608,7 @@ export function buildElicitationActionUrl(
 export interface ParsedElicitationActionUrl {
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: ElicitationActionPayload;
+  readonly payload: McpElicitationPayload;
   readonly encodedPayload: string;
 }
 
@@ -682,8 +671,8 @@ export function parseElicitationActionUrlParts(
     return null;
   }
 
-  const parsedPayload = elicitationActionPayloadSchema.safeParse(rawPayload);
-  if (!parsedPayload.success) {
+  const parsedPayload = mcpElicitationPayloadSchema.safeParse(rawPayload);
+  if (!parsedPayload.success || !isChatQuestion(parsedPayload.data)) {
     return null;
   }
 

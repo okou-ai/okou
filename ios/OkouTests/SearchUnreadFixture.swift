@@ -13,7 +13,7 @@ func query(_ request: URLRequest, _ name: String) -> String? {
     .queryItems?.first { $0.name == name }?.value
 }
 
-/// Search also lists workflows and asks the artifact catalog; the fixtures answer both with
+/// Search also lists workflows and syncs the personal directory; the fixtures answer both with
 /// nothing, so each test exercises only the message search it is about.
 func emptySearchResources(_ request: URLRequest) throws -> ChatHTTPResponse? {
   switch request.url?.path {
@@ -22,13 +22,16 @@ func emptySearchResources(_ request: URLRequest) throws -> ChatHTTPResponse? {
       throw URLError(.unsupportedURL)
     }
     return ChatHTTPResponse(body: "[]")
-  case "/api/artifacts/catalog":
-    guard let keyword = query(request, "keyword"), !keyword.isEmpty,
-      matchesChatRequest(
-        request, method: "GET", path: "/api/artifacts/catalog",
-        query: ["keyword": keyword, "limit": "25"])
+  case "/api/artifacts/sync":
+    var parameters = query(request, "since").map { ["since": $0] } ?? [:]
+    parameters["favoritesSince"] = "-1"
+    guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync", query: parameters)
     else { throw URLError(.unsupportedURL) }
-    return ChatHTTPResponse(body: #"{"artifacts":[],"nextCursor":null}"#)
+    return ChatHTTPResponse(
+      body: """
+        {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+        "reset":true,"throughSeq":0,"more":false,"upserts":[],"deletes":[]}
+        """)
   default: return nil
   }
 }

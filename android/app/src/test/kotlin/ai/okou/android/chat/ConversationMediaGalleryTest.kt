@@ -103,7 +103,6 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                     restored = {},
                                     images = catalog.inlineImages,
                                     threadId = CHAT_PERSONAL,
-                                    mediaGalleryEnabled = true,
                                 )
                                 .toConversationPresentation(),
                         messageId = "gallery",

@@ -32,7 +32,15 @@ extension ChatComposerAccess {
   public func accountPolicies(target: ChatConnectorTarget) async throws
     -> [ChatConnectorAccountPolicy]
   {
-    try await client.request("/api/connector-account-access/policies", query: target.query)
+    if let slug = target.connectorSlug, let directory = try await localConnectors() {
+      let now = Date()
+      return directory.accounts(for: slug).map {
+        ChatConnectorAccountPolicy(
+          connectionId: $0.id, enabled: $0.enabled(at: now),
+          expiresAt: $0.chatAccessExpiresAt)
+      }
+    }
+    return try await client.request("/api/connector-account-access/policies", query: target.query)
   }
 
   public func setAccountPolicy(
@@ -47,6 +55,7 @@ extension ChatComposerAccess {
       "/api/connector-account-access/\(connectionID)/policy", method: "PUT",
       body: JSONEncoder().encode(Body(target: target, policy: policy)))
     guard result.connectionId == connectionID else { throw APIClientError.invalidResponse }
+    if target.connectorSlug != nil { await sync?.invalidateConnectors() }
   }
 
 }

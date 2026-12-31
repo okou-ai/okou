@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.56.2"
+version = "1.58.3"
 edition.workspace = true
 
 [[bin]]
@@ -19,7 +19,6 @@ bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
-hpke = { workspace = true, features = ["getrandom", "alloc", "nistp", "aes"] }
 hex = { workspace = true, features = ["std"] }
 http-body = { workspace = true }
 http-body-util = { workspace = true }

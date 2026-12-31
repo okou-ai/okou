@@ -925,8 +925,8 @@ describe("Slack bot installation", () => {
     );
 
     expect(authorization.origin).toBe("https://slack.com");
-    expect(authorization.searchParams.get("scope")?.split(",")).toContain(
-      "app_mentions:read",
+    expect(authorization.searchParams.get("scope")?.split(",")).toStrictEqual(
+      expect.arrayContaining(["app_mentions:read", "mpim:history"]),
     );
     const userScopes =
       authorization.searchParams.get("user_scope")?.split(",") ?? [];

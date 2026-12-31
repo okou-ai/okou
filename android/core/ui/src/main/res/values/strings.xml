@@ -53,11 +53,6 @@
     <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_timezone">Time zone</string>
     <string name="access_duration_hour">1 hour</string>
-    <string name="access_duration_day">24 hours</string>
-    <string name="access_duration_week">7 days</string>
-    <string name="access_duration_month">30 days</string>
-    <string name="access_duration_always">Always</string>
-    <string name="access_allow">Allow</string>
     <string name="access_deny">Deny</string>
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Password</string>
@@ -164,4 +159,5 @@
     <string name="chat_manage">Manage chat</string>
     <string name="chat_sync_failed">Unable to update chats</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>

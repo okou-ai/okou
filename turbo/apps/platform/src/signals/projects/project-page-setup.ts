@@ -15,7 +15,7 @@ import {
   workspaceChatComposerSignals$,
   setWorkspaceComposerContext$,
 } from "../okou-page/workspace-composer-signals.ts";
-import { setupProjectPageKeyboardShortcuts$ } from "../okou-page/chat-keyboard.ts";
+import { setupChatKeyboardShortcuts$ } from "../okou-page/chat-keyboard.ts";
 import { setTalkDraft$ } from "../okou-page/chat-draft.ts";
 import { resetChatPageModelSelection$ } from "../okou-page/chat-page.ts";
 import { updatePage$ } from "../react-router.ts";
@@ -40,7 +40,7 @@ export const setupProjectPage$ = command(
     set(setTalkDraft$, workspaceDraft.draft);
     set(resetChatPageModelSelection$);
     set(updatePage$, createElement(HomeChatPage, { project: true }), "chat");
-    set(setupProjectPageKeyboardShortcuts$, projectId, signal);
+    set(setupChatKeyboardShortcuts$, signal);
     signal.throwIfAborted();
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();

@@ -39,14 +39,6 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Trust the public key displayed in Agent sessions for this computer.
-    AgentPair {
-        connection: uuid::Uuid,
-        browser_key: String,
-        /// Withdraw this browser's directory access.
-        #[arg(long)]
-        revoke: bool,
-    },
     #[command(flatten)]
     Dialer(dialer::Command),
     #[command(name = "__fs", hide = true)]
@@ -180,7 +172,27 @@ enum Command {
     Logout,
 }
 
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static ALLOCATOR: okou_node::allocator::MmapThresholdAllocator =
+    okou_node::allocator::MmapThresholdAllocator;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn configure_allocator() {
+    // Keep glibc from dynamically inflating M_MMAP_THRESHOLD up to 32 MiB after
+    // transient multi-megabyte transfer buffers, which otherwise strands freed
+    // blocks inside per-thread arenas across Tokio workers.
+    const MMAP_THRESHOLD: libc::c_int = 128 * 1024;
+    // SAFETY: mallopt is valid at process startup before spawning threads, and
+    // setting M_MMAP_THRESHOLD disables glibc's dynamic threshold adjustment.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD);
+    }
+}
+
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    configure_allocator();
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(target_os = "macos")]
     if let Some(origin) = std::env::args()
@@ -257,12 +269,6 @@ fn init_tracing(quiet: bool) {
 
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
-        Command::AgentPair {
-            connection,
-            browser_key,
-            revoke,
-        } => okou_node::node::pair_agent_browser(connection, &browser_key, revoke)
-            .map_err(|err| err.to_string()),
         Command::Dialer(remote) => return dialer::run(remote).await,
         Command::FileTransfer {
             socket,
@@ -310,6 +316,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         Command::PrepareApp => mac_bundle::prepare().map(|_| ()).map_err(|e| e.to_string()),
         // Run through runtime initialization before the updater promotes this binary.
         Command::ProbeUpdate => {
+            #[cfg(all(target_os = "macos", bundled_node_app))]
+            tokio::task::spawn_blocking(mac_bundle::verify_bundled_app)
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
             println!("{NODE_VERSION}");
             Ok(())
         }
@@ -507,6 +518,7 @@ async fn run_login(
                 // Use the short-lived OAuth access token strictly in memory to enroll
                 // this host and mint a per-host credential; never write OAuth tokens to disk.
                 let enroll_body = HostRegisterBody {
+                    has_local_agent_session: None,
                     installation_id: cfg.installation_id.clone(),
                     host_name: cfg.resolved_host_name(None),
                     app_version: NODE_VERSION.to_string(),
@@ -601,8 +613,11 @@ async fn start_node(
             )
         );
     }
-    let token_manager =
-        Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
+    let token_manager = Arc::new(if service && NodeConfig::credential_override().is_none() {
+        TokenManager::saved_service_token(credential, path.clone())
+    } else {
+        TokenManager::static_token(credential).map_err(|err| err.to_string())?
+    });
     let home = home_dir().map_err(|err| err.to_string())?;
 
     let shutdown = CancellationToken::new();
@@ -696,12 +711,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
             return Err("Custom config path: use `okou-node run` or `install --no-start` and configure the service environment.".into());
         }
         let config = NodeConfig::load_or_default(&path).map_err(|e| e.to_string())?;
-        let credential = config
-            .host_credential
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(sign_in_first)?;
+        let credential = config.saved_credential().ok_or_else(sign_in_first)?;
         let identity = Identity::new(
             &config.api_url,
             &config.installation_id,

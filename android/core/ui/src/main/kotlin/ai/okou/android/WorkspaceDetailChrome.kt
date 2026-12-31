@@ -8,9 +8,10 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -40,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,8 +130,15 @@ fun AnimatedTitleText(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    val reducedMotion = rememberReducedMotion()
-    if (transitionKey == null || reducedMotion) {
+    // Returning to the inbox mounts many titles at once. Only a live rename needs two layers.
+    val state =
+        if (transitionKey != null && !rememberReducedMotion()) {
+            remember(transitionKey, LocalWindowInfo.current.containerSize) {
+                MutableTransitionState(text)
+            }
+        } else null
+    state?.targetState = text
+    if (state == null || state.isIdle) {
         Text(
             text,
             modifier = modifier.then(textModifier),
@@ -143,16 +150,10 @@ fun AnimatedTitleText(
         )
         return
     }
-    val viewport = LocalWindowInfo.current.containerSize
-    val transition =
-        key(transitionKey, viewport) { updateTransition(text, label = "Chat title transition") }
+    val transition = rememberTransition(state, label = "Chat title transition")
     val driftPx = with(LocalDensity.current) { TitleTransitionDrift.roundToPx() }
-    val container =
-        if (transition.isRunning || transition.currentState != transition.targetState)
-            modifier.clipToBounds()
-        else modifier
     transition.AnimatedContent(
-        modifier = container,
+        modifier = modifier.clipToBounds(),
         transitionSpec = {
             val enter =
                 fadeIn(tween(TitleEnterFadeMillis, TitleEnterDelayMillis, OkouMotion.decelerate)) +

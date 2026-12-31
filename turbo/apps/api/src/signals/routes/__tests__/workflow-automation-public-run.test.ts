@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { webhookGoogleCalendarContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string, type infer as zInfer } from "zod";
@@ -18,8 +19,12 @@ import {
   mockGoogleCalendarConnectorOAuth,
 } from "./helpers/api-bdd-workflows";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
-import { executionEnvironment } from "./helpers/chat-events-fixture";
+import {
+  executionEnvironment,
+  requireOrgId,
+} from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -61,6 +66,12 @@ test(
     mockNow(requestedAt);
     const owner = await publicChatActor(context, { clockTime: requestedAt });
     const { actor } = owner;
+    owner.ownsFeatureSwitches();
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: requireOrgId(actor) },
+      { [FeatureSwitchKey.WorkflowAsSkills]: true },
+    );
     const name = `release-agenda-${randomUUID().slice(0, 8)}`;
     const workflowId = await workflows.createWorkflow(actor, { name });
     const client = automations();
@@ -123,7 +134,7 @@ test(
         parts: expect.arrayContaining([
           expect.objectContaining({
             type: "text",
-            text: "A manual run of this workflow was requested.",
+            text: "A manual run was requested.",
           }),
         ]),
       },

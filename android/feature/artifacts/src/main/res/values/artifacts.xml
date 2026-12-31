@@ -19,7 +19,6 @@
     <string name="artifact_favorite">Add to favorites</string>
     <string name="artifact_unfavorite">Remove from favorites</string>
     <string name="artifact_favorites_empty">No favorites yet</string>
-    <string name="artifact_unavailable">Unavailable</string>
     <string name="artifact_actions">Artifact actions</string>
     <string name="artifact_actions_failed">Couldn’t check artifact access.</string>
     <string name="artifact_favorite_failed">Couldn’t update favorites.</string>
@@ -197,4 +196,6 @@
     <string name="artifact_details_kind">Kind</string>
     <string name="artifact_details_created">Created</string>
     <string name="artifact_details_source">Source conversation</string>
+    <string name="chat_resources_skills">Previously triggered skills</string>
+    <string name="chat_resources_skills_load_failed">Couldn’t load related skills</string>
 </resources>

@@ -97,12 +97,19 @@ impl HomeImageCache {
         dir: PathBuf,
         scan: &mut MetadataReader,
     ) -> LifecycleResult<Option<HomeImageCacheInspectionEntry>> {
-        let guard = match runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&key)).await {
-            Ok(runner_host::lock::TryLock::Acquired(guard)) => guard,
-            Ok(runner_host::lock::TryLock::Busy) => {
+        let lock_path = self.entry_lock_path(&key);
+        let guard = match tokio::task::spawn_blocking(move || {
+            runner_host::lock::try_acquire_existing_shared_or_missing_blocking(&lock_path)
+        })
+        .await
+        {
+            Ok(Ok(runner_host::lock::ExistingTryLock::Acquired(guard))) => Some(guard),
+            Ok(Ok(runner_host::lock::ExistingTryLock::Missing)) => None,
+            Ok(Ok(runner_host::lock::ExistingTryLock::Busy)) => {
                 return Ok(Some(unavailable_entry(key, "entry lock is held")));
             }
-            Err(_) => return Ok(Some(unavailable_entry(key, "entry lock is unavailable"))),
+            Ok(Err(_)) => return Ok(Some(unavailable_entry(key, "entry lock is unavailable"))),
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
         };
         if !cache_entry_dir_is_dir(&dir).await? {
             return Ok(None);

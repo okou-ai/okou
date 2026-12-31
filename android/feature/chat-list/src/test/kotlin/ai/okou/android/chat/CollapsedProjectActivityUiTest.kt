@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.generated.Indicators
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -56,7 +57,6 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
             chatActionsEnabled = true,
             cachedRowsOpen = false,
             startupPending = false,
-            startupRecovery = null,
             ground = { Color.White },
             forYou = null,
             feedback = {},
@@ -100,6 +100,49 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         compose.runOnIdle {
             assertTrue("Rename reads: ${renamed.reads}", renamed.reads < 2 * rows.size)
         }
+    }
+
+    @Test
+    fun collapsedBadgeFollowsAReadAndRollbackWithoutScanningTheInboxTail() {
+        val newer = "2026-11-13T00:00:00.001Z"
+        val rows =
+            CountingThreads(
+                listOf(
+                    testConfirmedChat("equal", projectId = CHAT_PROJECT),
+                    testConfirmedChat("new", projectId = CHAT_PROJECT),
+                ) + List(98) { testConfirmedChat("other-$it", "Other $it") },
+            )
+        val initial =
+            ChatListUiState(
+                threads = rows,
+                listPhase = ChatReadPhase.Ready,
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+                projectList =
+                    ProjectListUiState(
+                        rows = listOf(confirmedProject().copy(lastArchivedAt = CHAT_DATE)),
+                        source = ChatListSource.Network,
+                    ),
+                indicators = Indicators(emptyMap(), mapOf("equal" to CHAT_DATE, "new" to newer)),
+            )
+        var state by mutableStateOf(initial)
+        compose.setOkouContent { TestChatListScreen(state, projectExpansion = null) }
+        val badge = tag("project_unread_badge", useUnmergedTree = true)
+        badge.assertIsDisplayed()
+
+        val read = ChatReadIntent(ChatRowAction.MarkRead, through = newer)
+        updateAndSettle {
+            rows.reset()
+            state = initial.copy(automaticReadIntents = mapOf("new" to read))
+        }
+        badge.assertDoesNotExist()
+        onIdle { assertTrue("Read visits: ${rows.reads}", rows.reads < rows.size) }
+        updateAndSettle {
+            rows.reset()
+            state = initial
+        }
+        badge.assertIsDisplayed()
+        onIdle { assertTrue("Rollback visits: ${rows.reads}", rows.reads < rows.size) }
     }
 
     @Test

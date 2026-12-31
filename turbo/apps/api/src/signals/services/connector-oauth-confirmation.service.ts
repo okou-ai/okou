@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import { and, eq, exists, gt, isNull, isNotNull, or, sql } from "drizzle-orm";
 import { enum as zEnum } from "zod";
 import type {
@@ -38,6 +39,16 @@ function pendingAttempt(
     eq(attempts.userId, auth.userId),
     eq(attempts.orgId, auth.orgId),
     sql`${attempts.completionBinding}->>'mode' = 'confirmation'`,
+    // An OAuth state from before the cutover is not an approval. Apply the
+    // same condition to inspect and the one-time browser proof exchange.
+    sql`EXISTS (
+      SELECT 1 FROM ${chatActionRequests} a
+      WHERE a.provider_attempt_id = ${id}::uuid
+        AND a.org_id = ${auth.orgId} AND a.user_id = ${auth.userId}
+        AND a.action_type = 'connector.authorize' AND a.schema_version = 1
+        AND a.arguments->>'attemptId' = ${id}
+        AND a.outcome IS NULL AND a.expires_at > statement_timestamp()
+    )`,
     isNull(attempts.consumedAt),
     isNotNull(attempts.authorizationUrl),
     gt(attempts.expiresAt, nowDate()),

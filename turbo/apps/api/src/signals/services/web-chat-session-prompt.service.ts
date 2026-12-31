@@ -10,6 +10,7 @@ export interface WebChatSessionPromptContext {
 }
 
 export interface WebChatTurnPromptContext {
+  readonly workflowAsSkills: boolean;
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
   readonly references: UserMessageReferences;
@@ -32,7 +33,10 @@ function buildWebChatPrompt(integrationNote: string): string {
  * only carry IDs, so this states that delegated work does not report back and
  * points at the event-driven alternative to polling for its result.
  */
-function buildReferencesContext(references: UserMessageReferences): string {
+function buildReferencesContext({
+  references,
+  workflowAsSkills,
+}: WebChatTurnPromptContext): string {
   if (references.chatThreads.length === 0) {
     return "";
   }
@@ -44,7 +48,7 @@ function buildReferencesContext(references: UserMessageReferences): string {
       return `- Chat thread ${JSON.stringify(thread.titleSnapshot)}: CHAT_THREAD_ID=${thread.threadId}`;
     }),
     "",
-    "Work sent to another chat with `okou chat send` runs independently and does not report back here. Use an authorized chat-run-finished Workflow automation when completion notifications are needed.",
+    `Work sent to another chat with \`okou chat send\` runs independently and does not report back here. Use an authorized chat-run-finished ${workflowAsSkills ? "Skill" : "Workflow"} automation when completion notifications are needed.`,
   ].join("\n");
 }
 
@@ -117,7 +121,7 @@ export function buildWebChatTurnContext(
   context: WebChatTurnPromptContext,
 ): string {
   return [
-    buildReferencesContext(context.references),
+    buildReferencesContext(context),
     context.chatRunSource
       ? buildChatRunSourceContext(context.chatRunSource, context.triggerSource)
       : "",

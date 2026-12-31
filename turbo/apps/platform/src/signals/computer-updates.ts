@@ -1,5 +1,12 @@
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
+import type { ComputerUpdateTarget } from "@okouai/api-contracts/contracts/remote-devices";
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
+import { i18n } from "../i18n/index.ts";
+import { computers$ } from "./computer-signals.ts";
+import { computerCatalog$ } from "./remote-device-directory.ts";
+import { throwIfAbort } from "./utils.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
@@ -45,5 +52,119 @@ export const updateComputer$ = command(
       return false;
     }
     return true;
+  },
+);
+
+export interface ComputerUpdate extends ComputerUpdateTarget {
+  readonly name: string;
+  readonly latest: string;
+  readonly product: "desktop" | "node";
+  readonly supportsRemoteUpdate: boolean;
+  readonly online: boolean | null;
+}
+
+export const computerUpdates$ = computed(async (get) => {
+  const [catalog, releases, computers] = await Promise.all([
+    get(computerCatalog$),
+    get(computerReleases$),
+    get(computers$),
+  ]);
+  const updates = catalog.flatMap((device) => {
+    const software = device.software;
+    if (device.sharedWithMe || !software) {
+      return [];
+    }
+    const latest = releases[software.product];
+    if (!latest || !hasComputerUpdate(software.version, latest)) {
+      return [];
+    }
+    return [
+      {
+        deviceId: device.id,
+        name: device.displayName,
+        currentVersion: software.version,
+        latest,
+        product: software.product,
+        supportsRemoteUpdate: software.supportsRemoteUpdate,
+        connectionId: device.connections[0]?.id,
+      },
+    ];
+  });
+  // A failed presence read must not disable the other devices.
+  const presence = await Promise.allSettled(
+    updates.map(({ connectionId }) => {
+      const computer = connectionId && computers.get(connectionId);
+      return computer ? get(computer.online$) : false;
+    }),
+  );
+  const byDevice = new Map<string, ComputerUpdate>();
+  for (const [index, update] of updates.entries()) {
+    const status = presence[index];
+    if (status?.status === "rejected") {
+      throwIfAbort(status.reason);
+    }
+    byDevice.set(update.deviceId, {
+      ...update,
+      online: status?.status === "fulfilled" ? status.value : null,
+    });
+  }
+  return byDevice;
+});
+
+const selection$ = state<ReadonlySet<string>>(new Set());
+export const selectedUpdates$ = computed((get) => {
+  return get(selection$);
+});
+export const selectUpdates$ = command(({ set }, ids: readonly string[]) => {
+  set(selection$, new Set(ids));
+});
+
+export const updateComputers$ = command(
+  async (
+    { get, set },
+    targets: readonly ComputerUpdate[],
+    signal: AbortSignal,
+  ) => {
+    const devices = targets.map(({ deviceId, currentVersion }) => {
+      return { deviceId, currentVersion };
+    });
+    const { body } = await accept(
+      get(apiClient$)(remoteDevicesContract).updateMany({
+        body: { devices },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    const sent = new Set(body.sent);
+    const unconfirmed = targets.filter(({ deviceId }) => {
+      return !sent.has(deviceId);
+    });
+    const message = i18n.t(
+      ($) => {
+        return $.remoteDevices.updateSent;
+      },
+      { count: sent.size },
+    );
+    if (!unconfirmed.length) {
+      toast.success(message);
+      return;
+    }
+    const names = unconfirmed.map(({ name }) => {
+      return name;
+    });
+    const warning = i18n.t(
+      ($) => {
+        return $.remoteDevices.updatesUnconfirmed;
+      },
+      { names: names.join(", ") },
+    );
+    if (sent.size) {
+      toast.warning(message, { description: warning });
+    } else {
+      toast.error(warning);
+    }
+    set(invalidateRemoteDeviceDirectory$);
   },
 );

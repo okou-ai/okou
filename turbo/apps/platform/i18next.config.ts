@@ -65,6 +65,8 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
+      // These translated overrides are selected as a bundle after Lab loads.
+      "workflowAsSkills.*",
       // Codex status and activity labels are selected from live diagnostics.
       "agentContext.subagents.*",
       // These labels are selected by normalized file kind and recovery reason.

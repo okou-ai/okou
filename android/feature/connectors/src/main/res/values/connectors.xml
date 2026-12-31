@@ -272,4 +272,5 @@
     <string name="connector_category_memory">Memory / tracing</string>
     <string name="connector_category_memory_full">Memory / tracing / evaluation</string>
     <string name="connector_category_voice">Voice / audio</string>
+    <string name="connector_custom_share_revoke_skills">Other members will lose access. Their skills may stop working.</string>
 </resources>

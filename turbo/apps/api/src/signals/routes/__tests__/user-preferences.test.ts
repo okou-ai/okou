@@ -124,7 +124,7 @@ describe("/api/user-preferences", () => {
       routes: userPreferencesRoutes,
     });
     const response = await request(userPreferencesContract.get.path, {
-      headers: { "X-Client-Type": "Android", "X-Client-Version": "0.229.0" },
+      headers: { "X-Client-Type": "Android", "X-Client-Version": "0.205.0" },
     });
 
     expect(response.status).toBe(426);
@@ -197,10 +197,12 @@ describe("/api/user-preferences", () => {
       locale: "ja-JP",
     });
     expect(initialized).toStrictEqual({
+      shortcuts: {},
       timezone: "Asia/Tokyo",
       locale: "ja-JP",
       supportedLocales: SUPPORTED_USER_LOCALES,
       sendMode: "enter",
+      imagePreviewMode: "sidebar",
       cloudBrowserEnabledByDefault: true,
       theme: null,
       colorTheme: null,
@@ -265,6 +267,48 @@ describe("/api/user-preferences", () => {
       forYouCoverId: null,
       theme: "dark",
     });
+  });
+
+  it("remembers the image preview mode only for this workspace member", async () => {
+    const member = { orgId: newOrg(), userId: newUser() };
+    signIn(member.userId, member.orgId, "org:member");
+    await initialize({ locale: "en-US" });
+    expect((await save({ imagePreviewMode: "dialog" })).imagePreviewMode).toBe(
+      "dialog",
+    );
+    await save({ theme: "dark" });
+    expect((await read()).imagePreviewMode).toBe("dialog");
+
+    signIn(newUser(), member.orgId);
+    expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
+      "sidebar",
+    );
+    signIn(member.userId, newOrg());
+    expect((await initialize({ locale: "en-US" })).imagePreviewMode).toBe(
+      "sidebar",
+    );
+
+    signIn(member.userId, member.orgId, "org:member");
+    expect((await read()).imagePreviewMode).toBe("dialog");
+    await save({ imagePreviewMode: "sidebar" });
+    await expect(read()).resolves.toMatchObject({
+      imagePreviewMode: "sidebar",
+      theme: "dark",
+    });
+  });
+
+  it("keeps the saved image mode when the preview switch is disabled", async () => {
+    const member = { orgId: newOrg(), userId: newUser() };
+    signIn(member.userId, member.orgId);
+    await initialize({ locale: "en-US" });
+    await save({ imagePreviewMode: "dialog" });
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.ImagePreviewMode]: false,
+    });
+    await expect(
+      rejectSave({ imagePreviewMode: "sidebar" }),
+    ).resolves.toContain("Image preview mode");
+    expect((await read()).imagePreviewMode).toBe("dialog");
   });
 
   it("keeps the Recents height when a workspace member folds the panel", async () => {
@@ -342,5 +386,56 @@ describe("/api/user-preferences", () => {
       theme: "dark",
       presentationFormat: null,
     });
+  });
+});
+
+describe("installed keyboard shortcuts", () => {
+  it("keeps per-platform overrides, including unassigned actions, when another platform resets", async () => {
+    signIn(newUser(), newOrg());
+    await initialize({ locale: "en-US" });
+    await save({
+      shortcuts: {
+        platform: "mac",
+        overrides: { toggleChatList: "mod+j", rename: null },
+      },
+    });
+    await save({
+      shortcuts: { platform: "windows", overrides: { newChat: "mod+alt+n" } },
+    });
+    await save({
+      shortcuts: { platform: "linux", overrides: { copyLink: null } },
+    });
+    await save({ shortcuts: { platform: "windows", overrides: {} } });
+    expect((await read()).shortcuts).toStrictEqual({
+      mac: { toggleChatList: "mod+j", rename: null },
+      linux: { copyLink: null },
+    });
+  });
+  it("rejects disabled shortcut writes and preserves the member's overrides", async () => {
+    const actor = { orgId: newOrg(), userId: newUser() };
+    signIn(actor.userId, actor.orgId);
+    await initialize({ locale: "en-US" });
+    await save({
+      shortcuts: { platform: "linux", overrides: { rename: null } },
+    });
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.CustomShortcuts]: false,
+    });
+    await expect(
+      rejectSave({ shortcuts: { platform: "linux", overrides: {} } }),
+    ).resolves.toContain("Keyboard shortcuts");
+    expect((await read()).shortcuts).toStrictEqual({ linux: { rename: null } });
+  });
+
+  it("rejects a shortcut update from a CLI token", async () => {
+    const userId = newUser();
+    const orgId = newOrg();
+    const headers = await issueCliToken(userId, orgId);
+    await expect(
+      rejectSave(
+        { shortcuts: { platform: "linux", overrides: { rename: null } } },
+        headers,
+      ),
+    ).resolves.toContain("human session");
   });
 });

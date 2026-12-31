@@ -21,7 +21,10 @@ export const googleCalendarRecoveryTarget$ = computed((get) => {
   return get(internalRecoveryTarget$);
 });
 
-export const cancelGoogleCalendarRecovery$ = command(({ set }) => {
+export const cancelGoogleCalendarRecovery$ = command(({ get, set }) => {
+  if (!get(internalRecoveryTarget$)) {
+    return;
+  }
   set(internalRecoveryTarget$, null);
   set(closeBuiltinAccountManager$);
   set(closeBuiltinAccountConnectDialog$);

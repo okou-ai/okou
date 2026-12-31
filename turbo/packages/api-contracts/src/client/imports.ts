@@ -116,6 +116,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "artifact-sync",
+    contracts: ["artifactSyncContract"],
+    bindings: [],
+  },
+  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
     bindings: [],
@@ -169,7 +174,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "browser",
-    contracts: ["browserAuthorizationRequestsContract", "browserContract"],
+    contracts: ["browserContract"],
     bindings: [
       {
         name: "BROWSER_IDLE_LEASE_MINUTES",
@@ -228,6 +233,37 @@ export const clientContractImportManifest = [
     module: "builtin-templates",
     contracts: ["builtinTemplatesContract"],
     bindings: [],
+  },
+  {
+    module: "chat-actions",
+    contracts: ["chatActionsContract"],
+    bindings: [
+      {
+        name: "approvalPresentationSchema",
+        source: "validators/chat-actions",
+        imported: "approvalPresentationSchema",
+      },
+      {
+        name: "chatActionDecisionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDecisionSchema",
+      },
+      {
+        name: "chatActionDialogSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDialogSchema",
+      },
+      {
+        name: "chatActionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionSchema",
+      },
+      {
+        name: "chatActionViewSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionViewSchema",
+      },
+    ],
   },
   {
     module: "chat-connector-access",
@@ -493,7 +529,6 @@ export const clientContractImportManifest = [
   {
     module: "computer-use",
     contracts: [
-      "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
       "deviceNodeContract",
@@ -584,6 +619,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+    bindings: [],
+  },
+  {
     module: "connectors",
     contracts: [
       "builtinConnectorAutomaticContract",
@@ -614,6 +654,7 @@ export const clientContractImportManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronChatActionReceiptsContract",
       "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
@@ -808,11 +849,6 @@ export const clientContractImportManifest = [
   {
     module: "data-router",
     contracts: ["dataRouterHistoryContract", "runDataRouterRequestContract"],
-    bindings: [],
-  },
-  {
-    module: "desktop-shell-authorization",
-    contracts: ["desktopShellAuthorizationContract"],
     bindings: [],
   },
   {
@@ -1520,6 +1556,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
+    bindings: [],
+  },
+  {
     module: "remote-devices",
     contracts: ["remoteDevicesContract"],
     bindings: [],
@@ -1731,11 +1772,6 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "ssh-authorization",
-    contracts: ["sshAuthorizationContract"],
-    bindings: [],
-  },
-  {
     module: "teams-bot",
     contracts: ["teamsBotContract"],
     bindings: [],
@@ -1834,11 +1870,6 @@ export const clientContractImportManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-    bindings: [],
-  },
-  {
-    module: "vnc-authorization",
-    contracts: ["vncAuthorizationContract"],
     bindings: [],
   },
   {

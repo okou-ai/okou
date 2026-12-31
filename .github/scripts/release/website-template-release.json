@@ -11,7 +11,6 @@
     "coastal-hotel",
     "dot-matrix",
     "frame-stack",
-    "frosted-scatter",
     "gallery-wall",
     "glass-bloom",
     "serif-stack",
@@ -108,6 +107,11 @@
       "slug": "events-frieze",
       "resourceId": "template:events-frieze",
       "storageId": "cb4bf64d-5698-5a43-a5e5-f36afbab6215"
+    },
+    {
+      "slug": "frosted-scatter",
+      "resourceId": "template:frosted-scatter",
+      "storageId": "d31e348a-80c0-5a0b-b70c-775459762301"
     },
     {
       "slug": "health-cadence",

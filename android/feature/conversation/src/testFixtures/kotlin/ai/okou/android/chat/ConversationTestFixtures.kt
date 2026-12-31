@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okio.ByteString.Companion.encodeUtf8
 
 const val OptionsTestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -32,6 +35,27 @@ fun projectEvents(
     threadId: String = CHAT_PERSONAL,
 ): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
 
+fun historyWithInput(
+    threadId: String,
+    eventId: String,
+    outcome: FollowupDelivery = FollowupDelivery.Sent,
+) =
+    ConversationUiState(
+        thread = testConfirmedChat(threadId),
+        transcript =
+            HistoryTranscript(
+                listOf(
+                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
+                ),
+                HistoryExecution.Idle,
+                0,
+                persistedIds = setOf(eventId),
+                pendingInputIds =
+                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
+                inputReceipts = mapOf(eventId to outcome),
+            ),
+    )
+
 fun textBlocks(text: String): List<HistoryBlock> = listOf(HistoryBlock(HistoryBlockKind.Text, text))
 
 fun testReply(
@@ -54,6 +78,38 @@ fun testLinkActions(
     canOpenTrigger: (ConversationLink) -> Boolean = { true },
     open: (ConversationLink, String) -> Unit = { _, _ -> },
 ): ConversationLinkActions = ConversationLinkActions(open, null, {}, canOpenTrigger)
+
+const val ElicitationTestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+const val ElicitationFixtureFields =
+    """
+    "choice":{"type":"string","title":"Access","oneOf":[{"const":"once","title":"Allow once"}]},
+    "tags":{"type":"array","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}},
+    "include":{"type":"boolean"},
+    "limit":{"type":"integer","minimum":0,"maximum":10},
+    "reference":{"type":"string","format":"uri"},
+    "when":{"type":"string","format":"date-time"}
+"""
+
+fun elicitationFixtureLink(
+    fields: String = "",
+    required: String = "",
+    thread: String = CHAT_PERSONAL,
+): String = elicitationLink(ordinaryFormPayload(fields, required), thread)
+
+fun ordinaryFormPayload(fields: String, required: String) =
+    """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
+
+/** Build the model input without promoting a historical approval URL in a transcript. */
+fun elicitationModelRequest(payload: String, thread: String = CHAT_PERSONAL) =
+    ElicitationActionRequest(
+        ElicitationTestId,
+        thread,
+        parseElicitationPayload(Json.parseToJsonElement(payload).jsonObject),
+        payload.encodeUtf8().base64Url().trimEnd('='),
+    )
+
+fun elicitationLink(payload: String, thread: String = CHAT_PERSONAL) =
+    "/elicitation/$ElicitationTestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
 
 fun optionsFixturePayload(
     title: String = "Choose outreach angle",
@@ -85,6 +141,40 @@ fun optionsFixtureLink(
     thread: String = CHAT_PERSONAL,
 ): String =
     "/options/$requestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
+
+class OptionsSelectionFixture(private val request: OptionsActionRequest) {
+    val warmPrompt =
+        formatChatOptionsSelectionMessage(
+            request.requestId,
+            request.payload.title,
+            "warm",
+            "Warm intro",
+        )
+    val visibleAnswer = "${request.payload.title}\nWarm intro"
+
+    fun part(type: String, text: String) = """{"type":"$type","text":${JsonPrimitive(text)}}"""
+
+    val metadata = part("additional_info", warmPrompt)
+    val answer = part("text", visibleAnswer)
+
+    fun promptRow(
+        id: String = request.requestId,
+        seq: Long = 1L,
+        run: String? = null,
+        revokesId: String? = null,
+        type: String = "input.prompt",
+        parts: String,
+    ): HistoryEvent =
+        testHistoryEvent(
+            id = id,
+            seq = seq,
+            thread = request.threadId,
+            type = type,
+            payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+            run = run,
+            revoke = revokesId,
+        )
+}
 
 fun recapEvent(
     seq: Long,

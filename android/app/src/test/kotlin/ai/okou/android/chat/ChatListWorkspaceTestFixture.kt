@@ -10,7 +10,6 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.HistoryCursor as Cursor
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -41,7 +40,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         private set
 
     protected fun cache(directory: File, dispatcher: CoroutineDispatcher = Dispatchers.IO) =
-        ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher).also {
+        testChatCacheStore(directory, dispatcher).also {
             caches += it
         }
 

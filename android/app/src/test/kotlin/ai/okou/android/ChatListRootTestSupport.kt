@@ -30,10 +30,7 @@ class AssistantRecoveryFirstReadApplication : ChatListApplication() {
 
     override fun onCreate() {
         super.onCreate()
-        recoveryService =
-            object : AssistantRecoveryService by TestAssistantRecoveryService() {
-                override suspend fun userModels() = models.await()
-            }
+        recoveryService = TestAssistantRecoveryService { models.await() }
         val inputEvent = RecoveryApiFixture.input()
         fixture.setChatHistory(inputEvent, RecoveryApiFixture.failure("execution_timeout"))
     }

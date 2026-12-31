@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -66,7 +65,6 @@ test("Changing the image model and clearing a side chat's size keeps the main dr
     context,
     ...workspace.pageOptions,
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
-    featureSwitches: { [FeatureSwitchKey.ComposerImageCategories]: true },
   });
   const left = await chatWithDraft("Launch banner");
   const right = await chatWithDraft("Profile photo");
@@ -81,9 +79,9 @@ test("Changing the image model and clearing a side chat's size keeps the main dr
     expect(model).toBeEnabled();
   });
   click(model);
-  click(await screen.findByRole("option", { name: "Qwen Image 3 $$" }));
+  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
   await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3");
+    expect(model).toHaveTextContent("Qwen Image 3.5");
   });
   expect(within(right).getByLabelText(portraitSize)).toBeEnabled();
   click(await findEnabledButton("Remove Image", right));
@@ -114,7 +112,7 @@ async function openImageFork() {
   return dialog;
 }
 
-test("Cancelling an image fork keeps the original size and the next fork starts on Auto", async () => {
+test("Cancelling an image fork keeps the original draft and the next fork starts on Auto", async () => {
   mockSmallTemplateCatalog(context);
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation("Prepare the launch artwork"),
@@ -122,14 +120,9 @@ test("Cancelling an image fork keeps the original size and the next fork starts 
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: true,
-      [FeatureSwitchKey.PresentationTemplatePage]: false,
-    },
   });
   const original = await findComposerEditor();
-  await startImage(original, "Design a banner");
-  await selectHeader();
+  await fill(original, "Design a banner");
   const fork = await openImageFork();
   await selectPortrait(fork);
   click(await findEnabledButton("Close", fork));
@@ -137,7 +130,6 @@ test("Cancelling an image fork keeps the original size and the next fork starts 
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   expect(original).toHaveTextContent("Design a banner");
-  expect(screen.getByLabelText(headerSize)).toBeEnabled();
   const reopened = await openImageFork();
   await expect(
     within(reopened).findByLabelText(autoSize),

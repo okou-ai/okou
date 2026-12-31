@@ -134,4 +134,15 @@
     <string name="workflow_subject_required">Enter text to match in the subject.</string>
     <string name="workflow_calendar_id_required">Enter a calendar ID.</string>
     <string name="workspace_workflows">Workflows</string>
+    <string name="skill_catalog_refresh_failed">Couldn’t refresh. Showing the last loaded skills.</string>
+    <string name="skill_empty">No skills yet</string>
+    <string name="skill_empty_scope">No skills in this scope</string>
+    <string name="skill_instructions_heading">Skill instructions</string>
+    <string name="skill_no_matches">No matching skills</string>
+    <string name="skill_scope_filter">Filter by skill scope</string>
+    <string name="skill_select">Select a skill to see its details</string>
+    <string name="skill_shadowed">A private skill uses this command.</string>
+    <string name="skill_unavailable">Skill unavailable</string>
+    <string name="skill_write_conflict">This skill changed while saving. Your changes are kept.</string>
+    <string name="workspace_skills">Skills</string>
 </resources>

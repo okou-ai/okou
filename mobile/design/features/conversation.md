@@ -108,7 +108,9 @@ history and saved position immediately and show the access-lost state.
 Omission of a hidden chat from a list alone does not imply deletion.
 
 Follow arrivals at the end. Hold the reading position while scrolled up,
-selecting, or using a menu. Publish streamed text at most every `120ms` on both
+selecting, or using a menu. When the reader pauses inside a live reply, keep
+the paragraph in place as more text arrives below it. Let an active drag
+continue uninterrupted. Publish streamed text at most every `120ms` on both
 platforms, always finishing and showing any started layout pass while the
 transcript follows growth directly without its own animation. At the end of a
 settled transcript, new sends, replies, triggers, activity, and completion rows
@@ -459,7 +461,9 @@ them cleared on reopening.
 
 - Check greeting, title, Project and trigger labels in narrow and wide layouts,
   with large text and RTL.
-- Compare a saved position, a Find hit, and a live reply; check jump labels,
+- Pause midway through a growing reply, then drag and return to the end.
+  Check that the text stays put while paused and follows arrivals at the end.
+- Compare a saved position, a Find hit, and a live reply. Check jump labels,
   unavailable hits, access loss, and `Mark as unread` behavior across platforms.
 - In a non-English chat, compare the visible and spoken status from queueing
   through the first summary. Follow another instruction through completion,

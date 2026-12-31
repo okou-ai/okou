@@ -1,3 +1,5 @@
+import { artifactMutation } from "./artifact-mutation";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import {
   audienceRoleChanges,
@@ -474,6 +476,11 @@ export const updateHostedSiteVisibility$ = command(
         ),
       )
       .returning({
+        artifactId: artifacts.id,
+        authorUserId: artifacts.authorUserId,
+        orgId: artifacts.orgId,
+        chatThreadId: artifacts.chatThreadId,
+        streamSeq: artifactMutation(),
         id: artifacts.id,
         visibility: artifacts.visibility,
         role: currentAudienceRole(),
@@ -483,6 +490,11 @@ export const updateHostedSiteVisibility$ = command(
     if (!changed) {
       return { status: "conflict" as const };
     }
+    await set(notifyArtifactCatalogChanged$, {
+      ...changed,
+      id: changed.artifactId,
+    });
+    signal.throwIfAborted();
     return {
       status: "ok" as const,
       body: {

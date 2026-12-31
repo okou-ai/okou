@@ -1,4 +1,3 @@
-import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
 import {
   array,
   boolean,
@@ -80,6 +79,8 @@ const memberConnectorOverviewEntrySchema = object({
   label: string(),
   icon: publicConnectorCatalogIconSchema.nullable(),
   hasPermissions: boolean(),
+  // Only opted-in directory clients need to distinguish managed custom cards.
+  integrationManaged: boolean().optional(),
   accounts: array(memberConnectorOverviewAccountSchema),
 }).strict();
 
@@ -117,7 +118,12 @@ export const chatConnectorAccessContract = c.router({
     method: "GET",
     path: "/api/connector-account-access",
     headers: authHeadersSchema,
-    query: object({}).strict(),
+    // Directory clients already have the member's built-in rows. Return only
+    // public briefs for the requested slugs plus the current custom accounts.
+    // An empty list requests custom accounts alone. Omission is the installed API.
+    query: object({
+      directorySlugs: string().optional(),
+    }).strict(),
     responses: {
       200: array(memberConnectorOverviewEntrySchema),
       ...errors,
@@ -137,18 +143,6 @@ export const chatConnectorAccessContract = c.router({
       503: apiErrorSchema,
     },
     summary: "Refresh a workspace member's account overview for one connector",
-  },
-  approveAccount: {
-    method: "POST",
-    path: "/api/connector-account-access/:connectionId/approve",
-    headers: authHeadersSchema,
-    pathParams: object({ connectionId: uuid() }),
-    body: targetBody.extend({
-      expiresIn: userPermissionGrantExpiresInSchema.optional(),
-    }),
-    responses: { 200: connectorAccountPolicySchema, ...errors },
-    summary:
-      "Grant the selected duration of member-wide access to a saved connector account",
   },
   accountPolicies: {
     method: "GET",

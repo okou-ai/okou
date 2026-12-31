@@ -12,6 +12,7 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
+import { macWorkspaceTitlebar$ } from "../../signals/okou-page/nav.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -24,26 +25,43 @@ export function ChatPageLayout({
   header,
   children,
   footer,
+  divided = false,
 }: {
   readonly header: ReactNode;
   readonly children: ReactNode;
   readonly footer: ReactNode;
+  /** Rule off the header from content that scrolls beneath it. */
+  readonly divided?: boolean;
 }) {
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const panelToggle = useGet(chatPanelToggle$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {desktop && (
-        <PanelHeader
+        // The Mac header starts after the window controls. Draw the divider on
+        // this wrapper so it still spans the whole pane.
+        <div
           className={cn(
-            "h-14 justify-between gap-0 bg-transparent py-0 mac-window:gap-x-10",
-            // Match the panel's right inset and reserve its divider height.
-            panelToggle ? "border-transparent pl-6" : "border-b-0 px-6",
-            panelToggle === "show" && "@container/chat-header",
+            "flex h-(--panel-header-height) shrink-0 border-b",
+            divided ? "border-border/60" : "border-transparent",
           )}
         >
-          {header}
-        </PanelHeader>
+          <PanelHeader
+            className={cn(
+              "min-h-0 flex-1 justify-between gap-0 border-b-0 bg-transparent py-0 mac-window:gap-x-10",
+              // Match the panel's right inset.
+              panelToggle ? "pl-6" : "px-6",
+              titlebar
+                ? "ml-(--mac-controls-overlap) pl-[max(0.75rem,var(--mac-workspace-start,1rem))]"
+                : "mac-window:pl-[max(1.5rem,var(--mac-workspace-start,0px))]",
+              panelToggle && "@container/chat-header",
+              panelToggle === "show" && "pr-2",
+            )}
+          >
+            {header}
+          </PanelHeader>
+        </div>
       )}
       <PanelBody
         scrollable={false}

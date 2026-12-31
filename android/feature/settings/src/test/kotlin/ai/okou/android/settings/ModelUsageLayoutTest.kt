@@ -19,6 +19,37 @@ import org.junit.Test
 internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
+    fun fastUsageReadKeepsTheFilterInPlaceAndNeverAnnouncesLoading() {
+        val state =
+            mutableStateOf(
+                ModelUsageState(
+                    data = SettingsRead(initialReadStartedAt = TestTimeSource().markNow()),
+                ),
+            )
+        compose.mainClock.autoAdvance = false
+        compose.setScaledContent {
+            ModelUsageContent(workspaceName = "Acme", state = state.value, onSelectRange = {})
+        }
+        val loading = desc("Refreshing model usage")
+        val filter = text("Today")
+        val bounds = filter.assertIsEnabled().getUnclippedBoundsInRoot()
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis / 2)
+        loading.assertDoesNotExist()
+
+        compose.runOnIdle {
+            Snapshot.withMutableSnapshot {
+                state.value = ModelUsageState(timezone = "UTC", data = SettingsRead(sampleUsage()))
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        desc("Today: 125K tokens").assertExists()
+        loading.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis)
+        loading.assertDoesNotExist()
+        assertEquals(bounds, filter.getUnclippedBoundsInRoot())
+    }
+
+    @Test
     fun usageReadInheritsTheRemainingAccessDelay() {
         val waiting = mutableStateOf(true)
         val state = mutableStateOf(ModelUsageState())
@@ -50,6 +81,17 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         }
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis / 2 + 48)
         loading.assertIsDisplayed()
+        assertEquals(bounds, filter.getUnclippedBoundsInRoot())
+
+        compose.runOnIdle {
+            Snapshot.withMutableSnapshot {
+                state.value = ModelUsageState(timezone = "UTC", data = SettingsRead(sampleUsage()))
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        loading.assertDoesNotExist()
+        desc("Today: 125K tokens").assertExists()
+        assertEquals(bounds, filter.getUnclippedBoundsInRoot())
     }
 
     @Test

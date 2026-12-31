@@ -1202,6 +1202,11 @@ vi.mock("@clerk/backend", async (importOriginal) => {
         },
         users: {
           ...mocks.users,
+          getUser: directory(
+            mocks.users.getUser,
+            users.getUser.bind(users),
+            "users",
+          ),
           getOrganizationMembershipList: directory(
             mocks.users.getOrganizationMembershipList,
             users.getOrganizationMembershipList.bind(users),

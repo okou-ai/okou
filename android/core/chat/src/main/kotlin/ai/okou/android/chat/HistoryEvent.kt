@@ -72,8 +72,8 @@ private constructor(
     val seqId: Long
         get() = facts.seqId
 
-    val type: String
-        get() = wire.getValue("eventType").jsonPrimitive.content
+    // Replay and projection inspect the type repeatedly for every row in the checkpoint.
+    val type: String = wire.getValue("eventType").jsonPrimitive.content
 
     val runId: String?
         get() = facts.runId

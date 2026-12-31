@@ -1,22 +1,32 @@
+import { workflowTerms } from "../lib/workflow-terms";
+import { workflowAsSkills } from "../lib/okou-env";
 import { Command } from "commander";
+
+const automationIntro = workflowAsSkills()
+  ? `## Skills and Automations
+
+A Skill defines what to do across connected tools. An Automation defines when to run it.`
+  : `## Workflow Automation
+
+Okou can create or remix recurring workflows across connected tools.`;
 
 const INTRO = `
 # Okou Intro
 
-Okou is an AI assistant that works from cloud computers to complete real work: deep research, polished artifacts, lightweight coding, connector-backed automation, and 24/7 recurring workflows.
+Okou is an AI assistant that works from cloud computers to complete real work: deep research, polished artifacts, lightweight coding, connector-backed automation, and 24/7 recurring ${workflowTerms.noun}s.
 
 ## Cloud Computer and 24/7 Automation
 
 Okou runs on cloud computers, not just inside a chat box. It can use a terminal, files, browser automation, CLI tools, and connected services to complete work asynchronously.
 
-Okou can also run recurring or event-triggered workflows 24/7 when configured:
+Okou can also run recurring or event-triggered ${workflowTerms.noun}s 24/7 when configured:
 - Check Sentry every hour, identify high-impact issues, create GitHub issues or focused PRs, and post a Slack update.
 - Watch GitHub PRs labeled ready-to-merge, wait for CI, merge when safe, and notify Slack.
 - Pull daily product, revenue, support, and engineering signals into a company brief.
 - Triage Gmail, draft replies, enrich leads, and write structured rows to Google Sheets.
 - Monitor deployments, metrics, alerts, customer feedback, or competitor changes on a schedule.
 
-This means users can give Okou ongoing jobs, not just one-off questions. Availability depends on connected services, permissions, credits, and workflow configuration.
+This means users can give Okou ongoing jobs, not just one-off questions. Availability depends on connected services, permissions, credits, and ${workflowTerms.noun} configuration.
 
 ## Deep Research
 
@@ -50,13 +60,11 @@ Examples:
 - Write scripts, automation, data transforms, or one-off tools.
 - Create a PR and run targeted checks.
 
-## Workflow Automation
-
-Okou can create or remix recurring workflows across connected tools.
+${automationIntro}
 
 Examples:
 - Gmail triage and draft replies.
-- GitHub PR summaries, review flows, or auto-merge workflows.
+- GitHub PR summaries, review flows, or auto-merge ${workflowTerms.noun}s.
 - Sentry, Axiom, Vercel, or product-health digests.
 - Slack reports, Notion updates, Google Sheets logging.
 - Sales lead capture, meeting research, support routing, company briefs.
@@ -73,7 +81,7 @@ When a user asks what Okou can do:
 - Do not paste this intro verbatim.
 - Match the user's language.
 - Answer with concrete deliverables, not a generic feature list.
-- Prefer cloud computer, 24/7 workflow automation, deep research, artifact generation, and lightweight coding examples.
+- Prefer cloud computer, 24/7 ${workflowTerms.automation}, deep research, artifact generation, and lightweight coding examples.
 - Emphasize that Okou can run in the cloud and handle recurring automation when the user asks about ongoing work, monitoring, alerts, or scheduled tasks.
 - Give 2-4 starter tasks the user can choose from.
 `.trim();

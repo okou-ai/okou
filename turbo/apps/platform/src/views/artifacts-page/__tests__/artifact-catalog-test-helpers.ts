@@ -132,3 +132,24 @@ export function getCatalogViewport(): HTMLElement {
   }
   return viewport;
 }
+
+/** Put the last item just past the 60-row local page boundary. */
+export function acrossPages(
+  first: ArtifactSummary,
+  last: ArtifactSummary,
+  count = 59,
+) {
+  return [
+    { ...first, createdAt: "2026-03-01T00:00:00Z" },
+    ...Array.from({ length: count }, (_, i) => {
+      return artifact({
+        id: crypto.randomUUID(),
+        title: "Record " + i,
+        kind: first.kind,
+        category: first.category,
+        createdAt: "2026-02-01T00:00:00Z",
+      });
+    }),
+    { ...last, createdAt: "2026-01-01T00:00:00Z" },
+  ];
+}

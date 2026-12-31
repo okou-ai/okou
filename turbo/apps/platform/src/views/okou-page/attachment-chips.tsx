@@ -10,8 +10,9 @@ import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-bod
 import { attachmentOpenLabel } from "./attachment-preview.tsx";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
-import { useArtifactImageNavigation } from "./artifact-image-navigation-region.tsx";
-import { ArtifactLightboxFavoriteMenu } from "./artifact-deletion.tsx";
+import { galleryPreview } from "./image-panel.tsx";
+import { galleryImageId } from "../../signals/chat-page/image-gallery.ts";
+import { ArtifactLightboxMenu } from "./artifact-deletion.tsx";
 import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx";
 import {
   ArtifactPreviewCloseButton,
@@ -44,24 +45,22 @@ import {
 } from "lucide-react";
 import type { ChatAttachment } from "../../signals/okou-page/chat-draft";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
-import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { captureArtifactAction } from "../../lib/posthog.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import {
-  currentLeftThread$,
-  currentRightThread$,
-} from "../../signals/chat-page/chat-thread-panes.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import {
   attachmentLightboxImageCanvasSignals,
   lightboxUrl$,
+  lightboxGallery$,
+  navigateImageLightbox$,
   lightboxDialogFullscreen$,
+  openAttachmentLightbox$,
   openLightboxInSplitView$,
   toggleLightboxDialogFullscreen$,
   type AttachmentLightboxState,
@@ -133,6 +132,13 @@ function ArtifactDialogGenericFileBody({
           })}
         </p>
       </div>
+      {downloadLoadable.state === "hasError" && (
+        <p role="alert" className="text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
+        </p>
+      )}
       <Button
         type="button"
         size="sm"
@@ -245,57 +251,6 @@ function DialogPreview({
   );
 }
 
-function ArtifactPreviewDialog({
-  preview,
-}: {
-  preview: AttachmentLightboxState;
-}) {
-  const leftThread = useGet(currentLeftThread$);
-  const rightThread = useGet(currentRightThread$);
-  const previewThreadId = preview.threadId;
-  const previewThread =
-    leftThread?.threadId === previewThreadId
-      ? leftThread
-      : rightThread?.threadId === previewThreadId
-        ? rightThread
-        : undefined;
-
-  if (previewThread) {
-    return (
-      <ArtifactPreviewDialogThreadResolver
-        key={previewThread.threadId}
-        preview={preview}
-        thread={previewThread}
-      />
-    );
-  }
-
-  return (
-    <ArtifactPreviewDialogContent artifact={undefined} preview={preview} />
-  );
-}
-
-function ArtifactPreviewDialogThreadResolver({
-  preview,
-  thread,
-}: {
-  preview: AttachmentLightboxState;
-  thread: ChatPanelSignals;
-}) {
-  const detail = useLoadable(preview.artifactReads?.item$ ?? emptyPreviewItem$);
-  const item = detail.state === "hasData" ? detail.data : undefined;
-  const imageNavigationActions = useArtifactImageNavigation(
-    thread.imageNavigation.lightbox,
-  );
-  return (
-    <ArtifactPreviewDialogContent
-      artifact={item?.file}
-      imageNavigation={imageNavigationActions}
-      preview={preview}
-    />
-  );
-}
-
 function ArtifactPreviewDialogActions({
   artifact,
   fullscreen,
@@ -342,6 +297,15 @@ function ArtifactPreviewDialogActions({
       openWindow={
         <ArtifactWindowAction
           url={preview.url}
+          image={
+            preview.kind === "image" && preview.groupId && preview.threadId
+              ? {
+                  groupId: preview.groupId,
+                  threadId: preview.threadId,
+                  imageId: galleryImageId(preview.url),
+                }
+              : undefined
+          }
           publication={
             preview.artifactKind === "hosted-site" ||
             preview.artifactKind === "presentation-html"
@@ -381,7 +345,10 @@ function ArtifactPreviewDialogActions({
         }
         url={preview.url}
       />
-      <ArtifactLightboxFavoriteMenu url={preview.url} />
+      <ArtifactLightboxMenu
+        url={preview.url}
+        artifactId={artifact?.artifactId}
+      />
     </ArtifactPreviewActionGroup>
   );
 }
@@ -426,16 +393,28 @@ function ArtifactPreviewDialogBody({
   );
 }
 
-function ArtifactPreviewDialogContent({
-  artifact,
-  imageNavigation,
+function ArtifactPreviewDialog({
   preview,
 }: {
-  artifact: ChatThreadArtifactFile | undefined;
-  imageNavigation?: ArtifactImageNavigationActions;
   preview: AttachmentLightboxState;
 }) {
   const { t } = useTranslation();
+  const detail = useLoadable(preview.artifactReads?.item$ ?? emptyPreviewItem$);
+  const artifact = detail.state === "hasData" ? detail.data?.file : undefined;
+  const images = useLoadable(lightboxGallery$);
+  const navigate = useSet(navigateImageLightbox$);
+  const gallery = images.state === "hasData" ? images.data : null;
+  const selection =
+    gallery && preview.threadId
+      ? galleryPreview(
+          gallery,
+          galleryImageId(preview.url),
+          preview.threadId,
+          (entry) => {
+            navigate(preview, entry.ref);
+          },
+        )
+      : undefined;
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const { title, subtitle, titleLink } = useArtifactTitle(
     preview.kind,
@@ -472,10 +451,11 @@ function ArtifactPreviewDialogContent({
         <DialogBody className="overflow-hidden bg-background">
           <ArtifactPreviewDialogBody
             artifact={artifact}
-            imageNavigation={imageNavigation}
+            imageNavigation={selection?.imageNavigation}
             preview={preview}
           />
         </DialogBody>
+        {selection?.imageThumbnails}
       </Panel>
     </ArtifactPreviewDialogFrame>
   );
@@ -554,7 +534,7 @@ export function FileAttachmentChip({
 }) {
   const { t } = useTranslation();
   const download = useSet(downloadAttachment$);
-  const open = useOpenAttachmentPreview();
+  const open = useSet(openAttachmentLightbox$);
   const viewSignal = useViewSignal();
   const isDocument = kind !== "audio" && kind !== "file";
   const canPreview =
@@ -582,12 +562,7 @@ export function FileAttachmentChip({
         surface: "attachment_chip",
         artifact_type: artifactDownloadType({ filename, contentType }),
       });
-      detach(
-        download({ filename, url }, viewSignal),
-        Reason.DomCallback,
-        "attachment download",
-      );
-      return;
+      return download({ filename, url }, viewSignal);
     }
     const input = {
       threadId,
@@ -597,8 +572,9 @@ export function FileAttachmentChip({
       shareAvailable,
       splitViewAvailable,
     };
-    open(
+    return open(
       isDocument ? { ...input, kind, text$ } : { ...input, kind, contentType },
+      viewSignal,
     );
   }
   const link = useAttachmentLink(
@@ -638,7 +614,13 @@ export function FileAttachmentChip({
       {body}
     </a>
   ) : (
-    <button type="button" onClick={activate} {...props}>
+    <button
+      type="button"
+      onClick={() => {
+        return detach(activate(), Reason.DomCallback);
+      }}
+      {...props}
+    >
       {body}
     </button>
   );

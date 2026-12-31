@@ -1,7 +1,11 @@
 import { accept } from "@okouai/connectors/accept";
 import { activityTasksSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import { array, object, string } from "zod";
-import { openRouterChat } from "./openrouter-models";
+import {
+  auxiliaryModelOptions,
+  OPENROUTER_TEXT_MODEL,
+  openRouterChat,
+} from "./openrouter-models";
 import { readBoundedResponseText, safeJsonParse } from "../utils";
 
 const completion = object({
@@ -28,9 +32,7 @@ export async function generateActivityTasks(
     openRouterChat(
       key,
       JSON.stringify({
-        model: "deepseek/deepseek-v4.1-flash-1214",
-        temperature: 0,
-        reasoning: { enabled: false },
+        ...auxiliaryModelOptions(OPENROUTER_TEXT_MODEL, 0),
         max_tokens: 1024,
         response_format: { type: "json_object" },
         messages: [

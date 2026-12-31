@@ -290,10 +290,9 @@ class AblyRealtimeConnectionTest {
             remote.message(memberChannel, "connectorAccountAccessChanged")
             remote.message(memberChannel, "connectorPermissionUpdated")
             remote.message(memberChannel, "runModelsChanged")
-            remote.message(memberChannel, "bankingAccessChanged")
             remote.output(memberChannel, "connector:changed", """{"connectorSlug":"gmail"}""")
             remote.output(memberChannel, "browserSessionChanged", """{"threadId":"$threadId"}""")
-            val revision = baseline + topics.size + 6
+            val revision = baseline + topics.size + 5
             sdk.state.first { it.revision >= revision }
             val chatChanges =
                 ChatChanges(
@@ -309,7 +308,6 @@ class AblyRealtimeConnectionTest {
                     mailConnectorSlugs = setOf("gmail"),
                     connectorSlugs = setOf("gmail"),
                     browserSessionThreads = setOf(threadId),
-                    bankingAccess = true,
                 )
             sdk.assertChanges(chatChanges)
             sdk.assertChanges(ChatChanges())

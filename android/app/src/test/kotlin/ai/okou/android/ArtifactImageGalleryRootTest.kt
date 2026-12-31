@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import coil3.*
 import coil3.request.*
+import java.time.Instant
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import org.junit.Assert.*
@@ -39,10 +40,13 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitThumbnail(fixture.image.id)
         fixture.imageGrantUrl = { "$it-edited" }
         fixture.imageGrantThumbnailUrl = serverUrl("/artifacts/newcover01.png")
+        fixture.imageUpdatedAt = Instant.parse(fixture.image.date).plusSeconds(1).toString()
         resumeArtifactRoute()
-        compose.waitUntil(8_000) {
-            coverRequests.get() > 0 && cachedThumbnail(fixture.image.id) == null
+        waitMainIdle("the resumed catalog requests the edited image's cover", 8_000) {
+            catalogItems()?.find { it.id == fixture.image.id }?.updatedAt ==
+                fixture.imageUpdatedAt && coverRequests.get() > 0
         }
+        assertNull(cachedThumbnail(fixture.image.id))
         assertEquals(0, editedReads.get())
         text(fixture.image.title).clickAndExpect { awaitImage(fixture.image.title) }
         assertEquals(1, editedReads.get())
@@ -77,8 +81,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     fun catalogAccessLossClosesTheOpenPreviewSequence() {
         openHubItem(installGallery().checklist.title)
         awaitText("Check the release notes", partial = true)
-        failPath("/api/artifacts/catalog", 403)
-        resumeArtifactRoute()
+        compose.runOnIdle { artifactModel.evictDeniedCatalogs() }
         waitTag("artifact_catalog")
         tag("image_viewer_pager").assertDoesNotExist()
     }

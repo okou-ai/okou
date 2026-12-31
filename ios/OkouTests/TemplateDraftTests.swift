@@ -14,17 +14,7 @@ final class TemplateDraftTests: XCTestCase {
       guard request.httpMethod == "GET", request.url?.path == "/api/builtin-templates" else {
         throw URLError(.unsupportedURL)
       }
-      return .init(
-        body: """
-          {"presentations":[
-          {"templateId":"sales","title":"Sales","embedUrl":"https://example.org/sales",
-          "colorSystemId":"color-system:ocean","supportedFormats":["html"],
-          "cardPreviewImagesByTheme":{"ocean":"https://example.org/a"}},
-          {"templateId":"pitch","title":"Pitch","embedUrl":"https://example.org/pitch",
-          "colorSystemId":"color-system:ocean","supportedFormats":["html"],
-          "cardPreviewImagesByTheme":{"ocean":"https://example.org/b"}}],
-          "illustrations":[],"documents":[],"websites":[],"workflows":[]}
-          """)
+      return .presentationCatalog
     }
     return try await ChatCommands(client: api.client, sync: ChatSync(client: api.client))
       .builtinTemplates()
@@ -46,32 +36,27 @@ final class TemplateDraftTests: XCTestCase {
     XCTAssertEqual(saved?.text, "Numbers for the board")
   }
 
-  func testSwitchingTheTaskLetsItsTemplateGo() async throws {
+  func testChangingOrClearingTheTaskDropsItsTemplateAndKeepsTheText() async throws {
     let templates = try await catalog()
-    let server = DraftServer()
-    let draft = server.composer(storage: server.storage())
-    defer { draft.close() }
-    draft.text = "A spring launch"
-    draft.choose(templates[0])
-    draft.choose(.website)
+    let template = try XCTUnwrap(templates.first)
+    let choices: [(ChatCreationOptions.Mode?, [String])] = [
+      (.website, ["Create a website."]), (nil, [])
+    ]
+    for (mode, context) in choices {
+      let server = DraftServer()
+      let draft = server.composer(storage: server.storage())
+      defer { draft.close() }
+      draft.text = "A spring launch"
+      draft.choose(template)
+      XCTAssertEqual(draft.submissionDocument?.templates.count, 1)
+      draft.choose(mode)
 
-    let message = try XCTUnwrap(draft.submissionDocument)
-    XCTAssertTrue(message.templates.isEmpty)
-    XCTAssertTrue(message.text.contains("A spring launch"))
-  }
-
-  func testRemovingTheTaskTakesItsTemplateAndKeepsWhatWasWritten() async throws {
-    let templates = try await catalog()
-    let server = DraftServer()
-    let draft = server.composer(storage: server.storage())
-    defer { draft.close() }
-    draft.text = "Numbers for the board"
-    draft.choose(templates[0])
-    draft.choose(nil)
-
-    let message = try XCTUnwrap(draft.submissionDocument)
-    XCTAssertTrue(message.templates.isEmpty)
-    XCTAssertEqual(message.text, "Numbers for the board")
+      let message = try XCTUnwrap(draft.submissionDocument)
+      XCTAssertTrue(message.templates.isEmpty)
+      XCTAssertEqual(message.text, "A spring launch")
+      let instructions = message.parts.filter { $0["type"] == .string("additional_info") }
+      XCTAssertEqual(instructions.compactMap { $0["text"]?.string }, context)
+    }
   }
 
   func testATemplateAloneCanBeSentAndRemovingItLeavesNothingToSend() async throws {
@@ -100,7 +85,8 @@ final class TemplateDraftTests: XCTestCase {
       case "/api/builtin-templates":
         return .init(
           body: """
-            {"presentations":[],"illustrations":[],"documents":[],"websites":[],"workflows":[]}
+            {"presentations":[],"illustrations":[],"documents":[],"websites":[],"workflows":[],
+            "posters":[],"technicalImages":[],"productMaterialImages":[]}
             """)
       default: return try ModelHTTPFixtures.response(request)
       }
@@ -121,7 +107,7 @@ final class TemplateDraftTests: XCTestCase {
     draft.text = "A spring launch"
     draft.choose(.website)
     let source = ComposerTemplateSource(
-      commands: commands, store: models.stateStore, switches: models.featureSwitches,
+      commands: commands, store: models.stateStore,
       didFail: { XCTFail("\($0)") })
     let host = UIHostingController(
       rootView: StoreProvider(models.stateStore) {

@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 
 import { workspaceMcpOnly } from "../../lib/okou-env";
@@ -20,6 +23,47 @@ Web chat delivery:
   - Before creating or revising a provider draft read okou mail link --help. Update an existing draft in place and reuse its review link.
   - For multiple drafts, prepare all drafts before linking and use okou mail batch-send --help for one review card instead of separate links.`;
   })
+  .addCommand(
+    new Command("request-attachments")
+      .addOption(approvalOption("gmail.attachment"))
+      .description(
+        "Request one-time access to specific files from one Gmail message",
+      )
+      .requiredOption("--connection-id <uuid>")
+      .requiredOption("--message-id <id>")
+      .requiredOption("--from <address>")
+      .requiredOption("--file <names...>")
+      .option("--json")
+      .action(
+        async (options: {
+          approval?: ApprovalPresentation;
+          connectionId: string;
+          messageId: string;
+          from: string;
+          file: string[];
+          json?: boolean;
+        }) => {
+          const url = await requestChatAction(
+            {
+              actionType: "gmail.attachment",
+              arguments: {
+                connectionId: options.connectionId,
+                messageId: options.messageId,
+                sender: options.from,
+                filenames: options.file,
+              },
+            },
+            undefined,
+            options.approval,
+          );
+          if (!options.json)
+            console.log(
+              "The attachment review opens from the exact URL on its own line in this reply.",
+            );
+          console.log(options.json ? JSON.stringify({ url }) : url);
+        },
+      ),
+  )
   .addCommand(listCommand)
   .addCommand(connectCommand)
   .addCommand(linkCommand)

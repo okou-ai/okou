@@ -1,3 +1,4 @@
+import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -416,21 +417,12 @@ test("leaving a chat while its browser card refreshes keeps the new page active"
 test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {
   const { requests, cdp } = await openBrowserChat(context, "live", false, {
     direct: true,
-    keepPanel: true,
+    workspaceMode: true,
   });
   const input = await remoteBrowserInput();
-  click(
-    await findFastControl(
-      "button",
-      "Keep panel open when switching chats or pages",
-    ),
-  );
   const query = location.search;
-  const link = await findFastControl("link", "Workflows");
-  expect(link).toHaveAttribute("href", "/workflows" + query);
-  click(link);
-  await screen.findByRole("heading", { name: "Workflows" });
-  expect(location.pathname + location.search).toBe("/workflows" + query);
+  const feedPath = await openWorkspaceFeed();
+  expect(location.pathname + location.search).toBe(feedPath + query);
   expect(input).toBeEnabled();
   await userEvent.setup({ delay: null }).type(input, "z");
   await waitFor(() => {
@@ -445,7 +437,9 @@ test("a direct Browser stays connected when the main page changes and history on
   await findComposerEditor();
   expect(input).toBeInTheDocument();
   window.history.forward();
-  await screen.findByRole("heading", { name: "Workflows" });
+  await waitFor(() => {
+    expect(location.pathname).toBe(feedPath);
+  });
   expect(input).toBeInTheDocument();
   expect(requests).toStrictEqual({ viewer: 1, open: 0 });
 });

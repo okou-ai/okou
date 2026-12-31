@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsDivider
@@ -36,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
@@ -329,13 +329,15 @@ private fun ProactiveSettingState.detail(default: Int): Int =
 @Composable
 private fun ProactiveSettingPlaceholder(visible: Boolean) {
     val label = stringResource(R.string.settings_proactive_loading)
-    SettingsSwitchRowPlaceholder(
-        Modifier.alpha(if (visible) 1f else 0f).semantics {
-            if (visible) {
-                contentDescription = label
-                liveRegion = LiveRegionMode.Polite
-            }
-        },
-        leading = true,
-    )
+    OkouSkeletonGroup(visible) { modifier ->
+        SettingsSwitchRowPlaceholder(
+            modifier.semantics {
+                if (visible) {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                }
+            },
+            leading = true,
+        )
+    }
 }

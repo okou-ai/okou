@@ -194,7 +194,9 @@ workflows when Project access or skills are unavailable.
   optional `Workflow · ` prefix and `bodySmall` description. Show skill `/name`
   above `Personal skill` or `Workspace skill`. Match descriptions after names.
   Keep hints and description in one ellipsized secondary line outside the draft.
-  On iOS label workspace skills `Project skill`.
+  On iOS, label skills from the connected folder `Project skill`. When the
+  menu is titled `Skills`, both platforms use `Project skill` for those files
+  and `Okou skill` for saved Okou commands in the same list.
 
 ## At-sign mention suggestions
 
@@ -203,6 +205,12 @@ Offer titled chats, artifacts from the user's visible chats across the workspace
 directories. List linked Android phones as computers. Include shared and
 offline devices. Omit devices without a connection. Disambiguate artifacts
 by source chat. Project names can label chats but are not results.
+
+When artifact ranking is enabled, offer up to three presentations, websites,
+documents or spreadsheets. Match title prefixes before other text matches.
+Within each group, prefer the current chat, then other chats in the current
+project, then the rest of the workspace. Show recent edits first within each
+scope. A new chat outside a project has no preferred scope.
 
 Insert one bound [inline reference](conversation-content.md#inline-references).
 A single arrow press crosses it and Backspace removes it as a unit. Allow a
@@ -238,6 +246,9 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 
 ## Verification
 
+- With ranking enabled, check that three newer images leave room for a matching
+  document. Compare a recent edit in the current chat with a match in another
+  project, then confirm that a title prefix wins across projects.
 - Check Add to chat, nested Back and focus return with the keyboard open.
   Mention the same computer in text and a quote note, then apply profiles to
   the other field and check that only its selection changes.
@@ -252,7 +263,9 @@ a Chrome profile in Okou Desktop.` and `Try again`. If the draft changed, show
 - Compare the speed after changing effort and after switching models. Check
   dismissal and failed saves against the saved settings.
 - Compare a workflow and two same-name skills. Verify keyboard choice after
-  the list changes and in a short window.
+  the list changes and in a short window. In the `Skills` menu, confirm that
+  choosing `Project skill` keeps the folder reference and choosing `Okou skill`
+  inserts the plain slash command.
 - Compare a linked Android phone with an unlinked device. Check offline
   computers, revoked access and repeated profile names. Delete one reference
   and verify neighboring text and bindings.

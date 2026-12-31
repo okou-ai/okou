@@ -1,5 +1,7 @@
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
+import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
+import { closeGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
 import { Avatar } from "@base-ui/react/avatar";
@@ -41,7 +43,7 @@ import {
   workflowOwnerProfileIdentity$,
 } from "../../signals/workflows-page/workflow-owner-profile.ts";
 import { i18n } from "../../i18n/index.ts";
-import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { createWorkflowChatPrompt } from "../../signals/chat-page/workflow-prompt-action.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import {
@@ -199,10 +201,13 @@ export function VisibilityIcon({
 /** The connector pill's list of automations, shown when the pill is clicked. */
 function ConnectorPopoverList({
   entries,
+  surface,
 }: {
+  readonly surface: string;
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
   const ruleLabelFormat = useAutomationRuleLabelFormat();
+  const prepareDetail = useSet(prepareWorkflowDetail$);
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-1 text-xs font-semibold text-muted-foreground">
@@ -257,6 +262,7 @@ function ConnectorPopoverList({
             {actionRequired ? (
               <Link
                 pathname={ROUTES.workflowDetailAutomations}
+                beforeNavigate={prepareDetail}
                 options={{
                   pathParams: { workflowId: entry.workflow.id },
                   searchParams: new URLSearchParams({
@@ -280,9 +286,13 @@ function ConnectorPopoverList({
               automation={entry.automation}
               title={title}
               canManage={entry.workflow.canManage}
+              surface={surface}
               compact
             />
-            <GmailEnableCard automationId={entry.automation.id} />
+            <GmailEnableCard
+              automationId={entry.automation.id}
+              surface={surface}
+            />
           </div>
         );
       })}
@@ -295,7 +305,7 @@ export function ConnectorCell({
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
-  const chooseGmail = useSet(selectGmailEnable$);
+  const closeGmail = useSet(closeGmailEnable$);
   if (entries.length === 0) {
     return (
       <span className={connectorPillClassName({ muted: true })}>
@@ -308,6 +318,7 @@ export function ConnectorCell({
   }
 
   const [lead] = entries;
+  const surface = lead.workflow.id;
   const actionRequiredEntry = entries.find(isActionRequiredEntry);
   const remaining = entries.length - 2;
   const dotClassName = actionRequiredEntry
@@ -319,7 +330,7 @@ export function ConnectorCell({
     <Popover
       onOpenChange={(open) => {
         if (!open) {
-          chooseGmail(null);
+          closeGmail(surface);
         }
       }}
     >
@@ -368,7 +379,7 @@ export function ConnectorCell({
         align="end"
         className="w-max min-w-[16rem] max-w-[min(28rem,var(--available-width))] p-1"
       >
-        <ConnectorPopoverList entries={entries} />
+        <ConnectorPopoverList entries={entries} surface={surface} />
       </PopoverContent>
     </Popover>
   );
@@ -524,6 +535,7 @@ export function WorkflowsHeaderActions({
 }: {
   readonly onImportSkills: () => void;
 }) {
+  const asSkills = useGet(workflowAsSkills$);
   const { t } = useTranslation();
 
   return (
@@ -544,7 +556,7 @@ export function WorkflowsHeaderActions({
         pathname={ROUTES.home}
         options={{
           searchParams: new URLSearchParams({
-            prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+            prompt: createWorkflowChatPrompt(asSkills),
           }),
         }}
         className={cn(

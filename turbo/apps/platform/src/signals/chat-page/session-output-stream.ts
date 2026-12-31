@@ -1,14 +1,12 @@
 import { command } from "ccstate";
 import { sessionOutputDeltaSchema } from "@okouai/api-contracts/validators/realtime";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
-import { logger } from "../log.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import { createActiveRunSubscription } from "./active-run-subscription.ts";
 import { appendOptimisticSessionOutput$ } from "./optimistic-chat-events.ts";
 import { notifyChatEventsChanged$ } from "./chat-event-change-registry.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
-const L = logger("SessionOutputStream");
 const STREAM_RENDER_INTERVAL_MS = 80;
 
 export function createSessionOutputStreamSignals(
@@ -76,11 +74,6 @@ export function createSessionOutputStreamSignals(
           scope: "run-output",
           topic: runId,
           loopCommand$: receive$,
-          options: {
-            onError: (error) => {
-              L.warn("Session output subscription failed", error);
-            },
-          },
         },
         signal,
       );

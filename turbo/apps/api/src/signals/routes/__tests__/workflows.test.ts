@@ -7,6 +7,7 @@ import {
   workflowAutomationsContract,
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { readContentBundle } from "@okouai/core/content-bundle";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -28,6 +29,7 @@ import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
@@ -184,6 +186,39 @@ function mockOwnerProfile(userId: string): void {
 }
 
 describe("workflows", () => {
+  it("uses Skill errors and refinement instructions without renaming the saved slug", async () => {
+    const actor = member(workspace());
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    });
+    const name = slug("workflow");
+    const { id } = await createWorkflow(actor, { name, visibility: "private" });
+    const missingId = randomUUID();
+    const missing = await accept(
+      detail().get({ headers: as(actor), params: { workflowId: missingId } }),
+      [404],
+    );
+    expect(missing.body.error.message).toBe(`Skill not found: ${missingId}`);
+    const duplicate = await accept(
+      collection().create({
+        headers: as(actor),
+        body: { name, instruction: "Keep this name." },
+      }),
+      [409],
+    );
+    expect(duplicate.body.error.message).toContain(
+      `private skill named "/${name}"`,
+    );
+    const refine = await accept(
+      detail().chatThread({
+        headers: as(actor),
+        params: { workflowId: id },
+        body: undefined,
+      }),
+      [200],
+    );
+    expect(refine.body.prompt).toContain(`refine skill ID ${id}`);
+  });
   it("workflows-019 rejects renaming a private workflow to another same-owner private slug", async () => {
     const admin = member(workspace());
     const existing = slug("private-existing");

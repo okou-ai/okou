@@ -190,5 +190,5 @@ internal fun VoiceClip(
     }
 }
 
-private fun voiceClipTime(seconds: Int): String =
+fun voiceClipTime(seconds: Int): String =
     "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

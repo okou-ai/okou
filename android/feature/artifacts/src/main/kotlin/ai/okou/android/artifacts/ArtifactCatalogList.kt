@@ -130,7 +130,6 @@ fun ArtifactCatalogBody(
     filterFocus: FocusRequester,
     onSelect: (ArtifactItem, ArtifactPreviewVisit?) -> Unit,
     modifier: Modifier = Modifier,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val inputMode = LocalInputModeManager.current
     val filter = query.filter
@@ -209,12 +208,6 @@ fun ArtifactCatalogBody(
                 failure,
                 Modifier.fillMaxWidth().weight(1f).pageBottomInset(),
             )
-            return@Column
-        }
-        if (page == null && startupRecovery != null) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                startupRecovery()
-            }
             return@Column
         }
         val showSkeleton =
@@ -393,7 +386,6 @@ internal fun ArtifactRow(
     onFavoriteFailure: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val unavailable = item.kind == ArtifactKind.Unavailable
     val media: @Composable () -> Unit = {
         Box {
             WorkspaceToolDirectoryMedia { ArtifactThumbnail(item, model) }
@@ -419,36 +411,24 @@ internal fun ArtifactRow(
             )
         }
     }
-    if (unavailable) {
-        OkouSegmentedItem(
-            position = segmented,
-            modifier = modifier.testTag("artifact_row"),
-            leadingContent = media,
-            supportingContent = { Text(date) },
-            trailingContent = menu,
-        ) {
-            Text(stringResource(R.string.artifact_unavailable))
-        }
-    } else {
-        OkouSegmentedItem(
-            position = segmented,
-            selected = selected,
-            onClick = onClick,
-            modifier = modifier.testTag("artifact_row"),
-            leadingContent = media,
-            supportingContent = {
-                Text(
-                    stringResource(
-                        UiR.string.okou_metadata,
-                        stringResource(item.kind.label()),
-                        date,
-                    ),
-                )
-            },
-            trailingContent = menu,
-        ) {
-            Text(item.title)
-        }
+    OkouSegmentedItem(
+        position = segmented,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.testTag("artifact_row"),
+        leadingContent = media,
+        supportingContent = {
+            Text(
+                stringResource(
+                    UiR.string.okou_metadata,
+                    stringResource(item.kind.label()),
+                    date,
+                ),
+            )
+        },
+        trailingContent = menu,
+    ) {
+        Text(item.title)
     }
 }
 
@@ -644,7 +624,6 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.Audio -> MediaR.string.artifact_audio
         ArtifactKind.Avatar -> MediaR.string.artifact_avatar
         ArtifactKind.SharedConversation -> R.string.artifact_shared_chat
-        ArtifactKind.Unavailable -> R.string.artifact_unavailable
     }
 
 fun ArtifactKind.icon(): Int =
@@ -660,6 +639,5 @@ fun ArtifactKind.icon(): Int =
         ArtifactKind.Video,
         ArtifactKind.Avatar -> MediaR.drawable.okou_ic_videocam
         ArtifactKind.SharedConversation -> UiR.drawable.okou_ic_chat
-        ArtifactKind.Unavailable -> UiR.drawable.okou_ic_block
         ArtifactKind.Audio -> UiR.drawable.okou_ic_audio_file
     }

@@ -31,17 +31,12 @@ import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.settingsTitle
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -91,7 +86,6 @@ internal typealias SettingsPageContent =
     (
         SettingsDestination,
         progress: @Composable () -> Unit,
-        scroll: ScrollState,
         open: (SettingsDestination) -> Unit,
         close: () -> Unit,
         openChat: suspend (String) -> String?,
@@ -113,13 +107,6 @@ internal fun WorkspaceSettingsScreenHost(
     }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
-    val scroll =
-        when (destination) {
-            SettingsDestination.Overview,
-            SettingsDestination.Instructions -> state.chrome.settingsPosition
-            SettingsDestination.DeveloperOptions -> state.chrome.developerOptionsPosition
-            else -> rememberScrollState()
-        }
     // Settings is a grouped page, as the iOS settings sheet: white cards on the grouped ground.
     Column(Modifier.fillMaxSize().pageGround(LocalOkouColors.current.groupedBackground)) {
         WorkspaceSettingsTopBar(
@@ -137,6 +124,7 @@ internal fun WorkspaceSettingsScreenHost(
                     state.actions.openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
                 }
             SettingsDestination.OpenSourceLicenseDetail -> {
+                val scroll = rememberScrollState()
                 if (selectedLicense == null) {
                     OpenSourceLicensesReadStatus(visit?.result?.isFailure == true)
                 } else {
@@ -153,7 +141,6 @@ internal fun WorkspaceSettingsScreenHost(
                 settingsContent(
                     destination,
                     { settingsProgress(destination) },
-                    scroll,
                     state.actions::openSettingsPage,
                     onBack,
                     state.conversationActions::openUsageChat,
@@ -196,7 +183,6 @@ internal fun WorkspaceTwoPaneHost(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     workspaceAvatar: (@Composable () -> Unit)?,
-    startupRecovery: (@Composable () -> Unit)?,
     fullCodeReader:
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
@@ -210,105 +196,82 @@ internal fun WorkspaceTwoPaneHost(
     // the displayed workspace, even while an outer screen retains that workspace as its underlay.
     val codePane by rememberUpdatedState(frame.codePane)
     val retainedCodeVisit = frame.retainedCodeVisit
-    val recoveryAbovePanes = startupRecovery != null && frame.recoveryAbovePanes
-    Column(Modifier.fillMaxSize()) {
-        if (recoveryAbovePanes) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(PageBarInsets)
-                    .padding(horizontal = 16.dp),
-            ) {
-                startupRecovery()
-            }
-        }
-        WorkspaceTwoPaneLayout(
-            listWidth = frame.listWidth,
-            showList = frame.showList,
-            // The recovery banner already stands below the status bar.
-            modifier =
-                if (recoveryAbovePanes) {
-                    Modifier.consumeWindowInsets(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+    WorkspaceTwoPaneLayout(
+        listWidth = frame.listWidth,
+        showList = frame.showList,
+        modifier = Modifier.fillMaxSize(),
+        showDetail = frame.showDetail,
+        hubDetail = frame.phoneHubDetailVisible,
+        composerKey = session.targets.activeComposerKey,
+        showingFullCode = frame.codePane != null,
+        animateNavigation = frame.animateNavigation,
+        predictiveBack = frame.panePredictiveBack,
+        expandedCodeContent = { modifier ->
+            val history = inputs.models.history
+            if (retainedCodeVisit != null && codePane != WorkspacePane.Detail && history != null) {
+                Box(modifier) {
+                    fullCodeReader(
+                        history,
+                        session.runPresentation(inputs.composerInput)?.presentation,
+                        retainedCodeVisit,
+                        true,
                     )
-                } else Modifier,
-            showDetail = frame.showDetail,
-            hubDetail = frame.phoneHubDetailVisible,
-            composerKey = session.targets.activeComposerKey,
-            showingFullCode = frame.codePane != null,
-            animateNavigation = frame.animateNavigation,
-            predictiveBack = frame.panePredictiveBack,
-            expandedCodeContent = { modifier ->
-                val history = inputs.models.history
-                if (
-                    retainedCodeVisit != null && codePane != WorkspacePane.Detail && history != null
-                ) {
-                    Box(modifier) {
-                        fullCodeReader(
-                            history,
-                            session.runPresentation(inputs.composerInput)?.presentation,
-                            retainedCodeVisit,
-                            true,
+                }
+            }
+        },
+        list = { listModifier ->
+            WorkspaceListPaneHost(
+                state = state,
+                frame = list,
+                workspaceAvatar = workspaceAvatar,
+                modifier = listModifier,
+            )
+        },
+        detail =
+            workspaceDetailContent(
+                backStack = frame.detailBackStack,
+                animate = frame.animateDetail,
+                onBack = frame.detailBackAction,
+            ) { route ->
+                val interactive = LocalDestinationInteractive.current
+                when (val page = route.page) {
+                    is WorkspaceDetailPage.Hub ->
+                        WorkspaceHubDetailHost(
+                            kind = page.kind,
+                            interactive = interactive,
+                            state = state,
+                            frame = hubDetail,
                         )
+                    is WorkspaceDetailPage.FullCode -> {
+                        if (codePane != WorkspacePane.ExpandedCode) {
+                            fullCodeReader(
+                                checkNotNull(inputs.models.history),
+                                session.runPresentation(inputs.composerInput)?.presentation,
+                                page.visit,
+                                conversation.listWidth != null,
+                            )
+                        }
                     }
+                    is WorkspaceDetailPage.InlineArtifact,
+                    is WorkspaceDetailPage.DraftPreview,
+                    is WorkspaceDetailPage.Resources,
+                    is WorkspaceDetailPage.Find ->
+                        WorkspaceConversationSubpageHost(
+                            page = page,
+                            interactive = interactive,
+                            state = state,
+                            frame = conversation,
+                        )
+                    is WorkspaceDetailPage.Main ->
+                        WorkspaceMainDetailHost(
+                            route = route,
+                            page = page,
+                            state = state,
+                            frame = conversation,
+                        )
                 }
             },
-            list = { listModifier ->
-                WorkspaceListPaneHost(
-                    state = state,
-                    frame = list,
-                    workspaceAvatar = workspaceAvatar,
-                    startupRecovery = startupRecovery,
-                    modifier = listModifier,
-                )
-            },
-            detail =
-                workspaceDetailContent(
-                    backStack = frame.detailBackStack,
-                    animate = frame.animateDetail,
-                    onBack = frame.detailBackAction,
-                ) { route ->
-                    val interactive = LocalDestinationInteractive.current
-                    when (val page = route.page) {
-                        is WorkspaceDetailPage.Hub ->
-                            WorkspaceHubDetailHost(
-                                kind = page.kind,
-                                interactive = interactive,
-                                state = state,
-                                frame = hubDetail,
-                                startupRecovery = startupRecovery,
-                            )
-                        is WorkspaceDetailPage.FullCode -> {
-                            if (codePane != WorkspacePane.ExpandedCode) {
-                                fullCodeReader(
-                                    checkNotNull(inputs.models.history),
-                                    session.runPresentation(inputs.composerInput)?.presentation,
-                                    page.visit,
-                                    conversation.listWidth != null,
-                                )
-                            }
-                        }
-                        is WorkspaceDetailPage.InlineArtifact,
-                        is WorkspaceDetailPage.DraftPreview,
-                        is WorkspaceDetailPage.Resources,
-                        is WorkspaceDetailPage.Find ->
-                            WorkspaceConversationSubpageHost(
-                                page = page,
-                                interactive = interactive,
-                                state = state,
-                                frame = conversation,
-                            )
-                        is WorkspaceDetailPage.Main ->
-                            WorkspaceMainDetailHost(
-                                route = route,
-                                page = page,
-                                state = state,
-                                frame = conversation,
-                            )
-                    }
-                },
-        )
-    }
+    )
 }
 
 // Every page fills the window with its own ground and insets only its content.

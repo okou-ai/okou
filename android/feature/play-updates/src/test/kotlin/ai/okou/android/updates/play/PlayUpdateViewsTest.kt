@@ -78,7 +78,8 @@ class PlayUpdateViewsTest {
                 status.value,
                 { requests += it },
             ) { settings, _, _ ->
-                settings(snackbar)
+                settings.feedback(snackbar)
+                settings.row()
             }
         }
     }
@@ -130,7 +131,8 @@ class PlayUpdateViewsTest {
                             settings,
                             _,
                             _ ->
-                            settings(snackbar)
+                            settings.feedback(snackbar)
+                            settings.row()
                         }
                     }
                 }
@@ -353,7 +355,8 @@ class PlayUpdateViewsTest {
                         settings,
                         _,
                         _ ->
-                        settings(snackbar)
+                        settings.feedback(snackbar)
+                        settings.row()
                     }
                 }
             }

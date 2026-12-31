@@ -21,7 +21,7 @@ import { userFeatureSwitchContext } from "./feature-switches.service";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 
 // Google OAuth for the official Antigravity desktop client, as used by
-// NoeFabris/opencode-antigravity-auth. Internal staff pilot only.
+// NoeFabris/opencode-antigravity-auth.
 const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo?alt=json";
 // The client's registered loopback redirect. Nothing listens there: the

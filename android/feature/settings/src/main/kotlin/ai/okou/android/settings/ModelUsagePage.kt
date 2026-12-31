@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -47,12 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -133,7 +132,12 @@ internal fun ColumnScope.ModelUsageContent(
                     state.data.initialReadStartedAt,
                     preparing = waitingForAccess,
                 )
-            ModelUsageSkeleton(visible = showSkeleton)
+            OkouSkeletonGroup(
+                visible = showSkeleton,
+                loadingLabel = stringResource(R.string.settings_refreshing_model_usage),
+            ) { modifier ->
+                ModelUsageSkeleton(modifier)
+            }
         }
         else -> {
             val locale = LocalLocale.current.platformLocale
@@ -460,15 +464,9 @@ private fun ModelUsageModelRow(
 }
 
 @Composable
-private fun ModelUsageSkeleton(visible: Boolean) {
+private fun ModelUsageSkeleton(modifier: Modifier) {
     val stacked = settingsDetailsStacked()
-    val loadingLabel = stringResource(R.string.settings_refreshing_model_usage)
-    val semantics =
-        if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
-    Column(
-        Modifier.alpha(if (visible) 1f else 0f).then(semantics),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         SettingsGroup {
             if (stacked) {
                 Column(

@@ -20,7 +20,7 @@ import { stripMarkdown } from "../../lib/strip-markdown";
 import { command } from "ccstate";
 import {
   OPENROUTER_TEXT_MODEL,
-  OPENROUTER_FOLLOWUP_MODEL,
+  OPENROUTER_MEDIA_MODEL,
   type AuxiliaryModel,
 } from "../external/openrouter-models";
 import {
@@ -98,7 +98,7 @@ const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   "6. Choose kind:",
   '   - "talk": ordinary follow-up action, decision, refinement, or substantive question.',
   '   - "generate": only when asking to create or edit a built-in image, presentation, or website (include matching generationType).',
-  '   - "workflow": only when the completed task is a clearly repeatable multi-step process worth saving as a reusable workflow and no more pressing step exists (do not invent schedules/triggers or repeat existing/declined proposals).',
+  '   - "workflow": only when the completed task is a clearly repeatable multi-step process worth saving for reuse and no more pressing step exists (do not invent schedules/triggers or repeat existing/declined proposals).',
   '   - "email": only to ask for Gmail reply tracking after a Gmail draft or sent email that expects a reply (if still a draft in turnSignals or conversation, make tracking conditional on sending it first; never for Outlook, never for writing/editing email, skip if reply arrived or tracking already exists).',
   '   - "none": no useful follow-up applies (omit prompt).',
 ].join("\n");
@@ -235,11 +235,15 @@ function generateChatTitle(
   fromReply: boolean,
   signal: AbortSignal,
 ): Promise<string> {
+  // Keep mixed attachments together if any part needs the multimodal preset.
+  const needsMultimodal = input.media?.some(({ mimeType }) => {
+    return !["image/jpeg", "image/png", "image/webp"].includes(mimeType);
+  });
   // A title is persisted immutably onto the thread, so a mid-word fragment is
   // worse than leaving the thread untitled: truncation stays rejected here.
   return generateFastPathText(
     key,
-    OPENROUTER_TEXT_MODEL,
+    needsMultimodal ? OPENROUTER_MEDIA_MODEL : OPENROUTER_TEXT_MODEL,
     [
       {
         role: "system",
@@ -896,7 +900,7 @@ async function generateRecommendedFollowup(
 
   const text = await generateFastPathText(
     key,
-    OPENROUTER_FOLLOWUP_MODEL,
+    OPENROUTER_TEXT_MODEL,
     [
       {
         role: "system",

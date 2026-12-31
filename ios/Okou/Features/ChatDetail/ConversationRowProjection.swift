@@ -24,14 +24,12 @@ struct ConversationRowProjection {
       showsReplyAvatars: showsReplyAvatars)
     var result: [ConversationCollectionRow] = []
     var previousImage: ChatMessage?
-    let galleries = models?.snapshot.switches?.isEnabled("chatMediaGallery") == true
     for var row in rows {
       if case .footer = row.content, window.readEventID == history.readBoundary?.eventID {
         row.readEventID = window.readEventID
       }
       if let message = row.message, message.role == .assistant {
         row.isStreaming = transcript.streamed.contains { $0.eventID == message.id }
-        row.mediaGalleryEnabled = galleries
         row.separatesQuestions =
           transcript.chatFormsEnabled && message.text.contains("/elicitation/")
       }

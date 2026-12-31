@@ -21,7 +21,7 @@ tools="$ANDROID_HOME/build-tools/37.0.0"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$root/android"
-./gradlew :app:assembleRelease --no-daemon
+./gradlew :app:assembleRelease -PokouProfileable=true --no-daemon
 unsigned="$root/android/app/build/outputs/apk/release/app-release.apk"
 mapping="$root/android/app/build/outputs/mapping/release/mapping.txt"
 test -s "$mapping"

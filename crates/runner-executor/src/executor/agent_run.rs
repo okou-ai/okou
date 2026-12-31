@@ -32,7 +32,7 @@ use super::diagnostics::{
     should_log_agent_bootstrap_abnormal_exit_diagnostics,
 };
 use super::env::{
-    PreparedRunPayload, RequiredAgentFiles, build_env_json_for_run, build_user_env_json,
+    HostEnv, PreparedRunPayload, RequiredAgentFiles, build_env_json_for_run, build_user_env_json,
     prepare_required_agent_files,
 };
 use super::guest_state::{restore_guest_state, sync_guest_timezone};
@@ -799,7 +799,14 @@ impl PreparedGuestRuntime {
         instructions: Option<CompletedInstructionCheck>,
         telemetry: &mut JobTelemetry,
     ) -> Self {
-        match StartedCodexModelCatalogPrefetch::start(sandbox, context, reuse_result, cancel).await
+        match StartedCodexModelCatalogPrefetch::start(
+            sandbox,
+            context,
+            reuse_result,
+            &HostEnv::from_process(),
+            cancel,
+        )
+        .await
         {
             CodexModelCatalogPrefetchStart::Usable(prefetch) => Self::Ready(prefetch, instructions),
             CodexModelCatalogPrefetchStart::SandboxUnusable(unusable) => {
@@ -818,7 +825,11 @@ impl PreparedGuestRuntime {
         telemetry: &mut JobTelemetry,
     ) -> Option<Self> {
         if instruction_check.is_none()
-            && !is_codex_model_catalog_prefetch_eligible(context, reuse_result)
+            && !is_codex_model_catalog_prefetch_eligible(
+                context,
+                reuse_result,
+                &HostEnv::from_process(),
+            )
         {
             return None;
         }
@@ -921,7 +932,11 @@ impl RunControls {
         telemetry: &mut JobTelemetry,
     ) -> Option<PreparedGuestRuntime> {
         if self.guest_state_prepared {
-            if !is_codex_model_catalog_prefetch_eligible(context, start.reuse_result) {
+            if !is_codex_model_catalog_prefetch_eligible(
+                context,
+                start.reuse_result,
+                &HostEnv::from_process(),
+            ) {
                 return None;
             }
             return Some(

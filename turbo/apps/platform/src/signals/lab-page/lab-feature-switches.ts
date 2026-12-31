@@ -1,3 +1,4 @@
+import { startConnectorDirectory$ } from "../connector-directory.ts";
 import { command, computed, state } from "ccstate";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
 import type { LabFeatureSwitchItem } from "@okouai/api-contracts/contracts/feature-switches";
@@ -51,9 +52,12 @@ export const setLabFeatureSwitch$ = command(
   async (
     { set },
     overrides: Partial<Record<FeatureSwitchKey, boolean>>,
+    root: AbortSignal,
     signal: AbortSignal,
   ) => {
     await set(setFeatureSwitch$, overrides, signal);
+    signal.throwIfAborted();
+    await set(startConnectorDirectory$, root);
     signal.throwIfAborted();
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();
@@ -65,8 +69,10 @@ export const setLabFeatureSwitch$ = command(
 );
 
 export const resetLabFeatureSwitches$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ set }, root: AbortSignal, signal: AbortSignal) => {
     await set(resetFeatureSwitches$, signal);
+    signal.throwIfAborted();
+    await set(startConnectorDirectory$, root);
     signal.throwIfAborted();
     await set(reloadLabFeatureSwitches$, signal);
     signal.throwIfAborted();

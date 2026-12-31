@@ -12,6 +12,7 @@ pub use filesystem::{
 };
 pub use lock_file::{
     ExistingLockProbe, LockProbe, probe_existing_lock, probe_lock, remove_unused_lock_after_probe,
+    remove_unused_lock_after_probe_blocking,
 };
 pub use removal::{remove_dir_all_with_lock, remove_file_with_lock};
 

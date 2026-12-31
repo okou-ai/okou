@@ -329,6 +329,41 @@ test.each([
   },
 );
 
+async function visitMcpAuth(mode: "sign-in" | "sign-up") {
+  const request = new URL("https://app.okou.ai/oauth-consent");
+  request.search = new URLSearchParams({
+    client_id: "oauth-client-7f3a",
+    redirect_uri: "https://partner.example.test/callback",
+    resource: "https://okou.ai/mcp",
+    state: "opaque-state",
+  }).toString();
+  await visitOauthPage(
+    `/${mode}#/?` + oauthReturning(request.href),
+    null,
+    request.host,
+  );
+  return {
+    form: await screen.findByTestId("clerk-" + mode),
+    signIn: request.href,
+    signUp: request.href + "#okou-mcp-signup",
+  };
+}
+
+test("only registration from sign-in or One Tap marks a return to MCP consent", async () => {
+  const { form, signIn, signUp } = await visitMcpAuth("sign-in");
+  expect(form).toHaveAttribute("data-clerk-force-redirect-url", signIn);
+  expect(form).toHaveAttribute("data-clerk-sign-up-force-redirect-url", signUp);
+  const oneTap = screen.getByTestId("clerk-google-one-tap");
+  expect(oneTap).toHaveAttribute("data-sign-up-force-redirect-url", signUp);
+  expect(oneTap).toHaveAttribute("data-sign-in-force-redirect-url", signIn);
+});
+
+test("switching to sign-in from registration keeps the original MCP request", async () => {
+  const { form, signIn, signUp } = await visitMcpAuth("sign-up");
+  expect(form).toHaveAttribute("data-clerk-force-redirect-url", signUp);
+  expect(form).toHaveAttribute("data-clerk-sign-in-force-redirect-url", signIn);
+});
+
 test("auth-v1-oauth-003 A hash continuation survives registration from sign-in", async () => {
   const to = oauthConsentDestination(oauthDevHost);
   await visitOauthPage("/sign-in#/?" + oauthReturning(to));

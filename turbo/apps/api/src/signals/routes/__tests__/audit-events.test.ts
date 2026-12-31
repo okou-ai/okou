@@ -625,10 +625,10 @@ describe("member audit history", () => {
     );
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const approved = await accept(
-        access.approveAccount({
+        access.updateAccountPolicy({
           headers,
           params: { connectionId },
-          body: { target },
+          body: { target, policy: "allow-1h" },
         }),
         [200],
       );
@@ -654,15 +654,6 @@ describe("member audit history", () => {
         [200],
       );
     }
-    const permanent = await accept(
-      access.approveAccount({
-        headers,
-        params: { connectionId },
-        body: { target },
-      }),
-      [200],
-    );
-    expect(permanent.body.expiresAt).toBeNull();
     const result = await accept(
       history().list({ headers, query: { accountId: connectionId } }),
       [200],

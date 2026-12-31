@@ -194,23 +194,29 @@ function InstallAction({ page }: PageProps) {
 function AuthorizationHelp({ page }: PageProps) {
   const { t } = useTranslation();
   const { data } = page;
+  if (page.connected && !page.success) {
+    return null;
+  }
   const oauthUrl = teamsConnectUrl(data.connectUrl);
-  const canAuthorize = !page.success && oauthUrl;
   return (
     <>
-      {canAuthorize && (
+      {oauthUrl && (
         <Button
           className="w-full"
           onClick={() => {
             openFreshOAuth(oauthUrl);
           }}
         >
-          {t(($) => {
-            return $.connectors.providerConnect.teams.authorize;
-          })}
+          {page.connected
+            ? t(($) => {
+                return $.connectors.card.updatePermissions;
+              })
+            : t(($) => {
+                return $.connectors.providerConnect.teams.authorize;
+              })}
         </Button>
       )}
-      {!page.success && data.isAdmin && !canAuthorize && !data.installUrl && (
+      {!page.success && data.isAdmin && !oauthUrl && !data.installUrl && (
         <p role="status" className="text-center text-sm text-muted-foreground">
           {t(($) => {
             return $.connectors.providerConnect.teams.unavailable;

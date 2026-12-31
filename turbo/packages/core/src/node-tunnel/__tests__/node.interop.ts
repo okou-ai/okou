@@ -242,6 +242,12 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
   await startGuest(source);
   const host = await startGuest(runId);
   await expect
+    .poll(() => {
+      return host.epoch;
+    })
+    .toBeDefined();
+  host.requestRelay();
+  await expect
     .poll(
       () => {
         return host.state?.directAddrs.length;
@@ -249,6 +255,7 @@ it("reuses a Guest QUIC network session for a later Sandbox publication", async 
       { timeout: 10000 },
     )
     .toBeGreaterThan(0);
+  expect(host.state?.relayStatus).toStrictEqual({ connectedIndex: null });
   const target = host.state;
   if (!target) throw new Error("Guest did not publish transport hints");
   const grant = () => {

@@ -120,7 +120,6 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             (
                 "ai.okou.android.api.generated.CanonicalApi",
                 "ai.okou.android.api.generated.artifacts.ArtifactsApi",
-                "ai.okou.android.api.generated.banking.BankingApi",
                 "ai.okou.android.api.generated.browser.BrowserApi",
                 "ai.okou.android.api.generated.connectors.ConnectorsApi",
                 "ai.okou.android.api.generated.mail.MailApi",
@@ -141,7 +140,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
 .end method
 """
         mapping_lines = [
-            *(f"{service} -> a.{letter}:" for service, letter in zip(services, "abcdefghij", strict=True)),
+            *(f"{service} -> a.{letter}:" for service, letter in zip(services, "abcdefghi", strict=True)),
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -165,7 +164,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(sorted(inspected), ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i", "a.j"])
+            self.assertEqual(sorted(inspected), ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i"])
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
@@ -179,20 +178,19 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[10:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[9:]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  self.assertRaisesRegex(
                      ValueError,
-                     "ArtifactsApi.*BankingApi.*BrowserApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
+                     "ArtifactsApi.*BrowserApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
                  ):
                 main(str(root / "app.apk"), str(mapping))
 
     def test_retrofit_play_channel_checks_aab_dex_and_rejects_banking_api(self):
         module = runpy.run_path(str(SCRIPTS / "check-release-api.py"))
         main = module["main"]
-        play_services = module["PLAY_SERVICES"]
+        play_services = module["SERVICES"]
         self.assertNotIn(module["BANKING_SERVICE"], play_services)
-        self.assertEqual(len(play_services), len(module["SERVICES"]) - 1)
         suspend = """
 .method public abstract a(Lc;)Ljava/lang/Object;
     .annotation system Ldalvik/annotation/Signature;
@@ -242,7 +240,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
-                 self.assertRaisesRegex(ValueError, "Unexpected Play-excluded Retrofit service.*BankingApi"):
+                 self.assertRaisesRegex(ValueError, "Unexpected retired Retrofit service.*BankingApi"):
                 main(str(aab), str(mapping), channel="play")
 
     def test_release_smoke_requires_app_owned_auth_surface(self):

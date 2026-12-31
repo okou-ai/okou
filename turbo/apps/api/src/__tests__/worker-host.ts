@@ -80,7 +80,6 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly media?: RequestRuntime["storage"]["MEDIA"];
-  readonly agentCatalog?: RequestRuntime["storage"]["AGENT_CATALOG"];
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
 }) {
   // Local TCP connections outlive the invocation, unlike Hyperdrive sockets.
@@ -98,7 +97,6 @@ export function workerHost(options?: {
   };
   const bindings = {
     HYPERDRIVE: localHyperdrive(),
-    AGENT_CATALOG: options?.agentCatalog,
     ...(options?.apnsProvider
       ? { APNS: bindApns(executionContext, options.apnsProvider) }
       : {}),

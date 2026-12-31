@@ -36,6 +36,23 @@ function browserClient() {
   return setupApp({ context, routes: browserRoutes })(browserContract);
 }
 
+function failedWindowCheck(
+  operation: "reuse" | "lease",
+  chat: Parameters<typeof browserFixtures.renew>[0],
+  status: 502 | 503,
+) {
+  return operation === "reuse"
+    ? accept(browserFixtures.runner.use(runnerBrowserRequest(chat)), [status])
+    : accept(
+        browserClient().leaseByThread({
+          headers: sessionHeaders,
+          params: { threadId: chat.threadId },
+          body: {},
+        }),
+        [status],
+      );
+}
+
 function requireActiveWindow(
   session: Awaited<ReturnType<typeof browserFixtures.view>>,
 ) {
@@ -288,7 +305,11 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         browserFixtures.runner.use(runnerBrowserRequest(chatA)),
         [502],
       );
-      expect(failed.status).toBe(502);
+      expect(failed.body.error).toStrictEqual({
+        code: "BROWSER_USE_ERROR",
+        message:
+          "The browser session lookup failed. Retry opening the browser.",
+      });
       expect(providerReads).toBe(1);
       expect(provider.sessionRequests).toHaveLength(1);
       expect(provider.stoppedSessionIds.size).toBe(0);
@@ -351,10 +372,26 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
     },
   );
 
-  it(
-    "browser-reuse-010 retains the native binding when the provider closes before-reply without replaying health",
+  it.each([
+    [
+      "lease",
+      1006,
+      "The browser window check was interrupted. The lease was not extended. Retry the renewal.",
+    ],
+    [
+      "reuse",
+      1006,
+      "The browser window check was interrupted. Retry opening the browser.",
+    ],
+    [
+      "reuse",
+      1011,
+      "The browser window check failed. Retry opening the browser.",
+    ],
+  ] as const)(
+    "browser-reuse-010 %s preserves the binding without replaying a window check after close %i",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (operation, code, message) => {
       mockNow(START);
       onTestFinished(() => {
         clearMockNow();
@@ -365,26 +402,24 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const openedA = await browserFixtures.open(chatA);
       const windowA = requireActiveWindow(openedA);
 
+      mockNow(START + MINUTE);
       let activeSocket: Pick<WebSocket, "close"> | undefined;
       provider.native.onSocketConnection = (socket) => {
         activeSocket = socket;
       };
       provider.native.windowReply = "withhold";
       provider.native.onWithheldReply = () => {
-        activeSocket?.close(1011, "private-close-reason-secret");
+        activeSocket?.close(code, "private-close-reason-secret");
       };
 
       const commandsBefore = provider.native.commands.length;
-      const failed = await accept(
-        browserFixtures.runner.use(runnerBrowserRequest(chatA)),
-        [502],
-      );
+      const failed = await failedWindowCheck(operation, chatA, 502);
       const commandsDuringUse = provider.native.commands.slice(commandsBefore);
 
-      expect(failed.status).toBe(502);
-      expect(JSON.stringify(failed.body)).not.toContain(
-        "private-close-reason-secret",
-      );
+      expect(failed.body.error).toStrictEqual({
+        code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+        message,
+      });
       expect(commandsDuringUse).toHaveLength(1);
       expect(commandsDuringUse[0]).toMatchObject({
         method: "Browser.getWindowBounds",
@@ -399,6 +434,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const readA = await browserFixtures.view(chatA);
       const reusedA = await browserFixtures.open(chatA);
       expect(requireActiveWindow(readA)).toStrictEqual(windowA);
+      expect(readA.idleExpiresAt).toBe(openedA.idleExpiresAt);
       expect(requireActiveWindow(reusedA)).toStrictEqual(windowA);
     },
   );
@@ -519,10 +555,16 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
     expect(provider.sessionRequests).toHaveLength(1);
   });
 
-  it(
-    "browser-expiry-008 preserves the native health timeout response and recovers the same window",
+  it.each([
+    [
+      "lease",
+      "The browser window check timed out. The lease was not extended. Retry the renewal.",
+    ],
+    ["reuse", "The browser window check timed out. Retry opening the browser."],
+  ] as const)(
+    "browser-expiry-008 %s leaves the window and expiry unchanged on native check timeout",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (operation, message) => {
       mockNow(START);
       onTestFinished(() => {
         clearMockNow();
@@ -533,27 +575,33 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const openedA = await browserFixtures.open(chatA);
       const windowA = requireActiveWindow(openedA);
 
+      mockNow(START + MINUTE);
+      const commandsBefore = provider.native.commands.length;
       const deadline = requestDeadline(15_000);
       provider.native.windowReply = "withhold";
       provider.native.onWithheldReply = deadline.expire;
 
       const timedOut = await deadline.run(() => {
-        return accept(
-          browserClient().leaseByThread({
-            headers: sessionHeaders,
-            params: { threadId: chatA.threadId },
-            body: {},
-          }),
-          [503],
-        );
+        return failedWindowCheck(operation, chatA, 503);
       });
-      expect(timedOut.body.error.code).toBe("BROWSER_USE_TIMEOUT");
+      expect(timedOut.body.error).toStrictEqual({
+        code: "BROWSER_USE_TIMEOUT",
+        message,
+      });
+      expect(provider.native.commands.slice(commandsBefore)).toHaveLength(1);
 
       provider.native.windowReply = "reply";
       provider.native.onWithheldReply = undefined;
 
+      await expect(browserFixtures.view(chatA)).resolves.toMatchObject({
+        window: windowA,
+        idleExpiresAt: openedA.idleExpiresAt,
+      });
       const renewedA = await browserFixtures.renew(chatA);
       expect(requireActiveWindow(renewedA)).toStrictEqual(windowA);
+      expect(renewedA.idleExpiresAt).toBe(
+        new Date(START + 11 * MINUTE).toISOString(),
+      );
       expect(provider.sessionRequests).toHaveLength(1);
       expect(provider.stoppedSessionIds.size).toBe(0);
     },

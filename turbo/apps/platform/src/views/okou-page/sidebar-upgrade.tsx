@@ -3,7 +3,7 @@ import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { ChevronRight, Coins } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { planProImg, planTeamImg } from "./platform-assets.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -185,7 +185,7 @@ export function SidebarUpgradeCard({
 }) {
   const refreshLayoutRef = useSet(useGet(chatListBindings$).layoutRef$);
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const orgLoadable = useLastLoadable(org$);
   const billingLoadable = useLastLoadable(billingStatusAsync$);
   const usdWholeFormat = useGet(usdWholeFormat$);
@@ -215,7 +215,7 @@ export function SidebarUpgradeCard({
     detach(
       openBillingPlansDialog(
         placement === "sidebar" ? "sidebar_upgrade" : "pwa_me_upgrade",
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -226,7 +226,7 @@ export function SidebarUpgradeCard({
         { credits: SIDEBAR_TOP_UP_CREDITS },
         newTab,
         purchaseOrigin,
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );

@@ -1,21 +1,19 @@
 //! Streaming transfers over an authenticated svc:fs upgrade.
 
+mod block;
+mod delta;
 mod stream;
 pub mod tree;
 
 use std::{
-    fs::Metadata,
     io,
-    os::unix::fs::MetadataExt,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use bytes::Bytes;
-use http_body_util::{BodyExt, Full, Limited};
+use hyper::Version;
 use hyper::header::{HeaderName, HeaderValue};
-use hyper::{Method, StatusCode, Version};
-use hyper_util::rt::TokioIo;
+use rustix::fs::Stat;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -26,30 +24,25 @@ use super::{
 use crate::node::{
     frame::{self, MAX_HEADER_BYTES},
     http::{self, Request, Response, UpgradeSlot},
-    iroh::client::IrohSession,
-    ticket::SCOPE_FS,
 };
 
-const PROTOCOL: &str = "okou-transfer/1";
-const ROUTE: &str = "/v1/fs/transfer";
-const COMPARE: HeaderName = HeaderName::from_static("okou-compare");
-const SHA256: HeaderValue = HeaderValue::from_static("sha256");
+pub(super) const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
+pub(super) const SHA256: HeaderValue = HeaderValue::from_static("sha256");
 
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "direction", rename_all = "lowercase", deny_unknown_fields)]
-enum Open {
-    Upload {
-        path: String,
-        file: Offer,
-    },
-    Download {
-        path: String,
-        existing: Option<Stamp>,
-    },
+/// Reuse an existing local file as a whole-file or block delta basis only when
+/// both endpoints negotiated `Okou-Reuse: sha256`, the destination is writable
+/// and readable, and the adaptive cost gate passes. Sequential-only storage
+/// backends (such as Android SAF) omit `Okou-Reuse` and stream full files
+/// without scanning existing contents.
+pub(super) fn can_reuse_basis(source_size: u64, existing: Option<&Stat>) -> bool {
+    let Some(old) = existing else {
+        return false;
+    };
+    old.st_mode & 0o222 != 0
+        && old.st_mode & 0o444 != 0
+        && delta::eligible(source_size, old.st_size as u64)
 }
 
-// Only a source offers permissions. An existing destination retains its
-// access rules, so the quick check needs just its size and modification time.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Offer {
@@ -57,16 +50,15 @@ struct Offer {
     mode: u32,
 }
 
-impl From<&Metadata> for Offer {
-    fn from(meta: &Metadata) -> Self {
-        Self {
-            stamp: Stamp::from(meta),
-            mode: meta.mode() & 0o777,
-        }
-    }
-}
-
 impl Offer {
+    fn validate(&self) -> super::Result<()> {
+        if self.mode > 0o777 {
+            return Err(Error::BadRequest("Invalid file permissions"));
+        }
+        let _ = self.stamp.modified()?;
+        Ok(())
+    }
+
     fn attributes(&self) -> super::Result<FileAttributes> {
         if self.mode > 0o777 {
             return Err(Error::BadRequest("Invalid file permissions"));
@@ -86,12 +78,12 @@ struct Stamp {
     mtime_ns: u32,
 }
 
-impl From<&Metadata> for Stamp {
-    fn from(meta: &Metadata) -> Self {
+impl From<&Stat> for Stamp {
+    fn from(meta: &Stat) -> Self {
         Self {
-            size: meta.len(),
-            mtime: meta.mtime(),
-            mtime_ns: meta.mtime_nsec() as u32,
+            size: meta.st_size as u64,
+            mtime: meta.st_mtime,
+            mtime_ns: meta.st_mtime_nsec as u32,
         }
     }
 }
@@ -129,14 +121,9 @@ impl Stamp {
     }
 }
 
-/// Existing contents are optional and only need to support sequential reads.
-async fn open_basis(
-    path: &Path,
-    existing: Option<&Metadata>,
-) -> super::Result<Option<tokio::fs::File>> {
-    let Some(old) = existing else {
-        return Ok(None);
-    };
+/// Existing contents are optional and only need to support sequential reads
+/// unless block reuse is negotiated.
+async fn open_basis(path: &Path, old: &Stat) -> super::Result<Option<tokio::fs::File>> {
     match tokio::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -153,16 +140,22 @@ async fn open_basis(
     }
 }
 
-impl Destination {
-    fn comparison_stamp(&self) -> Option<Stamp> {
-        let meta = self.existing.as_ref()?;
-        let stamp = Stamp::from(meta);
-        // A direct copy saves a round trip for small files, but replacing
-        // a read-only file would fail even when its contents match.
-        if stamp.mtime_ns == 0 && stamp.size <= 4096 && !meta.permissions().readonly() {
-            return None;
+pub(super) fn open_basis_sync(path: &Path, old: &Stat) -> super::Result<Option<std::fs::File>> {
+    use rustix::fs::{CWD, Mode, OFlags, openat};
+    match openat(
+        CWD,
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    ) {
+        Ok(fd) => {
+            let file = std::fs::File::from(fd);
+            verify_version(old, &file.metadata()?)?;
+            Ok(Some(file))
         }
-        Some(stamp)
+        // A write-only file may still be replaced under normal publication rules.
+        Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM) => Ok(None),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -170,23 +163,8 @@ impl Destination {
 enum Plan {
     Copy,
     Compare,
+    Reuse,
     Skip,
-}
-
-impl Plan {
-    fn response(self) -> Response {
-        match self {
-            Self::Skip => http::empty_response(StatusCode::NO_CONTENT),
-            Self::Copy => http::upgrade_response(PROTOCOL, &[]),
-            Self::Compare => http::upgrade_response(PROTOCOL, &[(COMPARE, SHA256)]),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Skipped,
-    Transferred(u64),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -210,204 +188,30 @@ pub(in crate::node) async fn handle(
     upgrade: UpgradeSlot,
     host: Native<'_>,
 ) -> Response {
-    let tree = req.uri().path() == tree::ROUTE;
-    let protocol = if tree { tree::PROTOCOL } else { PROTOCOL };
     if req.version() != Version::HTTP_11
-        || !http::has_upgrade(req.headers(), protocol)
+        || !http::has_upgrade(req.headers(), tree::PROTOCOL)
         || req.uri().query().is_some()
         || super::validate_request(req.method(), req.uri(), req.headers()).is_err()
     {
         return Error::BadRequest("Expected a transfer upgrade without query or conditions")
             .response();
     }
+    let peer_reuse = req.headers().get(REUSE) == Some(&SHA256);
     let on_upgrade = hyper::upgrade::on(&mut req);
     let bytes = match http::read_body_limited(req.into_body(), MAX_HEADER_BYTES).await {
         Ok(bytes) => bytes,
         Err(error) => return http::body_error_response(error),
     };
-    if tree {
-        return tree::accept(host, &bytes, upgrade, on_upgrade)
-            .await
-            .unwrap_or_else(Error::response);
-    }
-    let Ok(open) = serde_json::from_slice(&bytes) else {
-        return Error::BadRequest("Invalid transfer request").response();
-    };
-    accept(host, open, upgrade, on_upgrade)
+    tree::accept(host, &bytes, peer_reuse, upgrade, on_upgrade)
         .await
         .unwrap_or_else(Error::response)
 }
 
-async fn accept(
-    host: Native<'_>,
-    open: Open,
-    upgrade: UpgradeSlot,
-    on_upgrade: hyper::upgrade::OnUpgrade,
-) -> super::Result<Response> {
-    let resolve = |path| native::resolve(&host.ctx.directories, &super::target_address(path)?);
-    match open {
-        Open::Upload { path, file } => {
-            let attributes = file.attributes()?;
-            let dest = Destination::inspect(resolve(path)?).await?;
-            let plan = file.stamp.plan(dest.comparison_stamp());
-            match plan {
-                Plan::Skip => {}
-                Plan::Copy => {
-                    let stage = dest.stage(Some(host.into())).await?;
-                    upgrade.arm(on_upgrade, move |io| async move {
-                        stream::receive(io, stage, file.stamp.size, attributes)
-                            .await
-                            .map_err(io::Error::other)
-                    });
-                }
-                Plan::Compare => {
-                    let host = host.into();
-                    upgrade.arm(on_upgrade, move |io| async move {
-                        stream::receive_checked(io, dest, Some(host), file.stamp.size, attributes)
-                            .await
-                            .map(|_| ())
-                            .map_err(io::Error::other)
-                    });
-                }
-            }
-            Ok(plan.response())
-        }
-        Open::Download { path, existing } => {
-            if let Some(stamp) = existing {
-                stamp.modified()?;
-            }
-            let path = resolve(path)?;
-            let source = LocalFile::open(&path).await?;
-            let file = Offer::from(&source.meta);
-            let plan = file.stamp.plan(existing);
-            if plan != Plan::Skip {
-                upgrade.arm(on_upgrade, move |mut io| async move {
-                    frame::write_json(&mut io, &file).await?;
-                    stream::send(io, source, &path, plan == Plan::Compare)
-                        .await
-                        .map(|_| ())
-                        .map_err(io::Error::other)
-                });
-            }
-            Ok(plan.response())
-        }
-    }
-}
-
-impl IrohSession {
-    async fn open_transfer(
-        &self,
-        open: Open,
-    ) -> Result<Option<(http::UpgradedIo, bool)>, TransferError> {
-        let body = serde_json::to_vec(&open).map_err(io::Error::other)?;
-        let request = hyper::Request::builder()
-            .method(Method::POST)
-            .uri(ROUTE)
-            .header("Host", "node")
-            .header("Connection", "Upgrade")
-            .header("Upgrade", PROTOCOL)
-            .header("Content-Type", "application/json")
-            .body(Full::new(Bytes::from(body)))
-            .map_err(io::Error::other)?;
-        let response = self
-            .request(SCOPE_FS, request)
-            .await
-            .map_err(TransferError::Rejected)?;
-        let on_match = match open {
-            Open::Upload { file, .. } => file.stamp.on_match(),
-            Open::Download { existing, .. } => existing.map_or(Plan::Copy, Stamp::on_match),
-        };
-        match response.status() {
-            StatusCode::NO_CONTENT if on_match == Plan::Skip => Ok(None),
-            StatusCode::NO_CONTENT => Err(TransferError::Rejected("Invalid metadata skip".into())),
-            StatusCode::SWITCHING_PROTOCOLS if http::has_upgrade(response.headers(), PROTOCOL) => {
-                let compare = match response.headers().get(COMPARE) {
-                    None => false,
-                    Some(value) if value == SHA256 && on_match == Plan::Compare => true,
-                    _ => {
-                        return Err(TransferError::Rejected(
-                            "Invalid transfer comparison".into(),
-                        ));
-                    }
-                };
-                let io = hyper::upgrade::on(response)
-                    .await
-                    .map_err(io::Error::other)?;
-                Ok(Some((TokioIo::new(io), compare)))
-            }
-            status => {
-                let body = Limited::new(response.into_body(), MAX_HEADER_BYTES)
-                    .collect()
-                    .await
-                    .map_err(io::Error::other)?
-                    .to_bytes();
-                Err(TransferError::Rejected(format!(
-                    "HTTP {status}: {}",
-                    String::from_utf8_lossy(&body)
-                )))
-            }
-        }
-    }
-
-    /// Copy one local file to an exact remote destination under the session's file grant.
-    pub async fn upload_file(&self, local: &Path, remote: &str) -> Result<Outcome, TransferError> {
-        let source = LocalFile::open(local).await?;
-        let open = Open::Upload {
-            path: remote.to_owned(),
-            file: Offer::from(&source.meta),
-        };
-        let Some((io, compare)) = self.open_transfer(open).await? else {
-            verify(local, &source.meta).await?;
-            return Ok(Outcome::Skipped);
-        };
-        stream::send(io, source, local, compare).await
-    }
-
-    /// Download to a local file using the same publication rules as the host.
-    pub async fn download_file(
-        &self,
-        remote: &str,
-        local: &Path,
-    ) -> Result<Outcome, TransferError> {
-        // absolute() removes a final "/." and file_name() ignores a trailing slash.
-        // Neither spelling may turn a directory address into a file replacement.
-        let raw = local.as_os_str().as_encoded_bytes();
-        if local.file_name().is_none() || raw.ends_with(b"/") || raw.ends_with(b"/.") {
-            return Err(Error::BadRequest("Expected a file name").into());
-        }
-        let dest = Destination::inspect(std::path::absolute(local)?).await?;
-        let existing = dest.comparison_stamp();
-        let open = Open::Download {
-            path: remote.to_owned(),
-            existing,
-        };
-        let Some((mut io, compare)) = self.open_transfer(open).await? else {
-            let old = dest
-                .existing
-                .ok_or(Error::BadRequest("Cannot skip a missing destination"))?;
-            verify_version(&old, &tokio::fs::symlink_metadata(&dest.path).await?)?;
-            return Ok(Outcome::Skipped);
-        };
-        let file: Offer = frame::read_json(&mut io).await?;
-        let attributes = file.attributes()?;
-        if compare {
-            if file.stamp.plan(existing) != Plan::Compare {
-                return Err(Error::BadRequest("Mismatched comparison metadata").into());
-            }
-            return stream::receive_checked(io, dest, None, file.stamp.size, attributes).await;
-        }
-        let stage = dest.stage(None).await?;
-        stream::receive(io, stage, file.stamp.size, attributes).await?;
-        Ok(Outcome::Transferred(file.stamp.size))
-    }
-}
-
-async fn verify(path: &Path, before: &Metadata) -> super::Result<()> {
-    verify_version(before, &tokio::fs::metadata(path).await?)
-}
-
-fn verify_version(before: &Metadata, current: &Metadata) -> super::Result<()> {
-    if FileVersion::from(current) != FileVersion::from(before) {
+fn verify_version(
+    before: impl Into<FileVersion>,
+    current: impl Into<FileVersion>,
+) -> super::Result<()> {
+    if current.into() != before.into() {
         return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
     }
     Ok(())

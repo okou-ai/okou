@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { AgentRunContextSignals } from "../agent-run-context.signals";
 import { computed, type Computed } from "ccstate";
 import {
   workflowAutomationAgentPrompt,
@@ -9,6 +12,7 @@ import type { ThreadContext } from "../thread-context.signals";
 export function createAutomationThreadPrompt(
   snapshot$: ThreadContext["automationSnapshot$"],
   payload$: ThreadContext["automationPayload$"],
+  featureSwitches$: AgentRunContextSignals["featureSwitches$"],
 ): Computed<Promise<RunPrompt | null>> {
   return computed(async (get) => {
     const snapshot = await get(snapshot$);
@@ -31,14 +35,21 @@ export function createAutomationThreadPrompt(
       return null;
     }
     const workflowName = target?.ordinaryWorkflowName ?? context.workflowName;
+    const asSkills = isFeatureEnabled(
+      FeatureSwitchKey.WorkflowAsSkills,
+      await get(featureSwitches$),
+    );
     return {
       userPromptVariables: {
         message: [
-          workflowAutomationAgentPrompt({
-            workflowName,
-            eventType,
-            event: eventPayload,
-          }),
+          workflowAutomationAgentPrompt(
+            {
+              workflowName,
+              eventType,
+              event: eventPayload,
+            },
+            asSkills,
+          ),
           "",
           "Automation identity:",
           JSON.stringify(

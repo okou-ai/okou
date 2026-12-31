@@ -1,0 +1,2 @@
+ALTER TABLE "org_members_metadata" ADD COLUMN "image_preview_mode" text DEFAULT 'dialog' NOT NULL;--> statement-breakpoint
+ALTER TABLE "org_members_metadata" ADD CONSTRAINT "chk_org_members_metadata_image_preview_mode" CHECK ("org_members_metadata"."image_preview_mode" IN ('dialog', 'sidebar'));

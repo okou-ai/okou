@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.pow
 
 /**
- * iOS `OkouLiveWaveform`: a live dictation waveform, as ChatGPT and Voice Memos draw one. A 3 dp
+ * iOS `OkouLiveWaveform`: a live recording waveform, as ChatGPT and Voice Memos draw one. A 3 dp
  * bar per level sample, 2 dp apart, the newest entering at the trailing edge while the strip glides
  * toward the leading edge and fades out over its first 24 dp. Slots before the first sample are
  * dots on the baseline in 35 % `muted-foreground`, so the strip has its full length from the first

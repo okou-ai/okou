@@ -92,9 +92,22 @@ fn text<'a>(record: &'a Value, key: &str) -> Result<&'a str> {
 // Keep byte offsets into the immutable snapshot instead of accumulating a
 // generation in RAM. The callback sees each complete, newline-delimited record.
 fn scan(
-    mut input: impl BufRead,
+    input: impl BufRead,
     mut visit: impl FnMut(u64, &[u8], &Value) -> Result<()>,
 ) -> Result<()> {
+    scan_until(input, |offset, line, record| {
+        visit(offset, line, record)?;
+        Ok(None::<()>)
+    })?;
+    Ok(())
+}
+
+// Stop immediately after the selected record, leaving the reader positioned
+// for the next part of the same history.
+fn scan_until<T>(
+    mut input: impl BufRead,
+    mut visit: impl FnMut(u64, &[u8], &Value) -> Result<Option<T>>,
+) -> Result<Option<T>> {
     let mut offset = 0;
     let mut line = Vec::new();
     loop {
@@ -104,7 +117,7 @@ fn scan(
             .take(MAX_RECORD_BYTES + 1)
             .read_until(b'\n', &mut line)? as u64;
         if len == 0 {
-            return Ok(());
+            return Ok(None);
         }
         if len > MAX_RECORD_BYTES {
             return Err(skip("record_too_large"));
@@ -117,7 +130,9 @@ fn scan(
             .all(u8::is_ascii_whitespace)
         {
             let record = serde_json::from_slice(&line).map_err(|_| skip("invalid_record"))?;
-            visit(offset, &line, &record)?;
+            if let Some(found) = visit(offset, &line, &record)? {
+                return Ok(Some(found));
+            }
         }
         offset += len;
     }

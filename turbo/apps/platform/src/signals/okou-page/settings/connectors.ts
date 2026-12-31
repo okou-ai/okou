@@ -48,7 +48,7 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalogItemForSlug,
-  createDebouncedConnectorKeyword,
+  createDebouncedCatalogKeyword,
   relatedConnectorCatalog,
   withConnectorCompletion,
   withMemberAccount,
@@ -56,7 +56,7 @@ import {
 } from "../../external/connectors.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
-import { resetSignal, waitLoopUntil, settle } from "../../utils.ts";
+import { resetSignal, waitLoopUntil } from "../../utils.ts";
 import { waitAblyPayloadLoopUntil$ } from "../../realtime.ts";
 
 import { connectedConnectorTargetKeys$ } from "../connector-accounts.ts";
@@ -384,7 +384,7 @@ export const setConnectorsCategoryFilter$ = command(
   },
 );
 
-const connectorsSearchDebounce = createDebouncedConnectorKeyword();
+const connectorsSearchDebounce = createDebouncedCatalogKeyword();
 const debouncedConnectorsSearch$ =
   connectorsSearchDebounce.debouncedFor(connectorsSearch$);
 
@@ -395,23 +395,7 @@ export const connectorCatalogDiscovery$ = relatedConnectorCatalog(
 
 export const relatedCatalogItems$ = computed(async (get) => {
   const { connectors } = await get(connectorCatalogDiscovery$);
-  const items = connectors.map(withConnectorCompletion);
-  // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-  const read = await settle(get(connectedConnectorTargetKeys$));
-  // An unavailable status read leaves metadata browsable in provider order.
-  if (!read.ok) {
-    return items;
-  }
-  const connectedTargets = read.value;
-  // Sort connected connectors to the top of the list
-  items.sort((a, b) => {
-    return (
-      Number(connectedTargets.has(`builtin:${b.slug}`)) -
-      Number(connectedTargets.has(`builtin:${a.slug}`))
-    );
-  });
-
-  return items;
+  return connectors.map(withConnectorCompletion);
 });
 
 export const filteredConnectorCatalogItems$ = computed(async (get) => {
@@ -775,6 +759,7 @@ const grantConnector$ = command(
     const createClient = get(apiClient$);
     const request = {
       params: { connectorSlug },
+      extraHeaders: connectorStartHeaders(),
       body: { account: options.account, authMethod },
     };
     const result =

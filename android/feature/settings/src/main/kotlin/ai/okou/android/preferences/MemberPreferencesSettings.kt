@@ -5,14 +5,12 @@ import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
-import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsRadioSheet
 import ai.okou.android.SettingsRow
-import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.auth.initialTimezone
@@ -58,103 +56,105 @@ import java.util.Locale
 private const val defaultTimezone = "America/Los_Angeles"
 
 @Composable
-fun MemberPreferencesSettings(
-    model: MemberPreferencesModel?,
-    cachedPreferences: CachedMemberPreferences? = null,
-) {
-    val state = model?.uiState?.collectAsStateWithLifecycle()?.value
-    val theme = state?.theme ?: cachedPreferences?.theme ?: MemberTheme.SYSTEM
-    val colorTheme = state?.colorTheme ?: cachedPreferences?.colorTheme ?: MemberColorTheme.DEFAULT
-    SettingsSection(stringResource(R.string.settings_preferences)) {
-        SettingsGroup {
-            val appearanceTitle = stringResource(R.string.appearance)
-            val colorTitle = stringResource(R.string.preference_color_theme)
-            // iOS Appearance is a pop-up value picker; Android opens it as a themed menu at the
-            // row's trailing edge.
-            Box {
-                SettingsMenuTrigger(
-                    enabled = state != null,
-                    menu = { expanded, dismiss ->
-                        WorkspaceMenu(
-                            expanded = expanded && state != null,
-                            items =
-                                MemberTheme.entries.map { option ->
-                                    WorkspaceMenuItem(
-                                        stringResource(appearanceLabel(option)),
-                                        selected = option == state?.theme,
-                                        key = option.name,
-                                    ) {
-                                        dismiss()
-                                        model?.selectTheme(option)
-                                    }
-                                },
-                            close = dismiss,
-                            showSelectedOnOpen = true,
-                        )
-                    },
-                ) { triggerModifier, open ->
-                    SettingsRow(
-                        appearanceTitle,
-                        leading = { SettingsIcon(R.drawable.okou_ic_brightness_6) },
-                        modifier = triggerModifier,
-                        value = stringResource(appearanceLabel(theme)),
-                        onClick = open,
-                        enabled = state != null,
-                        trailingIcon = UiR.drawable.okou_ic_expand_more,
-                    )
-                }
-            }
-            SettingsDivider()
-            SettingsPickerRow(
-                colorTitle,
-                value = stringResource(paletteLabel(colorTheme)),
-                leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
-                enabled = state != null,
-            ) { dismiss ->
-                if (state == null) return@SettingsPickerRow
-                PaletteSelectionSheet(
-                    colorTitle,
-                    dismiss,
-                    state.colorTheme,
-                    model::selectColorTheme,
+fun AppearanceSetting(theme: MemberTheme, onSelect: ((MemberTheme) -> Unit)?) {
+    // Anchor the menu to the row and let WorkspaceMenu retain its snapshot during exit.
+    Box {
+        SettingsMenuTrigger(
+            enabled = onSelect != null,
+            menu = { expanded, dismiss ->
+                WorkspaceMenu(
+                    expanded = expanded,
+                    items =
+                        if (expanded && onSelect != null) {
+                            MemberTheme.entries.map { option ->
+                                WorkspaceMenuItem(
+                                    stringResource(appearanceLabel(option)),
+                                    selected = option == theme,
+                                    key = option.name,
+                                ) {
+                                    dismiss()
+                                    onSelect(option)
+                                }
+                            }
+                        } else emptyList(),
+                    close = dismiss,
+                    showSelectedOnOpen = true,
                 )
-            }
-            SettingsDivider()
-            val languageTitle = stringResource(R.string.preference_language)
-            val locale =
-                state?.locale
-                    ?: cachedPreferences?.locale
-                    ?: run {
-                        val deviceLocale =
-                            LocaleManagerCompat.getSystemLocales(LocalContext.current)[0]
-                        initialLocale(deviceLocale ?: Locale.ROOT)
-                    }
-            SettingsPickerRow(
-                languageTitle,
-                value = stringResource(languageLabel(locale)),
-                leading = { SettingsIcon(R.drawable.okou_ic_translate) },
-                enabled = state != null && state.supportedLocales.size > 1,
-            ) { dismiss ->
-                if (state == null) return@SettingsPickerRow
-                SettingsRadioSheet(
-                    languageTitle,
-                    dismiss,
-                    options = state.supportedLocales,
-                    selected = state.locale,
-                    label = ::languageLabel,
-                    onSelect = model::selectLocale,
-                )
-            }
-            SettingsDivider()
-            TimezonePicker(
-                state?.timezone
-                    ?: cachedPreferences?.timezone
-                    ?: remember { initialTimezone() ?: defaultTimezone },
-                model?.let { owner -> { owner.selectTimezone(it) } },
+            },
+        ) { triggerModifier, open ->
+            SettingsRow(
+                stringResource(R.string.appearance),
+                leading = { SettingsIcon(R.drawable.okou_ic_brightness_6) },
+                modifier = triggerModifier,
+                value = stringResource(appearanceLabel(theme)),
+                onClick = open,
+                enabled = onSelect != null,
+                trailingIcon = UiR.drawable.okou_ic_expand_more,
             )
         }
-        if (state != null) TimezoneScheduleFeedback(state)
     }
+}
+
+@Composable
+internal fun ColorThemeSetting(
+    colorTheme: MemberColorTheme,
+    onSelect: ((MemberColorTheme) -> Unit)?,
+) {
+    val title = stringResource(R.string.preference_color_theme)
+    SettingsPickerRow(
+        title,
+        value = stringResource(paletteLabel(colorTheme)),
+        leading = { SettingsIcon(UiR.drawable.okou_ic_palette) },
+        enabled = onSelect != null,
+    ) { dismiss ->
+        if (onSelect != null) PaletteSelectionSheet(title, dismiss, colorTheme, onSelect)
+    }
+}
+
+@Composable
+internal fun LanguageSetting(
+    state: MemberPreferencesState?,
+    cachedPreferences: CachedMemberPreferences?,
+    onSelect: ((MemberLocale) -> Unit)?,
+) {
+    val title = stringResource(R.string.preference_language)
+    val locale =
+        state?.locale
+            ?: cachedPreferences?.locale
+            ?: run {
+                val deviceLocale = LocaleManagerCompat.getSystemLocales(LocalContext.current)[0]
+                initialLocale(deviceLocale ?: Locale.ROOT)
+            }
+    SettingsPickerRow(
+        title,
+        value = stringResource(languageLabel(locale)),
+        leading = { SettingsIcon(R.drawable.okou_ic_translate) },
+        enabled = state != null && state.supportedLocales.size > 1,
+    ) { dismiss ->
+        if (state == null || onSelect == null) return@SettingsPickerRow
+        SettingsRadioSheet(
+            title,
+            dismiss,
+            options = state.supportedLocales,
+            selected = state.locale,
+            label = ::languageLabel,
+            onSelect = onSelect,
+        )
+    }
+}
+
+@Composable
+internal fun TimezoneSetting(
+    state: MemberPreferencesState?,
+    cachedPreferences: CachedMemberPreferences?,
+    onSelect: ((String) -> Unit)?,
+) {
+    TimezonePicker(
+        state?.timezone
+            ?: cachedPreferences?.timezone
+            ?: remember { initialTimezone() ?: defaultTimezone },
+        onSelect,
+    )
 }
 
 @Composable

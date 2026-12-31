@@ -72,6 +72,7 @@ import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import {
   createWebhookCallbackApi,
   deliverOrganizationCreated,
+  deliverSignedClerkWebhook,
 } from "./helpers/api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -708,27 +709,34 @@ describe("webhooks-callbacks.bdd", () => {
 
   it("webhooks-callbacks.bdd-004 rejects Clerk requests when webhook verification is missing or invalid", async () => {
     webhooks.configureClerkWebhookSecret();
+    const body = JSON.stringify({
+      object: "event",
+      type: "organization.created",
+      data: {
+        id: `org_${randomUUID()}`,
+        created_by: `user_${randomUUID()}`,
+        created_at: now(),
+      },
+    });
 
-    webhooks.rejectNextClerkWebhookVerification();
-    const noHeaders = await webhooks.requestClerkWebhook("{}", {}, [401]);
+    webhooks.verifyNextClerkWebhookWithSdk();
+    const noHeaders = await webhooks.requestClerkWebhook(body, {}, [401]);
     expect(noHeaders.body).toStrictEqual({
       error: "Invalid webhook signature",
     });
 
-    webhooks.rejectNextClerkWebhookVerification();
+    // Even a change that leaves the parsed event intact invalidates the signature.
+    webhooks.verifyNextClerkWebhookWithSdk();
     const badSig = await webhooks.requestClerkWebhook(
-      "{}",
-      {
-        "svix-id": "msg_bad",
-        "svix-timestamp": String(nowSeconds()),
-        "svix-signature": "v1,invalid",
-      },
+      `${body} `,
+      webhooks.signedClerkWebhookHeaders(body),
       [401],
     );
     expect(badSig.body).toStrictEqual({ error: "Invalid webhook signature" });
   });
 
   it("webhooks-callbacks.bdd-007 keeps Clerk membership creation from duplicating bootstrap state", async () => {
+    mockNow(now() - DAY_MS);
     const admin = bdd.user({ orgRole: "org:admin" });
     const orgId = admin.orgId;
     if (!orgId) {
@@ -741,8 +749,7 @@ describe("webhooks-callbacks.bdd", () => {
     expect(personalBefore.bonusCredits).toBe(1000);
     expect(personalBefore.creditGrants).toHaveLength(1);
 
-    webhooks.configureClerkWebhookSecret();
-    webhooks.verifyNextClerkWebhook({
+    const delivered = await deliverSignedClerkWebhook(context, {
       type: "organizationMembership.created",
       data: {
         organization: { id: orgId },
@@ -750,7 +757,6 @@ describe("webhooks-callbacks.bdd", () => {
         created_at: now(),
       },
     });
-    const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
 
     const status = await billing.readBillingStatus(admin);

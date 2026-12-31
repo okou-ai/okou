@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -91,6 +92,39 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 firstInputs.single().destination as SendRequestVariant4DestinationVariant3
             assertEquals("Q4 Launch", destination.name)
             assertEquals("Draft message", firstInputs.single().prompt)
+        }
+    }
+
+    @Test
+    fun keyboardFocusKeepsUseAvailableUntilLeavingOrAccepting() = compose.withKeyboardInput {
+        val host = FakeComposerConversationHost(followup = "Next step")
+        val picker = FakeComposerDestinationPicker()
+        withDraftComposer { model ->
+            openComposer(model) {
+                ChatComposerField(
+                    model,
+                    target,
+                    destinationPicker = picker,
+                    conversationHost = host,
+                )
+            }
+            waitMainIdle { model.uiState.value.journal != null }
+            val editor = tag("message_input")
+            val use = desc(str(R.string.composer_accept_followup))
+            editor.focus().assertIsFocused()
+            use.assertIsDisplayed().assertIsEnabled()
+            use.focus()
+            use.assertIsFocused()
+            editor.assertIsNotFocused().assertTextEquals("")
+            tag("composer_destination").focus().assertIsFocused()
+            use.assertDoesNotExist()
+
+            editor.focus().assertIsFocused()
+            use.focus()
+            use.assertIsFocused().press(Key.Enter)
+            editor.assertIsFocused().assertTextEquals("Next step")
+            use.assertDoesNotExist()
+            onIdle { assertNull(model.uiState.value.entry(target).pending) }
         }
     }
 

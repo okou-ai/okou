@@ -624,20 +624,22 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val forYou = tag("chat_input_card").displayedBounds()
         val plus = tag("chat-options-button").assertIsDisplayed()
         val editor = tag("message_input").displayedBounds()
-        val voice = desc(label(ComposerR.string.voice_record)).assertIsEnabled()
-        for (action in listOf(plus, voice)) {
+        val send = desc(label(UiR.string.composer_send)).assertIsDisplayed().assertIsNotEnabled()
+        for (action in listOf(plus, send)) {
             action.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         }
         if (imeHeight > 0.dp) {
             assertEquals(forYou.left, plus.bounds().left)
             assertEquals(plus.bounds().right + 8.dp, editor.left)
-            assertEquals(voice.bounds().left - 4.dp, editor.right)
+            // The filled button is centered in a larger touch target.
+            val sendLeft =
+                with(compose.density) { send.fetchSemanticsNode().touchBoundsInRoot.left.toDp() }
+            assertEquals(sendLeft - 4.dp, editor.right)
         } else {
             val surface = OkouComposerSurfaceDefaults
             assertEquals(forYou.left + surface.openToolbarInset, plus.bounds().left)
             assertEquals(forYou.left + surface.openTextInset, editor.left)
         }
-        desc(label(UiR.string.composer_send)).assertIsNotEnabled()
         // The input stands on the dock's edges, which are the card's, at its readable width.
         assertEquals(dockStart, forYou.left)
         assertEquals(dockEnd, forYou.right)

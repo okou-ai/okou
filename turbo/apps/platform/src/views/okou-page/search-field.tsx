@@ -1,6 +1,28 @@
 import { Button, Input, cn } from "@okouai/ui";
 import { Loader2, Search, X } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
+
+export function SearchFieldIcon({
+  loading = false,
+  className,
+}: {
+  readonly className?: string;
+  readonly loading?: boolean;
+}) {
+  const Icon = loading ? Loader2 : Search;
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-muted-foreground",
+        className,
+      )}
+      aria-hidden
+    >
+      <Icon size={16} className={loading ? "animate-spin" : undefined} />
+    </span>
+  );
+}
 
 /**
  * The product's search field: the shared `Input` led by a search glyph, with
@@ -17,6 +39,8 @@ export function SearchField({
   showTooltip = false,
   value,
   onChange,
+  inputProps,
+  iconSlotClassName,
   className,
 }: {
   readonly id?: string;
@@ -28,21 +52,19 @@ export function SearchField({
   readonly showTooltip?: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly iconSlotClassName?: string;
+  readonly inputProps?: Pick<
+    ComponentProps<"input">,
+    "aria-keyshortcuts" | "autoComplete" | "className" | "onKeyDown"
+  >;
   readonly className?: string;
 }) {
   const { t } = useTranslation();
-  const LeadingIcon = loading ? Loader2 : Search;
   return (
     <div className={cn("relative min-w-0", className)}>
-      <LeadingIcon
-        size={16}
-        className={cn(
-          "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground",
-          loading && "animate-spin",
-        )}
-        aria-hidden
-      />
+      <SearchFieldIcon loading={loading} className={iconSlotClassName} />
       <Input
+        {...inputProps}
         id={id}
         type={type}
         aria-label={label}
@@ -51,7 +73,10 @@ export function SearchField({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12"
+        className={cn(
+          "pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12",
+          inputProps?.className,
+        )}
       />
       {value && (
         <Button

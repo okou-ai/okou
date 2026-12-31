@@ -13,16 +13,27 @@ import {
 } from "drizzle-orm";
 import {
   type ThreadNodeConnectRequest,
+  type ThreadNodeTransport,
   threadNodeBrowserConnectSchema,
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { notFound, providerUnavailable } from "../../lib/error";
+import { desktopHostUpgradeMinimum } from "../../lib/desktop-compatibility";
+import {
+  badRequestMessage,
+  notFound,
+  providerUnavailable,
+} from "../../lib/error";
 import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import {
+  request$,
+  type SandboxRelayState,
+  setResHeader$,
+  setSandboxRelayLog$,
+} from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
@@ -38,7 +49,10 @@ import {
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { settle } from "../utils";
-import { deviceHostHandlers } from "./computer-use-session-hosts";
+import {
+  desktopGenerationStop,
+  deviceHostHandlers,
+} from "./computer-use-session-hosts";
 
 const missing = notFound("No matching Thread node");
 const invalidSandboxIroh = {
@@ -112,6 +126,26 @@ function matchesEndpoint(endpointId: string) {
   return sql`${runs.irohTransport} ->> 'endpointId' = ${endpointId}`;
 }
 
+function sandboxRelayFields(
+  transport: ThreadNodeTransport,
+  regions: Record<string, string>,
+): SandboxRelayState {
+  const index = transport.relayStatus?.connectedIndex;
+  if (index === undefined) {
+    return { relay_state: "unreported" };
+  }
+  if (index === null) {
+    return { relay_state: "none_connected" };
+  }
+  // The index refers to the verified request before URL deduplication.
+  // Only log a label from the authorized directory, never a reported host.
+  const url = transport.relayUrls[index];
+  const region = url && regions[new URL(url).host];
+  return typeof region === "string"
+    ? { relay_state: "connected", relay_region: region }
+    : { relay_state: "unmapped" };
+}
+
 function registration(operation: "register" | "state") {
   return command(async ({ get, set }, signal: AbortSignal) => {
     const dispatch = get(dispatch$);
@@ -157,6 +191,13 @@ function registration(operation: "register" | "state") {
     signal.throwIfAborted();
     if (!registered) {
       return missing;
+    }
+    if (operation === "state") {
+      set(
+        setSandboxRelayLog$,
+        dispatch.runId,
+        sandboxRelayFields(body.data.irohTransport, relay.relayRegions),
+      );
     }
     return {
       status: 200 as const,
@@ -300,12 +341,15 @@ export const connectThreadNode$ = command(
     }
     // Runs register just the signed identity. Until the first state update,
     // dialers use the authorized directory while the host comes online.
-    if (relayUrls.length === 0 && directAddrs.length === 0) {
-      const wake = await settle(
+    const relayWakeRequested =
+      relayUrls.length === 0 && directAddrs.length === 0;
+    if (relayWakeRequested) {
+      const { ok: published } = await settle(
         set(requestThreadNodeRelay$, channelName, signal),
         signal,
       );
-      if (!wake.ok) {
+      set(setSandboxRelayLog$, node.runId, { relay_wake_published: published });
+      if (!published) {
         return providerUnavailable("Node wake is temporarily unavailable");
       }
     }
@@ -346,7 +390,7 @@ export const connectThreadNode$ = command(
           nodeId: threadId,
           runId: node.runId,
           endpointId,
-          ...(browser ? { publicationEpoch: epoch } : {}),
+          ...(browser ? { publicationEpoch: epoch, relayWakeRequested } : {}),
           relayUrls: [...relay.relayUrls],
           relayToken: relay.relayToken,
           relayRegions: relay.relayRegions,
@@ -372,9 +416,13 @@ const threadHostHandlers: Readonly<typeof deviceHostHandlers> = {
 function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
   const device = deviceNodeContract[operation];
   const thread = threadNodeContract[operation];
+  const bodySchema = union([thread.body, device.body]);
   const route = {
     ...thread,
-    body: union([thread.body, device.body]),
+    body:
+      operation === "unregister"
+        ? bodySchema.or(desktopGenerationStop.body)
+        : bodySchema,
     responses: {
       ...device.responses,
       ...thread.responses,
@@ -395,6 +443,12 @@ function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
       }
       // Strict, disjoint schemas select the required verifier. Never retry
       // with another credential type if authentication fails.
+      if ("connectionGeneration" in body.data) {
+        if (desktopHostUpgradeMinimum(get(request$).raw.headers) === null) {
+          return badRequestMessage("A registered endpoint ID is required");
+        }
+        return set(desktopGenerationStop.handler, signal);
+      }
       const deviceBody = "hostId" in body.data || "installationId" in body.data;
       return deviceBody
         ? set(deviceHostHandlers[operation], signal)

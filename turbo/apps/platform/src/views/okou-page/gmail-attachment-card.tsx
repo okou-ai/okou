@@ -9,7 +9,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ChatActionCardIcon } from "./components/chat-action-card.tsx";
 import {
   PermissionButtonGroup,
-  PermissionCancelled,
   PermissionResult,
 } from "./components/permission-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -30,7 +29,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     status === "submitted" ||
     (status === "ready" && account?.kind === "submitted");
   const cancelled = status === "cancelled";
-  const done = submitted || cancelled || status === "closed";
+  const done = submitted || cancelled;
   const unavailable =
     access.state === "hasError" ||
     account?.kind === "unavailable" ||
@@ -167,7 +166,7 @@ export function GmailAttachmentCard({
               }}
             >
               {t(($) => {
-                return $.chat.actions.cancel;
+                return $.chat.approval.notNow;
               })}
             </Button>
             <Button
@@ -186,13 +185,15 @@ export function GmailAttachmentCard({
         {done && (
           <div className="col-start-1 row-start-1 grid min-w-0 max-w-full justify-self-end text-right">
             {approval.cancelled ? (
-              <PermissionCancelled />
+              <span role="status">
+                {t(($) => {
+                  return $.chat.approval.deferred;
+                })}
+              </span>
             ) : (
               <PermissionResult allowed={submitted}>
                 {t(($) => {
-                  return submitted
-                    ? $.chat.gmailAttachment.submitted
-                    : $.chat.gmailAttachment.closed;
+                  return $.chat.gmailAttachment.submitted;
                 })}
               </PermissionResult>
             )}

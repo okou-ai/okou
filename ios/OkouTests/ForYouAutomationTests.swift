@@ -1,5 +1,6 @@
 import ChatData
 import ChatDataTestSupport
+import ChatDomain
 import XCTest
 
 @testable import Okou
@@ -31,7 +32,7 @@ final class ForYouAutomationTests: XCTestCase {
 
   func testConfirmedEnableSurvivesRefreshAndOnlyDismissalIsRetried() async throws {
     let api = AutomationReminderAPI()
-    api.dismissStatus = 503
+    api.dismissStatus = 403
     let feed = await open(api).forYou
     let card = try XCTUnwrap(feed.current)
     await feed.enableAutomation(card)
@@ -69,7 +70,7 @@ final class ForYouAutomationTests: XCTestCase {
 
   func testConfirmedReminderReturnsAfterHigherPriorityCardsLeave() async throws {
     let api = AutomationReminderAPI()
-    api.dismissStatus = 503
+    api.dismissStatus = 403
     let feed = await open(api).forYou
     let card = try XCTUnwrap(feed.current)
     await feed.enableAutomation(card)
@@ -98,7 +99,7 @@ final class ForYouAutomationTests: XCTestCase {
     let card = try XCTUnwrap(feed.current)
     let first = DraftRequest(expectation(description: "Dismiss after enabling"))
     api.dismissal = first
-    api.dismissStatus = 503
+    api.dismissStatus = 403
     defer { first.release() }
     async let enable: Void = feed.enableAutomation(card)
     await fulfillment(of: [first.sent], timeout: 3)
@@ -168,7 +169,7 @@ final class ForYouAutomationTests: XCTestCase {
   func testASecondPauseOfTheSameAutomationCanBeEnabled() async throws {
     let api = AutomationReminderAPI()
     api.enabled = true
-    api.dismissStatus = 503
+    api.dismissStatus = 403
     let feed = await open(api).forYou
     let first = try XCTUnwrap(feed.current)
     await feed.enableAutomation(first)
@@ -228,6 +229,7 @@ private final class AutomationReminderAPI {
     case dismiss(String)
   }
 
+  private let automationID = storeEventID(10)
   var eventID = storeEventID(1)
   var details = "Daily summary"
   var enabled = false
@@ -240,46 +242,74 @@ private final class AutomationReminderAPI {
   var refreshRequiresUpdate = false
   var requests: [Request] = []
 
+  private func event(
+    id: String, priority: Decimal, createdAt: String, expiresAt: String?,
+    content: [String: MessageJSON]
+  ) -> MessageJSON {
+    .object([
+      "id": .string(id), "type": .string("event"), "sourceType": .string("platform-event"),
+      "priority": .number(priority), "createdAt": .string(createdAt),
+      "updatedAt": .string(createdAt),
+      "expiresAt": expiresAt.map(MessageJSON.string) ?? .null,
+      "state": .object(["status": .string("active")]), "content": .object(content)
+    ])
+  }
+
+  private var automationSummary: ChatHTTPResponse {
+    .init(
+      body: """
+        {"id":"\(automationID)","ownerUserId":"\(ChatHTTPFixture.userID)","enabled":\(enabled),
+        "chatThreadId":null,"nextRunAt":"2026-09-18T08:00:00.000Z","lastRunAt":"\(storeDate)",
+        "official":null,"kind":"schedule","scheduleSummary":"Daily at 08:00 UTC",
+        "schedule":{"type":"cron","cronExpression":"0 8 * * *","timezone":"UTC"}}
+        """)
+  }
+
   func respond(to request: URLRequest) async throws -> ChatHTTPResponse {
-    let automationID = storeEventID(10)
     let path = "/api/workflow-automations/\(automationID)"
     if matchesChatRequest(
       request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
     {
       if showExpiringCredits {
-        let reminders = (0..<5).map { index in
-          """
-          {"position":\(index),"item":{"type":"event","id":"\(storeEventID(20 + index))",
-          "state":{"status":"active"},
-          "content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":1,
-          "remainingCredits":10,"creditExpiresAt":"2026-09-17T1\(index):00:00.000Z"}}}
-          """
+        let reminders = (0..<5).map { index -> MessageJSON in
+          let expiry = "2026-09-17T1\(index):00:00.000Z"
+          let item = event(
+            id: storeEventID(20 + index), priority: 2_147_483_647,
+            createdAt: "2026-09-17T09:00:00.000Z", expiresAt: expiry,
+            content: [
+              "eventType": .string("purchased-credit-expiry"), "daysBeforeExpiry": .number(1),
+              "remainingCredits": .number(10), "creditExpiresAt": .string(expiry)
+            ])
+          return .object(["position": .number(Decimal(index)), "item": item])
         }
-        return .init(
-          body: "{\"items\":[],\"creditExpiryReminders\":[\(reminders.joined(separator: ","))]}")
+        return try .init(json: ["items": [], "creditExpiryReminders": reminders])
       }
-      let body = """
-        {"items":[{"type":"event","id":"\(eventID)","state":{"status":"active"},
-        "content":{"eventType":"automation-disabled","automationId":"\(automationID)",
-        "automationName":"Daily report","automationDescription":"\(details)",
-        "consecutiveFailures":3,"recoveryScheduled":true,"disabledAt":"\(storeDate)"}}]}
-        """
+      let reminder = event(
+        id: eventID, priority: 0, createdAt: storeDate, expiresAt: nil,
+        content: [
+          "eventType": .string("automation-disabled"), "automationId": .string(automationID),
+          "workflowId": .string(storeEventID(11)),
+          "workspaceId": .string(ChatHTTPFixture.workspaceID),
+          "automationName": .string("Daily report"), "automationDescription": .string(details),
+          "consecutiveFailures": .number(3), "recoveryScheduled": .bool(true),
+          "disabledAt": .string(storeDate)
+        ])
       await refresh?.intercept()
       if refreshRequiresUpdate { return try .accessFailure(426, message: "Update required") }
-      return .init(body: body)
+      return try .init(json: ["items": [reminder]])
     }
     if matchesChatRequest(request, method: "GET", path: path) {
       requests.append(.read)
       await scheduleRead?.intercept()
-      return .init(body: "{\"enabled\":\(enabled)}")
+      return automationSummary
     }
     if matchesChatRequest(request, method: "POST", path: "\(path)/enable") {
       requests.append(.enable)
       if failEnable {
-        return .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Enable failed")
+        return .init(status: 409, errorCode: "CONFLICT", message: "Enable failed")
       }
       enabled = true
-      return .init(body: #"{"enabled":true}"#)
+      return automationSummary
     }
     if matchesChatRequest(request, method: "POST", path: "/api/feed/items/\(eventID)/dismiss") {
       requests.append(.dismiss(eventID))
@@ -287,8 +317,7 @@ private final class AutomationReminderAPI {
       if dismissStatus == 204 { return .init(status: 204, body: "") }
       if dismissStatus == 404 { return try .accessFailure(404, message: "Already dismissed") }
       if dismissStatus == 426 { return try .accessFailure(426, message: "Update required") }
-      return .init(
-        status: dismissStatus, errorCode: "SERVICE_UNAVAILABLE", message: "Dismissal failed")
+      if dismissStatus == 403 { return try .accessFailure(403, message: "Dismissal failed") }
     }
     throw URLError(.unsupportedURL)
   }

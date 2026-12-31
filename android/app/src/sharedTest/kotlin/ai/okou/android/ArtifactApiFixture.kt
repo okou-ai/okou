@@ -75,7 +75,7 @@ internal class ArtifactApiFixture(
         "1. Check the release notes\n2. Approve the website copy\n3. Confirm the launch owner"
     val summaryBody =
         "1. Positioning: help teams move ongoing work forward\n2. Audience: founders and business teams\n3. Channels: website, email, and community"
-    var beforeCatalog: (RecordedRequest) -> Unit = {}
+    var beforeSync: (RecordedRequest) -> Unit = {}
     var beforeDownload: () -> Unit = {}
     @Volatile var beforeSitePreview: () -> Unit = {}
     private val siteCoverUrl: String? = websiteCover?.let {
@@ -93,6 +93,7 @@ internal class ArtifactApiFixture(
     var imageThumbnailUrl: String? =
         imageThumbnailUrl ?: api.server.url("/artifact-bytes/image").toString()
 
+    @Volatile var imageUpdatedAt = image.date
     @Volatile var imageGrantUrl: (String) -> String = { it }
     @Volatile var imageGrantThumbnailUrl: String? = null
 
@@ -100,13 +101,12 @@ internal class ArtifactApiFixture(
     var imageResponse: () -> MockResponse = {
         MockResponse().setBody(Buffer().write(imageBody ?: sampleImage()))
     }
-    var pageSize = 40
+    @Volatile var workspaceId = api.identity.workspaceId
     @Volatile var removedCatalogIds: Set<String> = emptySet()
     @Volatile var favoriteIds: Set<String> = emptySet()
     @Volatile var editorIds: Set<String> = emptySet()
     var downloadGranted = true
-    val catalogQueries = CopyOnWriteArrayList<Pair<String?, String?>>()
-    val catalogScopes = CopyOnWriteArrayList<Pair<String?, String?>>()
+    val syncReads = java.util.concurrent.atomic.AtomicInteger()
     val requestedDownloads = CopyOnWriteArrayList<String>()
     val requestedReferences = CopyOnWriteArrayList<String>()
     val requestedSiteGrants = CopyOnWriteArrayList<String>()
@@ -131,34 +131,12 @@ internal class ArtifactApiFixture(
         }
         api.interceptCommand { request ->
             when (val path = checkNotNull(request.requestUrl).encodedPath) {
-                "/api/artifacts/catalog" -> page(request)
-                "/api/artifact-favorites/status" -> {
-                    val ids =
-                        checkNotNull(request.requestUrl?.queryParameter("artifactIds")).split(",")
-                    val statuses = buildJsonObject { ids.forEach { put(it, it in favoriteIds) } }
-                    """{"favorites":$statuses}""".toJsonResponse()
-                }
+                "/api/artifacts/sync" -> sync(request)
                 "/api/artifact-favorites" -> {
-                    if (request.method == "POST") {
-                        val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
-
-                        favoriteIds = setOf(id) + favoriteIds
-                        """{"artifactId":"$id","favorited":true}""".toJsonResponse()
-                    } else {
-                        val favorites = favoriteIds.map { id ->
-                            val item = allItems.first { it.id == id }
-                            buildJsonObject {
-                                put("artifactId", id)
-                                put("createdAt", checklist.date)
-                                put(
-                                    "artifact",
-                                    if (id in removedCatalogIds) JsonNull else wire(item),
-                                )
-                            }
-                        }
-                        """{"favorites":${JsonArray(favorites)},"nextCursor":null}"""
-                            .toJsonResponse()
-                    }
+                    check(request.method == "POST")
+                    val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
+                    favoriteIds = setOf(id) + favoriteIds
+                    """{"artifactId":"$id","favorited":true}""".toJsonResponse()
                 }
                 "/api/host/sites/fixture/preview" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
@@ -275,37 +253,48 @@ internal class ArtifactApiFixture(
             .format(date)
     }
 
-    private fun page(request: RecordedRequest): MockResponse {
+    private fun sync(request: RecordedRequest): MockResponse {
         assertEquals("Bearer fixture-token", request.getHeader("Authorization"))
-        beforeCatalog(request)
-        val url = checkNotNull(request.requestUrl)
-        val keyword = url.queryParameter("keyword")
-        val kind = url.queryParameter("kind")
-        if (url.queryParameter("direction") != null || url.queryParameter("category") != null)
-            return MockResponse().setResponseCode(403)
-        val threadId = url.queryParameter("chatThreadId")
-        catalogScopes.add(threadId to url.queryParameter("cursor"))
-        val offset = url.queryParameter("cursor")?.toInt() ?: 0
-        catalogQueries.add(kind to keyword)
+        beforeSync(request)
         val removed = removedCatalogIds
-        val items = allItems.filter {
-            it.id !in removed &&
-                (threadId == null || threadId == CHAT_PERSONAL && it != image) &&
-                (kind == null || it.kind == kind) &&
-                (keyword == null || it.title.contains(keyword, ignoreCase = true))
-        }
-        val selected = items.drop(offset).take(pageSize)
-        return (buildJsonObject {
-                put("artifacts", JsonArray(selected.map(::wire)))
-                put(
-                    "nextCursor",
-                    (offset + selected.size)
-                        .takeIf { it < items.size }
-                        ?.toString()
-                        ?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull,
-                )
+        val rows =
+            allItems
+                .filter { it.id !in removed }
+                .map { item ->
+                    buildJsonObject {
+                        put(
+                            "threadId",
+                            if (item == image) JsonNull else JsonPrimitive(CHAT_PERSONAL),
+                        )
+                        put("artifact", wire(item))
+                    }
+                }
+        return buildJsonObject {
+            put("userId", api.identity.userId)
+            put("orgId", workspaceId)
+            put("reset", true)
+            put("throughSeq", syncReads.incrementAndGet())
+            put("more", false)
+            put("deletes", JsonArray(emptyList()))
+            put("upserts", JsonArray(rows))
+            if (request.requestUrl?.queryParameter("favoritesSince") != null) {
+                putJsonObject("favorites") {
+                    put("reset", true)
+                    put("throughSeq", syncReads.get())
+                    put("more", false)
+                    put("deletes", JsonArray(emptyList()))
+                    putJsonArray("upserts") {
+                        favoriteIds.forEach { id ->
+                            addJsonObject {
+                                put("artifactId", id)
+                                put("createdAt", checklist.date.removeSuffix("Z") + "000Z")
+                            }
+                        }
+                    }
+                }
             }
-                .toString())
+        }
+            .toString()
             .toJsonResponse()
     }
 
@@ -315,7 +304,7 @@ internal class ArtifactApiFixture(
         put("title", item.title)
         put("kind", item.kind)
         put("createdAt", item.date)
-        put("updatedAt", item.date)
+        put("updatedAt", if (item == image) imageUpdatedAt else item.date)
         put(
             "thumbnail",
             (when (item) {

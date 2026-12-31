@@ -122,4 +122,5 @@
     <string name="conversation_load_failed">Unable to load chat</string>
     <string name="conversation_load_failed_detail">Check your connection and try again. Your draft is still here.</string>
     <string name="conversation_share_chat">Share chat</string>
+    <string name="conversation_queue_skill_automation">Skill automation</string>
 </resources>

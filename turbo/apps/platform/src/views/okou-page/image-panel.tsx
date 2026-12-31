@@ -10,7 +10,6 @@ import {
 } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { imagePanelThumbnails$ } from "../../signals/external/feature-switch.ts";
 import {
   imageFullscreen$,
   imageGallery$,
@@ -19,6 +18,7 @@ import {
   readImageOwner$,
   selectGalleryEntry,
   toggleImageFullscreen$,
+  type ImageGallery,
   type ImageGalleryThumbnails,
   type ImageLocation,
 } from "../../signals/chat-page/image-panel.ts";
@@ -37,21 +37,22 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
   const fullscreen = useGet(imageFullscreen$);
-  const showThumbnails = useGet(imagePanelThumbnails$);
   const gallery = useLoadable(imageGallery$);
   const loading =
     gallery.state === "loading" ||
     (gallery.state === "hasData" && gallery.data === null);
-  const { current, thumbnails, previous, next } = selectGalleryEntry(
+  const { current, imageThumbnails, imageNavigation } = galleryPreview(
     gallery.state === "hasData" ? gallery.data : null,
     location.imageId,
-    showThumbnails,
+    location.threadId,
+    (entry) => {
+      move(entry.id);
+    },
   );
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current && loading) {
     return (
       <PendingArtifactPanel
-        image
         attachmentId={location.imageId}
         onClose={close}
         fullscreenState={{ active: fullscreen, toggle }}
@@ -64,7 +65,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
     return (
       <Panel aria-busy={false}>
         <ThreadPanelHeader
-          image
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
@@ -87,35 +87,46 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       item={detail.state === "hasData" ? detail.data : undefined}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
-      imageThumbnails={
-        thumbnails && (
-          <ImageThumbnails {...thumbnails} threadId={location.threadId} />
-        )
-      }
-      imageNavigation={{
-        keyboardOnly: Boolean(thumbnails),
-        onPrevious: previous
-          ? () => {
-              move(previous);
-            }
-          : undefined,
-        onNext: next
-          ? () => {
-              move(next);
-            }
-          : undefined,
-      }}
+      imageThumbnails={imageThumbnails}
+      imageNavigation={imageNavigation}
       fullscreenState={{ active: fullscreen, toggle }}
       onClose={close}
     />
   );
 }
 
-function ThumbnailImage({
-  image,
-}: {
-  image: ImageGalleryThumbnails["images"][number];
-}) {
+export function galleryPreview(
+  images: ImageGallery | null,
+  imageId: string,
+  threadId: string,
+  move: (entry: ImageGallery[number]) => void,
+) {
+  const { current, thumbnails, previous, next } = selectGalleryEntry(
+    images,
+    imageId,
+  );
+  return {
+    current,
+    imageThumbnails: thumbnails && (
+      <ImageThumbnails {...thumbnails} threadId={threadId} move={move} />
+    ),
+    imageNavigation: {
+      keyboardOnly: true,
+      onPrevious: previous
+        ? () => {
+            move(previous);
+          }
+        : undefined,
+      onNext: next
+        ? () => {
+            move(next);
+          }
+        : undefined,
+    },
+  };
+}
+
+function ThumbnailImage({ image }: { image: ImageGallery[number] }) {
   const source = useLoadable(image.ref.thumbnailUrl$);
   return source.state === "hasData" ? (
     <img
@@ -139,9 +150,12 @@ function ImageThumbnails({
   images,
   index,
   threadId,
-}: ImageGalleryThumbnails & { threadId: string }) {
+  move,
+}: ImageGalleryThumbnails & {
+  threadId: string;
+  move: (entry: ImageGallery[number]) => void;
+}) {
   const menu = useDesktopFileMenu();
-  const move = useSet(navigateGallery$);
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
       <span role="status" className="sr-only">
@@ -181,7 +195,7 @@ function ImageThumbnails({
                     preview: selected
                       ? undefined
                       : () => {
-                          move(image.id);
+                          move(image);
                         },
                   });
                 }}
@@ -190,7 +204,7 @@ function ImageThumbnails({
                 tabIndex={selected ? 0 : -1}
                 aria-label={`${position + 1} / ${images.length} · ${image.ref.filename}`}
                 onClick={() => {
-                  move(image.id);
+                  move(image);
                 }}
                 onKeyDown={(event) => {
                   if (
@@ -217,7 +231,7 @@ function ImageThumbnails({
                   if (offset && target && next instanceof HTMLButtonElement) {
                     event.preventDefault();
                     next.focus({ preventScroll: true });
-                    move(target.id);
+                    move(target);
                   }
                 }}
                 className={cn(

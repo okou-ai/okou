@@ -903,7 +903,11 @@ export function serialiseCustomConnector(args: {
     }
     if (args.row.authMode === "oauth" && args.row.oauthConfig) {
       const oauthConfig = serialiseOAuthConfig(args.row.oauthConfig);
-      if (oauthConfig.providerAdapter === "feishu") {
+      if (
+        isIntegrationManagedCustomConnectorProviderAdapter(
+          oauthConfig.providerAdapter,
+        )
+      ) {
         const managedStatus = args.managedStatus;
         if (!managedStatus) {
           throw new Error(
@@ -936,7 +940,10 @@ export function serialiseCustomConnector(args: {
         ];
         return {
           authMode: "oauth" as const,
-          oauthConfig: { ...oauthConfig, providerAdapter: "feishu" as const },
+          oauthConfig: {
+            ...oauthConfig,
+            providerAdapter: oauthConfig.providerAdapter,
+          },
           connected,
           ...(connected && managedStatus.connectedAccountId
             ? {

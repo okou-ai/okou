@@ -41,6 +41,7 @@ const IMAGE_MODEL_ALIASES = {
   "flux-pro-1.1": "fal-ai/flux-pro/v1.1",
   "flux-pro-1.1-ultra": "fal-ai/flux-pro/v1.1-ultra",
   "flux-2-pro": "fal-ai/flux-2-pro",
+  "qwen-image-3.5": "alibaba/qwen-image-3.5",
   "qwen-image-3": "alibaba/qwen-image-3/text-to-image",
   "ideogram-4": "ideogram/v4",
   seedream4: "fal-ai/bytedance/seedream/v4/text-to-image",

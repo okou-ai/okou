@@ -24,4 +24,9 @@
     <string name="workflow_replace">Substituir</string>
     <string name="workflow_shared_editable">Compartilhado com o espaço de trabalho · Pode editar</string>
     <string name="workflow_edit_unavailable">A edição está indisponível. Suas alterações foram mantidas.</string>
+    <string name="skill_delete_file_note">Remover “%1$s” permanentemente desta skill?</string>
+    <string name="skill_delete_skill">Excluir skill</string>
+    <string name="skill_files_missing">Alguns arquivos não foram carregados. Reabra a skill antes de alterar.</string>
+    <string name="skill_sharing_note">Leitores podem usar a skill. Editores também podem alterar instruções e arquivos.</string>
+    <string name="skill_unshare_note">Os outros membros perderão o acesso à skill.</string>
 </resources>

@@ -118,3 +118,33 @@ async fn gc_orphaned_locks_preserves_base_dir_locks() {
         "ordinary free locks should still be cleaned"
     );
 }
+
+#[tokio::test]
+async fn gc_orphaned_locks_preserves_home_image_cache_routine_gc_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = test_home(dir.path());
+    let locks_dir = home.locks_dir();
+    std::fs::create_dir_all(&locks_dir).unwrap();
+    let routine_gc_lock = home_image_cache_routine_gc_lock_path(&locks_dir);
+    let stale_lock = locks_dir.join("home-image-cache-test.lock");
+    std::fs::write(&routine_gc_lock, b"1").unwrap();
+    std::fs::write(&stale_lock, "").unwrap();
+
+    let report = gc_orphaned_locks(&home, false).await.unwrap();
+
+    assert_eq!(report.activity_count, 1);
+    assert_eq!(report.freed_bytes, 0);
+    assert!(
+        routine_gc_lock.exists(),
+        "home image cache routine GC lock must survive orphaned lock cleanup"
+    );
+    assert_eq!(
+        std::fs::metadata(&routine_gc_lock).unwrap().len(),
+        1,
+        "routine GC cooldown marker contents must remain intact"
+    );
+    assert!(
+        !stale_lock.exists(),
+        "ordinary free locks should still be cleaned"
+    );
+}

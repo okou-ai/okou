@@ -16,8 +16,9 @@ internal fun rememberArtifactPreviewActions(
     chatReturn: ArtifactChatReturnChannel? = null,
     quoteHandler: ArtifactQuoteHandler? = null,
     forwardQuoteToDocumentOverlay: Boolean = false,
+    onRetry: (() -> Unit)? = null,
 ): ArtifactPreviewActions =
-    remember(threads, onSource, chatReturn, quoteHandler, forwardQuoteToDocumentOverlay) {
+    remember(threads, onSource, chatReturn, quoteHandler, forwardQuoteToDocumentOverlay, onRetry) {
         ArtifactPreviewActions(
             attachmentsLabel = MediaR.string.chat_attachments,
             replyContentLabel = R.string.artifact_scope_reply_content,
@@ -42,5 +43,6 @@ internal fun rememberArtifactPreviewActions(
                     onAccepted,
                 )
             },
+            onRetry = onRetry,
         )
     }

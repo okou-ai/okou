@@ -174,14 +174,19 @@ impl NodeConfig {
         name
     }
 
+    pub fn saved_credential(&self) -> Option<&str> {
+        self.host_credential
+            .as_deref()
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+    }
+
+    pub fn credential_override() -> Option<String> {
+        env_non_empty("OKOU_NODE_TOKEN")
+    }
+
     pub fn resolved_credential(&self) -> Option<String> {
-        env_non_empty("OKOU_NODE_TOKEN").or_else(|| {
-            self.host_credential
-                .as_deref()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(str::to_string)
-        })
+        Self::credential_override().or_else(|| self.saved_credential().map(str::to_owned))
     }
 
     pub fn resolved_client_id(

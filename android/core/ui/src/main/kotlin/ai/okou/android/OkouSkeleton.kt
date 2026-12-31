@@ -10,13 +10,37 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+
+private val LocalSkeletonVisible = compositionLocalOf { true }
+
+/** Apply the supplied modifier to the group root. Before reveal, only the layout is needed. */
+@Composable
+fun OkouSkeletonGroup(
+    visible: Boolean,
+    loadingLabel: String? = null,
+    content: @Composable (Modifier) -> Unit,
+) {
+    val revealed = visible && LocalSkeletonVisible.current
+    val modifier =
+        when {
+            !revealed -> Modifier.alpha(0f)
+            loadingLabel != null -> Modifier.semantics { contentDescription = loadingLabel }
+            else -> Modifier
+        }
+    CompositionLocalProvider(LocalSkeletonVisible provides revealed) { content(modifier) }
+}
 
 /**
  * iOS `OkouSkeletonBlock`: a placeholder shape in the Web's `skeleton` grey (gray-200), at the
@@ -25,12 +49,14 @@ import androidx.compose.ui.unit.TextUnit
  */
 @Composable
 fun OkouSkeletonBlock(modifier: Modifier, cornerRadius: Dp = OkouRadius.small) {
-    Box(
-        modifier.okouSkeletonSurface(
-            fill = LocalOkouColors.current.tokens.skeleton,
-            cornerRadius = cornerRadius,
-        ),
-    )
+    val surface =
+        if (LocalSkeletonVisible.current)
+            modifier.okouSkeletonSurface(
+                fill = LocalOkouColors.current.tokens.skeleton,
+                cornerRadius = cornerRadius,
+            )
+        else modifier
+    Box(surface)
 }
 
 /** Keep the disabled action's measured size. Hide its semantics on the enclosing group. */

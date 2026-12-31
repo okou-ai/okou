@@ -6,16 +6,20 @@ import {
 import userEvent from "@testing-library/user-event";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
   click,
   queryAllByRoleFast,
   setupPage,
+  startPage,
   swipeBack,
 } from "../../../__tests__/page-helper.ts";
 import { setupSentryLogger } from "../../../lib/sentry.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   chatListThread,
   installChatListStream,
@@ -77,6 +81,88 @@ async function backToList() {
   ).resolves.toBeVisible();
   expect(location.pathname).toBe("/");
 }
+
+test("A signed-in desktop user can open and reload Me alongside the account menu", async () => {
+  const first = createTestRuntime(context);
+  const account = {
+    host: "app.okou.ai",
+    auth: { user: { id: "alex", fullName: "Alex Rivera" } },
+  };
+  await setupPage({ ...account, context: first, path: "/me" });
+  expect(screen.getByRole("heading", { name: "Me" })).toBeInTheDocument();
+  const path = location.pathname;
+  cleanup();
+  first.dispose();
+
+  await setupPage({ ...account, context, path });
+  expect(screen.getByRole("heading", { name: "Me" })).toBeInTheDocument();
+  expect(location.pathname).toBe("/me");
+  click(await findFastControl("button", "Alex Rivera"));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  await expect(
+    screen.findByRole("dialog", { name: "Settings" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("Me keeps the sign-in return destination on desktop", async () => {
+  await startPage({ context, path: "/me", host: "app.okou.ai", auth: null });
+  await waitFor(() => {
+    expect(location.pathname).toBe("/sign-in");
+  });
+  expect(new URL(location.href).searchParams.get("redirect_url")).toBe(
+    "https://app.okou.ai/me",
+  );
+});
+
+test("Me stays on screen when a phone rotates to landscape and back", async () => {
+  const viewport = context.mocks.browser.matchMedia(false);
+  await enterMobile("/me");
+  await expect(
+    findFastControl("link", "Me", tabBar()),
+  ).resolves.toHaveAttribute("aria-current", "page");
+  act(() => {
+    viewport.setMatches((query) => {
+      return query === "(min-width: 48rem)";
+    });
+  });
+  await screen.findByRole("navigation", { name: "Sidebar" });
+  expect(screen.getByRole("heading", { name: "Me" })).toBeInTheDocument();
+  expect(location.pathname).toBe("/me");
+  act(() => {
+    viewport.setMatches(false);
+  });
+  expect(queryFastControl("link", "Me", tabBar())).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(location.pathname).toBe("/me");
+  expect(queryFastControl("link", "Workflows")).toHaveAttribute(
+    "href",
+    "/workflows",
+  );
+  click(await findFastControl("link", /Where .+ works/u));
+  await screen.findByRole("heading", { name: /Where .+ works/u });
+  expect(location.pathname).toBe("/works");
+});
+
+test("Command-N opens the composer from the chat list in a narrow standalone PWA", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  mobile(true);
+  await enterMobile();
+  const chat = await findFastControl(
+    "button",
+    "New chat",
+    screen.getByRole("banner"),
+  );
+  expect(chat).toHaveAttribute(
+    "aria-keyshortcuts",
+    expect.stringContaining("Meta+N"),
+  );
+  await userEvent.keyboard("{Meta>}n{/Meta}");
+  await expect(screen.findByLabelText("Message")).resolves.toBeInTheDocument();
+  expect(location.pathname + location.search).toBe("/?compose=1");
+});
 
 test("Returning from a mobile chat shows a For you card delivered while the list was closed", async () => {
   mobile(false);

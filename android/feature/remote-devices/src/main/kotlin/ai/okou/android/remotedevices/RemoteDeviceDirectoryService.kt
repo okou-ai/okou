@@ -18,6 +18,8 @@ import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesI
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftware
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemSoftwareProduct
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceReleases
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageLive
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.RenameRemoteDeviceRequest
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant1
@@ -43,6 +45,7 @@ import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
+import java.text.Collator
 
 interface RemoteDeviceWorkspaceResources {
     suspend fun orgMembers(): List<WorkspaceMemberSummary>
@@ -53,6 +56,8 @@ interface RemoteDeviceWorkspaceResources {
 interface RemoteDeviceDirectoryService {
     val sessions: ComputerSessionAccess?
         get() = null
+
+    suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage? = null
 
     suspend fun listDevices(): List<RemoteDeviceItem>
 
@@ -79,7 +84,7 @@ interface RemoteDeviceDirectoryService {
 
     suspend fun renameDevice(deviceId: String, displayName: String): String
 
-    suspend fun deleteDevice(deviceId: String)
+    suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit)
 
     suspend fun updateDevice(deviceId: String, currentVersion: String)
 }
@@ -97,6 +102,9 @@ class CanonicalRemoteDeviceDirectoryService(
     private val service = transport.createService<RemoteDevicesApi>()
     override val sessions: ComputerSessionAccess =
         CanonicalComputerSessionAccess(transport, service)
+
+    override suspend fun syncComputers(since: Long?): RemoteDeviceSyncPage =
+        transport.read(service) { syncRemoteDevices(it, since, queryLive = "1") }
 
     override suspend fun listDevices(): List<RemoteDeviceItem> =
         transport.read(service) { remoteDeviceDirectory(it) }.devices.map { it.toDetailItem() }
@@ -205,8 +213,11 @@ class CanonicalRemoteDeviceDirectoryService(
             }
             .displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
-        transport.writeNoContent(service) { deleteRemoteDevice(it, deviceId) }
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        transport.writeNoContent(service) {
+            beforeWrite()
+            deleteRemoteDevice(it, deviceId)
+        }
     }
 
     override suspend fun updateDevice(deviceId: String, currentVersion: String) {
@@ -214,6 +225,50 @@ class CanonicalRemoteDeviceDirectoryService(
             updateRemoteDevice(it, deviceId, UpdateRemoteDeviceRequest(currentVersion))
         }
     }
+}
+
+// Only current server rows can supply a connection or a policy. Shared names
+// belong to the live response and are never saved with the personal cursor.
+fun RemoteDeviceSyncPageLive.devicesFor(rows: List<SavedComputer>): List<RemoteDeviceItem> {
+    val access = owned.associateBy { it.id }
+    val mine = rows.mapNotNull { row ->
+        val device = access[row.id] ?: return@mapNotNull null
+        RemoteDeviceDirectoryDevicesItem(
+                id = row.id,
+                displayName = row.displayName,
+                accessAllowed = device.accessAllowed,
+                accessExpiresAt = device.accessExpiresAt,
+                connections =
+                    device.connections.map {
+                        RemoteDeviceDirectoryDevicesItemConnectionsItem(
+                            id = it.id,
+                            kind = it.kind,
+                            displayName = row.displayName,
+                            lastSeenAt = it.lastSeenAt,
+                            supportsTerminal = it.supportsTerminal,
+                            supportsRemoteDesktop = it.supportsRemoteDesktop,
+                        )
+                    },
+                accessDurations = device.accessDurations,
+                sharing = device.sharing,
+                lastAccessedAt = device.lastAccessedAt,
+                managed = device.managed,
+                ownerAccess = device.ownerAccess,
+                unifiedAccess = device.unifiedAccess,
+                batchAccess = device.batchAccess,
+                serviceSessions = device.serviceSessions,
+                supportsTunnelV3 = device.supportsTunnelV3,
+                supportsResources = device.supportsResources,
+                services = device.services,
+                software = device.software,
+                resourcePolicy = device.resourcePolicy,
+            )
+            .toDetailItem()
+    }
+    val names = Collator.getInstance()
+    return (mine + shared.map { it.toDetailItem() }).sortedWith(
+        compareBy(names) { device: RemoteDeviceItem -> device.displayName }.thenBy { it.id },
+    )
 }
 
 internal val RemoteDeviceDirectoryDevicesItem.isAndroidHost: Boolean

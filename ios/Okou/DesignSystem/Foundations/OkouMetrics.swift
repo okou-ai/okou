@@ -61,7 +61,7 @@ enum OkouControl {
   static let rowLeadingSlot: CGFloat = 28
   /// Capacity bars (usage allowances).
   static let meterHeight: CGFloat = 6
-  /// Live dictation waveform: bar width, gap between bars, and the strip's height.
+  /// Live recording waveform: bar width, gap between bars, and the strip's height.
   static let waveformBar: CGFloat = 3
   static let waveformGap: CGFloat = 2
   static let waveformHeight: CGFloat = 28
@@ -183,7 +183,7 @@ enum OkouMotion {
   static let greetingWordRise: CGFloat = 14
   static let greetingWordBlur: CGFloat = 8
   static let greetingWordBlurFloor: CGFloat = 0.5
-  /// One dictation level sample; the waveform scrolls one bar per sample.
+  /// One recording level sample; the waveform scrolls one bar per sample.
   static let waveformSample: TimeInterval = 0.05
   /// A skeleton's shimmer: one sweep of the light across the group, the band's width as a
   /// share of the group's, how much it lifts the grey, and its slant.

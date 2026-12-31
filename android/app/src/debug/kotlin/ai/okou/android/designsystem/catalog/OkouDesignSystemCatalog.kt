@@ -169,7 +169,7 @@ internal enum class CatalogPage(
     Chat(
         "Chat",
         CatalogGroup.Patterns,
-        "The chat header, composer, suggestions, dictation, Add to chat and the greeting.",
+        "The chat header, composer, suggestions, voice recording, Add to chat and the greeting.",
         CatalogIcon.Res(UiR.drawable.okou_ic_chat),
     ),
     ChatCards(

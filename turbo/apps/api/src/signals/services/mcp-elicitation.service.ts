@@ -1,6 +1,8 @@
 import { command } from "ccstate";
 import type { infer as zInfer } from "zod";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { v5 as uuidv5 } from "uuid";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   MCP_ELICITATION_MAX_INVOCATION_BYTES,
@@ -145,14 +147,20 @@ export const consumeMcpElicitation$ = command(
     } else {
       validatedAnswer = answer;
     }
-    const claimed = await db
-      .delete(mcpElicitations)
-      .where(
-        and(
-          ownedPendingElicitation(owner, requestId, binding.connectionId),
-          eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
-        ),
-      );
+    const claimed = await db.delete(mcpElicitations).where(
+      and(
+        ownedPendingElicitation(owner, requestId, binding.connectionId),
+        eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
+        // A pending invocation alone never proves a member's decision.
+        sql`EXISTS (SELECT 1 FROM ${chatActionRequests} a
+            WHERE a.id=${uuidv5("mcp.elicitation", requestId)}::uuid
+              AND a.org_id=${owner.orgId} AND a.user_id=${owner.userId}
+              AND a.chat_thread_id=${owner.chatThreadId}::uuid
+              AND a.action_type='mcp.elicitation' AND a.schema_version=1
+              AND a.outcome IS NOT NULL AND a.expires_at>statement_timestamp()
+              AND a.result->'answer'=${JSON.stringify(validatedAnswer)}::jsonb)`,
+      ),
+    );
     signal.throwIfAborted();
     return claimed.rowCount
       ? { status: 200 as const, body: { invocation, answer: validatedAnswer } }

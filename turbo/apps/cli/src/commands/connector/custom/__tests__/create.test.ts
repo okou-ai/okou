@@ -1,3 +1,7 @@
+import {
+  actionPath,
+  stubChatActions,
+} from "../../../../test/fixtures/chat-actions";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +23,8 @@ import {
 import { customConnectorIconDataUrlSchema } from "@okouai/api-contracts/validators/custom-connector-icon";
 import { createCustomConnectorCommand } from "../create";
 import { customConnectorCommand } from "../index";
+
+stubChatActions();
 
 const CONNECTOR_ID = "33333333-3333-4333-8333-333333333333";
 const THREAD_ID = "22222222-2222-4222-8222-222222222222";
@@ -300,6 +306,44 @@ describe("okou connector custom create", () => {
     },
   );
 
+  it("reports the saved definition when the separate connection link fails", async () => {
+    const created = customConnector();
+    let count = 0;
+    server.use(
+      http.post("*/api/custom-connectors", () => {
+        count++;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post("*/api/chat/actions", () => {
+        return HttpResponse.json(
+          { error: { code: "CONFLICT", message: "Link not available" } },
+          { status: 409 },
+        );
+      }),
+    );
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => {
+      return undefined as never;
+    });
+    try {
+      await customConnectorCommand.parseAsync([
+        "node",
+        "okou",
+        "create",
+        "--file",
+        writeDefinition(manualDefinition()),
+      ]);
+      expect(errors.mock.calls.flat().join("\n")).toContain(
+        "okou connector search custom:" + created.id,
+      );
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(count).toBe(1);
+    } finally {
+      errors.mockRestore();
+      exit.mockRestore();
+    }
+  });
+
   it("creates only the API connector definition with HTTP and HTTPS prefixes", async () => {
     const definition = {
       ...manualDefinition(),
@@ -341,7 +385,7 @@ describe("okou connector custom create", () => {
     expect(output).toContain('Custom connector "Acme API" created');
     expect(output).toContain("awaiting connection");
     expect(output).toContain(
-      `Connect it at: [Connect Acme API](http://localhost:3000/connectors/_acme-search/connect)`,
+      `Connect it at: [Connect Acme API](http://localhost:3000${actionPath})`,
     );
   });
 
@@ -401,7 +445,7 @@ describe("okou connector custom create", () => {
     expect(output).toContain('Custom connector "Acme OAuth API" created');
     expect(output).toContain("Authentication: oauth");
     expect(output).toContain(
-      `Connect it at: [Connect Acme OAuth API](http://localhost:3000/connectors/_acme-search/connect)`,
+      `Connect it at: [Connect Acme OAuth API](http://localhost:3000${actionPath})`,
     );
     expect(output).not.toContain("oauth-client-secret");
   });
@@ -615,7 +659,7 @@ describe("okou connector custom create", () => {
     expect(output).toMatchObject({
       id: CONNECTOR_ID,
       kind: "mcp",
-      connectUrl: `http://localhost:3000/connectors/_acme-mcp/connect?callbackPrompt=Verify+MCP+tools&threadId=${THREAD_ID}`,
+      connectUrl: `http://localhost:3000${actionPath}`,
     });
   });
 

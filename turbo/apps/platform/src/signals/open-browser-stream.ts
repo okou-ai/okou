@@ -1,47 +1,21 @@
-import { resolveCatalogTarget$ } from "./agent-catalog.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { recordComputerAccess$ } from "./remote-device-directory.ts";
 import { apiClient$ } from "./api-client.ts";
-import {
-  tryAcquireDedicatedControl$,
-  tryAcquireControl$,
-  ControlRefused,
-} from "./node-tunnel-transport.ts";
+import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 
 export const openBrowserStream$ = command(
   async (
     { get, set },
     connectionId: string,
-    operation: "terminal" | "desktop" | "agent",
+    purpose: "terminal" | "desktop" | "agent" | "agentList",
     signal: AbortSignal,
   ) => {
+    const operation = purpose === "agentList" ? "agent" : purpose;
     const identity = get(authenticatedSessionKey$);
-    const target =
-      operation === "agent"
-        ? await set(resolveCatalogTarget$, connectionId, signal)
-        : undefined;
-    signal.throwIfAborted();
-    if (target === null) {
-      return {
-        status: 409,
-        body: {
-          error: {
-            code: "session_unavailable",
-            message: "Session unavailable",
-          },
-        },
-      } as const;
-    }
-    const control = target
-      ? await set(
-          tryAcquireDedicatedControl$,
-          { id: connectionId, endpoint: target.endpoint },
-          signal,
-        )
-      : await set(tryAcquireControl$, connectionId, signal);
+    const control = await set(tryAcquireControl$, connectionId, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
       if (control.error instanceof ControlRefused) {
@@ -73,7 +47,9 @@ export const openBrowserStream$ = command(
       if (response.status !== 200) {
         return response;
       }
-      set(recordComputerAccess$, identity, connectionId);
+      if (purpose !== "agentList") {
+        set(recordComputerAccess$, identity, connectionId);
+      }
       const grant = response.body;
       const target = operation === "desktop" ? "svc:screen" : "svc:terminal";
       const stream = await session.openStream(target, {

@@ -25,6 +25,17 @@ describe("user preferences contract", () => {
     memoryInitialized: true,
   };
 
+  it("accepts older preferences but never saves fullscreen as the image preview mode", () => {
+    expect(userPreferencesSchema.parse(basePreferences)).toStrictEqual(
+      basePreferences,
+    );
+    expect(
+      updateUserPreferencesRequestSchema.safeParse({
+        imagePreviewMode: "fullscreen",
+      }).success,
+    ).toBe(false);
+  });
+
   it("allows only whole, positive Recents heights within the indicator window", () => {
     for (const rows of [1, 6]) {
       const layout = {

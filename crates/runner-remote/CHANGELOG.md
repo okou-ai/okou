@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.39.8](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.7...runner-remote-v0.39.8) (2026-12-31)
+
+## [0.39.7](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.6...runner-remote-v0.39.7) (2026-12-30)
+
+## [0.39.6](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.5...runner-remote-v0.39.6) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** queue ordinary guest telemetry rpc batches asynchronously ([#61320](https://github.com/okou-ai/okou/issues/61320)) ([a9112b6](https://github.com/okou-ai/okou/commit/a9112b6b02ed6f432fd5db59d72ef4b1c8259c7d))
+
 ## [0.39.5](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.4...runner-remote-v0.39.5) (2026-12-29)
 
 ## [0.39.4](https://github.com/okou-ai/okou/compare/runner-remote-v0.39.3...runner-remote-v0.39.4) (2026-12-29)

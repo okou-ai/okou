@@ -1,3 +1,8 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import {
   artifactAccessContract,
   type ArtifactEmailInvitation,
@@ -29,6 +34,7 @@ import {
 } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogViewport,
@@ -50,9 +56,7 @@ const sharingOwnerUrl = "https://app.okou.ai/artifacts/owner025ab.png";
 const sharingFileId = "55000000-0000-4000-8000-000000000025";
 
 function servePreviewCatalog(summary: ArtifactSummary): void {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [summary], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [summary]);
 }
 
 /** A stored file the catalog opens in its preview dialog. */
@@ -110,8 +114,8 @@ function serveDeletionCatalog(initial: readonly ArtifactSummary[]): {
   artifacts: ArtifactSummary[];
 } {
   const server = { artifacts: [...initial] };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: server.artifacts, nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot(server.artifacts));
   });
   return server;
 }
@@ -205,11 +209,11 @@ function chooseSharingAudience(trigger: HTMLElement, name: string) {
 test("Re-read the catalog when one of the member's artifacts changes", async () => {
   const artifactId = "a0000000-0000-4000-a000-000000000c11";
   const server = { title: "launch-plan.txt" };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ id: artifactId, title: server.title })],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot([artifact({ id: artifactId, title: server.title })]),
+    );
   });
   await setupArtifactCatalogPage(context);
   await expect(
@@ -234,14 +238,7 @@ test("artifact-catalog-pagination-001 closes a later-page deep link back to its 
     id: "51000000-0000-4000-8000-000000000025",
   });
   const url = "https://media.example.test/maps/ridge.png";
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.kind !== "image") {
-      return respond(200, { artifacts: [], nextCursor: null });
-    }
-    return query.cursor === "next-survey"
-      ? respond(200, { artifacts: [chosen], nextCursor: null })
-      : respond(200, { artifacts: [first], nextCursor: "next-survey" });
-  });
+  serveArtifactDirectory(context, acrossPages(first, chosen));
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     return params.artifactId === chosen.id
       ? respond(
@@ -350,6 +347,8 @@ test("A native PPTX in Presentations keeps its Office preview and original downl
   const summary = artifact({
     id: "a0000000-0000-4000-a000-000000000d21",
     title: "quarterly-review.pptx",
+    kind: "presentation",
+    category: "presentation",
   });
   servePreviewCatalog(summary);
   const url = serveStoredFile(summary, {
@@ -403,9 +402,7 @@ test("artifact-json-preview-001 reads the stored numeric literal in the catalog 
     fileId: summary.id,
     url: "https://content.example.test/inventory.json",
   };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [summary], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [summary]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, fileArtifactDetail(summary, file));
   });
@@ -565,15 +562,12 @@ test("deleting a later-page artifact discards stale pages when the catalog refre
     title: "keep-this.txt",
   });
   const server = { reportDeleted: false };
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (server.reportDeleted) {
-      return respond(200, { artifacts: [keep], nextCursor: null });
-    }
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
     return respond(
       200,
-      query.cursor === "later"
-        ? { artifacts: [REPORT], nextCursor: null }
-        : { artifacts: [keep], nextCursor: "later" },
+      artifactSnapshot(
+        server.reportDeleted ? [keep] : acrossPages(keep, REPORT),
+      ),
     );
   });
   serveReportDetail();

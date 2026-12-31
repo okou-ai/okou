@@ -19,7 +19,6 @@ use crate::config::{
     NODE_VERSION, NodeConfig, config_path, home_dir, migrate_config_path, open_private_config,
 };
 use crate::instance::{self, Identity, Instance};
-use crate::node::context::NodeContext;
 use crate::service::{ServiceFile, service_file};
 
 #[cfg(target_os = "linux")]
@@ -77,7 +76,15 @@ fn uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
+pub(crate) struct Diagnostics {
+    pub desktop: bool,
+    #[cfg(target_os = "macos")]
+    pub native_screen: tokio::sync::watch::Sender<bool>,
+    #[cfg(target_os = "macos")]
+    pub screen_check: std::sync::OnceLock<mac::ScreenChecks>,
+}
+
+async fn serve(mut client: UnixStream, diagnostics: &Diagnostics) -> io::Result<()> {
     if client.peer_cred()?.uid() != uid() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -92,7 +99,7 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
     report.line(
         "INFO",
         "Host",
-        if node.desktop_version.is_some() {
+        if diagnostics.desktop {
             "Okou.app (embedded)"
         } else {
             "Standalone okou-node"
@@ -110,9 +117,9 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
         mac::probe(
             &mut report,
             request,
-            &node.native_screen,
-            node.desktop_version.is_some(),
-            node.screen_check.get(),
+            &diagnostics.native_screen,
+            diagnostics.desktop,
+            diagnostics.screen_check.get(),
         )
         .await;
     }
@@ -122,7 +129,7 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
 // Avoid replacing an active endpoint or an unrelated file.
 pub(crate) fn listen(
     config: &Path,
-    node: Arc<NodeContext>,
+    diagnostics: Arc<Diagnostics>,
 ) -> io::Result<tokio::task::JoinHandle<()>> {
     let path = config.with_added_extension("doctor");
     if let Ok(meta) = fs::symlink_metadata(&path) {
@@ -140,7 +147,7 @@ pub(crate) fn listen(
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     Ok(tokio::spawn(async move {
         while let Ok((client, _)) = listener.accept().await {
-            let _ = timeout(Duration::from_secs(20), serve(client, &node)).await;
+            let _ = timeout(Duration::from_secs(20), serve(client, &diagnostics)).await;
         }
     }))
 }

@@ -97,6 +97,7 @@ internal fun ArtifactPreviewPages(
         @Composable
         (ArtifactPreviewState?, () -> Unit) -> (@Composable (SelectionState) -> Modifier)?,
     pdfSelectionQuote: @Composable (ArtifactPreviewState?, () -> Unit) -> PdfSelectionQuoteAction?,
+    onRetry: (() -> Unit)? = null,
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
@@ -434,7 +435,8 @@ internal fun ArtifactPreviewPages(
                         onFeedback = export.onLinkCopyFeedback.takeIf { active },
                         recovery =
                             ViewerRecovery(
-                                retry = { model.previewStore.retryPreview(entry.source) },
+                                retry =
+                                    onRetry ?: { model.previewStore.retryPreview(entry.source) },
                                 openWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
                             ),
@@ -446,7 +448,7 @@ internal fun ArtifactPreviewPages(
                                     !paging &&
                                     LocalDestinationInteractive.current
                             ) {
-                                { model.previewStore.retryImage(entry.source) }
+                                onRetry ?: { model.previewStore.retryImage(entry.source) }
                             } else null,
                     )
                 renderPage(index) {

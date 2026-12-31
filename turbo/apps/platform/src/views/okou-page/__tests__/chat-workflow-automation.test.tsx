@@ -31,6 +31,7 @@ import {
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import userEvent from "@testing-library/user-event";
+import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 import {
   workflowOptions,
@@ -741,7 +742,8 @@ test.each([
     });
     await setupPage({ context, path: "/" });
     await screen.findByLabelText("Message");
-    click(await findAction("button", "Advanced workflows"));
+    await clickComposerAddMenuItem("Workflow");
+    click(await findAction("tab", "Advanced"));
     click(await screen.findByText(recommendation));
     const editor = await screen.findByLabelText("Message");
     await waitFor(() => {

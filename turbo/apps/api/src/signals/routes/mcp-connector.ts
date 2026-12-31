@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createChatAction$ } from "../services/chat-actions";
+import type { ChatAction } from "@okouai/api-contracts/contracts/chat-actions";
 import { mcpConnectContract } from "@okouai/api-contracts/contracts/mcp-connect";
 import {
   extractFirewallTemplateReferences,
@@ -8,7 +9,7 @@ import {
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
 import { contentBundleKey } from "@okouai/core/content-bundle";
-import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
+
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { command, computed } from "ccstate";
@@ -45,8 +46,8 @@ import {
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
-  blocksLegacyFileRoute,
-  isLegacyFileConnector,
+  workspaceMcpOnly,
+  isLegacyWorkspaceConnector,
 } from "../services/google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "../services/member-connector-account-access";
 import { validateObservedPublicDestination } from "../services/mcp-oauth-safe-fetch.service";
@@ -67,11 +68,22 @@ const skill$ = connectedSkillBundle(
     return { slug: body.ok ? body.data.query : "" };
   }),
 );
-function setupUrl(slug: string, id?: string) {
-  return new URL(
-    `/connectors/${slug}/${id ? `reconnect/${id}` : "connect"}`,
-    env("APP_URL"),
-  ).href;
+const authorize$ = command(
+  async ({ set }, request: ChatAction, signal: AbortSignal) => {
+    const result = await set(
+      createChatAction$,
+      { schemaVersion: 1, request },
+      signal,
+    );
+    signal.throwIfAborted();
+    return result?.url;
+  },
+);
+function setup(slug: string, connectionId?: string): ChatAction {
+  return {
+    actionType: "connector.connect",
+    arguments: { connectorSlug: slug, connectionId },
+  };
 }
 const search$ = command(async ({ get, set }, signal: AbortSignal) => {
   const parsed = await get(searchBody$);
@@ -128,6 +140,26 @@ const search$ = command(async ({ get, set }, signal: AbortSignal) => {
       }
     : undefined;
   signal.throwIfAborted();
+  const links = new Map<string, string>();
+  for (const slug of slugs) {
+    const url = await set(authorize$, setup(slug), signal);
+    signal.throwIfAborted();
+    if (!url) {
+      return providerUnavailable("Cannot issue a connection request");
+    }
+    links.set(slug, url);
+  }
+  for (const account of accounts) {
+    if (!account.needsReconnect || !account.slug) {
+      continue;
+    }
+    const url = await set(authorize$, setup(account.slug, account.id), signal);
+    signal.throwIfAborted();
+    if (!url) {
+      return providerUnavailable("Cannot issue a reconnection request");
+    }
+    links.set(account.id, url);
+  }
   return {
     status: 200 as const,
     body: {
@@ -151,12 +183,10 @@ const search$ = command(async ({ get, set }, signal: AbortSignal) => {
                 username,
                 email,
                 needsReconnect,
-                ...(needsReconnect
-                  ? { authorizationUrl: setupUrl(slug, id) }
-                  : {}),
+                ...(needsReconnect ? { authorizationUrl: links.get(id) } : {}),
               };
             }),
-            authorizationUrl: setupUrl(slug),
+            authorizationUrl: links.get(slug),
             skillAvailable: skillAvailable && connected,
             ...(slug === query && skill ? { skill } : {}),
           };
@@ -212,34 +242,39 @@ function target(input: Input, firewall: Firewall) {
   return url;
 }
 
-function permissionError(
-  owner: { userId: string; orgId: string; target: { connectorSlug: string } },
-  permissions: readonly string[],
-  rules: readonly { permission: string; action: string }[],
-) {
-  if (
-    !permissions.length ||
-    permissions.length > 20 ||
-    rules.some((rule) => {
-      return rule.action === "deny" && permissions.includes(rule.permission);
-    })
-  ) {
-    return denied("Endpoint is not approved for this connector");
-  }
-  const link = new URL(CONNECTOR_PERMISSION_PATHS.batch, env("APP_URL"));
-  link.searchParams.set("userId", owner.userId);
-  link.searchParams.set("orgId", owner.orgId);
-  link.searchParams.set(
-    "items",
-    JSON.stringify(
-      permissions.map((permission) => {
-        return { connectorSlug: owner.target.connectorSlug, permission };
-      }),
-    ),
-  );
-  link.searchParams.set("action", "allow");
-  return denied("User approval required", link.href);
-}
+const permissionError$ = command(
+  async (
+    { set },
+    owner: { userId: string; orgId: string; target: { connectorSlug: string } },
+    permissions: readonly string[],
+    rules: readonly { permission: string; action: string }[],
+    signal: AbortSignal,
+  ) => {
+    if (
+      !permissions.length ||
+      permissions.length > 20 ||
+      rules.some((rule) => {
+        return rule.action === "deny" && permissions.includes(rule.permission);
+      })
+    ) {
+      return denied("Endpoint is not approved for this connector");
+    }
+    const items = permissions.map((permission) => {
+      return {
+        connectorSlug: owner.target.connectorSlug,
+        permission,
+      };
+    });
+    return denied(
+      "User approval required",
+      await set(
+        authorize$,
+        { actionType: "connector.permission", arguments: { items } },
+        signal,
+      ),
+    );
+  },
+);
 
 const check$ = command(
   async (
@@ -280,10 +315,7 @@ const check$ = command(
     signal.throwIfAborted();
     if (!current) {
       return {
-        error: denied(
-          "Account access is unavailable",
-          new URL("/connectors", env("APP_URL")).href,
-        ),
+        error: denied("Account access is unavailable"),
       };
     }
     const rules = await db
@@ -317,7 +349,15 @@ const check$ = command(
     // The catalog models ungranted write permissions as default-denied.
     // Only a user can change those. An explicit refusal stays final.
     if (decision.kind === "block" && decision.reason === "permission_denied") {
-      return { error: permissionError(owner, decision.permissions, rules) };
+      return {
+        error: await set(
+          permissionError$,
+          owner,
+          decision.permissions,
+          rules,
+          signal,
+        ),
+      };
     }
     if (decision.kind !== "allow" || !decision.permission) {
       return { error: denied("Endpoint is not approved for this connector") };
@@ -336,11 +376,8 @@ const check$ = command(
         base: api.base,
         routingVariables: {},
       }) ||
-      (isLegacyFileConnector(connectorSlug) &&
-        blocksLegacyFileRoute(await get(features$), connectorSlug, {
-          connectorSlug,
-          base: api.base,
-        }))
+      (isLegacyWorkspaceConnector(connectorSlug) &&
+        workspaceMcpOnly(await get(features$), connectorSlug))
     ) {
       return {
         error: denied("This endpoint requires a different connector transport"),
@@ -476,17 +513,6 @@ async function send(
   };
 }
 
-function accountReviewUrl(slug: string, id: string) {
-  const url = new URL(
-    `/connectors/accounts/${id}/member-approval`,
-    env("APP_URL"),
-  );
-  url.searchParams.set("kind", "builtin");
-  url.searchParams.set("connectorSlug", slug);
-  url.searchParams.set("requestId", randomUUID());
-  return url.href;
-}
-
 const selectAccount$ = command(
   async (
     { get, set },
@@ -517,7 +543,7 @@ const selectAccount$ = command(
     if (!account) {
       return denied(
         "Connect or authorize the selected account",
-        setupUrl(connectorSlug),
+        await set(authorize$, setup(connectorSlug), signal),
       );
     }
     if (accounts.length !== 1) {
@@ -527,7 +553,17 @@ const selectAccount$ = command(
       return denied(
         "Account access is unavailable",
         account.eligible
-          ? accountReviewUrl(connectorSlug, account.id)
+          ? await set(
+              authorize$,
+              {
+                actionType: "connector.account",
+                arguments: {
+                  target: { kind: "builtin", connectorSlug },
+                  connectionId: account.id,
+                },
+              },
+              signal,
+            )
           : undefined,
       );
     }
@@ -543,12 +579,14 @@ const selectAccount$ = command(
       selection,
     );
     signal.throwIfAborted();
-    const reconnect = denied(
-      "Reconnect this account",
-      setupUrl(connectorSlug, account.id),
-    );
+    const reconnect = async () => {
+      return denied(
+        "Reconnect this account",
+        await set(authorize$, setup(connectorSlug, account.id), signal),
+      );
+    };
     if (loaded.kind !== "ok" || loaded.connection.needsReconnect) {
-      return reconnect;
+      return reconnect();
     }
     return { selection, reconnect, connection: loaded.connection };
   },
@@ -636,7 +674,7 @@ const request$ = command(async ({ get, set }, signal: AbortSignal) => {
       initial.api,
     ]).secrets;
     if (!runtimeEnvironmentName) {
-      return reconnect;
+      return reconnect();
     }
     const refreshed = await set(
       refreshBuiltinConnectorCredentialAccess$,
@@ -651,7 +689,7 @@ const request$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (refreshed.kind !== "ok") {
-      return reconnect;
+      return reconnect();
     }
     const updated = await set(
       loadBuiltinConnectorCredentialConnection$,
@@ -662,13 +700,13 @@ const request$ = command(async ({ get, set }, signal: AbortSignal) => {
       updated.kind !== "ok" ||
       updated.connection.externalId !== connection.externalId
     ) {
-      return reconnect;
+      return reconnect();
     }
     connection = updated.connection;
   }
   const material = await set(headers$, connection, initial.api, signal);
   if (!material) {
-    return reconnect;
+    return reconnect();
   }
   const final = await set(
     check$,

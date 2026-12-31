@@ -4,7 +4,7 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { readPersonalSubscriptions$ } from "../services/model-provider-subscription-usage.service";
+import { readPersonalSubscriptions$ } from "../services/personal-subscription-read";
 import type { RouteEntry } from "../route-entry";
 
 const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {

@@ -63,9 +63,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
     let connectorSlug: String?
     let customConnectorId: String?
   }
-  private struct Choice: Decodable {
-    let target: Target
-  }
   struct Policy: Encodable, Sendable {
     let connectionId: String
     let allowed: Bool
@@ -198,20 +195,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       body: "{\"target\":\(try json(target(state))),\"grants\":\(try json(state.grants))}")
   }
 
-  private static func approveAccount(
-    _ request: URLRequest, id: String, state: inout State
-  ) throws -> ChatHTTPResponse {
-    let body = try JSONDecoder().decode(Choice.self, from: chatRequestBody(request))
-    guard body.target == target(state), state.accountIDs.contains(id) else {
-      return error(403, "Wrong account")
-    }
-    if !policy(id, state: state).enabled {
-      state.policies[id] = Policy(
-        connectionId: id, allowed: true, enabled: true, expiresAt: "2099-01-01T00:00:00.000Z")
-    }
-    return ChatHTTPResponse(body: try json(policy(id, state: state)))
-  }
-
   private static func createThreadResponse(_ request: URLRequest, state: inout State) throws
     -> ChatHTTPResponse
   {
@@ -342,8 +325,6 @@ public final class ConnectorAccessHTTPFixture: Sendable {
       let id = parts[2]
       // Compare the whole path: segment checks alone would accept another prefix or empty segments.
       switch (request.httpMethod, request.url?.path) {
-      case ("POST", "/api/connector-account-access/\(id)/approve"):
-        return try approveAccount(request, id: id, state: &state)
       case ("PUT", "/api/connector-account-access/\(id)/policy"):
         return try updatePolicy(request, id: id, state: &state)
       default:

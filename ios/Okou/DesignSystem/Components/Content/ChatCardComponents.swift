@@ -9,9 +9,9 @@ struct ChatCardSurface: ViewModifier {
 /// A transcript card's heading, as the web draws it (`AssistantErrorCard`): a 16 pt glyph in
 /// neutral supporting grey on the title's first line, no tile behind it; the title in callout medium and
 /// every detail line in one supporting style. Callers do not restyle the details.
-struct ChatCardHeader<Details: View>: View {
+struct ChatCardHeader<Details: View, Mark: View>: View {
   let title: String
-  let icon: String
+  let icon: Mark
   var titleLineLimit: Int?
   var titleAccessibilityTraits: AccessibilityTraits = []
   @ViewBuilder let details: () -> Details
@@ -20,7 +20,7 @@ struct ChatCardHeader<Details: View>: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: OkouSpace.ten) {
-      OkouIcon(icon, size: OkouIconSize.inline)
+      icon
         .foregroundStyle(OkouColor.mutedForeground)
         .frame(height: titleLineHeight)
         .accessibilityHidden(true)
@@ -45,10 +45,22 @@ struct ChatCardHeader<Details: View>: View {
   }
 }
 
+extension ChatCardHeader where Mark == OkouIcon {
+  init(
+    title: String, icon: String, titleLineLimit: Int? = nil,
+    titleAccessibilityTraits: AccessibilityTraits = [],
+    @ViewBuilder details: @escaping () -> Details
+  ) {
+    self.init(
+      title: title, icon: OkouIcon(icon, size: OkouIconSize.inline), titleLineLimit: titleLineLimit,
+      titleAccessibilityTraits: titleAccessibilityTraits, details: details)
+  }
+}
+
 /// Transcript summaries keep the same line budget while their actions run in a detail sheet.
-struct ChatCardSummary: View {
+struct ChatCardSummary<Mark: View>: View {
   let title: String
-  let icon: String
+  let icon: Mark
   let subtitle: String?
   let status: String?
   var showsDisclosure = true
@@ -80,6 +92,17 @@ struct ChatCardSummary: View {
     .contentShape(Rectangle())
   }
 
+}
+
+extension ChatCardSummary where Mark == OkouIcon {
+  init(
+    title: String, icon: String, subtitle: String?, status: String?, showsDisclosure: Bool = true,
+    wrapsDetails: Bool = false
+  ) {
+    self.init(
+      title: title, icon: OkouIcon(icon, size: OkouIconSize.inline), subtitle: subtitle,
+      status: status, showsDisclosure: showsDisclosure, wrapsDetails: wrapsDetails)
+  }
 }
 
 struct ChatActionCard<Information: View, Actions: View>: View {

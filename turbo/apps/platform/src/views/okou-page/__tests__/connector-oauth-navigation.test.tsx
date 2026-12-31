@@ -1,7 +1,14 @@
+import { RUN_THREAD_ID, RUN_PATH } from "./chat-capability-test-helpers.ts";
+import {
+  mockAuthorization,
+  mockReview,
+  reviewId,
+} from "./chat-action-fixture.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { walletCallbackContract } from "@okouai/api-contracts/contracts/wallet";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
@@ -268,6 +275,10 @@ test("switching to the original workspace reloads the same return without exposi
       organization: { activeOrg: acme, memberships },
     },
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   click(await findButton("Switch workspace"));
   click(within(await screen.findByRole("menu")).getByText(design.name));
   await waitFor(() => {
@@ -321,6 +332,10 @@ test("an invalid managed Feishu callback cannot reuse another pending return in 
   });
   expect(requests).toStrictEqual([attemptId]);
   await screen.findByText(/Invalid connector callback URL/u);
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
 });
 
 test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
@@ -361,10 +376,7 @@ test("after switching accounts the preview still requires an explicit click for 
       });
     },
   );
-  await switchBackToOriginalAccount(
-    "/connectors/oauth/confirm",
-    `?attemptId=${attemptId}`,
-  );
+  await switchBackToOriginalAccount(mockAuthorization(context, attemptId), "");
   await screen.findByText("read:user");
   expect(navigation.calls).toStrictEqual([]);
   click(await findEnabledButton("Connect"));
@@ -398,6 +410,10 @@ test("connector-callbacks-007 a completed Mercury connection identifies its bank
     path: "/connectors/mercury/callback/success?username=cargo-finance",
   });
   await screen.findByRole("heading", { name: "Mercury connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -473,6 +489,10 @@ test("connector-callbacks-005 a refreshed Link receipt identifies the wallet whi
   });
   await page.content;
   await screen.findByRole("heading", { name: "Link connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   expect(screen.getByRole("img", { name: "Link" })).toBeInTheDocument();
 });
 
@@ -501,13 +521,18 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
     host: "app.okou.ai",
     path: "/connectors/notion/callback?error=access_denied&state=notion-reply",
   });
-  await screen.findByRole("heading", { name: "Couldn’t connect NOTION" });
-  await expect(findButton("Close window")).resolves.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Couldn’t connect Notion" });
   expect(
-    screen.getByText(
-      /Connector authorization cancelled.*Close this window and try again/u,
-    ),
+    screen.getByText("Connector authorization cancelled"),
   ).toBeInTheDocument();
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+    "href",
+    "/connectors?keywords=notion",
+  );
   const result = new URL(window.location.href);
   expect(result.pathname).toBe("/connectors/notion/callback/error");
   expect(result.searchParams.has("error")).toBeFalsy();
@@ -661,7 +686,7 @@ test.each([
     expect(
       screen.getByRole("heading", {
         name:
-          status === "error" ? "Couldn’t connect STRAVA" : "STRAVA connected",
+          status === "error" ? "Couldn’t connect Strava" : "Strava connected",
       }),
     ).toBeInTheDocument();
     await waitFor(() => {
@@ -794,6 +819,10 @@ test("connector-redirect-pages-001 identifies Mercury and its partner banks to s
     auth: null,
     path: "/connectors/mercury/redirecting?label=Mercury",
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -844,7 +873,7 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
   });
   await setupPage({
     context,
-    path: "/connectors/oauth/confirm?attemptId=" + attemptId,
+    path: mockAuthorization(context, attemptId),
   });
   await screen.findByText("Personal");
   expect(screen.getByText("repo")).toBeInTheDocument();
@@ -853,3 +882,93 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
   await findEnabledButton("Reconnect");
   expect(navigation.calls).toStrictEqual([]);
 });
+
+test.each([
+  ["builtin", null, null],
+  ["custom", null, null],
+  ["builtin", "expired", "Connection session expired. Start again to retry."],
+  ["builtin", "failed", "Failed to open authorization window"],
+] as const)(
+  "Desktop %s authorization ending with %s offers a fresh connection and a return to the source chat",
+  async (family, result, message) => {
+    const open = vi
+      .fn<(id: string, url: string) => Promise<string | null>>()
+      .mockResolvedValueOnce(result);
+    desktop(undefined, undefined, {
+      open,
+      cancel: vi.fn<(id: string) => void>(),
+    });
+    const custom = family === "custom";
+    const connector = custom ? "Acme API" : "Google Sheets";
+    context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+      return respond(200, {
+        results: [],
+        pendingAuthorization: {
+          connector,
+          target: custom
+            ? {
+                kind: "custom",
+                customConnectorId: "d0000000-0000-4000-a000-000000000d04",
+              }
+            : { kind: "builtin", connectorSlug: "google-sheets" },
+          authMethod: "oauth",
+          family,
+          account: { intent: "add" },
+          source: "cli",
+          scopes: custom ? [] : ["spreadsheets"],
+        },
+      });
+    });
+    const start = {
+      authorizationUrl: "https://example.test/approval",
+      oauthAttemptId: attemptId,
+    };
+    if (custom) {
+      context.mocks.api(customConnectorOAuth2Contract.start, ({ respond }) => {
+        return respond(200, { result: "authorization", ...start });
+      });
+    } else {
+      context.mocks.api(
+        builtinConnectorOauthStartContract.start,
+        ({ respond }) => {
+          return respond(200, start);
+        },
+      );
+    }
+    await setupPage({
+      context,
+      path: mockReview(
+        context,
+        { actionType: "connector.authorize", arguments: { attemptId } },
+        reviewId,
+        { threadId: RUN_THREAD_ID },
+      ),
+    });
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    click(await findEnabledButton("Connect"));
+    await screen.findByRole("heading", {
+      name:
+        message === null
+          ? "Connection request cancelled"
+          : `Couldn’t connect ${connector}`,
+    });
+    const description =
+      message === null
+        ? screen.getByText(connector)
+        : screen.getByRole("alert");
+    expect(description).toHaveTextContent(message ?? connector);
+    await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+      "href",
+      custom
+        ? "/connectors?scope=custom"
+        : "/connectors?keywords=google-sheets",
+    );
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+  },
+);

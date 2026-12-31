@@ -1026,31 +1026,28 @@ pub(super) fn retire_archive(
     check_cancel(cancel)?;
     // Take the archive's exclusive lock first, without waiting on readers.
     // Warming drops this source lock before publishing its extracted entry.
-    let _source =
-        match lock::try_acquire_existing_or_missing_blocking(&home.storage_lock(name, version))
-            .map_err(io::Error::other)?
-        {
-            ExistingTryLock::Acquired(lock) => lock,
-            ExistingTryLock::Busy => return Ok(false),
-            ExistingTryLock::Missing => {
-                // Orphan-lock GC can retain the archive while removing its
-                // free lock. Recreate only for observed data, then reopen and
-                // validate both entries under their locks below.
-                match fs::symlink_metadata(
-                    home.storage_cache_dir(name, version).join("archive.tar.gz"),
-                ) {
-                    Ok(_) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-                    Err(error) => return Err(error),
-                }
-                match lock::try_acquire_or_busy_blocking(&home.storage_lock(name, version))
-                    .map_err(io::Error::other)?
-                {
-                    TryLock::Acquired(lock) => lock,
-                    TryLock::Busy => return Ok(false),
-                }
+    let source_lock_path = home.storage_lock(name, version);
+    let source = match lock::try_acquire_existing_or_missing_blocking(&source_lock_path)
+        .map_err(io::Error::other)?
+    {
+        ExistingTryLock::Acquired(lock) => lock,
+        ExistingTryLock::Busy => return Ok(false),
+        ExistingTryLock::Missing => {
+            // Orphan-lock GC can retain the archive while removing its
+            // free lock. Recreate only for observed data, then reopen and
+            // validate both entries under their locks below.
+            match fs::symlink_metadata(home.storage_cache_dir(name, version).join("archive.tar.gz"))
+            {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
             }
-        };
+            match lock::try_acquire_or_busy_blocking(&source_lock_path).map_err(io::Error::other)? {
+                TryLock::Acquired(lock) => lock,
+                TryLock::Busy => return Ok(false),
+            }
+        }
+    };
     let Some(storages) = open_optional_directory(&home.storages_dir())? else {
         return Ok(false);
     };
@@ -1113,7 +1110,17 @@ pub(super) fn retire_archive(
     unlinkat(&archive_root, "archive.tar.gz", UnlinkatFlags::NoRemoveDir)
         .map_err(io::Error::from)?;
     match unlinkat(&parent, version_hash.as_str(), UnlinkatFlags::RemoveDir) {
-        Ok(()) | Err(Errno::ENOTEMPTY) => Ok(true),
+        Ok(()) => {
+            let lock_name = source_lock_path.to_string_lossy();
+            runner_host::gc::remove_unused_lock_after_probe_blocking(
+                &source_lock_path,
+                source,
+                &lock_name,
+                false,
+            );
+            Ok(true)
+        }
+        Err(Errno::ENOTEMPTY) => Ok(true),
         Err(error) => Err(error.into()),
     }
 }

@@ -13,14 +13,12 @@ import { useGet, useLoadable, useSet } from "ccstate-react";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
+  ChromeStopRequest,
   DesktopComputer,
-  MacConfirmation,
 } from "../../../../../lib/desktop-chat.ts";
 import { now } from "../../../../../lib/time.ts";
 import {
   applyMacSetting$,
-  manageChromeProfile$,
-  openMacPanel$,
   thisMac$,
 } from "../../../../../signals/desktop-computer.ts";
 import {
@@ -32,42 +30,20 @@ import {
   serviceSummary,
 } from "../../../remote-service-permissions.tsx";
 
-const legacyPanels = {
-  goOnline: "online",
-  stopAllChrome: "stopAllProfiles",
-} as const;
-
-export function MacConfirmButton({
+export function StopChromeButton({
   request,
   label,
   description,
 }: {
-  readonly request: MacConfirmation;
+  readonly request: ChromeStopRequest;
   readonly label: string;
   readonly description: string;
 }) {
   const { t } = useTranslation();
   const mac = useGet(thisMac$);
-  const open = useSet(openMacPanel$);
-  const manage = useSet(manageChromeProfile$);
   const apply = useSet(applyMacSetting$);
   if (!mac?.supportsInWindowSettings) {
-    return (
-      <Button
-        size="sm"
-        variant="neutral"
-        disabled={mac?.busy}
-        onClick={() => {
-          if (request.action === "stopChromeProfile") {
-            manage("stopProfile", request.profileId);
-          } else {
-            open(legacyPanels[request.action]);
-          }
-        }}
-      >
-        {label}
-      </Button>
-    );
+    return null;
   }
   return (
     <Dialog key={request.action}>

@@ -1,10 +1,5 @@
 import { click, startPage } from "../../../__tests__/page-helper.ts";
-import {
-  design,
-  directory,
-  switchMenu,
-  switchButton,
-} from "./switcher-directory-fixture.ts";
+import { design, directory, switchMenu } from "./switcher-directory-fixture.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect } from "vitest";
@@ -160,40 +155,20 @@ test("telegram-callback-v2-007 Only the matching result receipt ends delivery to
   expect(bridge.tab.closed).toBeFalsy();
   bridge.tab.close();
 });
-test("telegram-callback-v2-004 Changing workspace interrupts the pending Telegram connection before the second workspace can link", async () => {
-  const template = botState(context);
-  const designRead = createDeferredPromise<void>(context.signal);
-  const linked = new Set<string>();
+test("telegram-callback-v2-004 Changing workspace interrupts the pending Telegram connection", async () => {
+  botState(context);
+  const linked: string[] = [];
   context.mocks.api(api.link, ({ request, body, respond }) => {
-    linked.add(request.headers.get("authorization") ?? "");
+    linked.push(request.headers.get("authorization") ?? "");
     return respond(200, {
       telegramUserId: String(body.telegramAuth?.id),
       botUsername: "channel_bot",
     });
   });
-  context.mocks.api(api.list, ({ request, respond }) => {
-    const owner = request.headers.get("authorization") ?? "";
-    const next = owner === "Bearer " + design.id;
-    if (next) {
-      designRead.resolve();
-    }
-    return respond(200, {
-      bots: [
-        {
-          ...template,
-          username: next ? "design_channel_bot" : "acme_channel_bot",
-          isConnected: linked.has(owner),
-        },
-      ],
-    });
-  });
   await directory(context, () => {
     return Promise.resolve();
   });
-  const channels = () => {
-    return within(screen.getByTestId("labeled-nav-rail")).getByText("Channels");
-  };
-  click(channels());
+  click(within(screen.getByTestId("labeled-nav-rail")).getByText("Channels"));
   const bridge = await authorize(
     context,
     await connectControl(),
@@ -205,17 +180,7 @@ test("telegram-callback-v2-004 Changing workspace interrupts the pending Telegra
   await waitFor(() => {
     return bridge.result("interrupted");
   });
-  const workspace = await switchButton();
-  await expect(
-    within(workspace).findByRole("img", { name: design.name }),
-  ).resolves.toBeInTheDocument();
-  if (location.pathname !== "/works") {
-    click(channels());
-  }
-  await designRead.promise;
-  await connectControl();
-  expect(linked.has("Bearer " + design.id)).toBeFalsy();
-  expect(screen.queryByTestId("telegram-connected-indicator")).toBeNull();
+  expect(linked).toStrictEqual([]);
   expect(bridge.messages).not.toHaveBeenCalledWith(
     expect.objectContaining({ status: "linked" }),
     bridge.callback.origin,

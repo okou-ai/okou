@@ -42,7 +42,7 @@ export function PanelHeader({
       "data-slot": "panel-header",
       ...props,
       className: cn(
-        "flex min-h-14 min-w-0 shrink-0 items-center gap-2 border-b border-border/60 px-4 py-2 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
+        "flex min-h-(--panel-header-height) min-w-0 shrink-0 items-center gap-2 border-b border-border/60 px-4 py-1 mac-window:[app-region:drag] mac-control:[app-region:no-drag]",
         className,
       ),
     },

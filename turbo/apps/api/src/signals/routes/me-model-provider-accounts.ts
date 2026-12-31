@@ -18,10 +18,8 @@ import {
   disconnectPersonalModelProviderAccounts$,
   connectedPersonalAccounts,
 } from "../services/model-provider-account.service";
-import {
-  consumePersonalCodexRateLimitResetCredit$,
-  readPersonalSubscriptions$,
-} from "../services/model-provider-subscription-usage.service";
+import { consumePersonalCodexRateLimitResetCredit$ } from "../services/model-provider-subscription-usage.service";
+import { readPersonalSubscriptions$ } from "../services/personal-subscription-read";
 import { resetDisconnectedMemberModelSelection } from "../services/member-subscription-models.service";
 
 const resetMemberModelSelection$ = resetDisconnectedMemberModelSelection(

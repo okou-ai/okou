@@ -1,9 +1,8 @@
+import { artifactMutation, imageCover } from "./artifact-mutation";
 import {
   artifactEditorAccess,
-  artifactEditorLibraryCandidates,
   audienceRoleChanges,
 } from "./artifact-editor-access";
-import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import {
   artifactReferencePath,
@@ -16,16 +15,10 @@ import {
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import {
   and,
-  asc,
-  desc,
   eq,
-  gt,
-  ilike,
   inArray,
   isNotNull,
   isNull,
-  lt,
-  not,
   notLike,
   or,
   sql,
@@ -33,13 +26,9 @@ import {
 } from "drizzle-orm";
 import { QueryBuilder, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
-  ARTIFACT_CATALOG_CATEGORIES,
-  ARTIFACT_CATALOG_KINDS,
   chatArtifactCatalogChangedEvent,
   type ArtifactCatalogCategory,
-  type ArtifactCatalogDirection,
   type ArtifactCatalogKind,
-  type ArtifactCatalogListQueryKind,
   type ArtifactDetail,
   type ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -59,15 +48,6 @@ import {
   hostedSites,
   privateHostedDeployments,
 } from "@okouai/db/runtime/hosted-site";
-import {
-  iso,
-  object,
-  string,
-  uuid,
-  enum as zEnum,
-  type infer as zInfer,
-} from "zod";
-
 import { env } from "../../lib/env";
 import {
   buildFileUrlFromKey,
@@ -78,8 +58,6 @@ import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
   pgIntegerDecoder,
-  pgTextDecoder,
-  zodEnumDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import {
@@ -91,7 +69,7 @@ import { v5 as uuidv5 } from "uuid";
 import { getStartedTaskFacts } from "@okouai/db/schema/get-started-task";
 import { db$, writeDb$, type Db, type ReadonlyDb } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
-import { safeJsonParse, safeUrlParse } from "../utils";
+import { safeUrlParse } from "../utils";
 import { inferMimetype } from "./chat-event-shared.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
@@ -99,36 +77,6 @@ import {
   privateDeploymentSiteArtifactPredicate,
   siteArtifactIdentityPredicate,
 } from "./hosted-site-artifact.service";
-
-const ARTIFACT_CATALOG_DEFAULT_LIMIT = 60;
-
-const artifactCursorSchema = object({
-  createdAt: iso.datetime(),
-  id: uuid(),
-});
-type ArtifactCursor = zInfer<typeof artifactCursorSchema>;
-
-function encodeArtifactCursor(
-  cursor: ArtifactCursor | ArtifactLibraryCursor,
-): string {
-  return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
-}
-
-const artifactLibraryCursorSchema = object({
-  query: string(),
-  value: iso.datetime({ precision: 6 }),
-  id: uuid(),
-});
-type ArtifactLibraryCursor = zInfer<typeof artifactLibraryCursorSchema>;
-
-function decodeArtifactCursor(
-  raw: string,
-): ArtifactCursor | ArtifactLibraryCursor | null {
-  const result = artifactLibraryCursorSchema
-    .or(artifactCursorSchema)
-    .safeParse(safeJsonParse(Buffer.from(raw, "base64url").toString("utf8")));
-  return result.success ? result.data : null;
-}
 
 const DIRECT_KIND_CATEGORIES: Readonly<
   Partial<Record<ArtifactCatalogKind, ArtifactCatalogCategory>>
@@ -250,32 +198,6 @@ function catalogArtifactKind(
   return kind;
 }
 
-function artifactCatalogEffectiveKind() {
-  // Native PPTX files belong to Presentations without changing their file-backed
-  // storage or detail contract. Other summaries retain their display kind.
-  return sql`case
-    when ${artifacts.kind} = 'file'
-      and ${artifacts.logicalKey} not like 'shared-thread:%'
-      and lower(${artifacts.title}) like '%.pptx'
-    then 'presentation'
-    else coalesce(${artifacts.displayKind}, case
-      when ${artifacts.kind} = 'file'
-        and ${artifacts.logicalKey} like 'shared-thread:%'
-      then 'shared-thread'
-      else ${artifacts.kind}
-    end)
-  end`.mapWith(zodEnumDriverValueDecoder(zEnum(ARTIFACT_CATALOG_KINDS)));
-}
-
-function artifactCatalogKindFilter(kind: ArtifactCatalogListQueryKind): SQL {
-  if (kind === "video") {
-    // Bounded iOS 0.73.0 App Review compatibility: video artifacts are stored as
-    // `kind = 'file'` with `category = 'video'`.
-    return and(eq(artifacts.kind, "file"), eq(artifacts.category, "video"))!;
-  }
-  return eq(artifactCatalogEffectiveKind(), kind);
-}
-
 const resolveAuthorAndThread$ = command(
   async (
     { get },
@@ -335,11 +257,14 @@ const resolveAuthorAndThread$ = command(
   },
 );
 
-const ARTIFACT_UPSERT_RETURNING = {
-  id: artifacts.id,
-  authorUserId: artifacts.authorUserId,
-  chatThreadId: artifacts.chatThreadId,
-} as const;
+function publicationResult() {
+  return {
+    streamSeq: artifactMutation().as("stream_seq"),
+    id: artifacts.id,
+    authorUserId: artifacts.authorUserId,
+    chatThreadId: artifacts.chatThreadId,
+  } as const;
+}
 
 function isSharedCatalogRow(
   row: { readonly orgId: string; readonly authorUserId: string },
@@ -397,19 +322,21 @@ function insertPublication(
   kind: "presentation" | "website" | null,
   update?: PgUpdateSetSource<typeof artifacts>,
 ) {
-  const insert = db.insert(artifacts).values(values);
   const statement = (
     update
-      ? insert.onConflictDoUpdate({
-          target: [
-            artifacts.orgId,
-            artifacts.authorUserId,
-            artifacts.logicalKey,
-          ],
-          set: update,
-        })
-      : insert.onConflictDoNothing()
-  ).returning(ARTIFACT_UPSERT_RETURNING);
+      ? db
+          .insert(artifacts)
+          .values(values)
+          .onConflictDoUpdate({
+            target: [
+              artifacts.orgId,
+              artifacts.authorUserId,
+              artifacts.logicalKey,
+            ],
+            set: update,
+          })
+      : db.insert(artifacts).values(values).onConflictDoNothing()
+  ).returning(publicationResult());
   if (!kind || env("OKOU_ARTIFACT_REWARDS") !== "true") {
     return statement;
   }
@@ -481,7 +408,7 @@ export const upsertFileArtifact$ = command(
       args.filename,
     );
     const thumbnail = effectiveContentType.startsWith("image/")
-      ? { url: args.sourceUrl }
+      ? imageCover(args.fileId, args.filename)
       : null;
     const createdAt = args.createdAt ?? nowDate();
     const metadata = {
@@ -521,7 +448,7 @@ export const upsertFileArtifact$ = command(
           // Retrying completion must not clear a finished poster.
           thumbnail: effectiveContentType.startsWith("video/")
             ? sql`case when ${artifacts.entityId} = ${args.fileId} then ${artifacts.thumbnail} end`
-            : thumbnail,
+            : sql`case when ${artifacts.currentFileId} is null then ${thumbnail ? JSON.stringify(thumbnail) : null}::jsonb else ${artifacts.thumbnail} end`,
         })
         .where(
           and(
@@ -531,7 +458,7 @@ export const upsertFileArtifact$ = command(
             eq(artifacts.kind, "file"),
           ),
         )
-        .returning(ARTIFACT_UPSERT_RETURNING);
+        .returning(publicationResult());
       signal.throwIfAborted();
       if (!row) {
         throw new Error("File artifact conflict did not match a catalog row");
@@ -603,7 +530,7 @@ export const upsertGeneratedImageArtifact$ = command(
         chatThreadId: ownership.chatThreadId,
         sourceUrl: args.sourceUrl,
         title: args.filename,
-        thumbnail: { url: args.sourceUrl },
+        thumbnail: imageCover(args.fileId, args.filename),
         visibility: "private",
         category: "image",
         createdAt: updatedAt,
@@ -618,12 +545,12 @@ export const upsertGeneratedImageArtifact$ = command(
           chatThreadId: sql`COALESCE(${artifacts.chatThreadId}, ${ownership.chatThreadId})`,
           sourceUrl: args.sourceUrl,
           title: args.filename,
-          thumbnail: { url: args.sourceUrl },
+          thumbnail: sql`case when ${artifacts.currentFileId} is null then excluded.thumbnail else ${artifacts.thumbnail} end`,
           category: "image",
           updatedAt,
         },
       })
-      .returning(ARTIFACT_UPSERT_RETURNING);
+      .returning(publicationResult());
     signal.throwIfAborted();
     if (!row) {
       throw new Error("Generated image artifact upsert returned no row");
@@ -733,7 +660,7 @@ export const upsertHostedSiteArtifact$ = command(
             ...(args.visibility ? audienceRoleChanges(args.visibility) : {}),
           })
           .where(eq(artifacts.id, existing.id))
-          .returning(ARTIFACT_UPSERT_RETURNING)
+          .returning(publicationResult())
       : await insertPublication(
           db,
           {
@@ -762,23 +689,6 @@ export const upsertHostedSiteArtifact$ = command(
     signal.throwIfAborted();
   },
 );
-
-interface ListArtifactCatalogArgs {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly limit?: number;
-  readonly cursor?: string;
-  readonly kind?: ArtifactCatalogListQueryKind;
-  readonly category?: ArtifactCatalogCategory;
-  readonly chatThreadId?: string;
-  readonly keyword?: string;
-  readonly direction?: ArtifactCatalogDirection;
-}
-
-interface ListArtifactCatalogResult {
-  readonly artifacts: readonly ArtifactSummary[];
-  readonly nextCursor: string | null;
-}
 
 export function toArtifactSummary(row: {
   readonly id: string;
@@ -810,276 +720,12 @@ export function toArtifactSummary(row: {
     : { ...summary, kind };
 }
 
-type ArtifactCatalogListRow = Parameters<typeof toArtifactSummary>[0] & {
-  readonly cursorCreatedAt: string;
-  readonly authorUserId: string;
-  readonly orgId: string;
-  readonly category?: ArtifactCatalogCategory;
-  readonly sourceChatThread?: {
-    readonly id: string;
-    readonly title: string | null;
-  } | null;
-};
-
-function artifactCatalogOwnerFilter(userId: string): SQL {
+export function artifactCatalogOwnerFilter(userId: string): SQL {
   return inArray(artifacts.authorUserId, [
     userId,
     sharedThreadArtifactAuthorUserId(userId),
   ]);
 }
-
-function artifactCatalogQueryHash(
-  args: ListArtifactCatalogArgs,
-  direction: ArtifactCatalogDirection,
-): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify([
-        args.orgId,
-        args.userId,
-        args.kind ?? null,
-        args.chatThreadId ?? null,
-        args.keyword ?? null,
-        direction,
-        ...(args.category === undefined ? [] : [args.category]),
-      ]),
-    )
-    .digest("hex");
-}
-
-function isArtifactCatalogCursorValid(
-  cursor: ArtifactCursor | ArtifactLibraryCursor | null,
-  libraryQuery: boolean,
-  queryHash: string,
-): boolean {
-  if (!cursor) {
-    return false;
-  }
-  if ("createdAt" in cursor) {
-    return !libraryQuery;
-  }
-  return libraryQuery && cursor.query === queryHash;
-}
-
-function artifactCatalogCursorFilter(
-  cursor: ArtifactCursor | ArtifactLibraryCursor | null,
-  direction: ArtifactCatalogDirection,
-): SQL | undefined {
-  if (!cursor) {
-    return undefined;
-  }
-  if ("createdAt" in cursor) {
-    return lt(
-      sql`(${artifacts.createdAt}, ${artifacts.id})`,
-      sql`(${cursor.createdAt}::timestamptz AT TIME ZONE 'UTC', ${cursor.id}::uuid)`,
-    );
-  }
-  return direction === "asc"
-    ? gt(
-        sql`(${artifacts.createdAt}, ${artifacts.id})`,
-        sql`(${cursor.value}::timestamp, ${cursor.id}::uuid)`,
-      )
-    : lt(
-        sql`(${artifacts.createdAt}, ${artifacts.id})`,
-        sql`(${cursor.value}::timestamp, ${cursor.id}::uuid)`,
-      );
-}
-
-function artifactCatalogKeywordFilter(
-  keyword: string | undefined,
-): SQL | undefined {
-  if (!keyword) {
-    return undefined;
-  }
-  const pattern = `%${keyword
-    .replaceAll("\\", String.raw`\\`)
-    .replaceAll("%", String.raw`\%`)
-    .replaceAll("_", String.raw`\_`)}%`;
-  return ilike(artifacts.title, pattern);
-}
-
-function artifactLibraryOrderBy(
-  direction: ArtifactCatalogDirection,
-  merged = false,
-): SQL[] {
-  const createdAt = merged ? sql.identifier("created_at") : artifacts.createdAt;
-  const id = merged ? sql.identifier("artifact_id") : artifacts.id;
-  return direction === "asc"
-    ? [sql`${asc(createdAt)} NULLS FIRST`, sql`${asc(id)} NULLS FIRST`]
-    : [sql`${desc(createdAt)} NULLS LAST`, sql`${desc(id)} NULLS LAST`];
-}
-
-function artifactCatalogSelection() {
-  return {
-    id: artifacts.id,
-    authorUserId: artifacts.authorUserId,
-    orgId: artifacts.orgId,
-    entityId: artifacts.entityId,
-    kind: artifacts.kind,
-    logicalKey: artifacts.logicalKey,
-    displayKind: artifactCatalogEffectiveKind(),
-    aliasUrl: artifacts.aliasUrl,
-    sourceUrl: artifacts.sourceUrl,
-    title: artifacts.title,
-    thumbnail: artifacts.thumbnail,
-    visibility: artifacts.visibility,
-    createdAt: artifacts.createdAt,
-    updatedAt: artifacts.updatedAt,
-    // Preserve PostgreSQL microseconds in new keyset cursors; Date truncates
-    // them and can skip records sharing a millisecond at a page boundary.
-    cursorCreatedAt:
-      sql`to_char(${artifacts.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.mapWith(
-        pgTextDecoder,
-      ),
-  };
-}
-
-function persistedArtifactCategory() {
-  return sql`coalesce(${artifacts.category}, 'other')`.mapWith(
-    zodEnumDriverValueDecoder(zEnum(ARTIFACT_CATALOG_CATEGORIES)),
-  );
-}
-
-function librarySummary(
-  row: ArtifactCatalogListRow,
-  args: { userId: string; orgId: string },
-  includeLibraryMetadata: boolean,
-) {
-  const summary = {
-    ...toArtifactSummary(row),
-    ...(isSharedCatalogRow(row, args) ? { accessRole: "editor" as const } : {}),
-  };
-  if (!includeLibraryMetadata || row.category === undefined) {
-    return summary;
-  }
-  return {
-    ...summary,
-    category: row.category,
-    ...(row.sourceChatThread && row.sourceChatThread.title !== null
-      ? {
-          sourceChatThread: {
-            id: row.sourceChatThread.id,
-            title: row.sourceChatThread.title,
-          },
-        }
-      : {}),
-  };
-}
-
-export const listArtifactCatalog$ = command(
-  async (
-    { get },
-    args: ListArtifactCatalogArgs,
-    signal: AbortSignal,
-  ): Promise<ListArtifactCatalogResult | null> => {
-    const db = get(db$);
-    const limit = args.limit ?? ARTIFACT_CATALOG_DEFAULT_LIMIT;
-    const libraryQuery =
-      args.direction !== undefined || args.category !== undefined;
-    const includeLibraryMetadata = args.direction !== undefined;
-    const direction = args.direction ?? "desc";
-    const queryHash = artifactCatalogQueryHash(args, direction);
-    const cursor = args.cursor ? decodeArtifactCursor(args.cursor) : null;
-    if (
-      args.cursor &&
-      !isArtifactCatalogCursorValid(cursor, libraryQuery, queryHash)
-    ) {
-      return null;
-    }
-    const cursorFilter = artifactCatalogCursorFilter(cursor, direction);
-    const keywordFilter = artifactCatalogKeywordFilter(args.keyword);
-    const selection = artifactCatalogSelection();
-    const categoryFilter =
-      args.category === undefined
-        ? undefined
-        : args.category === "other"
-          ? or(eq(artifacts.category, "other"), isNull(artifacts.category))
-          : eq(artifacts.category, args.category);
-    const filters = and(
-      isNull(artifacts.deletedAt),
-      args.kind ? artifactCatalogKindFilter(args.kind) : undefined,
-      categoryFilter,
-      args.chatThreadId
-        ? eq(artifacts.chatThreadId, args.chatThreadId)
-        : undefined,
-      keywordFilter,
-      cursorFilter,
-    );
-    const libraryCatalog = (scope: SQL | undefined) => {
-      return db
-        .select({
-          ...selection,
-          // UNION ordering uses output names; distinguish this from the joined
-          // source thread's id without changing the response field.
-          id: sql`${artifacts.id}`.mapWith(artifacts.id).as("artifact_id"),
-          category: persistedArtifactCategory(),
-          sourceChatThread: {
-            id: chatThreads.id,
-            title: chatThreads.title,
-          },
-        })
-        .from(artifacts)
-        .leftJoin(chatThreads, ownedChatThreadJoin(args))
-        .where(and(filters, scope))
-        .orderBy(...artifactLibraryOrderBy(direction))
-        .limit(limit + 1);
-    };
-    // Each author namespace has its own ordered index range. Bound both before
-    // merging, while keeping all filters and the cursor inside each range.
-    const authorCatalog = (author: string) => {
-      return libraryCatalog(
-        and(
-          eq(artifacts.orgId, args.orgId),
-          eq(artifacts.authorUserId, author),
-        ),
-      );
-    };
-    const ownerScope = and(
-      eq(artifacts.orgId, args.orgId),
-      artifactCatalogOwnerFilter(args.userId),
-    );
-    const editorScope = args.chatThreadId
-      ? undefined
-      : and(
-          inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
-          not(ownerScope!),
-          artifactEditorAccess(args, true),
-        );
-    const ownRows = authorCatalog(args.userId).unionAll(
-      authorCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
-    );
-    const rows: readonly ArtifactCatalogListRow[] = await (
-      editorScope ? ownRows.unionAll(libraryCatalog(editorScope)) : ownRows
-    )
-      .orderBy(...artifactLibraryOrderBy(direction, true))
-      .limit(limit + 1);
-    signal.throwIfAborted();
-
-    const hasMore = rows.length > limit;
-    const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const lastRow = pageRows.at(-1);
-    return {
-      artifacts: pageRows.map((row) => {
-        return librarySummary(row, args, includeLibraryMetadata);
-      }),
-      nextCursor:
-        hasMore && lastRow
-          ? encodeArtifactCursor(
-              libraryQuery
-                ? {
-                    query: queryHash,
-                    value: lastRow.cursorCreatedAt,
-                    id: lastRow.id,
-                  }
-                : {
-                    createdAt: lastRow.createdAt.toISOString(),
-                    id: lastRow.id,
-                  },
-            )
-          : null,
-    };
-  },
-);
 
 interface GetArtifactCatalogEntryArgs {
   readonly includeEditors?: boolean;

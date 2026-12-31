@@ -1,26 +1,55 @@
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { builtinConnectorNoAuthGrantContract } from "@okouai/api-contracts/contracts/connectors";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { setupPage, click } from "../../../__tests__/page-helper.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import { RUN_THREAD_ID } from "./chat-capability-test-helpers.ts";
+import { mockReview, reviewId } from "./chat-action-fixture.ts";
 import {
-  RUN_PATH,
-  type CapturedChatSend,
-  createChatCapabilityHelpers,
-  completedConversation,
-} from "./chat-capability-test-helpers.ts";
+  approval,
+  chatWithActions,
+  actionLink,
+  installApproval,
+} from "./approval-story.ts";
 import {
   catalogConnector,
-  connectorActionUrl,
   noAuthMethod,
 } from "./chat-capability-connector-test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
-test("chat-capability-connectors-013 Enabling public data from the conversation resumes the requested work", async () => {
+
+test("a public connector in chat only continues on the server receipt", async () => {
+  const request = approval(
+    {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: "public-data" },
+    },
+    { title: "Connect public data", actions: [] },
+  );
+  const { writes } = installApproval(context, request);
+  await chatWithActions(context, "[Open connector](" + actionLink + ")");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Connect public data");
+  const open = await card.findByText("Review", { selector: "a" });
+  expect(open).toHaveAttribute("href", actionLink);
+  expect(card.queryByText(/Task queued/u)).toBeNull();
+  click(open);
+  mockReview(context, request.request, reviewId, {
+    ...request,
+    status: "completed",
+    continued: true,
+  });
+  window.dispatchEvent(new Event("focus"));
+  await card.findByText(/Completed · Task queued/u);
+  expect(writes).toStrictEqual([]);
+});
+
+test("chat-capability-connectors-013 Public data requires an explicit grant bound to the requested action", async () => {
   const definition = catalogConnector({
     slug: "public-data",
     label: "Public data",
@@ -34,22 +63,9 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
   context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
     return respond(200, { connector: definition });
   });
-  context.mocks.api(
-    connectorAccountsContract.connections,
-    ({ query, respond }) => {
-      const selected =
-        enabled &&
-        query.kind === "builtin" &&
-        query.connectorSlug === definition.slug
-          ? account
-          : null;
-      return respond(200, {
-        connections: selected ? [selected] : [],
-        defaultConnection: selected,
-        nextCursor: null,
-      });
-    },
-  );
+  mockAccountDirectory(context, () => {
+    return enabled ? [account] : [];
+  });
   context.mocks.api(
     connectorAccountsContract.connection,
     ({ params, respond }) => {
@@ -62,7 +78,8 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
   );
   context.mocks.api(
     builtinConnectorNoAuthGrantContract.connect,
-    async ({ params, body, respond }) => {
+    async ({ params, body, request, respond }) => {
+      expect(request.headers.get("X-Okou-Chat-Action")).toBe(reviewId);
       if (
         params.connectorSlug !== definition.slug ||
         body.authMethod !== "public"
@@ -80,46 +97,26 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
       return respond(200, { connectionId: account.id });
     },
   );
-  const callbackPrompt = "Resume with public data";
-  const link = new URL(
-    connectorActionUrl({ slug: definition.slug, callbackPrompt }),
-  );
-  const message =
-    "Review this connector request. [Open connector](" +
-    link.pathname +
-    link.search +
-    ")";
-  const sends: CapturedChatSend[] = [];
-  createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation(message),
-    onSend(send) {
-      sends.push(send);
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: definition.slug },
     },
-  });
-  await setupPage({ context, path: RUN_PATH });
-  const card = await screen.findByTestId("connector-action-card");
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  await setupPage({ context, host: "app.okou.ai", path });
   try {
-    click(await findFastControl("button", "Connect", card));
+    const connect = await findFastControl("button", "Connect");
+    expect(requested.settled()).toBeFalsy();
+    click(connect);
     await requested.promise;
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByText(callbackPrompt, { exact: true })).toBeNull();
+    expect(screen.queryByText("Public data connected")).toBeNull();
+    expect(enabled).toBeFalsy();
     allow.resolve();
-    await screen.findByText(callbackPrompt, { exact: true });
-    expect(sends).toMatchObject([
-      {
-        clientEventId: "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
-        chatThreadSortEventId: "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
-      },
-    ]);
-    await waitFor(() => {
-      return expect(
-        within(screen.getByTestId("connector-action-card")).getByText(
-          "Connected",
-          { selector: '[role="status"]' },
-        ),
-      ).toBeInTheDocument();
-    });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText("Public data connected");
+    expect(enabled).toBeTruthy();
   } finally {
     if (!allow.settled()) {
       allow.resolve();
@@ -127,7 +124,7 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
   }
 });
 
-test("chat-capability-connectors-011 the member continues with Canonical Drive's healthy default account", async () => {
+test("chat-capability-connectors-011 opening Canonical Drive with a healthy default cannot submit a reconnect", async () => {
   const drive = catalogConnector({
     slug: "canonical-drive",
     label: "Canonical Drive",
@@ -162,24 +159,25 @@ test("chat-capability-connectors-011 the member continues with Canonical Drive's
           });
     },
   );
-  const next = "Resume canonical drive";
-  const href = new URL(
-    connectorActionUrl({ slug: drive.slug, callbackPrompt: next }),
+  const grants: string[] = [];
+  context.mocks.api(
+    builtinConnectorNoAuthGrantContract.connect,
+    ({ params, respond }) => {
+      grants.push(params.connectorSlug);
+      return respond(200, { connectionId: account.id });
+    },
   );
-  createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation(
-      "[Use Canonical Drive](" + href.pathname + href.search + ")",
-    ),
-  });
-  await setupPage({ context, path: RUN_PATH });
-  const card = await screen.findByTestId("connector-action-card");
-  expect(screen.queryByText(next, { exact: true })).toBeNull();
-  click(await findFastControl("button", "Continue", card));
-  await expect(screen.findByText(next, { exact: true })).resolves.toBeVisible();
-  await waitFor(() => {
-    expect(
-      within(card).getByText("Connected", { selector: '[role="status"]' }),
-    ).toBeInTheDocument();
-  });
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: drive.slug, connectionId: account.id },
+    },
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  await setupPage({ context, host: "app.okou.ai", path });
+  await findFastControl("button", "Reconnect");
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(grants).toStrictEqual([]);
 });

@@ -134,10 +134,23 @@ object ChatReplayFixture {
 
     fun time(minute: Int) = "2026-11-13T00:${pad2(minute)}:00.000Z"
 
-    fun replay(vararg events: String): List<ConfirmedChat> {
-        val rows = decodeEvents(*events)
-        return replayChats(
-            ChatCheckpoint(ChatArchive(emptyList()), ChatCursor(), rows, rows.last().cursor()),
-        )
+    fun tail(vararg wires: String): ChatCheckpoint {
+        val rows = decodeEvents(*wires)
+        return ChatCheckpoint(ChatArchive(emptyList()), ChatCursor(), rows, rows.last().cursor())
     }
+
+    fun deferredProjectTail(): ChatCheckpoint {
+        val projectUpdate =
+            event(17, "project_updated", extra = ""","projectId":"$CHAT_PROJECT"""", at = time(1))
+        val savedHost =
+            event(
+                18,
+                "computer_use_host_updated",
+                extra = ""","cloudBrowserEnabled":false""",
+                at = time(2),
+            )
+        return tail(projectUpdate, savedHost)
+    }
+
+    fun replay(vararg events: String): List<ConfirmedChat> = replayChats(tail(*events))
 }

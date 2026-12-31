@@ -32,10 +32,10 @@ export function GmailBounceAccessCard({
     <div
       data-bounce-offer
       className={cn(
-        "flex w-full min-w-0 max-w-xl items-center border-border/70 bg-card px-4 text-left text-xs",
+        "flex w-full min-w-0 items-center px-4 text-left text-xs",
         attached
-          ? "h-10 shrink-0 gap-x-2 rounded-b-[var(--okou-chat-card-radius)] border-x border-b"
-          : "mt-2 flex-wrap gap-x-3 gap-y-1.5 rounded-xl border py-2",
+          ? "h-12 shrink-0 gap-x-2 pb-2 @[640px]:h-full @[640px]:max-w-[45%] @[640px]:pb-0"
+          : "mt-2 max-w-xl flex-wrap gap-x-3 gap-y-1.5 rounded-xl border border-border/70 bg-card py-2",
       )}
       aria-busy={busy}
     >

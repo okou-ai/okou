@@ -5,7 +5,7 @@ import { localStorageSignals } from "../external/local-storage.ts";
 import {
   CHAT_LIST_RESTORE_DISTANCE,
   CHAT_LIST_MIN_WIDTH,
-  chatListWidth$,
+  readChatListWidth$,
   commitChatListLayout$,
   discardChatListLayout$,
   createResizeMask,
@@ -173,7 +173,7 @@ const startWorkspacePanelResize$ = command(
       // Only a visible left pane can surrender space to this gesture.
       // A right-only page must never change the saved chat layout.
       listWidth: container.closest('[data-chat-list="expanded"]')
-        ? get(chatListWidth$)
+        ? set(readChatListWidth$, container)
         : 0,
     };
     let listFolded = geometry.listWidth === 0;

@@ -116,4 +116,5 @@
     <string name="conversation_load_failed">채팅을 불러올 수 없음</string>
     <string name="conversation_load_failed_detail">연결을 확인하고 다시 시도하세요. 초안은 그대로 있습니다.</string>
     <string name="conversation_share_chat">채팅 공유</string>
+    <string name="conversation_queue_skill_automation">스킬 자동화</string>
 </resources>

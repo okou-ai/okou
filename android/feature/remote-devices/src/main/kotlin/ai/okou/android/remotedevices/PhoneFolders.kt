@@ -110,8 +110,29 @@ internal class FolderStore(val data: DataStore<Preferences>) {
     }
 }
 
+private fun decodeFolders(raw: String) = Json.decodeFromString<List<PhoneFolder>>(raw)
+
 private fun Preferences.folders(key: Preferences.Key<String>): List<PhoneFolder> =
-    get(key)?.let { Json.decodeFromString<List<PhoneFolder>>(it) }.orEmpty()
+    get(key)?.let(::decodeFolders).orEmpty()
+
+internal fun unreferencedFolders(
+    removed: List<PhoneFolder>,
+    saved: Sequence<String>,
+): Collection<PhoneFolder> {
+    val retained = saved.map(::decodeFolders)
+    if (removed.size == 1) {
+        val tree = removed.first().tree
+        if (retained.any { folders -> folders.any { it.tree == tree } }) return emptyList()
+        return removed
+    }
+
+    val unused = removed.associateByTo(linkedMapOf()) { it.tree }
+    for (folders in retained) {
+        for (folder in folders) unused.remove(folder.tree)
+        if (unused.isEmpty()) break
+    }
+    return unused.values
+}
 
 // Run on the caller's IO dispatcher. Job completion would be too late to interrupt a query.
 private suspend fun <T> queryProvider(query: (CancellationSignal) -> T): T =
@@ -250,21 +271,31 @@ internal constructor(
         selected: FolderEntry? = null,
     ): List<FolderEntry> {
         val previous = snapshot.entries.orEmpty().associateBy { it.folder.mount }
+        // Defer the lookup to inspect for cancellation and per-folder error handling.
+        val grants by lazy(LazyThreadSafetyMode.NONE) { readGrants() }
         return folders.map { saved ->
             if (selected != null && saved.mount == selected.folder.mount)
                 return@map selected.copy(folder = saved)
-            val entry = previous[saved.mount] ?: return@map inspect(saved, signal)
+            val entry = previous[saved.mount]
             // Keep the last provider name through settings changes and loss of access.
-            val folder = saved.copy(name = entry.folder.name)
-            if (refresh) inspect(folder, signal) else entry.copy(folder = folder)
+            val folder = if (entry == null) saved else saved.copy(name = entry.folder.name)
+            when {
+                !refresh && entry != null -> entry.copy(folder = folder)
+                refresh && folders.size > 1 -> inspect(folder, signal) { grants[it] }
+                else -> inspect(folder, signal)
+            }
         }
     }
 
-    private fun inspect(folder: PhoneFolder, signal: CancellationSignal): FolderEntry {
+    private inline fun inspect(
+        folder: PhoneFolder,
+        signal: CancellationSignal,
+        grantFor: (Uri) -> UriPermission? = ::readGrant,
+    ): FolderEntry {
         signal.throwIfCanceled()
         return try {
             val uri = folder.uri
-            val grant = readGrant(uri) ?: return FolderEntry(folder, FolderMode.Lost)
+            val grant = grantFor(uri) ?: return FolderEntry(folder, FolderMode.Lost)
             val tree = tree(uri, signal)
             val root = tree.directory()
             FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))
@@ -460,26 +491,36 @@ internal constructor(
     }
 
     private fun releaseUnused(removed: List<PhoneFolder>, saved: Preferences) {
-        for (folder in removed) {
-            val referenced =
-                saved.asMap().values.filterIsInstance<String>().any { raw ->
-                    Json.decodeFromString<List<PhoneFolder>>(raw).any { it.tree == folder.tree }
-                }
-            if (!referenced) {
-                try {
-                    val grant =
-                        resolver.persistedUriPermissions.firstOrNull { it.uri == folder.uri }
-                            ?: continue
-                    val flags =
-                        (if (grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        else 0) or
-                            (if (grant.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                            else 0)
-                    resolver.releasePersistableUriPermission(folder.uri, flags)
-                } catch (_: SecurityException) {
-                    // System revocation already removed this grant.
-                }
+        if (removed.isEmpty()) return
+        val values = saved.asMap().values
+        val unused =
+            if (values.isEmpty()) removed
+            else unreferencedFolders(removed, values.asSequence().filterIsInstance<String>())
+        if (unused.isEmpty()) return
+
+        val grants =
+            try {
+                resolver.persistedUriPermissions
+            } catch (_: SecurityException) {
+                return
             }
+        if (unused.size == 1) {
+            val uri = unused.first().uri
+            grants.firstOrNull { it.uri == uri }?.let(::release)
+        } else {
+            val byUri = grants.associateBy { it.uri }
+            for (folder in unused) byUri[folder.uri]?.let(::release)
+        }
+    }
+
+    private fun release(grant: UriPermission) {
+        val flags =
+            (if (grant.isReadPermission) Intent.FLAG_GRANT_READ_URI_PERMISSION else 0) or
+                (if (grant.isWritePermission) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        try {
+            resolver.releasePersistableUriPermission(grant.uri, flags)
+        } catch (_: SecurityException) {
+            // Android may revoke a grant after the snapshot was taken.
         }
     }
 }

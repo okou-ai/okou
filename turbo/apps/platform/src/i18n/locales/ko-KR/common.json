@@ -70,13 +70,20 @@
     "total": "총 토큰 수"
   },
   "appShell": {
-    "keepPanelOpen": "채팅이나 페이지를 전환할 때 패널 열어 두기",
+    "closeMainTab": "탭 닫기",
+    "homeTab": "홈",
+    "mainTabs": "기본 탭",
     "panelStart": {
       "allArtifacts": "모든 아티팩트",
       "gitChanges": "Git 변경 사항",
       "openChat": "{{modifier}} 키를 누른 채 사이드바에서 채팅을 클릭하면 여기에 열립니다.",
+      "sidebarDescription": "기기 또는 아티팩트를 클릭하면 여기에 표시됩니다.",
+      "sidebarOpenChat": "채팅은 {{modifier}} 키를 누른 채 클릭하세요.",
+      "sidebarTitle": "사이드바에서 열기",
       "title": "오른쪽 패널에서 열기"
     },
+    "panelTabClosed": "{{title}} 탭을 닫았습니다",
+    "panelTabs": "패널 탭",
     "pwaNavigation": {
       "back": "뒤로",
       "backToChats": "채팅 목록으로 돌아가기",
@@ -85,6 +92,7 @@
       "me": "나",
       "navigation": "기본 탐색"
     },
+    "reopenTab": "닫은 탭 다시 열기",
     "shortcutHelp": {
       "close": "단축키 닫기",
       "description": "이 페이지에서 사용 가능한 단축키",
@@ -100,8 +108,10 @@
         "collapseProject": "프로젝트 접기",
         "expandProject": "프로젝트 펼치기",
         "newChat": "새 채팅",
+        "nextSidebarItem": "사이드바에서 다음 항목 선택",
         "nextThread": "다음 스레드",
         "openFirstThread": "첫 번째 스레드 열기",
+        "previousSidebarItem": "사이드바에서 이전 항목 선택",
         "previousThread": "이전 스레드",
         "renameChat": "채팅 이름 변경",
         "scrollBottom": "맨 아래로 스크롤",
@@ -109,6 +119,10 @@
         "sendMessage": "메시지 보내기",
         "setIcon": "아이콘 설정 (Ctrl+Shift+1-9)",
         "showShortcuts": "단축키 표시",
+        "switchToNextPanel": "다음 패널",
+        "switchToNextTab": "다음 탭",
+        "switchToPreviousPanel": "이전 패널",
+        "switchToPreviousTab": "이전 탭",
         "togglePanel": "오른쪽 패널 표시 전환",
         "togglePin": "채팅 고정 / 고정 해제",
         "toggleSidebar": "사이드바 토글"
@@ -139,6 +153,26 @@
       "resizeRecents": "최근 채팅 영역 높이 조절",
       "searchWorkspace": "워크스페이스 검색",
       "showChatList": "채팅 목록 표시",
+      "workspace": {
+        "addConnector": "커넥터 추가",
+        "attention": "확인 필요",
+        "createMenu": "더 많은 만들기 옵션",
+        "earlier": "이전",
+        "hide": "사이드바 숨기기",
+        "more": "{{name}} 추가 옵션",
+        "newConnector": "새 커넥터",
+        "newDevice": "새 기기",
+        "newProject": "새 프로젝트",
+        "open": "사이드바 표시",
+        "openInNewTab": "새 탭에서 열기",
+        "searchAgents": "에이전트 검색",
+        "searchChats": "채팅 검색",
+        "searchConnectors": "커넥터 검색",
+        "skills": "스킬",
+        "unavailable": "사용할 수 없음",
+        "unpaired": "페어링 안 됨",
+        "updates": "업데이트"
+      },
       "workspaceSwitcher": {
         "create": "워크스페이스 만들기",
         "creating": "만드는 중…",
@@ -192,7 +226,6 @@
       "markdownExportFailed": "내보내기에 실패했습니다. 형식을 선택해 다시 시도하세요.",
       "more": "추가 아티팩트 작업",
       "nextImage": "다음 이미지 아티팩트",
-      "openInSidebar": "사이드바에서 열기",
       "openNewWindow": "새 창에서 열기",
       "openSplitView": "분할 뷰로 열기",
       "previousImage": "이전 이미지 아티팩트",
@@ -205,7 +238,7 @@
       "zoomOut": "축소"
     },
     "attachments": {
-      "cancelUpload": "업로드 취소 {{filename}}",
+      "cancelUpload": "{{filename}} 업로드 취소",
       "download": "{{filename}} 다운로드",
       "openImagePreview": "{{filename}} 이미지 미리보기 열기",
       "remove": "{{filename}} 제거"
@@ -290,14 +323,12 @@
     "favorites": {
       "add": "즐겨찾기에 추가",
       "added": "즐겨찾기에 추가되었습니다",
-      "continueBrowsing": "즐겨찾기를 계속 둘러보려면 더 불러오세요.",
       "emptyDescription": "각 아티팩트의 추가 작업 메뉴에서 즐겨찾기에 추가하면 여기에 표시됩니다.",
       "emptyTitle": "아직 즐겨찾기가 없습니다",
       "favorited": "즐겨찾기에 추가됨",
       "remove": "즐겨찾기에서 제거",
       "removed": "즐겨찾기에서 제거되었습니다",
       "title": "즐겨찾기",
-      "unavailable": "사용할 수 없는 아티팩트",
       "view": "즐겨찾기 보기"
     },
     "fileBadges": {
@@ -746,6 +777,41 @@
     },
     "homeLink": "{{brandName}} 홈으로 이동",
     "loading": "인증 중",
+    "mcp": {
+      "agents": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 스토어 프로젝트의 코딩 에이전트가 지금 무슨 작업을 하는지 확인해 줘.",
+        "tab": "에이전트",
+        "target": "원격 에이전트",
+        "title": "원격 에이전트의 진행 상황 확인하기"
+      },
+      "apps": {
+        "prompt": "Okou로 Vercel에 연결해서 최근 프로덕션 배포가 성공했는지 확인해 줘.",
+        "tab": "6,000+ 앱",
+        "target": "내 앱",
+        "title": "6,000개 이상의 앱과 연동하기"
+      },
+      "client": "사용 중인 MCP 클라이언트",
+      "computer": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 CPU를 가장 많이 사용하는 프로세스 3개를 보여 줘.",
+        "tab": "컴퓨터",
+        "target": "Mac mini",
+        "title": "다른 컴퓨터 원격 제어하기"
+      },
+      "examples": "작업 예시",
+      "files": {
+        "prompt": "Okou로 내 Mac mini에 연결해서 데스크탑에 있는 최신 스크린샷 3개를 나열해 줘.",
+        "tab": "파일",
+        "target": "원격 파일",
+        "title": "다른 컴퓨터에서 파일 찾기"
+      },
+      "leave": "웹에서 계속하기",
+      "leaveDescription": "연결 요청이 종료됩니다. 앱에 접근 권한을 부여하지 않고 웹에서 Okou를 설정할 수 있습니다.",
+      "leaveTitle": "웹에서 계속하시겠어요?",
+      "paste": "승인 후 {{client}}에 붙여넣으세요",
+      "service": "{{brandName}} MCP",
+      "stay": "여기 머무르기",
+      "web": "웹에서 Okou 계속 사용"
+    },
     "theme": {
       "darkEnabled": "어두운 테마가 켜졌습니다",
       "lightEnabled": "밝은 테마가 켜졌습니다"
@@ -753,24 +819,8 @@
     "toggleTheme": "테마 전환"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "계속할 수 없습니다.",
-      "allow": "허용",
-      "cardDescription": "이 채팅에 클라우드 브라우저를 사용합니다. Computer Use 연결이 해제됩니다.",
-      "cardTitle": "Okou의 클라우드 브라우저 사용을 허용할까요?",
-      "description": "{{assistantName}}에서는 웹사이트 로그인 상태가 채팅 간에 공유됩니다. 각 채팅에는 별도의 브라우저 창과 탭이 있습니다. 브라우저를 활성화하면 이 채팅의 Computer Use 연결이 해제됩니다.",
-      "enable": "이 스레드에 대해 활성화",
-      "enabled": "클라우드 브라우저 활성화됨",
-      "linkExpires": "링크는 {{date}}에 만료됩니다.",
-      "title": "클라우드 브라우저 활성화",
-      "unavailableDescription": "이 클라우드 브라우저 인증 링크는 유효하지 않거나 만료되었거나 이 워크스페이스에서 사용할 수 없습니다.",
-      "unavailableTitle": "인증 링크를 사용할 수 없음"
-    },
-    "callbackFailed": "접근이 활성화되었지만 대화를 계속할 수 없습니다. 다시 시도해 주세요.",
     "permission": {
-      "confirm": "확인",
       "duration": "기간",
-      "durationLabel": "권한 기간",
       "durationOptions": {
         "always": "항상",
         "oneHour": "1시간",
@@ -778,13 +828,6 @@
         "twoHours": "2시간"
       },
       "errors": {
-        "loadGrants": "권한 부여 로드 실패",
-        "loadMember": "워크스페이스 멤버를 불러올 수 없습니다.",
-        "loadMetadata": "권한 메타데이터 로드 실패",
-        "missingPermission": "URL 매개변수에 권한 누락",
-        "unknownAction": "알 수 없는 권한 작업: {{action}}",
-        "unknownConnector": "알 수 없는 커넥터: {{connector}}",
-        "unknownPermission": "알 수 없는 권한: {{permission}}",
         "updateFailed": "권한 업데이트 실패"
       },
       "expiration": {
@@ -796,41 +839,11 @@
         "lessThanHour": "1시간 미만 후 만료",
         "lessThanHourShort": "< 1시간",
         "prefix": "만료까지 "
-      },
-      "greeting": "안녕하세요 {{userName}}님, {{targetName}}에 대한 권한을 업데이트 중입니다.",
-      "result": {
-        "alreadyAllowedDescription": "커넥터 권한 부여가 이미 허용되어 있습니다.",
-        "alreadyAllowedTitle": "이미 허용됨",
-        "alreadyDeniedDescription": "커넥터 권한 부여가 이미 거부되어 있습니다.",
-        "alreadyDeniedTitle": "이미 거부됨",
-        "deniedDescription": "커넥터 권한 부여가 거부되었습니다.",
-        "deniedTitle": "권한 거부됨",
-        "updatedDescription": "커넥터 권한 부여가 업데이트되었습니다.",
-        "updatedTitle": "권한이 업데이트되었습니다"
-      },
-      "saving": "저장 중...",
-      "userFallback": "거기",
-      "wouldLike": "원합니다"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "권한 {{count}}개 모두 허용",
-      "allowed": "권한이 허용되었습니다",
-      "allowedCount": "권한 {{total}}개 중 {{allowed}}개 허용됨",
-      "alreadyAllowed_other": "{{count}}개 허용됨",
-      "alwaysNote": "이 권한은 변경하거나 철회할 때까지 허용된 상태로 유지됩니다.",
-      "continued": "대화가 재개되었습니다.",
-      "continuedShort": "채팅이 계속됨",
-      "continueFailed": "권한은 허용되었지만 대화를 재개하지 못했습니다.",
       "details": "권한 세부 정보 보기",
-      "dismissed": "변경된 권한이 없습니다.",
-      "invalid": "이 권한 링크는 유효하지 않거나 사용할 수 없습니다.",
-      "loadFailed": "요청된 모든 권한을 확인하지 못했습니다. 권한을 변경할 수 없습니다.",
-      "loading": "권한을 불러오는 중",
-      "myOkouSharedScopeNote": "이 워크스페이스의 내 모든 채팅에서 이 커넥터에 적용됩니다. 팀원의 권한은 각자 독립적입니다.",
-      "notNow": "나중에",
-      "pending_other": "허용할 권한 {{count}}개",
-      "review": "권한 검토",
-      "title": "다음 권한 허용"
+      "review": "권한 검토"
     }
   },
   "billing": {
@@ -1008,8 +1021,7 @@
         "sharedWorkflows": "팀 공유 워크플로 및 Webhook 트리거",
         "supportPriority": "우선 지원",
         "teamCompliance": "SOC 2 Type II 진행 중 · GDPR 및 CCPA/CPRA 준수",
-        "templates": "기본 및 맞춤 템플릿",
-        "voiceInput": "음성: 하루 {{requests}}회, {{minutes}}분"
+        "templates": "기본 및 맞춤 템플릿"
       },
       "legacy": "기존",
       "loadError": "청구 상태를 불러올 수 없습니다.",
@@ -1376,6 +1388,37 @@
       "wontDo": "하지 않을래요",
       "wontDoRecorded": "이 일은 하지 않겠다고 기록했어요"
     },
+    "approval": {
+      "allow": "허용",
+      "approved": "허용됨",
+      "backToChat": "채팅으로 돌아가기",
+      "cancelled": "취소됨",
+      "changed": "옵션이 변경되었습니다. 다시 검토하세요.",
+      "checkStatus": "상태 확인",
+      "completed": "완료됨",
+      "deferred": "요청한 파일이 없습니다. 이 링크를 다시 열 수 있습니다.",
+      "denied": "거부됨",
+      "deny": "거부",
+      "details": "세부 정보",
+      "device": "이 기기",
+      "deviceBoth": "{{device}} 제어 및 네트워크 접근을 허용했어요",
+      "deviceControl": "{{device}} 제어를 허용했어요",
+      "deviceNetwork": "{{device}} 네트워크 접근을 허용했어요",
+      "devicesAllowed": "기기 {{total}}대에 대한 접근을 허용했어요",
+      "devicesOffline": "오프라인으로 인해 접근 권한이 부여되지 않았어요",
+      "devicesPartial": "기기 {{total}}대 중 {{granted}}대에 대한 접근을 허용했어요 · 나머지는 오프라인이에요",
+      "expired": "만료됨",
+      "linkReview": "Link에서 확인",
+      "loading": "불러오는 중…",
+      "notNow": "나중에",
+      "queued": "작업 대기 중",
+      "resetCredit": "재설정 1회 사용",
+      "review": "검토",
+      "settings": "설정 열기",
+      "title": "승인 요청",
+      "unavailable": "요청을 불러올 수 없습니다.",
+      "uncertain": "결과가 확인되지 않았습니다. 상태를 확인하세요."
+    },
     "attachments": {
       "attach": "첨부",
       "fileTooLarge": "{{filename}} 파일이 5GB 제한을 초과했습니다",
@@ -1384,7 +1427,7 @@
         "action": "Google Drive에서 업로드",
         "authorizationError": "Google Drive를 열 수 없습니다. 팝업이 허용되어 있는지 확인한 후 다시 시도해 주세요.",
         "chooseAccount": "Google 계정 선택",
-        "downloadFailed": "Google Drive에서 {{filename}}을(를) 가져올 수 없습니다.",
+        "downloadFailed": "Google Drive에서 {{filename}} 파일을 가져오지 못했습니다.",
         "otherAccount": "다른 Google 계정 사용",
         "switchAccount": "계정 전환"
       },
@@ -1394,8 +1437,8 @@
       "previewFile": "{{filename}} 미리보기",
       "remove": "{{filename}} 제거",
       "title": "첨부파일",
-      "unavailable": "{{filename}}을(를) 더 이상 사용할 수 없습니다. 보내려면 다시 업로드하세요.",
-      "unavailableCount_other": "첨부파일 {{count}}개를 더 이상 사용할 수 없습니다. 보내려면 다시 업로드하세요.",
+      "unavailable": "{{filename}} 파일을 더 이상 사용할 수 없습니다. 다시 업로드한 후 보내세요.",
+      "unavailableCount_other": "첨부파일 {{count}}개를 더 이상 사용할 수 없습니다. 다시 업로드한 후 보내세요.",
       "uploadFailed": "{{filename}} 업로드 실패."
     },
     "automations": {
@@ -1457,6 +1500,7 @@
       },
       "lastRun": "마지막 실행",
       "loadFailed": "자동화를 불러오지 못했습니다",
+      "manualStart": "이 스킬의 수동 실행을 요청했습니다.",
       "match": "일치",
       "matchSummary": {
         "allInboundMessages": "모든 수신 메시지",
@@ -1490,6 +1534,7 @@
       "runsIn": "{{timezone}}에서 실행",
       "save": "자동화 저장",
       "schedule": "일정",
+      "scheduledStart": "이 스킬이 일정에 따라 실행되었습니다.",
       "starting": "시작 중...",
       "status": "상태",
       "title": "자동화",
@@ -1617,7 +1662,7 @@
       },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
-        "challengeTemplates": "공모전 템플릿",
+        "campaign": "캠페인",
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
         "documentFormats": "문서 · PDF · 스프레드시트",
         "title": "만들기"
@@ -1778,8 +1823,7 @@
         "unpin": "고정 해제"
       },
       "slashPanel": {
-        "hint": "작업과 워크플로 검색…",
-        "useTemplate": "템플릿 {{title}} 사용"
+        "hint": "작업과 워크플로 검색…"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
       "thisChatOnly": "이 채팅에만 적용",
@@ -1790,6 +1834,9 @@
         "loading": "워크플로 로딩 중...",
         "manage": "워크플로 관리",
         "newWorkflow": "새 워크플로",
+        "okouSkill": "Okou 스킬",
+        "personalSkill": "개인 스킬",
+        "projectSkill": "프로젝트 스킬",
         "showMore": "{{total}}개 더 보기",
         "title": "워크플로"
       }
@@ -1799,16 +1846,9 @@
       "downloadMacos": "macOS용 다운로드",
       "unsupportedIntelMac": "Apple 실리콘 Mac 필요"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "커넥터 계정",
-      "actionFailed": "계정 접근을 확인하지 못했습니다.",
-      "continue": "계속",
-      "customConnector": "사용자 지정 커넥터",
-      "loadFailed": "이 커넥터 계정을 불러올 수 없습니다.",
-      "memberScope": "내 모든 채팅",
-      "reconnectRequired": "다시 연결해야 합니다. 이후 실행에서는 기존 대체 계정을 사용할 수 있습니다.",
-      "unavailableDescription": "이 계정은 존재하지 않거나 이 커넥터에서 사용할 수 없습니다.",
-      "unavailableTitle": "계정을 사용할 수 없음"
+    "connectorConfirmation": {
+      "description": "계속하기 전에 계정과 권한을 확인하세요.",
+      "title": "계정 연결"
     },
     "connectors": {
       "directory": {
@@ -1831,8 +1871,6 @@
       "cancelRequest": "요청 취소",
       "clear": "답변 지우기",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "이 요청을 승인했습니다.",
-      "decisionDeclined": "이 요청을 거절했습니다.",
       "decline": "거절",
       "declineAnswer": "응답 거부",
       "gmail": {
@@ -1873,8 +1911,6 @@
         "trashEmail": "이메일을 휴지통으로 이동"
       },
       "grantAnswered": "요청에 응답함",
-      "grantDetailsUnavailable": "요청 세부 정보가 남아 있지 않습니다",
-      "grantHistory": "도구 권한",
       "grantScope": "이 워크스페이스의 모든 계정과 채팅에서 이름이 같은 모든 작업에 적용됩니다.",
       "grantScopeSummary": "내 모든 계정 및 채팅",
       "loadFailed": "이 요청을 불러올 수 없습니다.",
@@ -1883,9 +1919,6 @@
       "multi": "복수 선택 가능",
       "nextQuestion": "다음",
       "no": "아니요",
-      "notifyApproval": "Okou에 승인했다고 알리기",
-      "notifyRefusal": "Okou에 거절했다고 알리기",
-      "notifyRefusalFailed": "거부 결정을 저장했지만 채팅에 전송하지 못했습니다.",
       "openConversation": "대화 열기",
       "previous": "이전",
       "savedApprovalNote": "90일 후 만료되며 Google에서 언제든지 취소할 수 있습니다.",
@@ -1933,14 +1966,14 @@
         "autonomyLimitDescription": "연속 자동 실행 한도에 도달했습니다. 계속하려면 확인해 주세요.",
         "autonomyLimitTitle": "자동 실행 한도에 도달했습니다",
         "capacityDescription": "잠시 후 다시 시도하거나 다른 모델로 작업을 계속하세요.",
-        "capacityTitle": "이 모델은 지금 혼잡합니다",
+        "capacityTitle": "현재 이 모델에 요청이 몰리고 있습니다",
         "claudeCode": "Claude Code",
         "codex": "Codex",
-        "connectionLostTitle": "응답이 중간에 끊겼습니다",
-        "contextWindowTitle": "이 채팅이 너무 깁니다",
+        "connectionLostTitle": "응답이 중단되었습니다",
+        "contextWindowTitle": "채팅이 너무 길어졌습니다",
         "continue": "계속",
-        "filesystemFullDescription": "이 실행에서 더 이상 파일을 저장할 수 없습니다. 다시 시도해 계속하세요.",
-        "filesystemFullTitle": "이 실행의 저장 공간이 부족합니다",
+        "filesystemFullDescription": "파일을 더 저장할 수 없습니다. 다시 시도하세요.",
+        "filesystemFullTitle": "이번 실행의 저장 공간이 가득 찼습니다",
         "fiveHourReset": "5시간 한도는 {{time}}에 초기화됩니다",
         "googleAccountVerificationDescription": "같은 Google 계정으로 Antigravity를 열고 인증을 완료한 후 다시 시도하세요.",
         "googleAccountVerificationTitle": "Google 계정 인증이 필요합니다",
@@ -1948,19 +1981,19 @@
         "inputTooLargeTitle": "메시지가 너무 큽니다",
         "interruptedDescription": "걱정 마세요. 지금까지 나눈 대화는 그대로 남아 있어요. “계속”이라고 보내 주시면 이어서 이야기할게요.",
         "interruptedTitle": "잠시 문제가 생겼어요",
-        "invalidApiKeyTitle": "구독 로그인을 업데이트해야 합니다",
-        "invalidCredentialsTitle": "모델 연결을 확인해야 합니다",
+        "invalidApiKeyTitle": "구독 계정에 다시 로그인하세요",
+        "invalidCredentialsTitle": "모델 연결을 확인하세요",
         "newChat": "새 채팅",
-        "newChatDescription": "새 채팅을 시작하고 이어서 필요한 중요한 정보를 포함하세요.",
+        "newChatDescription": "새 채팅에 필요한 내용을 다시 입력하세요.",
         "openClaude": "Claude 열기",
-        "outputLimitDescription": "응답이 완료되기 전에 멈췄습니다. '계속'을 눌러 이어서 생성하세요.",
+        "outputLimitDescription": "‘계속’을 누르면 응답이 이어집니다.",
         "outputLimitTitle": "응답이 길이 제한에 도달했습니다",
         "personalAccount": "개인 구독 {{account}}",
         "personalAccountDisconnected": "개인 구독 연결이 끊어졌습니다",
         "providerBadRequestDescription": "다시 시도하거나 다른 모델로 전환하여 계속하세요.",
-        "providerBadRequestTitle": "모델 제공업체에서 오류를 반환했습니다",
-        "providerBalanceDescription": "구독 계정의 사용량 또는 크레딧 잔액을 확인한 후 다시 시도하세요.",
-        "providerBalanceTitle": "구독 계정에 크레딧이 더 필요합니다",
+        "providerBadRequestTitle": "모델 제공업체에서 오류가 발생했습니다",
+        "providerBalanceDescription": "구독 계정의 사용량이나 크레딧 잔액을 확인한 후 다시 시도하세요.",
+        "providerBalanceTitle": "구독 계정의 크레딧이 부족합니다",
         "providerConnectionDescription": "'설정 > 모델'에서 계정을 다시 연결하거나 업데이트한 다음 다시 시도하세요.",
         "providerQueueTimeoutTitle": "모델이 제때 시작되지 않았습니다",
         "providerRateLimitedTitle": "지금은 모델 요청이 너무 많습니다",
@@ -1968,7 +2001,7 @@
         "providerStreamTimeoutTitle": "모델 응답 시간이 초과되었습니다",
         "reconnectTitle": "모델 계정을 다시 연결하세요",
         "resetsAt": "{{time}}에 초기화",
-        "resetUsageRemaining": "재설정 · {{value}}회 남음",
+        "resetUsageRemaining": "초기화 · {{value}}회 남음",
         "safetyDescription": "이 요청은 모델의 안전 기준을 통과하지 못했습니다. 표현을 바꾸거나 다른 모델을 선택해 보세요.",
         "safetyTitle": "모델이 이 요청을 처리할 수 없습니다",
         "selectModel": "모델 전환",
@@ -1980,7 +2013,7 @@
         "tryAgain": "다시 시도",
         "unavailableDescription": "현재 제공자 계정에서 사용할 수 있는 다른 모델을 선택하세요.",
         "unavailableTitle": "선택한 모델을 사용할 수 없습니다",
-        "usageDescription": "사용량 한도가 재설정되면 계속하거나 지금 다른 모델로 전환할 수 있습니다.",
+        "usageDescription": "한도가 초기화될 때까지 기다리거나 다른 모델로 전환하세요.",
         "usageFallbackTitle": "모델 제공자 한도에 도달했습니다",
         "usageTitle": "{{framework}} 한도에 도달했습니다",
         "weeklyReset": "주간 한도는 {{time}}에 초기화됩니다"
@@ -2012,15 +2045,14 @@
     },
     "forward": {
       "composerPlaceholder": "메시지 추가",
-      "title": "전달 대상"
+      "title": "새 채팅"
     },
     "gmailAttachment": {
       "approve": "이번만 허용하고 계속",
-      "closed": "요청이 종료되었습니다.",
       "connect": "{{email}}의 Gmail을 연결하세요. 계정 연결은 유지됩니다. 이 파일은 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
-      "failed": "제출 여부를 확인할 수 없습니다. 다시 시도하기 전에 채팅을 확인하세요.",
+      "failed": "첨부파일이 제출됐는지 확인할 수 없습니다. 다시 시도하기 전에 이 채팅을 확인하세요.",
       "review": "한 번만 허용하면 Okou가 Gmail에서 위 첨부파일만 다운로드할 수 있습니다. 비공개 사본은 이 채팅의 다음 실행에서만 최대 24시간 동안 사용할 수 있습니다.",
-      "submitted": "이번 실행에만 사용할 파일을 제출했습니다.",
+      "submitted": "첨부파일 제출 완료(다음 실행 전용)",
       "title": "Gmail 첨부파일",
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
@@ -2028,7 +2060,6 @@
       "authorize": "연결 및 모니터링",
       "create": "이 받은편지함 모니터링",
       "created": "받은편지함 모니터링 설정 완료",
-      "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
       "inbox": "받은편지함",
       "inboxAddress": "이 받은편지함 주소",
       "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
@@ -2070,7 +2101,6 @@
           "title": "미드나잇 핀볼 2027"
         }
       },
-      "newYearTitle": "새해 공방",
       "open": "웹사이트 열기",
       "reference": "{{title}}({{url}})을 참고해 웹사이트를 만들어 주세요.",
       "request": "요청 사항",
@@ -2080,7 +2110,6 @@
         "sample": "어린이용 거울 퍼즐을 만들어 줘. 등불을 하나씩 켤 때마다 다른 동물이 나타나게 해 줘.",
         "title": "틴셀 거울"
       },
-      "title": "크리스마스 공방",
       "together": {
         "description": "눈 위에 글을 쓰고 친구와 함께 트리를 밝혀 보세요.",
         "sample": "동생과 함께 놀 눈밭을 만들어 줘. 두 사람이 동시에 버튼을 길게 누르면 어린 시절 살던 집에 불이 켜지게 해 줘.",
@@ -2218,14 +2247,6 @@
         "whatsTheMove": "어떤 계획이 있나요, {{userName}}?"
       }
     },
-    "integrationConnected": {
-      "bot": "봇에게 메시지를 보내 대화를 시작하세요.",
-      "direct": "{{assistantName}}에게 메시지를 보내 대화를 시작하세요.",
-      "email": "{{assistantName}}에게 이메일을 보내거나 전달하세요.",
-      "github": "이슈나 풀 리퀘스트에서 {{assistantName}}을 멘션하세요.",
-      "phone": "{{assistantName}}의 문자 알림을 받고 바로 답장할 수 있어요.",
-      "team": "채널에서 {{assistantName}}을 멘션하거나 DM을 보내세요."
-    },
     "mail": {
       "attachmentAccessAction": "허용하고 계속하기",
       "attachmentsFailed": "첨부파일을 불러올 수 없습니다. 다시 시도하거나 Gmail에서 메일을 열어 보세요.",
@@ -2290,12 +2311,12 @@
       "gmailRead": "액세스 검토",
       "gmailReadRequired": "이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.",
       "gmailSendStale": {
-        "failed": "이메일은 전송되지 않았어요. 초안을 새로고침하지 못했어요.",
-        "permission": "이메일은 전송되지 않았어요. 초안을 새로고침하려면 Google의 승인 요청을 확인하세요.",
-        "reason": "전송 확인이 만료되었거나 초안이 변경되었어요.",
-        "refreshed": "이메일은 전송되지 않았어요. 초안을 자동으로 새로고침했어요.",
-        "refreshing": "이메일은 전송되지 않았어요. 초안을 새로고침하는 중이에요…",
-        "retry": "다시 시도"
+        "failed": "이메일은 전송되지 않았어요. 임시보관 메일을 새로고침하지 못했어요.",
+        "permission": "이메일은 전송되지 않았어요. 임시보관 메일을 새로고침하려면 Google에서 요청한 권한을 허용해 주세요.",
+        "reason": "전송 확인이 만료되었거나 임시보관 메일이 변경되었어요.",
+        "refreshed": "이메일은 전송되지 않았어요. 임시보관 메일을 자동으로 새로고침했어요.",
+        "refreshing": "이메일은 전송되지 않았어요. 임시보관 메일을 새로고침하는 중이에요…",
+        "retry": "새로고침"
       },
       "gmailTimeout": "Gmail 응답 시간이 초과되었습니다.",
       "gmailTrash": "휴지통으로 이동",
@@ -2360,7 +2381,7 @@
       "refreshDraft": "임시보관 메일 새로고침",
       "refreshStatus": "상태 새로 고침",
       "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
-      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
+      "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 {{provider}}을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
         "bounced": "반송됨",
@@ -2417,27 +2438,11 @@
       "allowFile": "이 파일에 항상 허용",
       "allowRecipient": "이 수신자에게 항상 허용",
       "allowTool": "이 도구 항상 허용",
-      "alreadyAllowed": "이미 허용됨",
-      "block": "차단",
-      "blocked": "차단됨",
-      "cancelled": "취소됨",
-      "checking": "권한 상태 확인 중...",
       "connectorDenyTitle": "{{connectorName}}에서 이 작업을 차단할까요?",
-      "connectorTitle": "Okou의 {{connectorName}} 사용을 허용할까요?",
       "denied": "거부됨",
       "deny": "거부",
-      "expired": "만료됨",
-      "expiresInDays_one": "{{count}}일 후 만료",
-      "expiresInDays_other": "{{count}}일 후 만료",
-      "expiresInHours_one": "{{count}}시간 후 만료",
-      "expiresInHours_other": "{{count}}시간 후 만료",
-      "loadFailed": "권한 상태를 불러올 수 없습니다",
-      "memberNotFound": "워크스페이스 멤버를 찾을 수 없습니다.",
       "operationTitle": "{{connectorName}}에서 이 작업을 허용할까요?",
-      "otherEndpoints": "기타 엔드포인트",
-      "toolTitle": "{{connectorName}}에서 이 MCP 도구를 허용할까요?",
-      "unknown": "알 수 없는 권한",
-      "updateFailed": "권한을 업데이트할 수 없습니다"
+      "toolTitle": "{{connectorName}}에서 이 MCP 도구를 허용할까요?"
     },
     "presentationActions": {
       "animation": "애니메이션 추가",
@@ -2613,26 +2618,8 @@
       "unreadOnly": "읽지 않음"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "이미 처리된 초기화 요청입니다.",
-      "confirm_other": "{{count}}회 초기화",
-      "confirmation": "사용량을 초기화하면 초기화 가능 횟수가 1회 차감됩니다. 버튼을 눌러야 요청이 전송됩니다.",
-      "confirmUnknown": "—회 초기화",
-      "credits_other": "남은 초기화 횟수: {{count}}",
-      "creditsUnknown": "남은 초기화 횟수: 알 수 없음",
-      "error": "초기화 결과를 확인할 수 없습니다.",
       "expiresAt": "크레딧 만료: {{time}}",
-      "loadFailed": "구독 사용량을 읽을 수 없습니다.",
-      "loading": "구독 불러오는 중…",
-      "noCredit": "사용 가능한 초기화 크레딧이 없습니다.",
-      "nothingToReset": "아직 사용 한도에 도달하지 않아 초기화할 필요가 없습니다.",
-      "reconnect": "설정 > 모델에서 이 구독을 다시 연결하세요.",
-      "reset": "사용량이 초기화되었습니다.",
-      "resetting": "초기화 중…",
-      "title": "구독 사용량 초기화",
-      "unavailable": "현재 워크스페이스에서 이 구독을 사용할 수 없습니다.",
-      "unknown": "알 수 없음",
-      "unsupported": "사용량은 자동으로 초기화됩니다. 수동 초기화는 지원되지 않습니다."
+      "unknown": "알 수 없음"
     },
     "taskChips": {
       "colorPlay": "컬러 플레이",
@@ -2783,6 +2770,8 @@
       },
       "workflows": {
         "browse": "워크플로 둘러보기",
+        "inboxSkillPrompt": "Gmail에 도착한 메일을 긴급도에 따라 정리하고 답장이 필요한 메일은 초안을 작성해 주세요. 검토와 전송은 제가 직접 할게요. 활성화하기 전에 대상 메일의 범위와 분류 기준을 저에게 확인해 주세요.",
+        "invoicesSkillPrompt": "Gmail에서 메일에 청구서 라벨을 붙이면 청구서를 Google Drive에 저장해 주세요. Google Sheets에도 기록할지 물어봐 주세요. 활성화하기 전에 라벨, 저장할 폴더, 파일 이름 규칙을 저에게 확인해 주세요.",
         "items": {
           "competitors": {
             "description": "가격과 기능, 홍보 문구의 변화를 출처 링크와 함께 확인하세요.",
@@ -3228,22 +3217,12 @@
       "unmuted": "채팅 알림을 켰습니다"
     },
     "voice": {
-      "cleanupFailed": "텍스트가 추가되었지만 저장된 녹음을 삭제하지 못했습니다.",
-      "createRecordingFailed": "음성 초안을 만들 수 없습니다.",
-      "detectionFailed": "음성 감지를 사용할 수 없습니다. 녹음은 보관됩니다.",
       "discarding": "음성 초안 삭제 중...",
       "discardRecording": "녹음 삭제",
       "discardRecordingFailed": "음성 초안을 삭제할 수 없습니다.",
       "finishRecordingFailed": "녹음을 종료할 수 없습니다.",
       "input": "음성 입력",
-      "inputLimitReached": "음성 입력 한도에 도달했습니다. 더 높은 한도를 원하시면 Pro 또는 Team으로 업그레이드하세요.",
-      "inputLimitReachedMember": "음성 입력 한도에 도달했습니다. 더 높은 한도를 위해 워크스페이스 관리자에게 업그레이드를 요청하세요.",
-      "inputLimitReachedPro": "음성 입력 한도에 도달했습니다. 더 높은 한도를 원하시면 Team으로 업그레이드하세요.",
-      "inputLimitReachedProMember": "음성 입력 한도에 도달했습니다. 더 높은 한도를 위해 워크스페이스 관리자에게 Team으로 업그레이드를 요청하세요.",
-      "inputLimitReachedReset": "음성 입력 한도에 도달했습니다. 한도가 재설정될 때까지 기다려 주세요.",
-      "insertVoiceRecording": "메시지에 음성으로 첨부",
       "microphoneAccessDenied": "마이크 접근이 거부되었습니다. 마이크 접근을 허용하고 다시 시도하세요.",
-      "noSpeechDetected": "음성이 감지되지 않았습니다. 다시 녹음해 주세요.",
       "openingMicrophone": "마이크 열기 중...",
       "recordingSaved": "녹음이 저장되었습니다.",
       "removeDraft": "음성 초안 삭제",
@@ -3253,32 +3232,7 @@
       "starting": "음성 입력 시작",
       "startRecordingFailed": "녹음을 시작할 수 없습니다.",
       "storageFailed": "오디오를 저장하지 못했습니다. 이 기기에 저장된 오디오만 사용할 수 있습니다.",
-      "textOption": "텍스트로 변환",
-      "timeLeft": "{{time}} 남음",
-      "transcribeToText": "편집 가능한 텍스트로 변환",
-      "transcribing": "전사 중",
-      "uploadingRecording": "녹음 업로드 중…",
-      "voiceOption": "음성 첨부"
-    },
-    "walletAction": {
-      "approvalApproved": "승인됨, 계속 진행 대기 중",
-      "approvalContinued": "구매 요청을 이어서 진행합니다",
-      "approvalStopped": "자동 대기가 종료되었습니다.",
-      "approvalWaiting": "구매 승인 대기 중",
-      "approveButton": "검토",
-      "approveTitle": "이 구매를 허용할까요?",
-      "authorized": "승인됨",
-      "callbackFailed": "승인되었지만 메시지를 보내지 못했습니다.",
-      "callbackPrompt": "Link 지갑 승인이 완료되었습니다. 이전 작업을 계속하세요.",
-      "checkFailed": "승인 상태를 확인할 수 없습니다.",
-      "connectButton": "승인",
-      "connectTitle": "Okou의 Link 지갑 사용을 허용할까요?",
-      "continueButton": "계속",
-      "continueTitle": "Link에서 계속",
-      "expired": "승인 만료",
-      "failed": "승인 미완료",
-      "unavailable": "승인 사용 불가",
-      "waiting": "승인 대기 중"
+      "timeLeft": "{{time}} 남음"
     },
     "websiteExamples": {
       "categories": {
@@ -3481,7 +3435,6 @@
           "title": "한눈에 보는 제품 장점"
         }
       },
-      "reset": "모든 예시 보기",
       "search": "웹사이트 예시 검색",
       "title": "웹사이트 예시",
       "use": "이 예시 사용"
@@ -3598,7 +3551,6 @@
       "apply": "적용",
       "cancel": "취소",
       "close": "닫기",
-      "closeWindow": "창 닫기",
       "connect": "연결",
       "connecting": "연결 중...",
       "create": "생성",
@@ -3619,6 +3571,7 @@
     "authorizationWindow": {
       "blocked": "인증 창을 열 수 없습니다. 이 사이트의 팝업을 허용한 후 다시 시도하세요.",
       "description": "{{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "oauth": "OAuth",
       "open": "{{connector}} 열기",
       "source": {
         "agent": "에이전트가 요청함",
@@ -3630,13 +3583,12 @@
     },
     "callback": {
       "connected": "{{connector}} 연결됨",
-      "connectedAs": "{{username}} 계정으로 연결되었습니다. 이 창을 닫고 원래 페이지로 돌아가 계속 진행해 주세요.",
-      "connectedDescription": "계정이 연결되었습니다. 이 창을 닫고 원래 페이지로 돌아가 계속 진행해 주세요.",
+      "connectedAs": "{{username}} 계정으로 연결되었습니다.",
+      "connectedDescription": "계정이 연결되었습니다.",
       "connecting": "{{connector}} 연결 중…",
       "connectingDescription": "계정 연결을 완료하는 중입니다. 잠시만 기다려 주세요.",
       "customConnectorLabel": "사용자 지정 커넥터",
       "documentTitle": "{{connector}} 연결",
-      "errorDescription": "{{error}} 이 창을 닫고 다시 시도하세요.",
       "errorFallback": "연결 중 오류가 발생했습니다.",
       "failed": "연결 실패",
       "failedTitle": "{{connector}} 연결할 수 없습니다",
@@ -3654,8 +3606,7 @@
       "nativeErrorDescription": "{{error}} Okou로 돌아가 다시 시도하세요.",
       "oauthConfirm": "{{user}} 계정으로 {{workspace}}에 이 연결을 요청한 경우에만 계속하세요.",
       "oauthRecovery": "링크가 만료되었을 수 있습니다. 시작할 때 사용한 계정과 워크스페이스를 확인하세요.",
-      "oauthReturn": "연결을 시작한 앱을 열어 완료하세요.",
-      "success": "연결됨"
+      "oauthReturn": "연결을 시작한 앱을 열어 완료하세요."
     },
     "card": {
       "connectAria": "{{connector}} 연결",
@@ -3959,8 +3910,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} 연결",
       "connected": "{{connector}} 연결됨",
-      "needsConnector": "{{assistantName}}가 진행하려면 {{connector}}가 필요합니다",
-      "reconnecting": "다시 연결 중..."
+      "reconnecting": "다시 연결 중...",
+      "requestCancelled": "연결 요청이 취소되었습니다",
+      "requestCompleted": "연결 요청이 완료되었습니다",
+      "requestExpired": "연결 요청이 만료되었습니다"
     },
     "expiration": {
       "inDays_one": "{{count}}일 후 만료",
@@ -4322,12 +4275,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}}로 돌아가기",
       "errorDescription": "{{brandName}}로 돌아가 다시 연결해 보세요.",
-      "errorStatus": "연결을 시작할 수 없습니다",
       "errorTitle": "{{connector}}를 열 수 없습니다",
       "mobileWarning": "{{connector}} 앱이 이 OAuth 링크를 지원하지 않을 수 있습니다. 컴퓨터에서 {{brandName}} 웹 앱으로 연결을 완료하세요.",
-      "preparing": "안전한 연결을 준비 중입니다",
       "redirectDescription": "{{connector}}에서 {{brandName}} 권한을 승인합니다.",
       "redirectTitle": "{{connector}}로 리디렉션 중…"
     },
@@ -4930,19 +4880,12 @@
       "all": "전체 보기",
       "explore": "기능 둘러보기",
       "failed": "동기화 안 됨",
-      "forget": "컴퓨터 삭제",
       "hide": "기능 숨기기",
-      "instructions": "위 컴퓨터에서 다음 명령을 실행한 후 출력된 공개 키를 붙여넣으세요.",
-      "invalid": "공개 키를 확인하고 다시 시도하세요.",
-      "key": "컴퓨터 공개 키",
       "less": "접기",
-      "manage": "페어링 관리",
       "noResults": "일치하는 세션이 없습니다",
       "offline": "오프라인",
-      "pair": "브라우저 페어링",
       "pending": "확인 필요 {{n}}개",
       "retry": "다시 시도",
-      "revokeHelp": "컴퓨터에서 이 명령을 실행하여 접근 권한을 취소하세요. 컴퓨터 삭제는 이 브라우저의 키만 지웁니다.",
       "search": "세션, 컴퓨터, 폴더 또는 도구 검색",
       "syncing": "동기화 중…",
       "title": "에이전트 세션",
@@ -5943,12 +5886,7 @@
     "alwaysAllowed": "항상 허용",
     "androidPhone": "Android 휴대전화",
     "applyProfiles": "선택 적용",
-    "approval": "원격 기기 액세스",
-    "approvalTitle": "Okou의 {{device}} 액세스를 허용할까요?",
     "ask": "매번 묻기",
-    "batchDevices_other": "기기 {{count}}대",
-    "batchScope": "모든 채팅에 적용됩니다. 기존 권한의 만료일은 변경되지 않습니다.",
-    "batchTitle": "Okou의 내 기기 액세스를 허용할까요?",
     "blockAccess": "접근 차단",
     "blocked": "차단됨",
     "cancel": "취소",
@@ -5956,14 +5894,13 @@
     "chromeUnavailable": "Okou Desktop에서 Chrome 프로필을 연결한 후 다시 시도하세요.",
     "confirmUpdate": "지금 업데이트",
     "connections": "연결",
-    "continuationFailed": "기기 액세스가 허용되었습니다. 작업을 계속할 수 없습니다.",
-    "continueTask": "작업 계속",
     "copyCommand": "명령어 복사",
     "dashboard": "대시보드",
     "deleteDescription": "이 기기와 모든 연결이 영구적으로 삭제됩니다.",
     "deleteDevice": "기기 삭제",
     "deleteTitle": "{{device}}을(를) 삭제할까요?",
     "devicePermissions": "기기 권한",
+    "disk": "디스크",
     "empty": "아직 원격 기기가 없습니다.",
     "extendAccess": "액세스 연장",
     "find": "기기 검색",
@@ -5971,10 +5908,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
+    "localAgents": "로컬 에이전트",
     "mac": "Mac",
+    "memory": "메모리",
     "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
+    "newDesktop": "새 데스크톱",
+    "noAgents": "로컬 에이전트 없음",
     "noConnections": "연결 없음",
     "noConnectionsHelp": "이 기기에 연결하려면 연결을 추가하세요.",
     "noMatches": "일치하는 기기가 없습니다",
@@ -5991,7 +5932,6 @@
     "revoke": "접근 권한 취소",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
-    "serviceControl": "제어",
     "serviceLabels": {
       "desktop": "원격 데스크톱",
       "exec": "명령 실행",
@@ -6005,14 +5945,21 @@
     "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 기기에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "sharingScope": "공유 범위",
     "specificMembers": "특정 멤버",
+    "staleUsage": "오래된 정보",
     "stopAndAsk": "중지하고 다음에 묻기",
     "stopNetworkAccess": "네트워크 접근 중지",
+    "systemUsage": "시스템 사용량",
     "taskHint": "이 기기에서 무엇을 할까요?",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",
+    "updateCount_other": "업데이트 {{count}}개",
     "updateDesktopManually": "이 Mac에서 Okou를 열고 Okou → Check for Updates…를 선택하세요.",
+    "updateDevices": "기기 업데이트",
+    "updateLimit": "한 번에 최대 {{limit}}대까지 선택할 수 있습니다.",
     "updateNodeManually": "이 기기에서 okou-node update를 실행하세요. 명령이 없으면 최신 버전을 다시 설치하세요.",
     "updateOffline": "이 기기가 온라인이 되면 업데이트하세요.",
+    "updateSent_other": "기기 {{count}}대에 업데이트 명령을 보냈습니다",
+    "updatesUnconfirmed": "{{names}}에 명령이 전달되었는지 확인할 수 없습니다. 다시 시도하기 전에 기기 버전을 확인하세요.",
     "updateTitle": "{{name}}을(를) 업데이트할까요?",
     "updateUnconfirmed": "업데이트를 확인할 수 없습니다. 기기에서 버전을 확인하세요.",
     "updateWarning": "앱이 다시 시작되며 원격 연결이 잠시 끊길 수 있습니다.",
@@ -6263,12 +6210,10 @@
           "accountHint": "Google AI Pro 또는 Ultra를 구독 중인 개인 계정을 선택하세요.",
           "address": "브라우저 주소",
           "addressPlaceholder": "여기에 전체 URL 붙여넣기",
-          "approve": "Google에서 액세스 허용하기",
           "clipboardBlocked": "클립보드를 읽을 수 없습니다. 입력란에 URL을 직접 붙여넣으세요.",
           "connectedToast": "Google AI 계정이 연결되었습니다",
           "connectTitle": "Gemini 구독 연결",
           "copyHint": "승인 후 localhost 페이지가 열리지 않아도 정상입니다.\n주소 표시줄에서 물음표 뒤의 내용까지 모두 선택하여 복사하세요.",
-          "copyStep": "주소 표시줄의 전체 URL 복사하기",
           "example": "예시",
           "expired": "로그인이 만료되었습니다. 다시 시작하세요.",
           "failed": "Google 로그인에 실패했습니다. 다시 시도하세요.",
@@ -6278,20 +6223,16 @@
           "macShortcut": "Mac　⌘ L → ⌘ C",
           "notApproved": "승인되지 않았습니다. Google을 다시 열고 액세스를 허용하세요.",
           "openApproval": "Google에서 승인하기",
-          "pasteStep": "Okou로 돌아와 URL 붙여넣기",
           "pasteSubmit": "붙여넣고 Gemini 연결",
           "phoneShortcut": "휴대폰에서 주소 표시줄 탭 → 전체 선택 → 복사",
-          "preparing": "Google 로그인 준비 중…",
           "privacy": "이 URL은 인증 정보를 포함하므로 여기에만 붙여넣으세요.",
           "reconnectAction": "다시 로그인",
           "reconnectHint": "지난번에 연결한 Google 계정을 선택하고 다시 승인하세요.",
           "reconnectTitle": "Gemini 다시 연결",
           "reopen": "다시 열기",
           "signIn": "Google로 로그인",
-          "signInStep": "새 탭에서 Google에 로그인하고 승인하기",
           "submit": "Gemini 연결",
           "unreachable": "사이트에 연결할 수 없음",
-          "usageNotice": "내부 직원 파일럿입니다. Google은 타사 클라이언트를 통해 사용되는 계정을 제한할 수 있습니다.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "다른 로그인에 사용된 URL입니다. 이 창에서 Google을 다시 열고 새 URL을 복사하세요."
         },
@@ -6304,12 +6245,10 @@
           "expired": "Claude 연결 세션이 만료되었습니다. 다시 시작하여 재시도하세요.",
           "instructions": "먼저 Claude 승인 페이지 열기를 클릭하세요. 그런 다음 Claude에서 {{brandName}}을 승인하고 승인 후 표시되는 승인 코드를 복사하세요. 마지막으로 그 코드를 여기에 붙여넣고 연결을 클릭하세요.",
           "openApproval": "Claude 승인 페이지 열기",
-          "preparing": "준비 중...",
           "reconnectAction": "Claude 다시 연결",
           "reconnectTitle": "Claude 재연결",
           "signIn": "Claude로 로그인",
-          "submit": "연결",
-          "usageNotice": "Claude 구독으로 로그인하여 Claude Code 기반 에이전트에서 Claude 모델을 사용하세요."
+          "submit": "연결"
         },
         "codex": {
           "connectedToast": "ChatGPT에 연결됨",
@@ -6320,19 +6259,23 @@
           "instructions": "먼저 복사 버튼으로 기기 코드를 복사한 다음 승인 페이지를 여세요. 그런 다음 요청 시 OpenAI에 기기 코드를 붙여넣으세요. 마지막으로 접근을 승인하고 {{brandName}}가 연결을 완료할 때까지 이 대화창을 열어두세요.",
           "invalidTokenFormat": "Codex가 {{brandName}}에서 인식하지 못하는 로그인 토큰 형식을 생성했습니다. Codex를 업데이트하고 다시 시도하세요.",
           "openApproval": "승인 페이지 열기",
-          "preparing": "준비 중...",
           "reconnectAction": "ChatGPT 재연결",
           "reconnectTitle": "Codex 재연결",
+          "regionUnavailable": "현재 계신 지역에서는 이 구독을 사용할 수 없습니다.",
           "signIn": "ChatGPT로 로그인"
         },
-        "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요."
+        "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요.",
+        "subscriptionScopeNotice": "구독은 내 Okou 클라우드 컴퓨터에서 내 작업을 실행하는 데만 사용됩니다.",
+        "terminalStarting": "starting cloud sandbox",
+        "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {
         "accountFallback": "계정 {{number}}",
         "activeAccount": "활성",
         "antigravityGroup": "내 Google AI 요금제",
+        "antigravityPlans": "Pro 또는 Ultra",
         "autoCredits": "Okou 크레딧 사용",
-        "autoDescription": "ChatGPT 또는 Claude 계정을 연결하여 더 많은 모델을 사용하세요.",
+        "autoDescription": "기존 구독을 연결해 더 많은 모델을 사용하세요.",
         "autoTitle": "더 많은 모델 사용하기",
         "claudeGroup": "내 Claude 요금제",
         "claudePlans": "Pro 또는 Max",
@@ -6440,10 +6383,16 @@
       }
     },
     "paidTools": {
-      "description": "이 도구들은 기본 제공 크레딧을 사용하며, Okou가 작업 중 필요에 따라 자동으로 사용합니다. 도구를 끄면 Okou가 해당 도구를 사용하지 않습니다.",
-      "descriptionWithNativeFallback": "이 도구들은 필요할 때 기본 제공 크레딧을 자동으로 사용합니다. 끄면 Okou 도구를 사용하지 않으며, 지원하는 구독은 자체 도구를 계속 사용할 수 있습니다.",
+      "catalogError": "일부 도구를 불러올 수 없습니다.",
+      "covers": "지원 플랫폼: {{platforms}}",
+      "description": "Okou는 작업에 필요할 때 이 도구들을 자동으로 사용하며, 크레딧이 차감됩니다.",
       "disabledForCreation": "{{tool}} 기능이 내 설정에서 꺼져 있습니다",
-      "imageGenerationDescription": "Okou 크레딧으로 이미지를 생성합니다. 끄면 지원하는 구독은 자체 이미지 도구를 사용합니다.",
+      "groups": {
+        "customers": "고객 및 시장",
+        "everyday": "일상",
+        "growth": "마케팅 및 경쟁사",
+        "more": "기타 도구"
+      },
       "imageModel": {
         "flux": "소재의 질감을 살린 제품 사진과 광고",
         "gptImage": "복잡한 구도와 세밀한 레이아웃 지시",
@@ -6461,19 +6410,23 @@
       "loadError": "도구 설정을 불러올 수 없습니다.",
       "loading": "도구 설정을 불러오는 중…",
       "openSettings": "설정 열기",
+      "retry": "다시 시도",
       "saveError": "변경 사항이 저장되지 않았습니다.",
       "saving": "저장 중…",
       "title": "기본 제공 도구",
       "tools": {
         "image-generation": {
           "description": "내장 모델로 이미지를 만듭니다.",
-          "name": "이미지 생성"
+          "name": "이미지 생성",
+          "offDescription": "지원하는 구독은 자체 이미지 도구를 계속 사용합니다."
         },
         "web-search": {
           "description": "웹에서 최신 정보를 찾으세요.",
-          "name": "웹 검색"
+          "name": "웹 검색",
+          "offDescription": "지원하는 구독은 자체 웹 검색을 계속 사용합니다."
         }
-      }
+      },
+      "viewUsage": "사용량 보기"
     },
     "preferences": {
       "appearance": {
@@ -6507,6 +6460,12 @@
           "title": "기본 모델"
         },
         "description": "새 채팅의 기본값과 메시지 전송 방식을 선택하세요.",
+        "imagePreview": {
+          "description": "채팅 메시지에서 이미지를 클릭할 때 표시할 방식을 선택하세요.",
+          "dialog": "대화 상자",
+          "sidebar": "사이드바",
+          "title": "이미지 미리보기 방식"
+        },
         "sectionTitle": "채팅"
       },
       "debug": {
@@ -6643,6 +6602,27 @@
       "save": "저장",
       "saveChanges": "변경 사항 저장",
       "saving": "저장 중..."
+    },
+    "shortcuts": {
+      "archive": "채팅 보관 또는 보관 취소",
+      "conflict": "‘{{action}}’에서 이미 사용 중입니다. 다른 단축키를 선택하세요.",
+      "description": "메시지 전송 방법을 선택하세요. 맞춤 단축키는 {{system}} 앱에서만 적용됩니다.",
+      "invalid": "예약되었거나 지원되지 않는 키입니다. 다른 조합을 선택하세요.",
+      "modified": "변경됨",
+      "navigation": "탐색",
+      "record": "새 단축키를 누르세요",
+      "remove": "단축키 삭제",
+      "rename": "채팅 또는 프로젝트 이름 변경",
+      "reset": "{{action}} 단축키를 {{binding}}로 초기화",
+      "resetAll": "모두 초기화",
+      "resetBody": "모든 {{system}} 기기에서 기본 단축키로 돌아갑니다.",
+      "resetTitle": "{{system}} 단축키를 모두 초기화할까요?",
+      "search": "단축키 검색",
+      "sidebar": "사이드바 검색",
+      "title": "키보드",
+      "unassigned": "미지정",
+      "unread": "읽지 않은 채팅만 표시",
+      "web": "메시지 전송 방법을 선택하세요. 다른 단축키를 변경하려면 컴퓨터에 Okou를 설치하세요."
     },
     "wallet": {
       "actionError": "작업을 완료하지 못했습니다. 연결을 확인하고 팝업을 허용한 후 다시 시도하세요.",
@@ -7067,6 +7047,233 @@
     "retry": "다시 연결",
     "title": "터미널",
     "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요."
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "스킬"
+        },
+        "rail": {
+          "workflows": "스킬"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "팀 공유 스킬 및 Webhook 트리거"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "이 자동화를 수정하세요."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "고급 스킬"
+          },
+          "summary": "작업을 다시 쓰거나 자동화하기",
+          "triggers": {
+            "eventPrompt": "{{source}}로 {{task}} 설정을 도와주세요. 흐름: {{event}} → {{action}} → {{result}}. 소스, 필터, 결과 저장 위치를 물어보고 스킬 초안을 준비한 뒤 설정을 확인하고 활성화해 주세요."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "작업과 스킬 검색…"
+        },
+        "workflows": {
+          "loading": "스킬 로딩 중...",
+          "manage": "스킬 관리",
+          "newWorkflow": "새 스킬",
+          "title": "스킬"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "스킬"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "스킬"
+        },
+        "removeWorkflow": "스킬 템플릿 삭제 {{title}}"
+      },
+      "workflows": {
+        "named": "스킬 {{title}}",
+        "open": "스킬 {{title}} 열기"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "다른 멤버의 접근 권한이 사라지며 스킬이 중단될 수 있습니다."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "스킬로 돌아가기"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "스킬로 돌아가기"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 웹 리서치 파이프라인"
+            }
+          }
+        }
+      },
+      "description": "카드를 클릭해 대화를 시작하세요. 주문형 작업, 반복 스킬, 하위 에이전트가 될 수 있습니다."
+    },
+    "settings": {
+      "export": {
+        "description": "{{assistantName}}의 채팅, 메모리, 지침 및 접근 가능한 스킬 지침을 다운로드하세요.",
+        "scope": {
+          "filesExcluded": "아티팩트, 첨부 파일 및 스킬 보조 파일은 포함되지 않습니다.",
+          "workflowInstructions": "접근할 수 있는 스킬의 지침"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "스킬 둘러보기"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Google 캘린더 이벤트가 취소될 때 이 스킬을 실행합니다.",
+          "addDescriptionCreated": "새 Google 캘린더 이벤트가 생성될 때 이 스킬을 실행합니다.",
+          "addDescriptionUpdated": "Google 캘린더 이벤트가 업데이트될 때 이 스킬을 실행합니다."
+        },
+        "chat": {
+          "addDescription": "감시 중인 채팅 스레드에서 실행이 완료될 때 이 스킬을 실행합니다.",
+          "runFinishedDescription": "내 채팅 스레드 중 하나에서 실행이 완료될 때 실행됩니다."
+        },
+        "common": {
+          "chooseAutomation": "이 스킬을 시작할 자동화를 선택하세요.",
+          "noAutomationsDescription": "자동화를 추가해 정해진 일정이나 이벤트에 따라 이 스킬을 실행하세요."
+        },
+        "forms": {
+          "addDescription": "선택한 Google 양식에 새 응답이 제출되면 이 스킬을 실행합니다."
+        },
+        "github": {
+          "addWebhookDescription": "일치하는 GitHub 웹훅 이벤트가 도착할 때 이 스킬을 실행합니다.",
+          "addWorkflowDescription": "일치하는 GitHub Actions 워크플로가 완료되면 이 스킬을 실행합니다."
+        },
+        "gmail": {
+          "addLabelDescription": "지정한 Gmail 라벨이 적용되면 이 스킬을 실행합니다.",
+          "addMessageDescription": "일치하는 메시지가 도착하면 이 스킬을 실행합니다.",
+          "newMessageDescription": "일치하는 이메일에서 이 스킬을 실행합니다."
+        },
+        "meet": {
+          "addDescription": "연결된 Google Meet 계정이 주최하는 회의에서 Google Meet이 기록 생성을 완료하면 이 스킬을 실행합니다."
+        },
+        "notion": {
+          "childPageDialogDescription": "Notion 페이지 아래에 직접 하위 페이지가 생성될 때 이 스킬을 실행합니다.",
+          "contentUpdatedDialogDescription": "Notion 페이지 콘텐츠 업데이트가 완료되면 이 스킬을 실행합니다.",
+          "databaseItemDialogDescription": "Notion 데이터베이스에 페이지가 추가될 때 이 스킬을 실행합니다."
+        },
+        "schedule": {
+          "addIntervalDescription": "이 스킬이 실행될 빈도를 선택하세요.",
+          "addOnceDescription": "이 스킬을 한 번 실행할 날짜와 시간을 선택하세요.",
+          "addScheduleDescription": "이 스킬이 실행될 시기를 선택하세요.",
+          "frequencyIntervalDescription": "고정 간격으로 이 스킬을 실행합니다.",
+          "frequencyOnceDescription": "지정한 날짜와 시간에 이 스킬을 한 번 실행합니다.",
+          "frequencyScheduleDescription": "시간 규칙에 따라 이 스킬을 실행합니다."
+        },
+        "webhook": {
+          "addDescription": "이 스킬을 위한 서명된 엔드포인트를 생성합니다.",
+          "createDescription": "서명된 POST에서 이 스킬을 실행합니다.",
+          "upgrade": {
+            "benefitDescription": "외부 시스템에서 스킬을 시작하는 서명된 엔드포인트를 만듭니다.",
+            "benefitTitle": "안전한 인바운드 스킬 자동화"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "스킬 삭제",
+        "workflow": "스킬",
+        "workflows": "스킬"
+      },
+      "detail": {
+        "access": {
+          "help": "이 스킬을 사용하고 편집할 수 있는 사용자를 선택하세요.",
+          "ownerHelp": "나만 접근 권한을 변경하거나 이 스킬을 삭제할 수 있습니다.",
+          "sharedHelp": "소유자만 접근 권한을 변경하거나 이 스킬을 삭제할 수 있습니다."
+        },
+        "delete": {
+          "dangerDescription": "이 스킬와 자동화를 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
+          "description": "이 작업은 위험합니다. 이 스킬을 삭제하면 다른 사용자가 만든 자동화를 포함해 모든 연결된 자동화도 삭제됩니다.",
+          "title": "스킬 삭제"
+        },
+        "files": {
+          "aria": "스킬 파일",
+          "fileContent": "스킬 파일 내용",
+          "instruction": "스킬 지침",
+          "instructionPlaceholder": "스킬 지침을 작성하세요...",
+          "uploadAria": "스킬 파일 업로드"
+        },
+        "metadata": {
+          "aria": "스킬 메타데이터",
+          "nameHelp": "스킬 목록과 선택 시 표시됩니다.",
+          "namePlaceholder": "스킬 이름",
+          "saved": "스킬 저장됨",
+          "slugHelp": "소문자, 숫자, -만 사용하세요. 채팅에서 {{command}}로 이 스킬을 사용하세요.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "스킬을 찾을 수 없습니다.",
+        "sectionNavigation": "스킬 상세 섹션",
+        "visibility": {
+          "confirmDescription": "이 작업은 위험합니다. 이 스킬이 비공개인 동안 다른 멤버가 만든 자동화가 중지됩니다.",
+          "confirmTitle": "이 스킬을 비공개로 전환하시겠습니까?"
+        }
+      },
+      "editor": {
+        "footer": "이 스킬의 지침을 편집하세요.",
+        "placeholder": "이 스킬의 지침을 입력하세요…"
+      },
+      "list": {
+        "directoryDescription": "스킬은 Okou에 작업 방법을 알려 줍니다. 필요할 때 직접 실행하거나 자동화를 추가해 실행 시점을 정할 수 있습니다.",
+        "empty": {
+          "all": "채팅에서 작업을 설명하거나 잘된 작업의 절차를 스킬로 저장해 달라고 Okou에 요청하세요."
+        },
+        "filter": "스킬 필터",
+        "noResults": "일치하는 스킬이 없습니다",
+        "noWorkflows": "스킬이 없습니다",
+        "search": "스킬 검색…",
+        "sort": {
+          "label": "스킬 정렬"
+        },
+        "title": "스킬"
+      },
+      "skillImport": {
+        "description": "스킬이 저장된 앱에서 이 프롬프트를 실행하세요. 가져온 스킬은 기본적으로 비공개입니다.",
+        "viewWorkflows": "스킬 보기"
+      },
+      "workspace": {
+        "copyDescription": "이 워크스페이스에 나만의 비공개 스킬을 만듭니다. 본인의 자동화만 복사됩니다.",
+        "copyExists": "같은 이름의 비공개 스킬이 이미 있습니다. 열어서 작업을 계속하세요.",
+        "descriptionHelp": "이 스킬을 언제 사용할지 Okou에게 알려주세요."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "풀 리퀘스트가 열리면 검토할 항목을 정리하는 스킬을 실행하세요."
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7625,6 +7832,7 @@
       },
       "filter": "워크플로 필터",
       "filters": "필터",
+      "importedSkillCopy": "비공개 스킬로 가져왔습니다.",
       "noResults": "일치하는 워크플로가 없습니다",
       "noWorkflows": "워크플로가 없습니다",
       "open": "{{title}} 열기",
@@ -7632,6 +7840,7 @@
       "ownerLoading": "작성자 불러오는 중…",
       "ownerUnavailable": "작성자 정보를 사용할 수 없습니다",
       "search": "워크플로 검색…",
+      "skillsIntroduction": "워크플로의 이름이 스킬로 변경되었습니다. 기존 내용과 자동화는 그대로 유지됩니다. 언제든지 스킬을 실행하거나 일정이나 이벤트에 맞춰 자동화할 수 있습니다.",
       "sort": {
         "alphabetical": "알파벳순",
         "created": "최근 생성순",

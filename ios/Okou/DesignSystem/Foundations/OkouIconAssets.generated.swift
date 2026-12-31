@@ -106,6 +106,7 @@ enum OkouIconAssets {
     "smartphone",
     "square",
     "square-pen",
+    "star",
     "sun-moon",
     "table",
     "terminal",

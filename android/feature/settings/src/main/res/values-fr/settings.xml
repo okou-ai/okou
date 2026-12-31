@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">Vérifiez le contenu collé et réessayez.</string>
     <string name="settings_account_expired">La connexion a expiré. Recommencez.</string>
     <string name="settings_account_link_failed">Impossible d’associer le compte. Réessayez.</string>
+    <string name="settings_account_region_unavailable">Cet abonnement n’est pas disponible dans votre région actuelle.</string>
     <string name="settings_model_account_fallback">Compte %1$d</string>
     <string name="settings_account_switching">Changement en cours…</string>
     <string name="settings_account_switch_failed">Impossible de changer de compte.</string>

@@ -16,7 +16,9 @@ use super::filesystem::{
     next_entry_warn_or_stop, read_dir_or_missing,
 };
 use super::image_refs::{ProtectedImageRefs, is_protected_image_ref};
-use super::lock_file::{LockProbe, probe_lock};
+use super::lock_file::{
+    ExistingLockProbe, LockProbe, probe_existing_lock, probe_lock, remove_unused_lock_after_probe,
+};
 use super::report::GcReport;
 
 mod removal;
@@ -52,22 +54,151 @@ struct SnapshotDeletion {
     hash: String,
 }
 
-/// Try to delete an orphaned rootfs directory (no surviving snapshots).
-///
-/// Transfers the exclusive rootfs lock through physical deletion and returns it
-/// with freed bytes on success or dry-run, including `Some(0)` for zero-byte work.
-async fn try_delete_orphan_rootfs(
+enum ImageGcLock {
+    Live(Flock<File>),
+    DryRun(Option<Flock<File>>),
+}
+
+enum ImageGcLockProbe {
+    Acquired(ImageGcLock),
+    Held,
+    Error(String),
+}
+
+fn probe_image_gc_lock(lock_path: &Path, dry_run: bool) -> ImageGcLockProbe {
+    if dry_run {
+        match probe_existing_lock(lock_path) {
+            ExistingLockProbe::Free(lock) => {
+                ImageGcLockProbe::Acquired(ImageGcLock::DryRun(Some(lock)))
+            }
+            ExistingLockProbe::Missing => ImageGcLockProbe::Acquired(ImageGcLock::DryRun(None)),
+            ExistingLockProbe::Held => ImageGcLockProbe::Held,
+            ExistingLockProbe::Error(error) => ImageGcLockProbe::Error(error),
+        }
+    } else {
+        match probe_lock(lock_path) {
+            LockProbe::Free(lock) => ImageGcLockProbe::Acquired(ImageGcLock::Live(lock)),
+            LockProbe::Held => ImageGcLockProbe::Held,
+            LockProbe::Error(error) => ImageGcLockProbe::Error(error),
+        }
+    }
+}
+
+async fn retire_unused_lock(lock_path: &Path, lock: Flock<File>) {
+    let lock_name = lock_path.to_string_lossy();
+    remove_unused_lock_after_probe(lock_path, lock, &lock_name, false).await;
+}
+
+enum ActionRootfsLock {
+    Live(Flock<File>),
+    ReadOnly(Option<Flock<File>>),
+}
+
+impl ActionRootfsLock {
+    fn into_option(self) -> Option<Flock<File>> {
+        match self {
+            Self::Live(lock) => Some(lock),
+            Self::ReadOnly(lock) => lock,
+        }
+    }
+}
+
+enum SnapshotDirCheck {
+    Missing,
+    Survives,
+    Ready(u64),
+}
+
+async fn gc_orphan_rootfs(
+    rootfs_lock_path: &Path,
+    rootfs_path: &Path,
+    rootfs_hash: &str,
+    snapshots_dir: &Path,
+    dry_run: bool,
+    dry_run_overlap_bytes: u64,
+    rootfs_lock: Option<Flock<File>>,
+) -> Option<u64> {
+    if dry_run {
+        return eligible_orphan_rootfs_bytes(rootfs_path, rootfs_hash, true)
+            .await
+            .map(|bytes| bytes.saturating_sub(dry_run_overlap_bytes));
+    }
+    let rootfs_lock = match rootfs_lock {
+        Some(lock) => lock,
+        None => match probe_lock(rootfs_lock_path) {
+            LockProbe::Free(lock) => {
+                if !dir_is_missing_or_empty(snapshots_dir).await {
+                    return None;
+                }
+                lock
+            }
+            LockProbe::Held => return None,
+            LockProbe::Error(e) => {
+                warn!("images/{rootfs_hash}: lock probe failed ({e}), skipping");
+                return None;
+            }
+        },
+    };
+    let (rootfs_lock, freed_bytes) =
+        try_delete_orphan_rootfs(rootfs_path, rootfs_hash, false, rootfs_lock).await;
+    if let Some(freed_bytes) = freed_bytes {
+        retire_unused_lock(rootfs_lock_path, rootfs_lock).await;
+        return Some(freed_bytes);
+    }
+    None
+}
+
+async fn revalidate_snapshot_deletion_dir(
+    rootfs_hash: &str,
+    deletion: &SnapshotDeletion,
+    dry_run: bool,
+) -> SnapshotDirCheck {
+    match gc_path_dir_status(&deletion.path).await {
+        Ok(GcDirStatus::RealDir(_)) => {}
+        Ok(GcDirStatus::Missing) => return SnapshotDirCheck::Missing,
+        Ok(GcDirStatus::NotDirectory) => {
+            warn!(
+                "images/{rootfs_hash}/snapshots/{}: not a real directory, skipping",
+                deletion.hash
+            );
+            return SnapshotDirCheck::Survives;
+        }
+        Err(e) => {
+            warn!(
+                "images/{rootfs_hash}/snapshots/{}: stat failed ({e}), skipping",
+                deletion.hash
+            );
+            return SnapshotDirCheck::Survives;
+        }
+    }
+
+    let (size, mtime) = dir_stats(&deletion.path).await;
+    let age = SystemTime::now().duration_since(mtime).unwrap_or_default();
+    if age < GC_MIN_AGE {
+        if dry_run {
+            info!(
+                "images/{rootfs_hash}/snapshots/{}: too recent ({}s), keeping",
+                deletion.hash,
+                age.as_secs()
+            );
+        }
+        return SnapshotDirCheck::Survives;
+    }
+
+    SnapshotDirCheck::Ready(size)
+}
+
+async fn eligible_orphan_rootfs_bytes(
     rootfs_path: &Path,
     rootfs_hash: &str,
     dry_run: bool,
-    rootfs_lock: Flock<File>,
-) -> (Flock<File>, Option<u64>) {
+) -> Option<u64> {
     match gc_path_dir_status(rootfs_path).await {
         Ok(GcDirStatus::RealDir(_)) => {}
-        Ok(GcDirStatus::Missing | GcDirStatus::NotDirectory) => return (rootfs_lock, None),
+        Ok(GcDirStatus::Missing | GcDirStatus::NotDirectory) => return None,
         Err(e) => {
             warn!("images/{rootfs_hash}: stat failed ({e}), skipping");
-            return (rootfs_lock, None);
+            return None;
         }
     }
 
@@ -82,13 +213,44 @@ async fn try_delete_orphan_rootfs(
                 age.as_secs()
             );
         }
-        return (rootfs_lock, None);
+        return None;
     }
     if dry_run {
         info!(
             "[dry-run] would delete orphaned rootfs images/{rootfs_hash} ({})",
             human_bytes(rootfs_size)
         );
+    }
+    Some(rootfs_size)
+}
+
+async fn dir_is_missing_or_empty(path: &Path) -> bool {
+    match gc_path_dir_status(path).await {
+        Ok(GcDirStatus::Missing) => true,
+        Ok(GcDirStatus::RealDir(_)) => match tokio::fs::read_dir(path).await {
+            Ok(mut entries) => matches!(entries.next_entry().await, Ok(None)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        },
+        Ok(GcDirStatus::NotDirectory) | Err(_) => false,
+    }
+}
+
+/// Try to delete an orphaned rootfs directory (no surviving snapshots).
+///
+/// Transfers the exclusive rootfs lock through physical deletion and returns it
+/// with freed bytes on success or dry-run, including `Some(0)` for zero-byte work.
+async fn try_delete_orphan_rootfs(
+    rootfs_path: &Path,
+    rootfs_hash: &str,
+    dry_run: bool,
+    rootfs_lock: Flock<File>,
+) -> (Flock<File>, Option<u64>) {
+    let Some(rootfs_size) = eligible_orphan_rootfs_bytes(rootfs_path, rootfs_hash, dry_run).await
+    else {
+        return (rootfs_lock, None);
+    };
+    if dry_run {
         return (rootfs_lock, Some(rootfs_size));
     }
     let (rootfs_lock, result) = remove_image_dir(rootfs_path, rootfs_lock).await;
@@ -112,15 +274,15 @@ async fn gc_template_warm_dir(
     dry_run: bool,
 ) -> Option<u64> {
     let lock_path = home.template_lock(template_hash);
-    let lock = match probe_lock(&lock_path) {
-        LockProbe::Free(lock) => lock,
-        LockProbe::Held => {
+    let lock = match probe_image_gc_lock(&lock_path, dry_run) {
+        ImageGcLockProbe::Acquired(lock) => lock,
+        ImageGcLockProbe::Held => {
             if dry_run {
                 info!("images/{warm_name}: template warm dir in use, skipping");
             }
             return None;
         }
-        LockProbe::Error(e) => {
+        ImageGcLockProbe::Error(e) => {
             warn!("images/{warm_name}: template lock probe failed ({e}), skipping");
             return None;
         }
@@ -146,16 +308,20 @@ async fn gc_template_warm_dir(
         }
         return None;
     }
-    if dry_run {
-        info!(
-            "[dry-run] would delete template warm dir images/{warm_name} ({})",
-            human_bytes(size)
-        );
-    } else {
-        let (_lock, result) = remove_image_dir(warm_path, lock).await;
-        if let Err(e) = result {
-            warn!("failed to remove template warm dir images/{warm_name}: {e}");
-            return None;
+    match lock {
+        ImageGcLock::DryRun(_lock) => {
+            info!(
+                "[dry-run] would delete template warm dir images/{warm_name} ({})",
+                human_bytes(size)
+            );
+        }
+        ImageGcLock::Live(lock) => {
+            let (lock, result) = remove_image_dir(warm_path, lock).await;
+            if let Err(e) = result {
+                warn!("failed to remove template warm dir images/{warm_name}: {e}");
+                return None;
+            }
+            retire_unused_lock(&lock_path, lock).await;
         }
     }
     Some(size)
@@ -172,17 +338,34 @@ async fn gc_rootfs_action(
     dry_run: bool,
     snapshot_entry_reader: &mut GcDirEntryReader,
 ) -> GcReport {
-    let mut rootfs_lock = match probe_lock(&home.rootfs_lock(&state.hash)) {
-        LockProbe::Free(lock) => lock,
-        LockProbe::Held => {
-            if dry_run {
-                info!("images/{}: rootfs in use, skipping", state.hash);
+    let rootfs_lock_path = home.rootfs_lock(&state.hash);
+    let has_planned_deletions = state
+        .snapshot_dispositions
+        .values()
+        .any(|disposition| matches!(disposition, SnapshotDisposition::Delete));
+    let rootfs_lock = if !dry_run && has_planned_deletions {
+        match probe_lock(&rootfs_lock_path) {
+            LockProbe::Free(lock) => ActionRootfsLock::Live(lock),
+            LockProbe::Held => return GcReport::default(),
+            LockProbe::Error(e) => {
+                warn!("images/{}: lock probe failed ({e}), skipping", state.hash);
+                return GcReport::default();
             }
-            return GcReport::default();
         }
-        LockProbe::Error(e) => {
-            warn!("images/{}: lock probe failed ({e}), skipping", state.hash);
-            return GcReport::default();
+    } else {
+        match probe_existing_lock(&rootfs_lock_path) {
+            ExistingLockProbe::Free(lock) => ActionRootfsLock::ReadOnly(Some(lock)),
+            ExistingLockProbe::Missing => ActionRootfsLock::ReadOnly(None),
+            ExistingLockProbe::Held => {
+                if dry_run {
+                    info!("images/{}: rootfs in use, skipping", state.hash);
+                }
+                return GcReport::default();
+            }
+            ExistingLockProbe::Error(e) => {
+                warn!("images/{}: lock probe failed ({e}), skipping", state.hash);
+                return GcReport::default();
+            }
         }
     };
 
@@ -203,9 +386,17 @@ async fn gc_rootfs_action(
     match gc_path_dir_status(&snapshots_dir).await {
         Ok(GcDirStatus::RealDir(_)) => {}
         Ok(GcDirStatus::Missing) => {
-            let (_rootfs_lock, freed_bytes) =
-                try_delete_orphan_rootfs(&state.path, &state.hash, dry_run, rootfs_lock).await;
-            return freed_bytes.map_or_else(GcReport::default, |freed_bytes| {
+            return gc_orphan_rootfs(
+                &rootfs_lock_path,
+                &state.path,
+                &state.hash,
+                &snapshots_dir,
+                dry_run,
+                0,
+                rootfs_lock.into_option(),
+            )
+            .await
+            .map_or_else(GcReport::default, |freed_bytes| {
                 GcReport::cleanup(1, freed_bytes)
             });
         }
@@ -268,110 +459,118 @@ async fn gc_rootfs_action(
 
     let mut report = GcReport::default();
     let mut dry_run_snapshot_bytes = 0u64;
-    for deletion in deletions {
-        let lock_path = home.snapshot_lock(&deletion.hash);
-        let snapshot_lock = match probe_lock(&lock_path) {
-            LockProbe::Free(lock) => lock,
-            LockProbe::Held => {
-                any_snapshot_survives = true;
-                if dry_run {
-                    info!(
-                        "images/{}/snapshots/{}: in use, skipping",
-                        state.hash, deletion.hash
-                    );
+    let rootfs_lock = match rootfs_lock {
+        ActionRootfsLock::Live(mut active_rootfs_lock) => {
+            for deletion in deletions {
+                let lock_path = home.snapshot_lock(&deletion.hash);
+                let snapshot_lock = match probe_lock(&lock_path) {
+                    LockProbe::Free(lock) => lock,
+                    LockProbe::Held => {
+                        any_snapshot_survives = true;
+                        continue;
+                    }
+                    LockProbe::Error(e) => {
+                        any_snapshot_survives = true;
+                        warn!(
+                            "images/{}/snapshots/{}: lock probe failed ({e}), skipping",
+                            state.hash, deletion.hash
+                        );
+                        continue;
+                    }
+                };
+                let size =
+                    match revalidate_snapshot_deletion_dir(&state.hash, &deletion, false).await {
+                        SnapshotDirCheck::Missing => continue,
+                        SnapshotDirCheck::Survives => {
+                            any_snapshot_survives = true;
+                            continue;
+                        }
+                        SnapshotDirCheck::Ready(size) => size,
+                    };
+                let (locks, result) = remove_snapshot_dir(
+                    &deletion.path,
+                    SnapshotRemovalLocks {
+                        rootfs: active_rootfs_lock,
+                        snapshot: snapshot_lock,
+                    },
+                )
+                .await;
+                active_rootfs_lock = locks.rootfs;
+                match result {
+                    Ok(()) => {
+                        retire_unused_lock(&lock_path, locks.snapshot).await;
+                        report += GcReport::cleanup(1, size);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        any_snapshot_survives = true;
+                        warn!(
+                            "failed to remove images/{}/snapshots/{}: {e}",
+                            state.hash, deletion.hash
+                        );
+                    }
                 }
-                continue;
             }
-            LockProbe::Error(e) => {
-                any_snapshot_survives = true;
-                warn!(
-                    "images/{}/snapshots/{}: lock probe failed ({e}), skipping",
-                    state.hash, deletion.hash
-                );
-                continue;
-            }
-        };
-
-        match gc_path_dir_status(&deletion.path).await {
-            Ok(GcDirStatus::RealDir(_)) => {}
-            Ok(GcDirStatus::Missing) => continue,
-            Ok(GcDirStatus::NotDirectory) => {
-                any_snapshot_survives = true;
-                warn!(
-                    "images/{}/snapshots/{}: not a real directory, skipping",
-                    state.hash, deletion.hash
-                );
-                continue;
-            }
-            Err(e) => {
-                any_snapshot_survives = true;
-                warn!(
-                    "images/{}/snapshots/{}: stat failed ({e}), skipping",
-                    state.hash, deletion.hash
-                );
-                continue;
-            }
+            Some(active_rootfs_lock)
         }
-
-        let (size, mtime) = dir_stats(&deletion.path).await;
-        let age = SystemTime::now().duration_since(mtime).unwrap_or_default();
-        if age < GC_MIN_AGE {
-            any_snapshot_survives = true;
-            if dry_run {
+        ActionRootfsLock::ReadOnly(probe_lock) => {
+            for deletion in deletions {
+                let lock_path = home.snapshot_lock(&deletion.hash);
+                let _snapshot_lock = match probe_existing_lock(&lock_path) {
+                    ExistingLockProbe::Free(lock) => Some(lock),
+                    ExistingLockProbe::Missing => None,
+                    ExistingLockProbe::Held => {
+                        any_snapshot_survives = true;
+                        info!(
+                            "images/{}/snapshots/{}: in use, skipping",
+                            state.hash, deletion.hash
+                        );
+                        continue;
+                    }
+                    ExistingLockProbe::Error(e) => {
+                        any_snapshot_survives = true;
+                        warn!(
+                            "images/{}/snapshots/{}: lock probe failed ({e}), skipping",
+                            state.hash, deletion.hash
+                        );
+                        continue;
+                    }
+                };
+                let size =
+                    match revalidate_snapshot_deletion_dir(&state.hash, &deletion, true).await {
+                        SnapshotDirCheck::Missing => continue,
+                        SnapshotDirCheck::Survives => {
+                            any_snapshot_survives = true;
+                            continue;
+                        }
+                        SnapshotDirCheck::Ready(size) => size,
+                    };
                 info!(
-                    "images/{}/snapshots/{}: too recent ({}s), keeping",
+                    "[dry-run] would delete images/{}/snapshots/{} ({})",
                     state.hash,
                     deletion.hash,
-                    age.as_secs()
+                    human_bytes(size)
                 );
+                dry_run_snapshot_bytes = dry_run_snapshot_bytes.saturating_add(size);
+                report += GcReport::cleanup(1, size);
             }
-            continue;
+            probe_lock
         }
+    };
 
-        let _snapshot_lock = if dry_run {
-            info!(
-                "[dry-run] would delete images/{}/snapshots/{} ({})",
-                state.hash,
-                deletion.hash,
-                human_bytes(size)
-            );
-            dry_run_snapshot_bytes = dry_run_snapshot_bytes.saturating_add(size);
-            snapshot_lock
-        } else {
-            let (locks, result) = remove_snapshot_dir(
-                &deletion.path,
-                SnapshotRemovalLocks {
-                    rootfs: rootfs_lock,
-                    snapshot: snapshot_lock,
-                },
-            )
-            .await;
-            rootfs_lock = locks.rootfs;
-            let snapshot_lock = locks.snapshot;
-            match result {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => {
-                    any_snapshot_survives = true;
-                    warn!(
-                        "failed to remove images/{}/snapshots/{}: {e}",
-                        state.hash, deletion.hash
-                    );
-                    continue;
-                }
-            }
-            snapshot_lock
-        };
-        report += GcReport::cleanup(1, size);
-    }
-
-    if !any_snapshot_survives {
-        let (_rootfs_lock, freed_bytes) =
-            try_delete_orphan_rootfs(&state.path, &state.hash, dry_run, rootfs_lock).await;
-        if let Some(rootfs_bytes) = freed_bytes {
-            let overlap = if dry_run { dry_run_snapshot_bytes } else { 0 };
-            report += GcReport::cleanup(1, rootfs_bytes.saturating_sub(overlap));
-        }
+    if !any_snapshot_survives
+        && let Some(rootfs_bytes) = gc_orphan_rootfs(
+            &rootfs_lock_path,
+            &state.path,
+            &state.hash,
+            &snapshots_dir,
+            dry_run,
+            dry_run_snapshot_bytes,
+            rootfs_lock,
+        )
+        .await
+    {
+        report += GcReport::cleanup(1, rootfs_bytes);
     }
 
     report
@@ -484,19 +683,22 @@ async fn gc_nested_images_with_protected_refs_and_readers(
             continue;
         }
 
-        // Probe rootfs lock. If held (by start/build), skip the whole rootfs.
-        // `runner start` acquires shared rootfs before shared snapshot; cleaning
-        // snapshots while only the rootfs lock is held can race that acquisition
-        // window and delete a snapshot the runner is about to lock.
-        let rootfs_lock = match probe_lock(&home.rootfs_lock(&rootfs_hash)) {
-            LockProbe::Free(lock) => lock,
-            LockProbe::Held => {
+        // Probe rootfs lock without creating a missing lock file. If held (by
+        // start/build), skip the whole rootfs. `runner start` acquires shared
+        // rootfs before shared snapshot; cleaning snapshots while only the
+        // rootfs lock is held can race that acquisition window and delete a
+        // snapshot the runner is about to lock.
+        let rootfs_lock_path = home.rootfs_lock(&rootfs_hash);
+        let rootfs_lock = match probe_existing_lock(&rootfs_lock_path) {
+            ExistingLockProbe::Free(lock) => Some(lock),
+            ExistingLockProbe::Missing => None,
+            ExistingLockProbe::Held => {
                 if dry_run {
                     info!("images/{rootfs_hash}: rootfs in use, skipping");
                 }
                 continue;
             }
-            LockProbe::Error(e) => {
+            ExistingLockProbe::Error(e) => {
                 warn!("images/{rootfs_hash}: lock probe failed ({e}), skipping");
                 continue;
             }
@@ -507,10 +709,17 @@ async fn gc_nested_images_with_protected_refs_and_readers(
             Ok(GcDirStatus::RealDir(_)) => {}
             Ok(GcDirStatus::Missing) => {
                 // No snapshots/ subdirectory — orphaned rootfs, handle inline.
-                let (_rootfs_lock, freed_bytes) =
-                    try_delete_orphan_rootfs(&rootfs_path, &rootfs_hash, dry_run, rootfs_lock)
-                        .await;
-                if let Some(freed_bytes) = freed_bytes {
+                if let Some(freed_bytes) = gc_orphan_rootfs(
+                    &rootfs_lock_path,
+                    &rootfs_path,
+                    &rootfs_hash,
+                    &snapshots_dir,
+                    dry_run,
+                    0,
+                    rootfs_lock,
+                )
+                .await
+                {
                     report += GcReport::cleanup(1, freed_bytes);
                 }
                 continue;
@@ -575,39 +784,41 @@ async fn gc_nested_images_with_protected_refs_and_readers(
             }
 
             let lock_path = home.snapshot_lock(&snap_hash);
-            match probe_lock(&lock_path) {
-                LockProbe::Free(lock) => {
-                    let (size, mtime) = dir_stats(&snap_path).await;
-                    let age = SystemTime::now().duration_since(mtime).unwrap_or_default();
-                    drop(lock);
-                    if age < GC_MIN_AGE {
-                        // Too recent to be safely deleted (races with
-                        // `runner build` releasing its lock).
-                        if dry_run {
-                            info!(
-                                "images/{rootfs_hash}/snapshots/{snap_hash}: too recent ({}s), keeping",
-                                age.as_secs()
-                            );
-                        }
-                    } else {
-                        candidates.push(GcCandidate {
-                            hash: snap_hash,
-                            size,
-                            mtime,
-                            rootfs_idx,
-                        });
-                    }
-                }
-                LockProbe::Held => {
+            let snap_lock = match probe_existing_lock(&lock_path) {
+                ExistingLockProbe::Free(lock) => Some(lock),
+                ExistingLockProbe::Missing => None,
+                ExistingLockProbe::Held => {
                     if dry_run {
                         info!("images/{rootfs_hash}/snapshots/{snap_hash}: in use, skipping");
                     }
+                    continue;
                 }
-                LockProbe::Error(e) => {
+                ExistingLockProbe::Error(e) => {
                     warn!(
                         "images/{rootfs_hash}/snapshots/{snap_hash}: lock probe failed ({e}), skipping"
                     );
+                    continue;
                 }
+            };
+            let (size, mtime) = dir_stats(&snap_path).await;
+            let age = SystemTime::now().duration_since(mtime).unwrap_or_default();
+            drop(snap_lock);
+            if age < GC_MIN_AGE {
+                // Too recent to be safely deleted (races with
+                // `runner build` releasing its lock).
+                if dry_run {
+                    info!(
+                        "images/{rootfs_hash}/snapshots/{snap_hash}: too recent ({}s), keeping",
+                        age.as_secs()
+                    );
+                }
+            } else {
+                candidates.push(GcCandidate {
+                    hash: snap_hash,
+                    size,
+                    mtime,
+                    rootfs_idx,
+                });
             }
         };
 

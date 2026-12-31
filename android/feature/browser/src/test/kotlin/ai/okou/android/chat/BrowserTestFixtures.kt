@@ -158,7 +158,6 @@ internal class BrowserHttpFixture(
     val server = MockWebServer()
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = handler
     val transport: ApiTransport
-    val authorizations: BrowserAuthorizationService
     val sessions: BrowserSessionService
 
     init {
@@ -169,7 +168,6 @@ internal class BrowserHttpFixture(
             }
         server.start()
         transport = server.testApiTransport()
-        authorizations = CanonicalBrowserAuthorizationService(transport)
         sessions = CanonicalBrowserSessionService(transport)
     }
 

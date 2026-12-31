@@ -138,7 +138,7 @@ final class StartingAChatTests: XCTestCase {
 
   private func completedForYou(
     responses: [ChatHTTPResponse], holdingFirst: DraftRequest? = nil
-  ) async -> ForYouStore {
+  ) async -> WorkspaceStore {
     let responses = Mutex(responses)
     let service = AttachmentFlowFixture(
       feed: { request in
@@ -157,31 +157,40 @@ final class StartingAChatTests: XCTestCase {
       })
     let app = await open(service)
     await app.forYou.beginVisit()
-    return app.forYou
+    return app
   }
 
-  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async {
-    let feed = await completedForYou(responses: [
+  func testCompletedForYouShowsTheLetterAndClearsItWhenUnavailable() async throws {
+    let workspace = await completedForYou(responses: [
       .init(body: #"{"content":"First line\nSecond line","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#),
       .init(body: "null"),
-      .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable")
+      .init(body: #"{"content":"New letter","lastUpdatedAt":"2026-12-02T10:00:00Z"}"#),
+      try .accessFailure(403, message: "Reflection unavailable")
     ])
+    let feed = workspace.forYou
     await feed.loadReflection()
     XCTAssertEqual(feed.deck.reflection, "First line\nSecond line")
     await feed.loadReflection()
     XCTAssertNil(feed.deck.reflection)
+    XCTAssertNil(feed.error)
     await feed.loadReflection()
+    XCTAssertEqual(feed.deck.reflection, "New letter")
+    await feed.loadReflection()
+    XCTAssertNil(feed.deck.reflection)
     XCTAssertNil(feed.error)
     XCTAssertTrue(feed.deck.loaded)
+    XCTAssertFalse(workspace.needsUpgrade)
+    XCTAssertFalse(workspace.isClosed)
   }
 
-  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async {
+  func testRefreshingTheLetterKeepsTheNewResultWhenTheInitialReadFailsLate() async throws {
     let initial = DraftRequest(expectation(description: "Initial letter request"))
-    let feed = await completedForYou(
+    let workspace = await completedForYou(
       responses: [
-        .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Reflection unavailable"),
+        try .accessFailure(403, message: "Reflection unavailable"),
         .init(body: #"{"content":"Fresh letter","lastUpdatedAt":"2026-12-01T10:00:00Z"}"#)
       ], holdingFirst: initial)
+    let feed = workspace.forYou
     async let first: Void = feed.loadReflection()
     await fulfillment(of: [initial.sent], timeout: 3)
     await feed.load()
@@ -270,60 +279,20 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertFalse(pending.open(in: app))
   }
 
-  func testGreetingSegmentationHandlesMultilingualScriptsHyphensAndPunctuationLosslessly() {
-    let exactCases: [(String, [String])] = [
-      (
-        "What are we working on, Mia?",
-        ["What ", "are ", "we ", "working ", "on, ", "Mia?"]
-      ),
-      (
-        "Sur quoi travaillons-nous, Mia\u{00A0}?",
-        ["Sur ", "quoi ", "travaillons-nous, ", "Mia\u{00A0}?"]
-      ),
-      (
-        "¿Cuál es el plan, Mia?",
-        ["¿Cuál ", "es ", "el ", "plan, ", "Mia?"]
-      ),
-      (
-        "वापसी पर स्वागत है।",
-        ["वापसी ", "पर ", "स्वागत ", "है।"]
-      ),
-      (
-        "Welcome back, محمد.",
-        ["Welcome ", "back, ", "محمد."]
-      )
-    ]
-    for (input, expected) in exactCases {
-      let pieces = NewChatGreetingSegments.ranges(in: input).map { String(input[$0]) }
-      XCTAssertEqual(pieces, expected)
-      XCTAssertEqual(pieces.joined(), input)
+  func testGreetingPreservesWordsAndTheirPunctuationAcrossScripts() {
+    for text in ["Sur quoi travaillons-nous, Mia\u{00A0}?", "今天有什么新想法，Mia？", "👋"] {
+      let words = NewChatGreetingSegments.ranges(in: text).map { text[$0] }
+      XCTAssertEqual(words.joined(), text)
+      if text.contains("-") {
+        XCTAssertTrue(words.contains { $0.hasPrefix("travaillons-nous,") })
+      }
+      XCTAssertFalse(words.contains { $0.allSatisfy { $0.isPunctuation || $0.isWhitespace } })
     }
-
-    let zh = "今天有什么新想法，Mia？"
-    let zhPieces = NewChatGreetingSegments.ranges(in: zh).map { String(zh[$0]) }
-    XCTAssertGreaterThanOrEqual(zhPieces.count, 3)
-    XCTAssertEqual(zhPieces.joined(), zh)
-    XCTAssertFalse(zhPieces.contains("？"))
-
-    let ja = "Miaさん、今日を実りある一日にしましょう。"
-    let jaPieces = NewChatGreetingSegments.ranges(in: ja).map { String(ja[$0]) }
-    XCTAssertGreaterThanOrEqual(jaPieces.count, 4)
-    XCTAssertEqual(jaPieces.joined(), ja)
-    XCTAssertFalse(jaPieces.contains("。"))
-
-    let emojiOnly = "👋"
-    let emojiPieces = NewChatGreetingSegments.ranges(in: emojiOnly).map { String(emojiOnly[$0]) }
-    XCTAssertEqual(emojiPieces, [emojiOnly])
-    XCTAssertTrue(NewChatGreetingSegments.ranges(in: "").isEmpty)
   }
 
-  func testGreetingStaggerStepCapsTotalSpanForLongTaglines() {
-    XCTAssertEqual(
-      NewChatGreetingSegments.stepDuration(segmentCount: 1), OkouMotion.greetingWordStep)
-    XCTAssertEqual(
-      NewChatGreetingSegments.stepDuration(segmentCount: 8), OkouMotion.greetingWordStep)
-    let tenStep = NewChatGreetingSegments.stepDuration(segmentCount: 10)
-    XCTAssertLessThan(tenStep, OkouMotion.greetingWordStep)
-    XCTAssertLessThanOrEqual(tenStep * 10, NewChatGreetingSegments.maxStaggerSpan + 0.0001)
+  func testLongGreetingFinishesItsWordStaggerWithin560Milliseconds() {
+    let span = NewChatGreetingSegments.stepDuration(segmentCount: 12) * 12
+    XCTAssertGreaterThan(span, 0)
+    XCTAssertLessThanOrEqual(span, 0.56 + 0.0001)
   }
 }

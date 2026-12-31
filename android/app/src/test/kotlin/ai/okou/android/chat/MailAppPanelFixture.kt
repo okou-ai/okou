@@ -13,7 +13,32 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.robolectric.annotation.Config
+
+private const val draftAction = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+private const val batchAction = "a8c6b33e-1b2c-41c3-8b45-3fc523c23442"
+
+private class MailActions : Dispatcher() {
+    override fun dispatch(request: RecordedRequest): MockResponse {
+        if (request.method != "GET") return MockResponse().setResponseCode(405)
+        val args =
+            when (request.requestUrl?.encodedPath) {
+                "/api/chat/actions/$draftAction" -> """{"draftId":"$firstMailId"}"""
+                "/api/chat/actions/$batchAction" -> """{"batchId":"$mailBatchId"}"""
+                else -> return MockResponse().setResponseCode(404)
+            }
+        val id = request.requestUrl!!.pathSegments.last()
+        return """{"schemaVersion":1,"actionId":"$id","threadId":"thread",
+            "request":{"actionType":"email.review","arguments":$args},"status":"pending",
+            "continued":false,"dialog":{"title":"Check emails","description":"Review emails",
+              "actions":[],"details":[],"reviewRequired":true}}"""
+            .toJsonResponse()
+    }
+}
 
 @Config(application = TestOkouApplication::class)
 internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
@@ -73,13 +98,13 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                 ActionCardMarkdown(
                     source =
                         """
-                            /mail/drafts/$firstMailId
+                            /actions/$draftAction
 
-                            Read the [inline draft](/mail/drafts/$firstMailId) here.
+                            Read the [inline draft](https://example.org/draft) here.
 
-                            - [In a list](/mail/drafts/$firstMailId)
+                            - [In a list](https://example.org/list)
 
-                            [Release campaign](/mail/drafts/batch?batch=$mailBatchId)
+                            [Review the selection](/actions/$batchAction)
                             """
                             .trimIndent(),
                     messageId = "reply-1",
@@ -107,6 +132,12 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         providerMark: suspend (MailDraftProvider) -> MailProviderMark? = { null },
     ) : MailDraftService by testMailDraftService(), AutoCloseable {
         private val owners = ViewModelStore()
+        private val actions =
+            MockWebServer().apply {
+                dispatcher = MailActions()
+                start()
+            }
+        private val transport = actions.testApiTransport()
         private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         private val drafts =
             mutableMapOf<String, MailDraft?>(
@@ -128,6 +159,8 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         val cards =
             ConversationActionCards.forTesting(changes, overlays) { scope ->
                     ConversationActionCardStores(
+                        approvals =
+                            ApprovalService(transport) { error("Opening mail does not authorize") },
                         mailDrafts =
                             MailDraftModel(
                                 this,
@@ -197,6 +230,10 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
             return file.testMailPartDigest()
         }
 
-        override fun close() = owners.clear()
+        override fun close() {
+            owners.clear()
+            transport.close()
+            actions.shutdown()
+        }
     }
 }

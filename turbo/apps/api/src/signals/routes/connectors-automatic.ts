@@ -1,6 +1,6 @@
 import { confirmConnectorAuthorization$ } from "../services/connector-oauth-confirmation.service";
 import { boundConnectorRedirect$ } from "../services/connector-oauth-return.service";
-import { connectorStartUrl } from "../services/connector-native-return";
+import { connectorStartUrl$ } from "../services/connector-native-return";
 import { command } from "ccstate";
 import {
   prepareConnectorBinding$,
@@ -167,7 +167,8 @@ const startBuiltinAutomaticInner$ = command(
         status: 200 as const,
         body: {
           result: "authorization" as const,
-          authorizationUrl: connectorStartUrl(
+          authorizationUrl: await set(
+            connectorStartUrl$,
             result.oauthAttemptId,
             result.authorizationUrl,
             completionBinding,

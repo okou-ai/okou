@@ -1,3 +1,4 @@
+import { completeConnectionAction$ } from "./chat-action-connection";
 import { command, computed, type Computed } from "ccstate";
 import { connectorOauthCompletions } from "@okouai/db/schema/connector-oauth-state";
 import { and, eq, gt } from "drizzle-orm";
@@ -21,13 +22,18 @@ export const recordConnectorOAuthCompletion$ = command(
     signal.throwIfAborted();
     // Return committed receipts so the callback can notify its owner before
     // observing cancellation that occurred during the write.
-    await set(writeDb$).insert(connectorOauthCompletions).values({
-      id: attemptId,
-      connectionId,
-      orgId,
-      userId,
-      expiresAt: connectorOAuthStateExpiresAt(),
-    });
+    await set(writeDb$)
+      .insert(connectorOauthCompletions)
+      .values({
+        id: attemptId,
+        connectionId,
+        orgId,
+        userId,
+        expiresAt: connectorOAuthStateExpiresAt(),
+      })
+      .onConflictDoNothing();
+    signal.throwIfAborted();
+    await set(completeConnectionAction$, args, signal);
   },
 );
 

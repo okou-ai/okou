@@ -6,11 +6,20 @@ export function integrationPath(pathname: string): string {
   return pathname.toLowerCase().replace(/\/$/u, "");
 }
 
-export function isConnectorOAuthPath(path: string): boolean {
+export function isChatActionLocation(
+  url: Pick<Location, "pathname" | "search" | "hash">,
+) {
   return (
-    path === ROUTES.connectorOAuthReturn ||
-    path === ROUTES.connectorOAuthConfirm
+    !url.search &&
+    !url.hash &&
+    /^\/actions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      url.pathname,
+    )
   );
+}
+
+export function isConnectorOAuthPath(path: string): boolean {
+  return path === ROUTES.connectorOAuthReturn;
 }
 
 // Old API callbacks and saved links still use Works (#40196). Retire only
@@ -32,6 +41,7 @@ export function isIntegrationAuthContinuation(url: URL): boolean {
   const path = integrationPath(url.pathname);
   return (
     integrationOAuthCallbackProvider(url.pathname, url.searchParams) !== null ||
+    isChatActionLocation(url) ||
     isConnectorOAuthPath(path) ||
     [
       ROUTES.settingsEmail,

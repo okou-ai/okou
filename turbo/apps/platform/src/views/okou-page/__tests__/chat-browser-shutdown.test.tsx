@@ -49,7 +49,7 @@ async function openBrowser(from: "card" | "guide") {
     host: "app.okou.ai",
     featureSwitches: {
       [FeatureSwitchKey.CloudBrowserPanel]: true,
-      [FeatureSwitchKey.WorkspacePanelToggle]: from === "guide",
+      [FeatureSwitchKey.WorkspaceMode]: from === "guide",
     },
   });
   if (from === "guide") {

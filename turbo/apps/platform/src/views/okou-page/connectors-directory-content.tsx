@@ -28,7 +28,9 @@ export function NewCustomConnectorButton() {
       label={t(($) => {
         return $.connectors.custom.create.title;
       })}
-      onClick={openCreate}
+      onClick={() => {
+        openCreate();
+      }}
     />
   );
 }

@@ -1,7 +1,7 @@
 import { useGoogleRemediation } from "./google-approval.tsx";
 import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { WorkflowAutomationSummary } from "@okouai/api-contracts/contracts/workflows";
 import {
   CalendarClock,
@@ -26,9 +26,9 @@ import {
   utcTimeFormat$,
   utcWeekdayLongFormat$,
 } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   setWorkflowAutomationEnabled$,
+  changingAutomations$,
   workflowWebhookUpgradeDialogSource$,
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { atTimeInTimezone } from "../../signals/okou-page/cron.ts";
@@ -411,20 +411,21 @@ export function WorkflowAutomationEnabledSwitch({
   title,
   canManage,
   compact = false,
+  surface = "detail",
 }: {
+  readonly surface?: string;
   readonly automation: WorkflowAutomationSummary;
   readonly title: string;
   readonly canManage: boolean;
   readonly compact?: boolean;
 }) {
-  const pageSignal = useGet(pageSignal$);
-  const [enabledLoadable, setEnabled] = useLoadableSet(
-    setWorkflowAutomationEnabled$,
-  );
+  const pageSignal = useViewSignal();
+  const setEnabled = useSet(setWorkflowAutomationEnabled$);
+  const changing = useGet(changingAutomations$);
   const upgradeDialogSource = useGet(workflowWebhookUpgradeDialogSource$);
   const { t } = useTranslation();
   const busy =
-    enabledLoadable.state === "loading" ||
+    changing.has(automation.id) ||
     (upgradeDialogSource?.action === "enable" &&
       upgradeDialogSource.automationId === automation.id);
   const label = t(
@@ -445,7 +446,7 @@ export function WorkflowAutomationEnabledSwitch({
       (automation.eventType === "gmail-new-message" ||
         automation.eventType === "gmail-label-applied")
     ) {
-      choose(automation.id);
+      choose({ automationId: automation.id, surface });
       return;
     }
     detach(

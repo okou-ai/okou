@@ -110,7 +110,10 @@ export interface TestRuntime extends TestContext {
  * handle registers no hooks and installs no document lifecycle or mocks.
  * Its lazy state rotates only when the parent's case lifetime changes.
  */
-export function createTestRuntime(parent: TestContext): TestRuntime {
+export function createTestRuntime(
+  parent: TestContext,
+  options?: { preserveStorageOnDispose?: boolean },
+): TestRuntime {
   let runtime: {
     readonly parentSignal: AbortSignal;
     readonly controller: AbortController;
@@ -128,7 +131,11 @@ export function createTestRuntime(parent: TestContext): TestRuntime {
         resourceId: crypto.randomUUID(),
         store: null as Store | null,
       };
-      controller.signal.addEventListener(
+      // A page reload ends the document while the tab keeps its browser storage.
+      const storageLifetime = options?.preserveStorageOnDispose
+        ? parentSignal
+        : controller.signal;
+      storageLifetime.addEventListener(
         "abort",
         () => {
           current.store?.set(resetLocalStorageForTest$);

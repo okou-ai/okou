@@ -14,24 +14,20 @@ import {
 const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   Record<string, FeatureSwitchKey | undefined>
 >({
-  "app-store-connect\0individual-key": FeatureSwitchKey.AppStoreConnect,
-  "app-store-connect\0team-key": FeatureSwitchKey.AppStoreConnect,
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
   "google-postmaster\0oauth": FeatureSwitchKey.GooglePostmasterConnector,
-  "google-workspace-drive-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-drive-mcp",
+  "google-workspace-drive-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-slides-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-docs-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-sheets-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-calendar-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-calendar-mcp",
   ),
-  "google-workspace-slides-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-slides-mcp",
+  "google-workspace-people-mcp\0oauth": googleRemediationSwitch(
+    "google-workspace-people-mcp",
   ),
-  "google-workspace-docs-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-docs-mcp",
-  ),
-  "google-workspace-sheets-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-sheets-mcp",
-  ),
-  "google-gmail-mcp\0oauth": googleRemediationSwitch("google-gmail-mcp"),
+  "google-gmail-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,
   "ramp\0oauth": FeatureSwitchKey.RampConnector,
   "spotify\0oauth": FeatureSwitchKey.SpotifyConnector,
@@ -40,7 +36,6 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "test-oauth\0oauth": FeatureSwitchKey.TestOauthConnector,
   "test-oauth-device\0api": FeatureSwitchKey.TestOauthConnector,
   "test-oauth-device\0oauth": FeatureSwitchKey.TestOauthConnector,
-  "zoom\0oauth": FeatureSwitchKey.ZoomConnector,
 });
 
 export function connectorAuthMethodFeatureSwitch(

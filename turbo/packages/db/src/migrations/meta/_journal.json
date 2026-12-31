@@ -5356,6 +5356,97 @@
       "when": 1798601992348,
       "tag": "1843_thread_recents_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 1844,
+      "version": "7",
+      "when": 1798626348228,
+      "tag": "1844_installed_shortcuts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1845,
+      "version": "7",
+      "when": 1798631040774,
+      "tag": "1845_qwen_image_35_pricing",
+      "breakpoints": true
+    },
+    {
+      "idx": 1846,
+      "version": "7",
+      "when": 1798638013278,
+      "tag": "1846_image_preview_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 1847,
+      "version": "7",
+      "when": 1798644981339,
+      "tag": "1847_owned_artifact_stream",
+      "breakpoints": true
+    },
+    {
+      "idx": 1848,
+      "version": "7",
+      "when": 1798649070088,
+      "tag": "1848_chat_action_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 1849,
+      "version": "7",
+      "when": 1798677135589,
+      "tag": "1849_owned_remote_device_stream",
+      "breakpoints": true
+    },
+    {
+      "idx": 1850,
+      "version": "7",
+      "when": 1798683592607,
+      "tag": "1850_builtin_connector_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 1851,
+      "version": "7",
+      "when": 1798688998069,
+      "tag": "1851_approval_presentation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1852,
+      "version": "7",
+      "when": 1798693956982,
+      "tag": "1852_local_agent_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 1853,
+      "version": "7",
+      "when": 1798699090419,
+      "tag": "1853_mcp_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 1854,
+      "version": "7",
+      "when": 1798700351329,
+      "tag": "1854_user_artifact_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 1855,
+      "version": "7",
+      "when": 1798706686187,
+      "tag": "1855_teams_managed_connector",
+      "breakpoints": true
+    },
+    {
+      "idx": 1856,
+      "version": "7",
+      "when": 1798708546033,
+      "tag": "1856_default_chat_images_to_sidebar",
+      "breakpoints": true
     }
   ]
 }

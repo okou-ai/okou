@@ -6,6 +6,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.workflowLabel
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,24 +68,29 @@ fun ConversationTriggerSource(
     val (label, icon) =
         when (origin) {
             is HistoryTriggerOrigin.Workflow -> {
-                val (labelId, iconId) =
+                val labelId =
                     when (origin.kind) {
-                        WorkflowTriggerKind.Scheduled ->
-                            R.string.workflow_history_scheduled to UiR.drawable.okou_ic_event
-                        WorkflowTriggerKind.Loop ->
-                            R.string.conversation_trigger_loop to UiR.drawable.okou_ic_update
-                        WorkflowTriggerKind.Once ->
-                            R.string.conversation_trigger_once to UiR.drawable.okou_ic_event
-                        WorkflowTriggerKind.Manual ->
-                            R.string.conversation_trigger_manual to
-                                UiR.drawable.okou_ic_account_tree
-                        WorkflowTriggerKind.Debug ->
-                            R.string.conversation_trigger_debug to UiR.drawable.okou_ic_account_tree
-                        WorkflowTriggerKind.Event ->
-                            R.string.conversation_trigger_event to UiR.drawable.okou_ic_account_tree
+                        WorkflowTriggerKind.Scheduled -> R.string.workflow_history_scheduled
+                        WorkflowTriggerKind.Loop -> R.string.conversation_trigger_loop
+                        WorkflowTriggerKind.Once -> R.string.conversation_trigger_once
+                        WorkflowTriggerKind.Manual -> R.string.conversation_trigger_manual
+                        WorkflowTriggerKind.Debug -> R.string.conversation_trigger_debug
+                        WorkflowTriggerKind.Event -> R.string.conversation_trigger_event
                         WorkflowTriggerKind.Unknown ->
-                            R.string.conversation_trigger_workflow to
-                                UiR.drawable.okou_ic_account_tree
+                            workflowLabel(
+                                R.string.conversation_trigger_workflow,
+                                R.string.conversation_trigger_skill,
+                            )
+                    }
+                val iconId =
+                    when (origin.kind) {
+                        WorkflowTriggerKind.Scheduled,
+                        WorkflowTriggerKind.Once -> UiR.drawable.okou_ic_event
+                        WorkflowTriggerKind.Loop -> UiR.drawable.okou_ic_update
+                        WorkflowTriggerKind.Manual,
+                        WorkflowTriggerKind.Debug,
+                        WorkflowTriggerKind.Event,
+                        WorkflowTriggerKind.Unknown -> UiR.drawable.okou_ic_account_tree
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }

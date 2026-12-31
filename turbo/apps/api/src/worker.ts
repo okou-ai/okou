@@ -42,8 +42,6 @@ import { settleIncludingAbort } from "./signals/utils";
 
 import { VoiceUpload as VoiceUploadHandler } from "./lib/voice-upload";
 
-import { AgentCatalogRelay as CatalogHandler } from "./lib/agent-catalog-relay";
-export class AgentCatalogRelay extends CatalogHandler {}
 export class VoiceUpload extends VoiceUploadHandler {}
 
 interface WorkerBindings extends StorageBindings {
@@ -142,43 +140,11 @@ function workerRuntime(
   }
 }
 
-async function workerFetch(
+function workerFetch(
   request: Request,
   bindings: WorkerBindings,
   context: ExecutionContext,
 ): Promise<Response> {
-  const catalog =
-    /^\/api\/remote-devices\/agent-catalog\/live\/([0-9a-f]{64})$/u.exec(
-      new URL(request.url).pathname,
-    );
-  if (
-    catalog?.[1] &&
-    request.method === "GET" &&
-    bindings.AGENT_CATALOG &&
-    request.headers.get("Upgrade")?.toLowerCase() === "websocket"
-  ) {
-    const namespace = bindings.AGENT_CATALOG;
-    const reply = await namespace
-      .get(namespace.idFromString(catalog[1]))
-      .fetch("https://catalog.internal/live", {
-        headers: {
-          Upgrade: "websocket",
-          "Sec-WebSocket-Protocol":
-            request.headers.get("Sec-WebSocket-Protocol") ?? "",
-        },
-      });
-    const headers = new Headers();
-    const protocol = reply.headers.get("Sec-WebSocket-Protocol");
-    if (protocol) {
-      headers.set("Sec-WebSocket-Protocol", protocol);
-    }
-    const init = {
-      status: reply.status,
-      webSocket: reply.webSocket,
-      headers,
-    };
-    return new Response(null, init);
-  }
   return tracing.enterSpan("api.request", (requestSpan) => {
     requestSpan.setAttributes({
       "server.address": new URL(request.url).hostname,

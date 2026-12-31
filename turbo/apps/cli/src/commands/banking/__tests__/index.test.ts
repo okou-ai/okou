@@ -1,9 +1,15 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { commandHelp } from "../../__tests__/helpers/command-help";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { bankingCommand } from "../index";
+stubChatActions();
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 
 describe("okou banking command", () => {
@@ -150,17 +156,22 @@ describe("okou banking command", () => {
       .flat()
       .map(String)
       .find((value) => {
-        return value.startsWith("https://app.example.test/banking/access");
+        return value.startsWith("https://app.example.test/actions/");
       });
     if (!urlText) {
       throw new Error("Expected a banking access URL");
     }
     const url = new URL(urlText);
-    expect(url.pathname).toBe("/banking/access");
-    expect(Array.from(url.searchParams.entries())).toStrictEqual([
-      ["reason", "Review recent expenses"],
-      ["callbackPrompt", "Continue the expense review"],
-      ["threadId", THREAD_ID],
+    expect(url.pathname + url.search).toBe(actionPath);
+    expect(issuedActions).toEqual([
+      {
+        schemaVersion: 1,
+        resumePrompt: "Continue the expense review",
+        request: {
+          actionType: "bank.access",
+          arguments: { reason: "Review recent expenses" },
+        },
+      },
     ]);
     expect(output).toContain("end the current turn");
     expect(output).toContain("exact callback URL above verbatim");

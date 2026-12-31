@@ -7,7 +7,6 @@ import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatListFilter as Filter
-import ai.okou.android.chat.RemoteDeviceActionModel as ActionModel
 import ai.okou.android.connectors.*
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
@@ -15,7 +14,6 @@ import ai.okou.android.entry.AppEntryRequest
 import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
-import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.*
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.share.IncomingShareInbox
@@ -26,7 +24,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -141,82 +138,6 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         viewModelScope.coroutineContext[Job]?.let(jobs::add)
     }
 
-    private val codexResetRequest =
-        CodexResetRequest(
-            "22222222-2222-4222-8222-222222222222",
-            "33333333-3333-4333-8333-333333333333",
-        )
-    private val codexSubscriptionPath = "/api/me/subscriptions/${codexResetRequest.accountId}"
-    private val codexResetPath =
-        "/api/me/model-provider-accounts/${codexResetRequest.accountId}/subscription-reset"
-
-    @Test
-    fun reauthorizationReloadsCanonicalAccountStateAfterInterruptedSubmission() {
-        ChatListApiFixture().use { fixture ->
-            val submissionStarted = CompletableDeferred<Unit>()
-            val releaseSubmission = CountDownLatch(1)
-            val writes = CopyOnWriteArrayList<String>()
-            fixture.commandResponse = { call ->
-                when (call.path) {
-                    codexSubscriptionPath -> codexSubscription(if (writes.isEmpty()) 1 else 0)
-                    codexResetPath -> {
-                        writes += resetKey(call)
-                        if (writes.size == 1) {
-                            submissionStarted.complete(Unit)
-                            check(releaseSubmission.await(5, TimeUnit.SECONDS))
-                        }
-                        """{"outcome":"alreadyRedeemed"}""".toJsonResponse()
-                    }
-                    else -> null
-                }
-            }
-            val trackedScopes = mutableListOf<Job>()
-            check(
-                configure = {
-                    it.conversationActions = fixture.service.conversationActions
-                    it.update = { throw ApiFailure.Unauthenticated() }
-                },
-                afterClear = { fixture.close() },
-                extraScopes = { trackedScopes },
-            ) { model, _ ->
-                releaseLatches(releaseSubmission) {
-                    runCurrent()
-                    val original = model.readyWorkspace()
-                    val originalCards = requireNotNull(original.actionCards).trackIn(trackedScopes)
-                    val actions = requireNotNull(originalCards.codexResets)
-                    actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
-                    submissionStarted.await()
-
-                    runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
-                    assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
-                    step { model.retry() }
-                    val ready = model.readyWorkspace()
-                    assertEquals(original.identity, ready.identity)
-                    val readyCards = requireNotNull(ready.actionCards).trackIn(trackedScopes)
-                    val resumed =
-                        requireNotNull(readyCards.codexResets).also { assertNotSame(actions, it) }
-                    releaseSubmission.countDown()
-                    val reloaded = resumed.readAccount()
-                    assertEquals(CodexResetModel.Phase.Ready, reloaded.phase)
-                    assertEquals(0L, reloaded.account?.subscriptionResetCredits)
-                    assertEquals(listOf(codexResetRequest.idempotencyKey), writes.toList())
-                }
-            }
-        }
-    }
-
-    private suspend fun CodexResetModel.readAccount(): CodexResetModel.Entry {
-        activate(codexResetRequest)
-        return observe(codexResetRequest).first { it.phase != CodexResetModel.Phase.Reading }
-    }
-
-    private fun resetKey(call: RecordedRequest): String =
-        parseJsonObject(call.body.readUtf8()).str("idempotencyKey")
-
-    private fun codexSubscription(credits: Int) =
-        """{"id":"${codexResetRequest.accountId}","type":"codex-oauth-token","framework":"codex","accountEmail":"codex@example.test","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits}"""
-            .toJsonResponse()
-
     private fun instructionsSnapshot(content: String) =
         PersonalInstructions("org-a", "user-a", content, "2026-12-07T00:00:00Z", "v1")
 
@@ -259,7 +180,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
                 resource.update = { if (rejectPreferenceWrite) throw ApiFailure.Unauthenticated() }
             },
         ) { model, _ ->
@@ -294,7 +217,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
             },
         ) { model, _ ->
             primeInstructions(model, "Admin instructions")
@@ -328,172 +253,6 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             ) {
                 auth.state.value = baseState
             }
-        }
-    }
-
-    private val remoteDeviceRequest =
-        RemoteDeviceRequest(
-            "11111111-1111-4111-8111-111111111111",
-            "22222222-2222-4222-8222-222222222222",
-            "33333333-3333-4333-8333-333333333333",
-            "Check the desktop",
-            "Continue checking the desktop",
-        )
-
-    @Test
-    fun foregroundWorkspaceReauthorizationResumesTheConfirmedGrant() {
-        val auth = TestAuthentication()
-        val backend = DeviceBackend(remoteDeviceRequest.deviceId)
-        check(auth, configure = { it.remoteDevices = backend }, composerService = backend) {
-            model,
-            resources ->
-            val original = confirmGrantAndLoseSession(model)
-            assertTrue(resources.single().closed)
-            assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
-
-            val signedIn = auth.state.value
-            auth.refreshAction = { throw httpError(503) }
-            step { auth.state.value = signedIn.copy(failed = true) }
-            step { auth.state.value = signedIn }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-            model.foregroundChanged(false)
-            step { model.foregroundChanged(true) }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
-
-            auth.refreshAction = {}
-            backend.recoverAuthorization()
-            model.foregroundChanged(false)
-            step { model.foregroundChanged(true) }
-            val ready = model.readyWorkspace()
-            val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
-            assertEquals(original.identity, ready.identity)
-            assertNotSame(original.actionCards?.remoteDeviceActions, actions)
-
-            step { actions.activate(remoteDeviceRequest) }
-
-            val actualStatus = actions.currentState(remoteDeviceRequest).status
-            assertEquals(ActionModel.Status.Allowed, actualStatus)
-            step { actions.continueAccess(remoteDeviceRequest) }
-
-            val actual = actions.currentState(remoteDeviceRequest).status
-            assertEquals(ActionModel.Status.Allowed, actual)
-            assertEquals(FollowupState.Sent, actions.currentState(remoteDeviceRequest).followup)
-            assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
-            val expected = listOf(remoteDeviceRequest.actionId, remoteDeviceRequest.actionId)
-            assertEquals(expected, backend.sends)
-        }
-    }
-
-    @Test
-    fun reauthorizationRecoversCanonicalGrantStateFromServer() {
-        val grantResponse = CompletableDeferred<Unit>()
-        val backend =
-            DeviceBackend(remoteDeviceRequest.deviceId).apply {
-                beforeGrantResponse = { grantResponse.await() }
-            }
-        check(
-            configure = {
-                it.remoteDevices = backend
-                it.update = { throw ApiFailure.Unauthenticated() }
-            },
-            composerService = backend,
-        ) { model, resources ->
-            runCurrent()
-            val original = model.readyWorkspace()
-            val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
-            step { actions.activate(remoteDeviceRequest) }
-            step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
-            val actualStatus = actions.currentState(remoteDeviceRequest).status
-            assertEquals(ActionModel.Status.Approving, actualStatus)
-
-            step { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
-            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
-            assertTrue(resources.single().closed)
-            grantResponse.complete(Unit)
-            backend.policy = RemoteDevicePolicyAction.ALLOW
-            step { model.retry() }
-
-            val ready = model.readyWorkspace()
-            val recovered = requireNotNull(ready.actionCards?.remoteDeviceActions)
-            assertEquals(original.identity, ready.identity)
-            step { recovered.activate(remoteDeviceRequest) }
-            val actual = recovered.currentState(remoteDeviceRequest).status
-            assertEquals(ActionModel.Status.Allowed, actual)
-            assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
-            assertTrue(backend.sends.isEmpty())
-        }
-    }
-
-    @Test
-    fun authorizationScopeChangeDiscardsTheOldGrantOutcome() {
-        val auth = TestAuthentication()
-        val backend = DeviceBackend(remoteDeviceRequest.deviceId)
-        check(auth, configure = { it.remoteDevices = backend }, composerService = backend) {
-            model,
-            _ ->
-            val original = confirmGrantAndLoseSession(model)
-            backend.recoverAuthorization()
-            backend.policy = RemoteDevicePolicyAction.ASK
-            step { auth.setAccess(memberAccess()) }
-
-            val ready = model.readyWorkspace()
-            val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
-            assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
-            step { actions.activate(remoteDeviceRequest) }
-
-            assertEquals(ActionModel.Status.Ready, actions.currentState(remoteDeviceRequest).status)
-            assertEquals(listOf(remoteDeviceRequest.actionId), backend.sends)
-        }
-    }
-
-    private fun TestScope.confirmGrantAndLoseSession(model: SessionModel): ReadyWorkspace {
-        runCurrent()
-        val ready = model.readyWorkspace()
-        val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
-        step { actions.activate(remoteDeviceRequest) }
-        step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
-        assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
-        return ready
-    }
-
-    private class DeviceBackend(private val deviceId: String) :
-        RemoteDeviceActionService, ChatComposerService by TestChatComposerService() {
-        val grants = mutableListOf<String>()
-        val sends = mutableListOf<String>()
-        var beforeGrantResponse: suspend () -> Unit = {}
-        var policy = RemoteDevicePolicyAction.ASK
-        private var acceptsFollowup = false
-
-        override suspend fun remoteDeviceDirectory() =
-            RemoteDeviceDirectorySnapshot(
-                listOf(testControlDevice(deviceId, action = policy)),
-            )
-
-        override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
-
-        override suspend fun approveAccess(
-            request: RemoteDeviceRequest,
-            target: RemoteDeviceAccessTarget,
-            duration: RemoteDeviceDuration,
-            requireCurrent: () -> Unit,
-        ) {
-            requireCurrent()
-            assertEquals(RemoteDeviceAccessTarget.CONTROL, target)
-            assertNull(request.batch)
-            grants += request.deviceId
-            beforeGrantResponse()
-            policy = RemoteDevicePolicyAction.ALLOW
-        }
-
-        override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-            val eventId = requireNotNull(request.clientEventId)
-            sends += eventId
-            if (!acceptsFollowup) throw ApiFailure.Unauthenticated()
-            return AcceptedInput(requireNotNull(request.threadId))
-        }
-
-        fun recoverAuthorization() {
-            acceptsFollowup = true
         }
     }
 
@@ -538,7 +297,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     @Test
     fun workspaceDenialEvictsOnlyThatWorkspaceAndUnauthenticatedEvictsTheWholeSignIn() {
         for (failure in
-            listOf(httpError(401), httpError(403), httpError(404), ApiFailure.Unauthenticated())) {
+            listOf(
+                httpError(401),
+                httpError(403),
+                httpError(404),
+                httpError(403, "FORBIDDEN"),
+                httpError(404, "NOT_FOUND"),
+                ApiFailure.Unauthenticated(),
+            )) {
             val auth = TestAuthentication()
             var deny = false
             check(
@@ -561,7 +327,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
                 deny = true
                 step { auth.state.value = original.copy(membershipAccess = emptyList()) }
-                val temporary = failure is ApiFailure.Http && failure.status == 401
+                val temporary = failure is ApiFailure.Http && failure.code == null
                 assertEquals(
                     if (temporary) SessionStage.Unavailable else SessionStage.AccessRemoved,
                     model.uiState.value.stage,
@@ -879,7 +645,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertNotSame(ready.composer, selected.composer)
             assertNotSame(ready.entries, model.readyWorkspace().entries)
             assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             val replacement = checkNotNull(model.workspaceCache)
             expectFailure<CancellationException> { lease.saveUnread(unread) }
             assertNotEquals(unread, replacement.loadUnread())
@@ -892,12 +658,12 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth().apply { refreshAction = { verification.await() } }) { model, resources ->
             runCurrent()
             val lease = checkNotNull(model.workspaceCache)
-            step { verification.completeExceptionally(httpError(403)) }
+            step { verification.completeExceptionally(httpError(403, "FORBIDDEN")) }
             val _ = model.assertRetired(Stage.AccessRemoved)
             assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
             assertNull(model.workspaceCache)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             expectFailure<CancellationException> { lease.loadUnread() }
         }
     }
@@ -1095,7 +861,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         auth.available = auth.available.filter { it.id == "org-b" }
         val taps = NotificationTapInbox().apply { submit(notificationTap()) }
         auth.refreshAction = { session ->
-            if (session.workspaceId == "org-b") throw httpError(403)
+            if (session.workspaceId == "org-b") throw httpError(403, "FORBIDDEN")
         }
         check(auth, notificationTaps = taps) { model, resources ->
             runCurrent()
@@ -1328,7 +1094,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertTrue(shares.pending.value.isEmpty())
                 assertEquals(1, invitationReads)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 val loading = model.assertRetired(Stage.LoadingWorkspace)
                 assertNull(loading.opening)
                 open(preferences)
@@ -1365,7 +1131,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             configure = { resource ->
                 resource.verifyOrganization = {
                     organization.await()
-                    throw httpError(403)
+                    throw httpError(403, "FORBIDDEN")
                 }
             },
         ) { model, _ ->
@@ -1425,7 +1191,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 if (resource.identity.workspaceId == "org-a") {
                     resource.verifyOrganization = {
                         withContext(NonCancellable) { organization.await() }
-                        throw httpError(403)
+                        throw httpError(403, "FORBIDDEN")
                     }
                 }
             },
@@ -1446,7 +1212,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                     )
                 assertNull(retired.opening)
                 assertTrue(resources.single().closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertEquals(destination, taps.pending.value)
 
                 open(activation)
@@ -1573,7 +1339,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 assertEquals("org-b", replacement.identity.workspaceId)
                 assertNotSame(cached.chats, replacement.chats)
                 assertTrue(original.closed)
-                assertTrue(lease.retired)
+                assertTrue(lease.isRetired)
                 assertTrue(token.isCancelled)
 
                 open(delayed)
@@ -1705,7 +1471,7 @@ class SessionModelTest : SessionModelTestFixture() {
                 if (resource.identity.userId == "user-a")
                     resource.loadPreferences = {
                         withContext(NonCancellable) { old.await() }
-                        testPreferences()
+                        testPreferences().copy(timezone = "Asia/Tokyo")
                     }
             },
         ) {
@@ -1715,6 +1481,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals("user-b", model.readyWorkspace().identity.userId)
             open(old)
             assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("UTC", model.readyWorkspace().preferences.uiState.value.timezone)
         }
     }
 
@@ -2049,7 +1816,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
             auth,
             configure = { resource ->
                 resource.update = { throw httpError(401) }
-                resource.readInstructions = { throw httpError(401) }
+                resource.personalInstructions.read = { throw httpError(401) }
                 resource.verifyOrganization = {
                     orgCalls++
                     updatedOrg
@@ -2178,7 +1945,7 @@ class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
                 auth,
                 configure = { resource ->
                     resource.update = { throw failure }
-                    resource.readInstructions = { throw failure }
+                    resource.personalInstructions.read = { throw failure }
                 },
             ) { model, resources ->
                 runCurrent()

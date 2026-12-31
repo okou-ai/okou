@@ -122,7 +122,7 @@ pub enum AntigravityNoticeKind {
     AuthExpired,
     /// `"A response attempt was discarded ..."` stream stop notice.
     ResponseDiscarded,
-    /// `"A response attempt was blocked ..."` safety/policy notice.
+    /// Safety or policy notice that the response was blocked.
     ResponseBlocked,
     /// `"failed to <action>: ..."` notice without a more specific inner shape.
     FailedTo,

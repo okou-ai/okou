@@ -44,7 +44,7 @@ export function createPaidToolsSignals(
       const disabledTools = await get(disabledTools$);
       return !disabledTools.includes(toolId);
     });
-    const update$ = command(
+    const save$ = command(
       async ({ get, set }, enabled: boolean, signal: AbortSignal) => {
         signal.throwIfAborted();
         assertCurrent();
@@ -69,7 +69,27 @@ export function createPaidToolsSignals(
         assertCurrent();
       },
     );
-    return { toolId, enabled$, update$ };
+    const choice$ = state<{ enabled: boolean; result: Promise<void> } | null>(
+      null,
+    );
+    const update$ = command(
+      ({ set }, enabled: boolean, signal: AbortSignal) => {
+        const result = set(save$, enabled, signal);
+        set(choice$, { enabled, result });
+        return result;
+      },
+    );
+    return {
+      toolId,
+      enabled$,
+      update$,
+      target$: computed((get) => {
+        return get(choice$)?.enabled;
+      }),
+      operation$: computed((get) => {
+        return get(choice$)?.result;
+      }),
+    };
   }
   const webSearch = createTool("web-search");
   const imageGeneration = createTool("image-generation");

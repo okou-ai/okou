@@ -1,5 +1,3 @@
-import { vi } from "vitest";
-import { initSentry } from "../../../lib/sentry.ts";
 import { createHash } from "node:crypto";
 import {
   hostContract,
@@ -153,18 +151,4 @@ export function serveGrantedPublication(
       : new HttpResponse("Authentication required", { status: 401 });
   });
   return metadata;
-}
-
-export function captureDownloadFailure(context: TestContext) {
-  const sentry = context.mocks.sentry();
-  initSentry();
-  const reporter = vi.spyOn(console, "error");
-  const previous = reporter.getMockImplementation();
-  reporter.mockImplementation((...args) => {
-    if (args.includes("Hosted publication download failed")) {
-      return;
-    }
-    previous?.(...args);
-  });
-  return sentry;
 }

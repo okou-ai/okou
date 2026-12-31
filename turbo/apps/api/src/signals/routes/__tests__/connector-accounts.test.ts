@@ -273,7 +273,10 @@ async function inspect(
     readonly connectionId: string;
     readonly target: ConnectorAccountTarget;
   }[],
-  query?: { readonly includeReconnectAction?: "true" },
+  query?: {
+    readonly includeReconnectAction?: "true";
+    readonly includeSetup?: "true";
+  },
 ) {
   const response = await accept(
     accounts().inspect({
@@ -297,6 +300,29 @@ const NOT_FOUND = Object.freeze({
 });
 
 describe("connector account lifecycle routes", () => {
+  it("notifies only the member after a built-in rename or default change", async () => {
+    const owner = newActor();
+    const first = await addOpenAiAccount(owner, `sk-${randomUUID()}`, "Work");
+    const second = await addOpenAiAccount(
+      owner,
+      `sk-${randomUUID()}`,
+      "Personal",
+    );
+    const notice = {
+      channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+      payload: { connectorSlug: "openai" },
+    };
+    await rename(owner, OPENAI, second, "Renamed");
+    expect(
+      publishedChannelMessages(context.mocks, "connector:changed"),
+    ).toStrictEqual([notice, notice, notice]);
+    await setDefault(owner, OPENAI, second);
+    await rename(owner, GITHUB, first, "Wrong");
+    expect(
+      publishedChannelMessages(context.mocks, "connector:changed"),
+    ).toStrictEqual([notice, notice, notice, notice]);
+  });
+
   it("notifies only the account owner when a custom account changes", async () => {
     const owner = newActor();
     const connector = await createCustomConnector(
@@ -744,6 +770,18 @@ describe("connector account lifecycle routes", () => {
       available,
     ]);
     expect(JSON.stringify(initial)).not.toContain("sk-");
+    const checked = await inspect(as(owner), selections, {
+      includeSetup: "true",
+    });
+    expect(checked[1]).toMatchObject({
+      ...available,
+      setup: {
+        scopeMismatch: false,
+        tokenExpiresAt: null,
+      },
+    });
+    expect(checked[2]).toStrictEqual({ kind: "unavailable", ...selections[2] });
+    expect(JSON.stringify(checked)).not.toContain("sk-");
 
     await rename(owner, OPENAI, id, "Renamed");
     const renamed = await inspect(as(owner), selections);

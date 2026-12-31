@@ -448,7 +448,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
                 artifactPosition.requestScrollToItem(0)
                 artifacts?.query(
                     artifactVisibleQuery,
-                    debounce = artifactVisibleQuery.keyword.isNotEmpty(),
                 )
             }
         }
@@ -722,9 +721,6 @@ internal fun WorkspaceNavigationEffects(
         actions.dismissOverlaysForDeepLink()
         when (resolved) {
             is ThreadResolution.Found -> {
-                if (state.activeChatId == resolved.chat.id) {
-                    actionCards?.onConversationReopened(resolved.chat.id)
-                }
                 conversationActions.openChat(resolved.chat, refreshIfSame = true)
                 afterOpen(consumed)
             }

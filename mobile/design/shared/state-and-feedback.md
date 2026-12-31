@@ -248,8 +248,9 @@ copy unless a feature documents an explicit exception:
   `Couldn’t load PDF`, `Couldn’t open PDF`), tail passive statuses (`Couldn’t
   load more`), inline diagram captions (`Couldn’t render this diagram`), and
   short status badges (`Upload failed`, `Download failed`, `Check failed`,
-  `Image unavailable`, `Video unavailable`, `PDF unavailable`, `Source
-  unavailable`). Use the typographic right single quotation mark `’` (`U+2019`).
+  `File unavailable`, `Image unavailable`, `Video unavailable`, `PDF
+  unavailable`, `Source unavailable`). Use the typographic right single
+  quotation mark `’` (`U+2019`).
 - **Proper nouns & sentence case:** Capitalize `Morning Brief`, `Suggestions`,
   and `Personal instructions`. Shipped UI strings use sentence case for `For
   you`, `New project`, `Move to project`, and `Outside projects`, while spec

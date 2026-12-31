@@ -1,4 +1,4 @@
-import type { ImagePreviewMode } from "../image-preview-mode.ts";
+import { imagePreviewMode$ } from "../image-preview-mode.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import { command } from "ccstate";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -8,17 +8,29 @@ import { downloadAttachment$ } from "../attachment-download.ts";
 import type { ArtifactKind } from "../chat-page/artifact-card-signals.ts";
 import { isTextPreviewKind } from "../text-preview.ts";
 import type { MarkdownCardRef } from "../chat-page/markdown-card-ref.ts";
-import { openAttachmentLightbox$ } from "./attachment-chips.ts";
+import {
+  openAttachmentLightbox$,
+  openMessageImage$,
+  type MessageImage,
+} from "./attachment-chips.ts";
 
 /** Links use the same preview commands and resource state as artifact cards. */
-export const openMarkdownArtifact$ = command(
+export const openMessageAttachment$ = command(
   async (
     { get, set },
-    card: Extract<MarkdownCardRef, { kind: "artifact" }> & {
-      readonly imagePreviewMode?: ImagePreviewMode;
+    target: (Extract<MarkdownCardRef, { kind: "artifact" }> | MessageImage) & {
+      readonly imagePreviewMode?: "sidebar";
     },
     signal: AbortSignal,
   ) => {
+    // Capture the choice before resolving an untyped link's file details.
+    const { imagePreviewMode, ...card } = target;
+    const dialog =
+      imagePreviewMode !== "sidebar" && get(imagePreviewMode$) === "dialog";
+    if (card.kind === "image") {
+      await set(openMessageImage$, card, dialog, signal);
+      return;
+    }
     const { signals, threadId } = card;
     const current = signals.artifactReads
       ? set(signals.artifactReads.beginOpen$, signal)
@@ -54,20 +66,22 @@ export const openMarkdownArtifact$ = command(
       url,
       preview: signals,
     };
-    await set(
-      openAttachmentLightbox$,
-      kind === "image"
-        ? {
-            ...input,
-            kind,
-            sourceEventId: card.eventId,
-            imagePreviewMode: card.imagePreviewMode,
-          }
-        : isTextPreviewKind(kind)
+    if (kind === "image") {
+      await set(
+        openMessageImage$,
+        { ...input, kind, eventId: card.eventId },
+        dialog,
+        current,
+      );
+    } else {
+      await set(
+        openAttachmentLightbox$,
+        isTextPreviewKind(kind)
           ? { ...input, kind, text$: signals.text$ }
           : { ...input, kind },
-      current,
-    );
+        current,
+      );
+    }
   },
 );
 
@@ -79,7 +93,7 @@ export const openArtifactHoverCardPreview$ = command(
     signal: AbortSignal,
   ) => {
     set(closeArtifactHoverCard$, hoverCardKey);
-    await set(openMarkdownArtifact$, card, signal);
+    await set(openMessageAttachment$, card, signal);
   },
 );
 

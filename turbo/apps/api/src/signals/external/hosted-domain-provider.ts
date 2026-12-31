@@ -14,6 +14,7 @@ const hostnameSchema = object({
   ssl: object({
     status: string(),
     method: string().optional(),
+    type: string().optional(),
     settings: record(string(), unknown()).optional(),
     validation_errors: array(object({ message: string() })).optional(),
     validation_records: array(
@@ -127,10 +128,16 @@ export async function deleteHostedDomain(id: string, signal: AbortSignal) {
     signal,
   );
 }
-export async function useHostedDomainHttpValidation(
+export async function refreshHostedDomainValidation(
   hostname: ReturnType<typeof hostnameSchema.parse>,
   signal: AbortSignal,
 ) {
+  // Cloudflare restarts validation of a moved hostname on a configuration-neutral PATCH.
+  const { method, type, settings } = hostname.ssl;
+  const moved = hostname.status === "moved";
+  if (moved && (!method || !type)) {
+    throw new HostedDomainDependencyError("provider");
+  }
   const updated = hostnameSchema.parse(
     await providerRequest(
       `/${encodeURIComponent(hostname.id)}`,
@@ -138,11 +145,9 @@ export async function useHostedDomainHttpValidation(
         method: "PATCH",
         body: JSON.stringify({
           ssl: {
-            method: "http",
-            type: "dv",
-            ...(hostname.ssl.settings
-              ? { settings: hostname.ssl.settings }
-              : {}),
+            method: moved ? method : "http",
+            type: moved ? type : "dv",
+            settings,
           },
         }),
       },

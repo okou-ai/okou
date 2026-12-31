@@ -250,48 +250,76 @@ impl HomeImageCache {
         profiles: &BTreeMap<&str, u64>,
         keys: &BTreeSet<String>,
     ) -> HomeCacheKeyUpdates {
-        let mut updates = HomeCacheKeyUpdates {
-            incomplete: keys.len() > MAX_HELD_HOME_STATES,
-            ..Default::default()
-        };
-        if updates.incomplete {
-            return updates;
+        if keys.len() > MAX_HELD_HOME_STATES {
+            return HomeCacheKeyUpdates {
+                incomplete: true,
+                ..Default::default()
+            };
         }
-        for key in keys {
-            updates.entries.insert(key.clone(), None);
-            if !is_cache_key_name(key) {
-                continue;
-            }
-            match self.try_inventory_entry_lock(key).await {
-                Ok(runner_host::lock::TryLock::Acquired(lock)) => {
-                    let state = self
-                        .publishable_held_home_state(
-                            key,
-                            Some(profiles),
-                            &lock,
-                            &mut MetadataReader::Recheck,
-                        )
-                        .await;
-                    updates.entries.insert(key.clone(), state);
-                }
-                Ok(runner_host::lock::TryLock::Busy) => {
-                    updates.busy_keys.insert(key.clone());
-                }
-                Err(_) => {}
-            }
+        let cache = self.clone();
+        let profiles: BTreeMap<String, u64> = profiles
+            .iter()
+            .map(|(profile, size)| ((*profile).to_owned(), *size))
+            .collect();
+        let keys: Vec<String> = keys.iter().cloned().collect();
+        let dispatcher = tracing::dispatcher::get_default(Clone::clone);
+        let span = tracing::Span::current();
+        let result = tokio::task::spawn_blocking(move || {
+            tracing::dispatcher::with_default(&dispatcher, || {
+                span.in_scope(|| {
+                    let mut updates = HomeCacheKeyUpdates::default();
+                    let mut lock_batch = runner_host::lock::ExistingSharedLockBatch::default();
+                    for key in keys {
+                        updates.entries.insert(key.clone(), None);
+                        if !is_cache_key_name(&key) {
+                            continue;
+                        }
+                        match cache.try_inventory_entry_lock_blocking(&mut lock_batch, &key) {
+                            Ok(runner_host::lock::ExistingTryLock::Acquired(lock)) => {
+                                let state = cache.publishable_held_home_state_blocking(
+                                    &key,
+                                    Some(&profiles),
+                                    &mut MetadataReader::Recheck,
+                                );
+                                drop(lock);
+                                updates.entries.insert(key, state);
+                            }
+                            Ok(runner_host::lock::ExistingTryLock::Missing) => {
+                                let state = cache.publishable_held_home_state_blocking(
+                                    &key,
+                                    Some(&profiles),
+                                    &mut MetadataReader::Recheck,
+                                );
+                                updates.entries.insert(key, state);
+                            }
+                            Ok(runner_host::lock::ExistingTryLock::Busy) => {
+                                updates.busy_keys.insert(key);
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                    updates
+                })
+            })
+        })
+        .await;
+
+        match result {
+            Ok(updates) => updates,
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
-        updates
     }
 
-    pub(super) async fn try_inventory_entry_lock(
+    pub(super) fn try_inventory_entry_lock_blocking(
         &self,
+        batch: &mut runner_host::lock::ExistingSharedLockBatch,
         key: &str,
-    ) -> runner_host::error::HostResult<runner_host::lock::TryLock> {
+    ) -> runner_host::error::HostResult<runner_host::lock::ExistingTryLock> {
         #[cfg(any(test, feature = "test-support"))]
         self.inner
             .inventory_key_probe_count
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        runner_host::lock::try_acquire_or_busy(self.entry_lock_path(key)).await
+        batch.try_acquire_or_missing(&self.entry_lock_path(key))
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -6,7 +6,6 @@ import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { runSlotReleasePlan } from "./agent-run-terminal-transition.service";
@@ -38,9 +37,6 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
         const silent = await db
           .select({
             runId: activeAgentRuns.runId,
-            userId: activeAgentRuns.userId,
-            orgId: activeAgentRuns.orgId,
-            chatThreadId: activeAgentRuns.chatThreadId,
           })
           .from(activeAgentRuns)
           .where(
@@ -56,7 +52,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
           .limit(STALE_RELEASE_LIMIT);
         signal.throwIfAborted();
         if (silent.length === 0) {
-          return { released: [], silent };
+          return [];
         }
         // Recheck the silence: a sandbox that resumed heartbeating since the
         // candidate read still has a runner and keeps its row.
@@ -73,24 +69,12 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
                 .delete(plan.from)
                 .where(plan.where)
                 .returning(plan.returning);
-        return { released, silent };
+        return released;
       })(),
     );
     signal.throwIfAborted();
     if (outcome.ok) {
-      set(scheduleReleasedSlotPicks$, outcome.value.released, signal);
-      // A released chat slot changes authorization card eligibility for its owner.
-      const releasedRunIds = new Set(
-        outcome.value.released.map((slot) => {
-          return slot.runId;
-        }),
-      );
-      for (const row of outcome.value.silent) {
-        if (row.chatThreadId !== null && releasedRunIds.has(row.runId)) {
-          await set(publishDesktopShellAuthorizationChangedSafely$, row);
-          signal.throwIfAborted();
-        }
-      }
+      set(scheduleReleasedSlotPicks$, outcome.value, signal);
       return;
     }
     const errorCode = safeSqlStateCode(outcome.error);

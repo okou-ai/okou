@@ -1,4 +1,6 @@
 import AppKit
+import ClerkKit
+import ClerkKitUI
 import OkouCore
 import SwiftUI
 
@@ -31,6 +33,9 @@ struct DesktopView: View {
       } else {
         desktop
       }
+    }
+    .sheet(isPresented: $model.showSignInSheet, onDismiss: model.dismissSignInSheet) {
+      AuthView().environment(Clerk.shared)
     }
     .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
     .sheet(isPresented: $model.showDiagnostics) { diagnostics }
@@ -92,7 +97,7 @@ struct DesktopView: View {
   @ViewBuilder private var chatPane: some View {
     switch model.chatPane {
     case .opening:
-      ProgressView("Opening Okou…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      EmptyView()
     case .failure:
       ContentUnavailableView {
         Label("Couldn’t open the Okou chat window.", systemImage: "exclamationmark.circle")
@@ -1476,8 +1481,7 @@ private struct WelcomeView: View {
       } else if model.destination == .retry || model.connectionNotice != nil {
         retry
       } else {
-        ProgressView(model.destination == .chat
-          ? String(localized: "Opening Okou…") : String(localized: "Connecting to Okou…"))
+        ProgressView("Connecting to Okou…")
           .controlSize(.small).padding(.top, 24)
       }
     }
@@ -1508,38 +1512,40 @@ private struct WelcomeView: View {
   }
 
   @ViewBuilder private var signIn: some View {
-    Text(model.signingIn ? String(localized: "Finish signing in") : String(localized: "Welcome to Okou"))
+    Text("Welcome to Okou")
       .font(.system(size: 29, weight: .semibold)).tracking(-0.65).padding(.top, 20)
     if model.signingIn {
-      Text("Complete sign-in in the window that opened. We’ll continue automatically.")
+      Text("Continue in the window that opened. You’ll return here automatically.")
         .foregroundStyle(.secondary).padding(.top, 12)
       ProgressView().controlSize(.small).padding(.top, 24)
     } else {
-      Text("Sign in to continue on this Mac.")
+      Text("Use an existing account or create a new one.")
         .font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 9)
-      Button(action: model.signIn) {
-        HStack(spacing: 8) {
-          Text("Sign in")
-          Image(systemName: "arrow.up.right").accessibilityHidden(true)
-        }
-        .font(.system(size: 15, weight: .medium))
-        .foregroundStyle(Color(nsColor: .textBackgroundColor))
-        .frame(width: 270, height: 44)
-        .background(
-          Color(nsColor: .labelColor).opacity(hovering ? 0.8 : 0.95),
-          in: RoundedRectangle(cornerRadius: 12))
-        .contentShape(Rectangle())
+      Button {
+        model.signIn()
+      } label: {
+        Text("Sign in or sign up")
+          .font(.system(size: 15, weight: .medium))
+          .foregroundStyle(Color(nsColor: .textBackgroundColor))
+          .frame(width: 270, height: 44)
+          .background(
+            Color(nsColor: .labelColor).opacity(hovering ? 0.8 : 0.95),
+            in: RoundedRectangle(cornerRadius: 12))
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain).keyboardShortcut(.defaultAction)
       .onHover { hovering = $0 }.disabled(model.busy).padding(.top, 36)
+      if let apple = Clerk.shared.environment?.userSettings.social[OAuthProvider.apple.strategy],
+        apple.enabled, apple.authenticatable, !apple.notSelectable
+      {
+        Button("Sign in with Apple in your browser") { model.signIn(appleInBrowser: true) }
+          .buttonStyle(.link).font(.system(size: 12)).disabled(model.busy).padding(.top, 15)
+      }
       if let error = model.error {
         HStack {
           Text(error).lineLimit(2)
           Button("Details") { model.showDiagnostics = true }
         }.padding(.top, 15)
-      } else {
-        Text("Your browser will open for sign-in.")
-          .font(.system(size: 12)).foregroundStyle(.secondary).padding(.top, 15)
       }
     }
   }

@@ -477,8 +477,8 @@ test("an unlinked installation binds the GitHub connect URL to its browser and l
     }),
     [200],
   );
-  expect(new URL(delegated.body.connectUrl).pathname).toBe(
-    "/connectors/oauth/confirm",
+  expect(new URL(delegated.body.connectUrl).pathname).toMatch(
+    /^\/actions\/[0-9a-f-]{36}$/u,
   );
   expect(delegated.headers.get("set-cookie")).toBeNull();
 

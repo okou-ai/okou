@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.SettingsDestination
@@ -28,8 +27,8 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
         val finishCatalogRead = CompletableDeferred<Unit>()
         val displayedModel = mutableStateOf<DefaultModelSettings?>(null)
         withSettingFixture(
-            wrapService = { api ->
-                object : WorkspaceSession by api.service {
+            wrapService = { service ->
+                object : DefaultModelService by service {
                     override suspend fun userModels(): UserModelCatalog {
                         finishCatalogRead.await()
                         throw httpError(400)
@@ -116,7 +115,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             val sheet = EmailSheetFixture(read, write, notices)
             try {
                 val service =
-                    object : WorkspaceSession by api.service {
+                    object : EmailSubscriptionService {
                         override suspend fun emailSubscription(): EmailSubscription {
                             read.await()
                             return EmailSubscription(
@@ -181,7 +180,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
         gptLabel: String = "GPT 5.6 Sol",
         configureFixture: DefaultModelApiFixture.() -> Unit = {},
         seedRecord: DefaultModelRecord? = null,
-        wrapService: (ChatListApiFixture) -> WorkspaceSession = { it.service },
+        wrapService: (DefaultModelService) -> DefaultModelService = { it },
         onFailure: (Exception) -> Unit = { throw it },
         startOverview: Boolean = true,
         content: @Composable (DefaultModelSettings, SnackbarHostState) -> Unit =
@@ -200,7 +199,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 val model =
                     DefaultModelSettings(
                         scope,
-                        wrapService(api),
+                        wrapService(api.service.settings),
                         api.identity,
                         store,
                         { true },

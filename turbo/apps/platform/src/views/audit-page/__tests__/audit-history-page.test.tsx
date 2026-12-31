@@ -1,8 +1,8 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   auditEventsContract,
   type AuditEvent,
 } from "@okouai/api-contracts/contracts/audit-events";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -229,8 +229,8 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
 ]);
 
 function mockDevices() {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [] };
   });
 }
 
@@ -530,9 +530,9 @@ test("shows saved device names and kinds in rows and distinguishes historical de
 
 test("identifies shared and denied connections while the device directory loads", async () => {
   const directory = context.mocks.deferred<void>();
-  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+  mockDeviceDirectory(context, async () => {
     await directory.promise;
-    return respond(200, {
+    return {
       devices: [
         {
           id: DEVICE_BUILD,
@@ -550,7 +550,7 @@ test("identifies shared and denied connections while the device directory loads"
           ],
         },
       ],
-    });
+    };
   });
   mockDeviceHistory([
     {
@@ -762,8 +762,8 @@ test.each([
   async (connectionKind, rowLabel) => {
     const id = crypto.randomUUID();
     const displayName = "Work Pixel";
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id,
@@ -781,7 +781,7 @@ test.each([
             ],
           },
         ],
-      });
+      };
     });
     const event: AuditEvent = {
       ...SAMPLE_EVENTS[4],

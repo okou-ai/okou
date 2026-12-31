@@ -652,12 +652,12 @@ async function captureSelector(
 
 export interface BrowserInputCapture {
   readonly pageTargetId: string;
-  readonly backendNodeIds: readonly number[];
+  readonly backendNodeIds: readonly number[][];
 }
 
 export async function captureBrowserInputTargets(
   sessionName: string,
-  targets: readonly string[],
+  fields: readonly (readonly string[])[],
 ): Promise<BrowserInputCapture> {
   const deadline = Date.now() + BROWSER_CAPTURE_TIMEOUT_MS;
   let pageMarker: Marker | null = null;
@@ -680,11 +680,14 @@ export async function captureBrowserInputTargets(
     );
     pages = await attachPages(client);
     const page = await findMarkedPage(client, pages, pageMarker);
-    const backendNodeIds: number[] = [];
-    for (const [index, target] of targets.entries()) {
-      try {
-        backendNodeIds.push(
-          isRef(target)
+    const backendNodeIds: number[][] = [];
+    const firstPosition = new Map<number, number>();
+    for (const [index, targets] of fields.entries()) {
+      const ids: number[] = [];
+      for (const target of targets) {
+        let id: number;
+        try {
+          id = isRef(target)
             ? await captureRef(
                 client,
                 page,
@@ -693,11 +696,24 @@ export async function captureBrowserInputTargets(
                 target,
                 deadline,
               )
-            : await captureSelector(client, page, target),
-        );
-      } catch (error) {
-        throw withBrowserInputFieldPosition(error, index + 1);
+            : await captureSelector(client, page, target);
+        } catch (error) {
+          throw withBrowserInputFieldPosition(error, index + 1);
+        }
+        const previous = firstPosition.get(id);
+        if (previous !== undefined) {
+          throw browserCaptureError(
+            previous === index + 1
+              ? `--field ${previous} repeats a control`
+              : `--field ${index + 1} targets the same control as --field ${previous}`,
+            "BROWSER_INPUT_DUPLICATE_TARGET",
+            "Choose a distinct control for every target.",
+          );
+        }
+        firstPosition.set(id, index + 1);
+        ids.push(id);
       }
+      backendNodeIds.push(ids);
     }
     const finalMarker = createAgentBrowserMarker(
       sessionName,
@@ -717,18 +733,6 @@ export async function captureBrowserInputTargets(
       }
     } finally {
       await cleanupMarker(client, pages, finalMarker);
-    }
-    const firstPosition = new Map<number, number>();
-    for (const [index, backendNodeId] of backendNodeIds.entries()) {
-      const previous = firstPosition.get(backendNodeId);
-      if (previous !== undefined) {
-        throw browserCaptureError(
-          `--field ${index + 1} targets the same control as --field ${previous}`,
-          "BROWSER_INPUT_DUPLICATE_TARGET",
-          "Choose a different control for one of these fields.",
-        );
-      }
-      firstPosition.set(backendNodeId, index + 1);
     }
     return { pageTargetId: page.targetId, backendNodeIds };
   } finally {

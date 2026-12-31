@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -56,8 +58,8 @@ export async function openSharing(
     showBanner = true;
   const clipboard = context.mocks.browser.clipboardWriteText();
   const analytics = context.mocks.posthog();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [entry], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot([entry]));
   });
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, detail);

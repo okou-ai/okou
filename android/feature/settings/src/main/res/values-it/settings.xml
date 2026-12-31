@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">Controlla il valore incollato e riprova.</string>
     <string name="settings_account_expired">Accesso scaduto. Ricomincia.</string>
     <string name="settings_account_link_failed">Impossibile collegare l’account. Riprova.</string>
+    <string name="settings_account_region_unavailable">Questo abbonamento non è disponibile nella tua area geografica attuale.</string>
     <string name="settings_model_account_fallback">Account %1$d</string>
     <string name="settings_account_switching">Cambio in corso…</string>
     <string name="settings_account_switch_failed">Impossibile cambiare account.</string>

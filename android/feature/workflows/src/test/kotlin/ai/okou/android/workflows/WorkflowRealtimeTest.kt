@@ -284,6 +284,138 @@ internal class WorkflowReadRetryTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun workflowRetriesWaitForBothTheServerDeadlineAndTheToggleReceipt() {
+        for (receiptAt in listOf(1_000L, 12_000L)) {
+            for (rejected in listOf(false, true)) workflowTest {
+                val active = openRule()
+                val receipt = CompletableDeferred<WorkflowAutomation>()
+                service.toggle = { _, _ -> receipt.await() }
+                val catalog = mutableListOf<Long>()
+                val rules = mutableListOf<Long>()
+                val detail = mutableListOf<Long>()
+                val connections = mutableListOf<Long>()
+                fun fail(times: MutableList<Long>): Nothing {
+                    times += currentTime
+                    throw httpError(429, retryAfter = 9)
+                }
+                service.catalogRead = { fail(catalog) }
+                service.rulesRead = { fail(rules) }
+                service.detailRead = { fail(detail) }
+                service.connectionsRead = { fail(connections) }
+
+                act { model.realtimeChanged(resync = true) }
+                advance(1_000)
+                toggleAndRun(active)
+                repeat(2) { act { model.realtimeChanged(resync = true) } }
+                advance(receiptAt - currentTime)
+                if (rejected) failAndRun(receipt, httpError(400))
+                else completeAndRun(receipt, active.paused())
+                advance(30_000)
+
+                val retryAt = maxOf(9_000L, receiptAt)
+                val expected = listOf(0L, retryAt, retryAt + 9_000L)
+                assertEquals(expected, catalog)
+                assertEquals(expected, rules)
+                assertEquals(expected, detail)
+                assertEquals(listOf(0L, 9_000L, 18_000L), connections)
+                assertSnapshots(present = true)
+                assertRuleSettled(if (rejected) active else active.paused())
+                assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+            }
+        }
+    }
+
+    @Test
+    fun aLostToggleReceiptStillGetsAFullReadDuringSharedAccessBackoff() = workflowTest {
+        val active = service.weeklyRule()
+        service.setSingleRule(active)
+        service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        service.catalogRead = {
+            listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+        }
+        val access = mutableListOf<Long>()
+        service.access = {
+            access += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        openWorkflow()
+        advance(1_000)
+        service.toggle = { _, _ ->
+            service.setSingleRule(active.paused())
+            throw networkError("Lost response")
+        }
+        toggleAndRun(active)
+        advance(25_000)
+
+        assertRuleSettled(active.paused())
+        assertEquals(2, service.detailReads)
+        assertEquals(listOf(0L, 9_000L, 18_000L), access)
+        assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+    }
+
+    @Test
+    fun newSelectionDropsTheOldWaitAndLateRulesCannotUndoThePause() = workflowTest {
+        val active = openRule()
+        val other = service.detail.copy(id = "other", name = "other", automations = emptyList())
+        val reads = mutableListOf<Pair<String, Long>>()
+        val oldRules = CompletableDeferred<Unit>()
+        service.detailRead = { id ->
+            reads += id to currentTime
+            if (id == workflowId) throw httpError(429, retryAfter = 9)
+            other
+        }
+        service.rulesRead = {
+            withContext(NonCancellable) { oldRules.await() }
+            listOf(service.automationItem(active))
+        }
+        val receipt = CompletableDeferred<WorkflowAutomation>()
+        service.toggle = { _, _ -> receipt.await() }
+        act { model.realtimeChanged(automationThreads = setOf("one")) }
+        advance(1_000)
+        toggleAndRun(active)
+        selectAndRun(other.id)
+        val refreshed = active.paused().copy(lastRunAt = active.nextRunAt)
+        service.setSingleRule(refreshed)
+        completeAndRun(receipt, active.paused())
+        release(oldRules)
+        advance(10_000)
+
+        assertEquals(listOf(workflowId to 0L, other.id to 1_000L), reads)
+        assertEquals(other, ui.detail)
+        assertEquals(listOf(refreshed), rulesFor())
+    }
+
+    @Test
+    fun aRejectedSaveKeepsTheDraftUnlessTheWorkflowIsGone() {
+        for (status in listOf(400, 404)) workflowTest {
+            openWorkflow()
+            val draft = editableInstructions().withInstruction("Unsaved")
+            model.edit(draft)
+            val reads = mutableListOf<Long>()
+            service.detailRead = {
+                reads += currentTime
+                if (reads.size == 1) throw httpError(429, retryAfter = 9)
+                service.detail.copy(description = "Updated")
+            }
+            service.updateInstructions = { _, _ -> throw httpError(status) }
+            act { model.realtimeChanged(automationThreads = setOf("one")) }
+            advance(1_000)
+            saveAndRun(draft)
+            advance(9_000)
+
+            if (status == 404) {
+                assertEquals(listOf(0L), reads)
+                assertWriteEvicted()
+                assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+            } else {
+                assertEquals(listOf(0L, 9_000L), reads)
+                assertEquals("Updated", ui.detail?.description)
+                assertEquals("Unsaved", instructionDraft().value.instruction)
+            }
+        }
+    }
+
+    @Test
     fun chatAutomationsAndChatConnectionsKeepRetryBudgetAcrossPauseAndResync() {
         workflowTest {
             val chatReads = RateLimitedAttempt { currentTime }

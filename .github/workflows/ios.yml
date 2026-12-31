@@ -431,7 +431,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_SIMULATOR_RUN: ${{ steps.offer.outputs.child }}
-          IOS_SIMULATOR_MAIN_SHA: ${{ steps.base.outputs.commit }}
+          IOS_SIMULATOR_MAIN_SHA: ${{ steps.offer.outputs.worker_sha }}
         run: python3 -I ios/scripts/select-simulator-runner.py --finish
       - name: Stop the worker if the parent was cancelled
         if: cancelled() && steps.offer.outputs.child != ''

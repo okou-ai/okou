@@ -613,6 +613,8 @@ async fn gc_storage_cache_entry_cap_dry_run_does_not_delete() {
     let oldest = make_storage_entry(&home, "foo", "v1", &[0u8; 32], t_old);
     let newest = make_storage_entry(&home, "foo", "v2", &[0u8; 32], t_new);
     let oldest_lock = home.storage_lock("foo", "v1");
+    let newest_lock = home.storage_lock("foo", "v2");
+    drop(lock::open_lock_file(&oldest_lock).unwrap());
     let (oldest_size, _) = dir_stats(&oldest).await;
 
     let freed = gc_storage_cache_with_limits(&home, 1 << 20, 1, true)
@@ -624,6 +626,10 @@ async fn gc_storage_cache_entry_cap_dry_run_does_not_delete() {
     assert!(
         oldest_lock.exists(),
         "dry-run must not remove the lock file it would clean up"
+    );
+    assert!(
+        !newest_lock.exists(),
+        "dry-run scan must not create lock files for retained entries"
     );
     assert_eq!(freed, oldest_size);
     assert_eq!(count_storage_cache_versions(&home), 2);
@@ -686,6 +692,8 @@ async fn gc_storage_cache_removes_stale_tmp_staging_dir() {
     let t_old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let real = make_storage_entry(&home, "foo", "v1", &[0u8; 128], t_old);
     let tmp = make_storage_staging_entry(&home, "foo", "v2", &[0u8; 128], t_old);
+    let staging_lock = home.storage_lock("foo", "v2");
+    drop(lock::open_lock_file(&staging_lock).unwrap());
     let (tmp_size, _) = dir_stats(&tmp).await;
 
     let freed = gc_storage_cache_with_cap(&home, 1 << 20, false)
@@ -695,6 +703,14 @@ async fn gc_storage_cache_removes_stale_tmp_staging_dir() {
     assert_eq!(freed, tmp_size, "stale .tmp bytes must be reported");
     assert!(real.exists(), "real entry must survive");
     assert!(!tmp.exists(), "stale .tmp staging dir must be removed");
+    assert!(
+        !staging_lock.exists(),
+        "staging lock must be removed after stale .tmp removal"
+    );
+    assert!(
+        !home.storage_lock("foo", "v1").exists(),
+        "scan must not create lock files for retained storage entries"
+    );
 }
 
 #[tokio::test]

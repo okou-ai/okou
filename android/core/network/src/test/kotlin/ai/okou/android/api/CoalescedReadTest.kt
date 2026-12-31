@@ -676,11 +676,7 @@ class CoalescedReadBudgetTest {
     fun resumeAndSyncDuringBackoffUseTheRemainingAttemptsAtTheirOriginalTimes() = runTest {
         val times = mutableListOf<Long>()
         val slot =
-            SlotHarness(
-                scope = this,
-                rerunPendingOnFailure = ::rerunWhileRetriesRemain,
-                allowFailure = true,
-            ) {
+            SlotHarness(scope = this, allowFailure = true) {
                 times += currentTime
                 throw httpError(429, retryAfter = 9)
             }
@@ -702,11 +698,7 @@ class CoalescedReadBudgetTest {
         for (succeeds in listOf(false, true)) {
             val last = CompletableDeferred<Unit>()
             val slot =
-                SlotHarness(
-                    scope = this,
-                    rerunPendingOnFailure = ::rerunWhileRetriesRemain,
-                    allowFailure = true,
-                ) { attempt ->
+                SlotHarness(scope = this, allowFailure = true) { attempt ->
                     if (attempt == 3) last.await()
                     if (attempt < 3 || attempt == 3 && !succeeds) throw httpError(429)
                     "result-$attempt"
@@ -714,10 +706,11 @@ class CoalescedReadBudgetTest {
             slot.refresh()
             advanceUntilIdle()
             assertEquals(3, slot.attempts)
-            slot.refresh()
+            repeat(2) { slot.refresh() }
             last.complete(Unit)
             runCurrent()
             assertFalse(slot.running)
+            assertEquals(1, slot.finishes)
 
             if (succeeds) {
                 assertEquals(listOf("result-3", "result-4"), slot.results)
@@ -739,7 +732,6 @@ private class SlotHarness(
     scope: CoroutineScope,
     canRead: () -> Boolean = { true },
     isAccessDenied: (Exception) -> Boolean = Throwable::isAccessDeniedFailure,
-    rerunPendingOnFailure: (Int) -> Boolean = { true },
     retryDelay: (Exception, Int) -> Long? = { error, retries ->
         error.boundedApiRetryDelayMillis(retries)
     },
@@ -764,7 +756,6 @@ private class SlotHarness(
             scope = scope,
             canRead = canRead,
             isAccessDenied = isAccessDenied,
-            rerunPendingOnFailure = rerunPendingOnFailure,
             retryDelay = retryDelay,
             onStart = {
                 starts++

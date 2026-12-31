@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare, Search, SquarePen } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import {
@@ -49,6 +50,7 @@ function useOpenNewChat() {
 }
 
 function PwaChatListHeader() {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const newChat = useOpenNewChat();
   const openSearch = useSet(openThreeColumnSearchDialog$);
@@ -81,6 +83,7 @@ function PwaChatListHeader() {
           aria-label={t(($) => {
             return $.chat.newChat;
           })}
+          aria-keyshortcuts={shortcuts.newChat.ariaKeyShortcuts}
           onClick={newChat.open}
         >
           <SquarePen aria-hidden="true" />

@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::{
+    ConnectError, ConnectingError, Connection, ConnectionError, QuicTransportConfig, VarInt,
+    presets,
+};
 use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
@@ -263,6 +266,19 @@ pub fn is_home_relay_connected(endpoint: &Endpoint) -> bool {
         .any(|status| status.is_connected())
 }
 
+/// The advertised list also includes candidates that have never connected.
+pub(super) fn connected_relay_index(endpoint: &Endpoint, advertised: &[String]) -> Option<usize> {
+    endpoint
+        .home_relay_status()
+        .get()
+        .iter()
+        .filter(|status| status.is_connected())
+        .find_map(|status| {
+            let origin = normalized_origin(status.url())?;
+            advertised.iter().position(|url| *url == origin)
+        })
+}
+
 /// Returns the host's currently selected home relay origin(s) first, followed by
 /// any remaining configured relay origins (deduplicated). Putting the active home
 /// relay first lets dialers target the host's actual regional relay immediately.
@@ -400,6 +416,40 @@ pub fn build_endpoint_addr(
     Ok(EndpointAddr::from_parts(endpoint_id, addrs))
 }
 
+/// The browser and Guest adapters expose only fixed codes. Native errors can
+/// include addresses, credentials or peer-controlled close reasons.
+pub(crate) async fn dial_endpoint(
+    endpoint: &Endpoint,
+    addr: EndpointAddr,
+) -> Result<Connection, &'static str> {
+    tokio::time::timeout(
+        Duration::from_secs(15),
+        endpoint.connect(addr, TUNNEL_V3_ALPN),
+    )
+    .await
+    .map_err(|_| "dial_timeout")?
+    .map_err(|error| match error {
+        ConnectError::Connecting {
+            source: ConnectingError::HandshakeFailure { .. },
+            ..
+        } => "handshake_failed",
+        ConnectError::Connecting {
+            source:
+                ConnectingError::ConnectionError {
+                    source: ConnectionError::TimedOut,
+                    ..
+                },
+            ..
+        }
+        | ConnectError::Connection {
+            source: ConnectionError::TimedOut,
+            ..
+        } => "dial_timeout",
+        ConnectError::Connect { .. } => "connect_start",
+        _ => "connection_failed",
+    })
+}
+
 /// Collects usable IP socket addresses from a bound `Endpoint` for registration with the Okou API.
 pub async fn endpoint_direct_addrs(endpoint: &Endpoint) -> Vec<String> {
     let mut addrs: Vec<_> = endpoint.addr().ip_addrs().copied().collect();
@@ -506,6 +556,32 @@ pub(super) async fn test_pair() -> (Endpoint, Endpoint, Connection, Connection) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "dev-relay")]
+    #[tokio::test]
+    async fn connected_home_uses_its_position_in_the_advertised_list() {
+        use crate::node::iroh::relay_server::LocalIrohRelay;
+
+        let relay = LocalIrohRelay::spawn("127.0.0.1:0".parse().unwrap(), None)
+            .await
+            .unwrap();
+        let endpoint = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![relay.url()],
+                relay_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(wait_relay_online(&endpoint, Duration::from_secs(5)).await);
+        let advertised = ["https://other.example".to_owned(), relay.url()];
+        assert_eq!(connected_relay_index(&endpoint, &advertised), Some(1));
+        assert_eq!(connected_relay_index(&endpoint, &advertised[..1]), None);
+        endpoint.close().await;
+        relay.shutdown().await;
+    }
 
     #[tokio::test]
     async fn direct_hints_apply_the_limit_after_deduplication() {

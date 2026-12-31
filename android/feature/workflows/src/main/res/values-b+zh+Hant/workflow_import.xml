@@ -9,4 +9,5 @@
     <string name="workflow_imported">已匯入為私人工作流程</string>
     <string name="workflow_copy_failed">無法複製指令，請再試一次。</string>
     <string name="workflow_import_results_failed">無法重新整理已匯入的技能。</string>
+    <string name="skill_imported">已匯入為私人技能</string>
 </resources>

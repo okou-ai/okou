@@ -12,7 +12,7 @@ import {
   webhookMemoryArchiveContract,
   webhookSubscriptionUsageContract,
 } from "../contracts/webhooks";
-import { iosRouteBindings } from "./ios-routes";
+import { installedIosRouteBindings } from "./ios-routes";
 import { androidRouteBindings } from "./android-routes";
 import { swiftRouteBindings } from "../swift-bindings/routes";
 
@@ -148,5 +148,5 @@ export const runtimeApiRouteBindings: readonly RuntimeApiRouteBinding[] = [
   ...androidRouteBindings,
   ...runtimeServiceRouteBindings,
   ...desktopRouteBindings,
-  ...iosRouteBindings,
+  ...installedIosRouteBindings,
 ];

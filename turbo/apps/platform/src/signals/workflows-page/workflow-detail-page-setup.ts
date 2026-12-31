@@ -22,13 +22,15 @@ import { updatePage$ } from "../react-router.ts";
 import {
   currentWorkflowDetail$,
   resetWorkflowDetailUiState$,
+  workflowPanelId$,
 } from "./workflows-signals.ts";
 import { ROUTES } from "../route-paths.ts";
-import { detachedNavigateTo$ } from "../route.ts";
+import { detachedNavigateTo$, navigatePanel$ } from "../route.ts";
 import { cancelGoogleCalendarRecovery$ } from "./google-calendar-recovery.ts";
 
-export const setupWorkflowDetailPage$ = command(
+export const setupWorkflowDetail$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    const panel = get(workflowPanelId$);
     set(cancelGoogleCalendarRecovery$);
     signal.addEventListener(
       "abort",
@@ -53,6 +55,9 @@ export const setupWorkflowDetailPage$ = command(
       // The destination page also permits read-only inspection of an exact
       // system-managed automation without exposing Workflow editing.
       set(reloadWorkflowData$);
+      if (panel) {
+        return;
+      }
       set(updatePage$, createElement(WorkflowAutomationEventPage), "sidebar");
       set(
         updateDocumentTitle$,
@@ -66,6 +71,9 @@ export const setupWorkflowDetailPage$ = command(
     const detail = await get(currentWorkflowDetail$);
     signal.throwIfAborted();
     if (!detail) {
+      if (panel) {
+        return;
+      }
       toast.error(
         i18n.t(($) => {
           return $.workflows.detail.notFound;
@@ -91,9 +99,14 @@ export const setupWorkflowDetailPage$ = command(
           searchParams,
           replace: true,
         });
+      } else if (panel) {
+        set(navigatePanel$, new URLSearchParams());
       } else {
         set(detachedNavigateTo$, ROUTES.workflows, { replace: true });
       }
+      return;
+    }
+    if (panel) {
       return;
     }
     set(updatePage$, createElement(WorkflowDetailPage), "sidebar");

@@ -9,4 +9,5 @@
     <string name="workflow_imported">已导入为私有工作流</string>
     <string name="workflow_copy_failed">无法复制指令，请重试。</string>
     <string name="workflow_import_results_failed">无法刷新已导入的技能。</string>
+    <string name="skill_imported">已导入为私有技能</string>
 </resources>

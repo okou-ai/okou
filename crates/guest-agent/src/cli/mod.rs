@@ -74,6 +74,9 @@ pub mod test_support;
 pub use codex_setup::setup_codex_for_config;
 pub use codex_startup::CodexStartupTiming;
 pub use jsonl_result::{JsonlResultStatus, JsonlResultSummary};
+pub use live_context::SandboxNodeShutdown;
+#[cfg(test)]
+pub(crate) use live_context::{spawn_node, stop_node};
 pub use pi_startup::PiStartupTiming;
 
 #[cfg(test)]
@@ -883,6 +886,7 @@ pub struct CliExecutionControls<'a> {
     codex_startup: Option<&'a CodexStartupTiming>,
     pi_startup: Option<&'a PiStartupTiming>,
     workload_containment: Option<&'a crate::workload_containment::WorkloadContainment>,
+    node_shutdown: Option<&'a mut SandboxNodeShutdown>,
     session_metadata: SessionMetadataStore,
     #[cfg(feature = "test-support")]
     codex_turn_start_gate: Option<test_support::CodexTurnStartGate>,
@@ -902,6 +906,7 @@ impl<'a> CliExecutionControls<'a> {
             codex_startup,
             pi_startup: None,
             workload_containment: None,
+            node_shutdown: None,
             session_metadata: SessionMetadataStore::default(),
             #[cfg(feature = "test-support")]
             codex_turn_start_gate: None,
@@ -921,6 +926,13 @@ impl<'a> CliExecutionControls<'a> {
         containment: Option<&'a crate::workload_containment::WorkloadContainment>,
     ) -> Self {
         self.workload_containment = containment;
+        self
+    }
+
+    /// Let the Guest overlap sandbox node shutdown with result finalization.
+    #[must_use]
+    pub fn with_node_shutdown(mut self, shutdown: &'a mut SandboxNodeShutdown) -> Self {
+        self.node_shutdown = Some(shutdown);
         self
     }
 
@@ -945,7 +957,7 @@ impl<'a> CliExecutionControls<'a> {
 pub async fn execute_cli_with_controls_for_config_started_at(
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
-    controls: CliExecutionControls<'_>,
+    mut controls: CliExecutionControls<'_>,
     config: &env::GuestConfig,
     paths: &paths::GuestPaths,
     execution_started_at: Instant,
@@ -983,22 +995,17 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     let sources = suggestions
         .into_iter()
         .chain([inner_voice::CONNECTORS])
-        .map(|route| http.clone().passive_whisper(route));
+        .map(|route| http.clone().whisper(route));
     let voice = passive_voice::PassiveVoice::start(sources);
-    let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
+    if config.feature_flags.get("subscriptionUsageReminder") == Some(&true) && http.has_api() {
+        controls.active_input.watch_subscription_usage(http.clone());
+    }
+    let node = live_context::start_node(&runtime, controls.workload_containment).await;
     runtime.passive_voice = voice.as_ref();
+    let node_shutdown = controls.node_shutdown.take();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
     drop(voice);
-    if let Some((child, _diagnostic)) = node.as_mut() {
-        // Close the control pipe even when the CLI failed or was cancelled.
-        drop(child.stdin.take());
-        if tokio::time::timeout(Duration::from_secs(2), child.wait())
-            .await
-            .is_err()
-        {
-            let _ = child.kill().await;
-        }
-    }
+    live_context::stop_node(node, node_shutdown).await;
     result
 }
 
@@ -1033,6 +1040,7 @@ async fn execute_cli_inner(
         codex_startup: _,
         pi_startup,
         workload_containment,
+        node_shutdown: _,
         session_metadata,
         #[cfg(feature = "test-support")]
             codex_turn_start_gate: _,

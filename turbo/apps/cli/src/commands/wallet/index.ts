@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import { open, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -33,6 +36,7 @@ interface CredentialsOptions extends JsonOptions {
   readonly outputFile: string;
 }
 interface SpendOptions extends JsonOptions {
+  readonly approval?: ApprovalPresentation;
   readonly intentId: string;
   readonly amount: number;
   readonly currency: string;
@@ -54,7 +58,12 @@ function amount(value: string): number {
   }
   return Number(value);
 }
-function renderSpend(value: WalletSpend, options: JsonOptions): void {
+async function renderSpend(
+  value: WalletSpend,
+  options: JsonOptions,
+): Promise<void> {
+  if (value.approvalUrl) await trustedActionUrl(value.approvalUrl, value.id);
+  if (value.action?.url) await trustedActionUrl(value.action.url, value.id);
   if (options.json) {
     console.log(JSON.stringify(value));
     return;
@@ -81,7 +90,7 @@ function renderSpend(value: WalletSpend, options: JsonOptions): void {
       );
     }
   }
-  if (value.action?.url) {
+  if (value.action?.url && !value.approvalUrl) {
     console.log(value.action.url);
     printLinkInstruction();
   }
@@ -128,6 +137,7 @@ const spend = new Command("spend")
   .addCommand(walletSpendListCommand)
   .addCommand(
     new Command("create")
+      .addOption(approvalOption("wallet.approval"))
       .requiredOption(
         "--intent-id <uuid>",
         "Stable UUID for this purchase intent; preserve it across retries",
@@ -155,7 +165,10 @@ const spend = new Command("spend")
             ...options,
             test: options.test ?? false,
           });
-          renderSpend(await walletCreateSpend(input), options);
+          await renderSpend(
+            await walletCreateSpend(input, options.approval),
+            options,
+          );
         }),
       ),
   )
@@ -165,7 +178,7 @@ const spend = new Command("spend")
       .option("--json", "Print only the redacted JSON response")
       .action(
         withErrorHandler(async (id: string, options: JsonOptions) => {
-          renderSpend(await walletGetSpend(id), options);
+          await renderSpend(await walletGetSpend(id), options);
         }),
       ),
   )
@@ -208,7 +221,7 @@ const spend = new Command("spend")
       .option("--json", "Print only the redacted JSON response")
       .action(
         withErrorHandler(async (id: string, options: JsonOptions) => {
-          renderSpend(await walletCancelSpend(id), options);
+          await renderSpend(await walletCancelSpend(id), options);
         }),
       ),
   );
@@ -251,21 +264,27 @@ export const walletCommand = new Command("wallet")
   )
   .addCommand(
     new Command("connect")
+      .addOption(approvalOption("wallet.connect"))
       .option("--json", "Print the hosted consent URL as JSON")
       .action(
-        withErrorHandler(async (options: JsonOptions) => {
-          const value = await walletConnect();
-          if (options.json) {
-            console.log(JSON.stringify(value));
-            return;
-          }
-          console.log("Connect your Link wallet:");
-          console.log(value.url);
-          printLinkInstruction({
-            endTurn: true,
-            note: "OAuth consent does not approve any purchase.",
-          });
-        }),
+        withErrorHandler(
+          async (
+            options: JsonOptions & { approval?: ApprovalPresentation },
+          ) => {
+            const value = await walletConnect(options.approval);
+            await trustedActionUrl(value.url);
+            if (options.json) {
+              console.log(JSON.stringify(value));
+              return;
+            }
+            console.log("Connect your Link wallet:");
+            console.log(value.url);
+            printLinkInstruction({
+              endTurn: true,
+              note: "OAuth consent does not approve any purchase.",
+            });
+          },
+        ),
       ),
   )
   .addCommand(

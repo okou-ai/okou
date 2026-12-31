@@ -73,16 +73,9 @@ export function macStatusDot(mac: DesktopComputer) {
       : "bg-muted-foreground";
 }
 
-export function canReconnectMac(mac: DesktopComputer) {
-  return (
-    mac.permissionsReady && (mac.status === "offline" || mac.status === "error")
-  );
-}
-
 function MacActions({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
   const open = useSet(openMacPanel$);
-  const reconnect = canReconnectMac(mac);
   return (
     <>
       <Button
@@ -110,7 +103,7 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
       >
         <Settings />
       </Button>
-      {(reconnect || mac.canCheckForUpdates) && (
+      {mac.canCheckForUpdates && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -126,29 +119,15 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
             <MoreHorizontal />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {reconnect && (
-              <DropdownMenuItem
-                disabled={mac.busy}
-                onClick={() => {
-                  open("online");
-                }}
-              >
-                {t(($) => {
-                  return $.thisMac.reconnect;
-                })}
-              </DropdownMenuItem>
-            )}
-            {mac.canCheckForUpdates && (
-              <DropdownMenuItem
-                onClick={() => {
-                  open("updates");
-                }}
-              >
-                {t(($) => {
-                  return $.thisMac.updates;
-                })}
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem
+              onClick={() => {
+                open("updates");
+              }}
+            >
+              {t(($) => {
+                return $.thisMac.updates;
+              })}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}

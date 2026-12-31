@@ -1,3 +1,4 @@
+import type { ShortcutPreferences } from "@okouai/db/jsonb-contracts/keyboard-shortcuts";
 import {
   boolean,
   jsonb,
@@ -12,6 +13,7 @@ import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat
 import type { PresentationOutputFormat } from "@okouai/api-contracts/validators/presentation-output-format";
 import type {
   ColorTheme,
+  ImagePreviewMode,
   ThemePreference,
 } from "@okouai/api-contracts/contracts/user-preferences";
 
@@ -28,7 +30,15 @@ export function orgMembersMetadataColumns() {
     /** Null is eligible for legacy import; an empty array is already initialized. */
     recentWorkflowIds: jsonb("recent_workflow_ids").$type<RecentWorkflowIds>(),
     onboardingRole: text("onboarding_role"),
+    shortcuts: jsonb("shortcuts")
+      .$type<ShortcutPreferences>()
+      .notNull()
+      .default({}),
     sendMode: text("send_mode").notNull().default("enter"),
+    imagePreviewMode: text("image_preview_mode")
+      .$type<ImagePreviewMode>()
+      .notNull()
+      .default("sidebar"),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */

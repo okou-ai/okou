@@ -3,6 +3,7 @@ import { CopyButton } from "@okouai/ui/components/ui/copy-button";
 import { useGet, useLoadable, useSet, type Loadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
+import { codexSignInWarning } from "../../../../lib/device-auth-terminal.ts";
 import { brandName$ } from "../../../../signals/branding.ts";
 import {
   closeCodexDeviceAuthDialogPersonal$,
@@ -16,8 +17,8 @@ import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import {
   DeviceAuthDialogShell,
-  DeviceAuthLoadingContent,
   DeviceAuthStartContent,
+  DeviceAuthTerminal,
 } from "./device-auth-dialog-shell.tsx";
 
 type CodexDeviceAuthDialogState = {
@@ -104,17 +105,11 @@ function CodexDeviceAuthBody({
 }) {
   const brandName = useGet(brandName$);
   const { t } = useTranslation();
-  if (runLoadable.state === "loading" && flow.status === "idle") {
-    return (
-      <DeviceAuthLoadingContent
-        testId="codex-device-auth-loading"
-        label={t(($) => {
-          return $.settings.models.deviceAuth.codex.preparing;
-        })}
-      />
-    );
-  }
-  if (runLoadable.state === "hasError" || flow.status !== "pending") {
+  const starting = runLoadable.state === "loading" && flow.status === "idle";
+  if (
+    !starting &&
+    (runLoadable.state === "hasError" || flow.status !== "pending")
+  ) {
     return (
       <DeviceAuthStartContent
         message={
@@ -136,59 +131,64 @@ function CodexDeviceAuthBody({
       />
     );
   }
+  const session = flow.status === "pending" ? flow : null;
   return (
-    <div className="space-y-3">
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground mac-window:select-text">
-        <p>
-          {t(
-            ($) => {
-              return $.settings.models.deviceAuth.codex.instructions;
-            },
-            { brandName },
-          )}
-        </p>
-      </div>
-      <div className="rounded-lg border border-border bg-muted/30 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-muted-foreground">
+    <DeviceAuthTerminal
+      cli="codex"
+      loading={!session}
+      fallback={
+        <>
+          <p>{codexSignInWarning}</p>
+          <p>
+            {t(
+              ($) => {
+                return $.settings.models.deviceAuth.codex.instructions;
+              },
+              { brandName },
+            )}
+          </p>
+          <code
+            className="select-all text-base font-semibold"
+            data-testid="codex-device-auth-code"
+          >
+            {session?.verificationCode}
+          </code>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        {session?.errorMessage && (
+          <p className="text-xs text-destructive" role="alert">
+            {session.errorMessage}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="mr-auto text-xs text-muted-foreground">
+            {t(($) => {
+              return $.connectors.connectDialog.device.waiting;
+            })}
+          </p>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">
               {t(($) => {
                 return $.settings.models.deviceAuth.codex.deviceCode;
               })}
-            </p>
-            <p
-              className="mt-1 font-mono text-2xl font-semibold tracking-normal mac-window:select-all"
-              data-testid="codex-device-auth-code"
-            >
-              {flow.verificationCode}
-            </p>
+            </span>
+            <CopyButton type="button" text={session?.verificationCode ?? ""} />
           </div>
-          <CopyButton
-            type="button"
-            text={flow.verificationCode}
-            className="-m-1 p-1.5 hover:bg-state-hover"
-          />
+          <a
+            href={session?.browserUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants()}
+            data-testid="codex-device-auth-open"
+          >
+            {t(($) => {
+              return $.settings.models.deviceAuth.codex.openApproval;
+            })}
+          </a>
         </div>
       </div>
-      {flow.errorMessage && (
-        <p className="text-xs text-destructive" role="alert">
-          {flow.errorMessage}
-        </p>
-      )}
-      <a
-        href={flow.browserUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonVariants({
-          variant: "outline",
-          className: "w-full",
-        })}
-        data-testid="codex-device-auth-open"
-      >
-        {t(($) => {
-          return $.settings.models.deviceAuth.codex.openApproval;
-        })}
-      </a>
-    </div>
+    </DeviceAuthTerminal>
   );
 }

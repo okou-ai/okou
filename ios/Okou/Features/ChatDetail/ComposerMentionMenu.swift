@@ -8,17 +8,19 @@ struct WorkspaceMentionMenu: View {
   let draft: ComposerDraftStore
   let source: ComposerMentionSource
   let devices: RemoteDeviceResources?
+  let directory: WorkspaceArtifactDirectory?
   let availableHeight: CGFloat
   @LoadableValue private var artifacts: Loadable<ComposerMentionSearch.ArtifactMatches>
   @LoadableValue private var files: Loadable<ComposerMentionSearch.Matches>
 
   init(
     draft: ComposerDraftStore, source: ComposerMentionSource, devices: RemoteDeviceResources?,
-    availableHeight: CGFloat
+    directory: WorkspaceArtifactDirectory?, availableHeight: CGFloat
   ) {
     self.draft = draft
     self.source = source
     self.devices = devices
+    self.directory = directory
     self.availableHeight = availableHeight
     _artifacts = LoadableValue(task: draft.mentionSearch.artifacts)
     _files = LoadableValue(task: draft.mentionSearch.files)
@@ -26,10 +28,16 @@ struct WorkspaceMentionMenu: View {
 
   var body: some View {
     let keyword = draft.editor.mentionQuery
+    let artifactRequest = directory.flatMap { directory in
+      keyword.map {
+        ComposerMentionSearch.ArtifactRequest(
+          keyword: $0, source: source, directory: directory)
+      }
+    }
     let request = keyword.flatMap { source.request(for: $0) }
     let menu = ComposerMentionMenu(
       editor: draft.editor, source: source, availableHeight: availableHeight,
-      artifacts: artifacts.data?.keyword == keyword ? artifacts.data?.values ?? [] : [],
+      artifacts: artifacts.data?.request == artifactRequest ? artifacts.data?.values ?? [] : [],
       files: files.data?.request == request ? files.data?.values ?? [] : [],
       loading: artifacts.state == .loading || (request != nil && files.state == .loading))
     Group {
@@ -39,7 +47,9 @@ struct WorkspaceMentionMenu: View {
         menu
       }
     }
-    .onChange(of: keyword, initial: true) { _, next in draft.mentionSearch.updateArtifacts(next) }
+    .onChange(of: artifactRequest, initial: true) { _, next in
+      draft.mentionSearch.updateArtifacts(next)
+    }
     .onChange(of: request, initial: true) { _, next in draft.mentionSearch.updateFiles(next) }
     .onDisappear {
       draft.mentionSearch.updateArtifacts(nil)

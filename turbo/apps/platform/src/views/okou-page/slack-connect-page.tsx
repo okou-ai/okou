@@ -1,3 +1,4 @@
+import type { Computed } from "ccstate";
 import { useGet, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -7,7 +8,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import {
   effectiveError$,
   slackReturnUrl$,
-  slackConnectStatus$,
   type SlackConnectStatus,
   connectSlackAccount$,
 } from "../../signals/okou-page/slack-connect-signals.ts";
@@ -31,11 +31,15 @@ type PageStatus =
   | { readonly kind: "checking" }
   | { readonly kind: "error"; readonly message: string };
 
-export function SlackConnectPage() {
+interface SlackConnectPageProps {
+  readonly status$: Computed<Promise<SlackConnectStatus>>;
+}
+
+export function SlackConnectPage({ status$ }: SlackConnectPageProps) {
   return (
     <PageShell>
       <SlackAuthorizationError />
-      <PageContent />
+      <PageContent status$={status$} />
     </PageShell>
   );
 }
@@ -59,9 +63,9 @@ function SlackAuthorizationError() {
   return null;
 }
 
-function PageContent() {
+function PageContent({ status$ }: SlackConnectPageProps) {
   const { t } = useTranslation();
-  const statusLoadable = useLoadable(slackConnectStatus$);
+  const statusLoadable = useLoadable(status$);
   const status: PageStatus =
     statusLoadable.state === "loading"
       ? { kind: "checking" }

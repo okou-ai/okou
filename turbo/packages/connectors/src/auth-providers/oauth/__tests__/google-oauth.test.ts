@@ -22,6 +22,8 @@ const EXPECTED_GOOGLE_OAUTH_SLUGS = [
   "google-workspace-slides-mcp",
   "google-workspace-docs-mcp",
   "google-workspace-sheets-mcp",
+  "google-workspace-calendar-mcp",
+  "google-workspace-people-mcp",
   "youtube",
 ] as const;
 

@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { resourceReferencesPrompt } from "../resource-references-prompt";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -143,6 +145,10 @@ export function createWebThreadPrompt(
     return {
       userPromptVariables: {
         turnContext: buildWebChatTurnContext({
+          workflowAsSkills: isFeatureEnabled(
+            FeatureSwitchKey.WorkflowAsSkills,
+            featureSwitchContext,
+          ),
           triggerSource,
           chatRunSource: chatRunSourceAnnotation(message),
           references,

@@ -107,9 +107,10 @@ internal class RemoteDeviceReadLifecycleTest : RemoteDeviceDirectoryFixture() {
     fun deletionConfirmedWhilePausedKeepsTheDirectoryDeadline() = runHarness { h ->
         val device = ownedDevice()
         openWith(h, device)
+        h.model.select(device.id)
         val deletion = CompletableDeferred<Unit>()
         h.service.deleteHandler = { deletion.await() }
-        runStep { h.model.deleteDevice(device.id) }
+        runStep { h.model.deleteDevice(checkNotNull(h.ui.deleteTarget)) }
         h.service.listDevicesHandler = { rateLimit(directory) }
         invalidateDevices(h)
         advanceTimeBy(1_000)

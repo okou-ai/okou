@@ -6,7 +6,7 @@ import { object, number, string } from "zod";
 import { projectSnapshotArchiveSchema } from "@okouai/api-contracts/contracts/projects";
 import { projectSnapshots } from "@okouai/db/schema/project-snapshot";
 import { rawSqlReadDb$, writeDb$ } from "../external/db";
-import { generatePresignedGetUrl, putImmutableS3Object } from "../external/s3";
+import { generatePresignedGetUrl, putImmutableS3Object$ } from "../external/s3";
 import { env } from "../../lib/env";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import type { ProjectOwner } from "./project.service";
@@ -52,11 +52,16 @@ export const publishProjectSnapshot$ = command(
       .digest("hex");
     const key = `project-snapshots/v1/${scope}/${snapshot.latestSeqId}-${digest}-${randomUUID()}.json.gz`;
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    await get(
-      putImmutableS3Object(bucket, key, gzipSync(bytes), "application/json", {
+    await set(
+      putImmutableS3Object$,
+      {
+        bucket,
+        key,
+        body: gzipSync(bytes),
+        contentType: "application/json",
         contentEncoding: "gzip",
-        signal,
-      }),
+      },
+      signal,
     );
     signal.throwIfAborted();
     await set(writeDb$)

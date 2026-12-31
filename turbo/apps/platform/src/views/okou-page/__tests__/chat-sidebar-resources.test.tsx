@@ -1,3 +1,8 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import {
   act,
   fireEvent,
@@ -99,20 +104,32 @@ test("chat-resources-navigation-001 replaces the previous report only when the n
       return respond(200, chatEventRowsResponse([], query));
     },
   );
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    const row =
-      query.chatThreadId === first.id
-        ? artifactSummary(
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot(
+        [
+          artifactSummary(
             "a8898cb5-b1c9-47eb-aa43-d0583bdc9050",
             "file",
             "first.pdf",
-          )
-        : artifactSummary(
+          ),
+          artifactSummary(
             "411cc207-b1b2-4346-b0a4-3c9895b941a2",
             "file",
             "second.pdf",
-          );
-    return respond(200, { artifacts: [row], nextCursor: null });
+          ),
+        ].map((item, i) => {
+          return {
+            ...item,
+            sourceChatThread: {
+              id: i === 0 ? first.id : second.id,
+              title: "Source",
+            },
+          };
+        }),
+      ),
+    );
   });
   await setupPage({ context, ...options, path: "/chats/" + first.id });
   const original = await openResources();
@@ -272,7 +289,7 @@ test("chat-resources-realtime-005 A catalog publication adds the video to the al
   });
   items.push(video);
   expect(within(gallery).queryByText(video.title)).toBeNull();
-  context.mocks.ably.trigger(topic, {});
+  context.mocks.ably.trigger("artifact:changed", { artifactId: video.id });
   await expect(within(gallery).findByText(video.title)).resolves.toBeVisible();
   expect(
     within(gallery).getByRole("heading", { name: "Artifacts 2" }),
@@ -296,12 +313,15 @@ test("chat-resources-002 The pending panel shows both resources together and ret
     createdAt: "2026-06-01T00:00:00.000Z",
   };
   mockArtifactConversation(context, { catalog: [], chatEvents: [] });
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
     await release.promise;
-    return respond(200, {
-      artifacts: available ? [report] : [],
-      nextCursor: null,
-    });
+    return respond(
+      200,
+      artifactSnapshot(
+        available ? [report] : [],
+        NAVIGATION_ARTIFACT_THREAD_ID,
+      ),
+    );
   });
   context.mocks.api(chatRelationsContract.children, async ({ respond }) => {
     await release.promise;
@@ -350,9 +370,9 @@ function reports(count: number) {
 test("chat-resources-001 The empty state replaces the loading state only after the catalog answers", async () => {
   const release = context.mocks.deferred<void>();
   mockArtifactConversation(context, { catalog: [], chatEvents: [] });
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
     await release.promise;
-    return respond(200, { artifacts: [], nextCursor: null });
+    return respond(200, artifactSnapshot([], NAVIGATION_ARTIFACT_THREAD_ID));
   });
   await setupPage({ context, path: `/chats/${NAVIGATION_ARTIFACT_THREAD_ID}` });
   expect(
@@ -401,139 +421,6 @@ test("chat-resources-006 Expanding four reports and collapsing them again stays 
   expect(panel).toBeVisible();
 });
 
-function reportPage(catalog: readonly ArtifactSummary[], cursor?: string) {
-  const offset = Number(cursor ?? 0);
-  // Keep expansion distinct from paging past the three-report preview.
-  const end = offset + 4;
-  return {
-    artifacts: catalog.slice(offset, end),
-    nextCursor: end < catalog.length ? String(end) : null,
-  };
-}
-
-test("Scrolling the artifacts panel after Back appends the next page and keeps earlier reports", async () => {
-  const { panel } = await setupOverflowResources(context, 6, {
-    withLinks: false,
-    mock(catalog) {
-      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-        return respond(200, reportPage(catalog, query.cursor));
-      });
-    },
-  });
-  click(within(panel).getByText("report-1.pdf").closest("button")!);
-  const sidebar = await screen.findByTestId("artifact-sidebar");
-  click(getButtonByName("Back to all artifacts", sidebar));
-  const gallery = within(await screen.findByTestId("thread-sidebar-artifacts"));
-  const first = await gallery.findByText("report-1.pdf");
-  const scrollArea = '[data-slot="scroll-area-viewport"]';
-  const viewport = first.closest<HTMLElement>(scrollArea)!;
-  Object.defineProperties(viewport, {
-    clientHeight: { configurable: true, value: 500 },
-    scrollHeight: { configurable: true, value: 2000 },
-  });
-  expect(
-    gallery.getByRole("heading", { name: "Artifacts 4+" }),
-  ).toBeInTheDocument();
-  viewport.scrollTop = 1400;
-  fireEvent.scroll(viewport);
-  const last = await gallery.findByText("report-6.pdf");
-  expect(last.closest(scrollArea)?.scrollTop).toBe(1400);
-  expect(gallery.getByText("report-1.pdf")).toBeInTheDocument();
-  expect(
-    gallery.getByRole("heading", { name: "Artifacts 6" }),
-  ).toBeInTheDocument();
-});
-
-test("chat-resources-catalog-009 All 10 distinct reports survive pagination, collapse and re-expansion", async () => {
-  const { panel } = await setupOverflowResources(context, 10, {
-    mock(catalog) {
-      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-        return respond(200, reportPage(catalog, query.cursor));
-      });
-    },
-    withLinks: false,
-  });
-  const q = within(panel);
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
-  for (const size of [4, 8, 10]) {
-    click(getButtonByName("Show more", panel));
-    await q.findByText(`report-${size}.pdf`);
-    expect(catalogNames(panel).sort()).toStrictEqual(reports(size));
-    expect(Boolean(queryFastControl("button", "Collapse", panel))).toBe(
-      size === 10,
-    );
-  }
-  click(getButtonByName("Collapse", panel));
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(3));
-  click(getButtonByName("Show more", panel));
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(10));
-});
-
-test("chat-resources-catalog-010 A pending page keeps the first page and focused paging button until the next page arrives", async () => {
-  const release = context.mocks.deferred<void>();
-  const { panel } = await setupOverflowResources(context, 10, {
-    withLinks: false,
-    mock(catalog) {
-      context.mocks.api(
-        artifactCatalogContract.list,
-        async ({ query, respond }) => {
-          if (query.cursor) {
-            await release.promise;
-          }
-          return respond(200, reportPage(catalog, query.cursor));
-        },
-      );
-    },
-  });
-  const user = userEvent.setup({ delay: null });
-  const button = getButtonByName("Show more", panel);
-  await user.click(button);
-  await within(panel).findByText("report-4.pdf");
-  await user.click(button);
-  await waitFor(() => {
-    return expect(button).toHaveAttribute("aria-busy", "true");
-  });
-  expect(button).toHaveAttribute("aria-disabled", "true");
-  await user.keyboard("{Enter}{Enter}");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(4));
-  expect(button).toHaveFocus();
-  release.resolve();
-  await within(panel).findByText("report-8.pdf");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(8));
-  expect(button).not.toHaveAttribute("aria-disabled", "true");
-});
-
-test("chat-resources-catalog-011 Retry keeps all first-page reports and clears the error when the remaining two arrive", async () => {
-  let failing = true;
-  const { panel } = await setupOverflowResources(context, 6, {
-    withLinks: false,
-    mock(catalog) {
-      context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-        if (query.cursor && failing) {
-          return respond(500, {
-            error: { message: "Page unavailable", code: "INTERNAL_ERROR" },
-          });
-        }
-        return respond(200, reportPage(catalog, query.cursor));
-      });
-    },
-  });
-  const q = within(panel);
-  click(getButtonByName("Show more", panel));
-  await q.findByText("report-4.pdf");
-  click(getButtonByName("Show more", panel));
-  await q.findByText("Could not load artifacts");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(4));
-  const retry = getButtonByName("Show more", panel);
-  expect(retry).toBeEnabled();
-  failing = false;
-  click(retry);
-  await q.findByText("report-6.pdf");
-  expect(catalogNames(panel).sort()).toStrictEqual(reports(6));
-  expect(getButtonByName("Collapse", panel)).toBeVisible();
-  expect(q.queryByText("Could not load artifacts")).toBeNull();
-});
-
 function reportDetail(report: ArtifactSummary, url: string) {
   return fileArtifactDetail(report, {
     fileId: crypto.randomUUID(),
@@ -546,9 +433,14 @@ function reportDetail(report: ArtifactSummary, url: string) {
 test("copying the same report in another chat uses that chat's link", async () => {
   const options = workspace();
   const report = artifactSummary(crypto.randomUUID(), "file", "report.pdf");
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [report], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [
+    { ...report, sourceChatThread: { id: first.id, title: "First" } },
+    {
+      ...report,
+      id: crypto.randomUUID(),
+      sourceChatThread: { id: second.id, title: "Second" },
+    },
+  ]);
   context.mocks.api(artifactCatalogContract.get, ({ query, respond }) => {
     const url = `https://files.example.test/${query.chatThreadId}/report.pdf`;
     return respond(200, reportDetail(report, url));

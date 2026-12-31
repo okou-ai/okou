@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Akses browser cloud</string>
-    <string name="conversation_browser_description">Izinkan percakapan ini menggunakan browser cloud.</string>
-    <string name="conversation_browser_allow">Izinkan browser cloud</string>
-    <string name="conversation_browser_read_failed">Permintaan akses browser cloud ini tidak dapat diperiksa.</string>
-    <string name="conversation_browser_approving">Memeriksa akses browser cloud…</string>
-    <string name="conversation_browser_allow_failed">Tidak dapat mengizinkan akses browser cloud.</string>
-    <string name="conversation_browser_allowed">Akses browser cloud diizinkan</string>
     <string name="conversation_browser_session_title">Browser Cloud</string>
     <string name="conversation_browser_session_stopped">Dihentikan</string>
     <string name="conversation_browser_session_authorization">Otorisasi diperlukan</string>

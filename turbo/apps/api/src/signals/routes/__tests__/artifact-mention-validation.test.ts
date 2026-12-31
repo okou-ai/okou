@@ -104,7 +104,7 @@ async function report(actor: ApiTestUser, sourceThreadId: string) {
     { id: upload.body.id },
     [200],
   );
-  const catalog = await fixture.chat.listArtifactCatalog(actor, {
+  const catalog = await fixture.chat.listPersonalArtifacts(actor, {
     chatThreadId: source.threadId,
   });
   const artifact = catalog.artifacts.find((item) => {
@@ -157,16 +157,6 @@ test("offers a standalone Library reference and resolves it for the new chat onl
   const headers = fixture.sessionHeaders(actor);
   const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
     artifactCatalogContract,
-  );
-  const listed = await accept(
-    catalog.list({ headers, query: { direction: "desc" } }),
-    [200],
-  );
-  expect(listed.body.artifacts).toContainEqual(
-    expect.objectContaining({
-      id: artifactId,
-      chatReference: { projectId: null },
-    }),
   );
   const click = () => {
     return catalog.get({
@@ -615,7 +605,7 @@ describe("Project artifact reference send and materialization", () => {
     });
     await uploadHostedTextFiles(prepared, { "/index.html": body });
     await host.completeHostedSite(actor, prepared.deploymentId);
-    const catalog = await fixture.chat.listArtifactCatalog(item.actor, {
+    const catalog = await fixture.chat.listPersonalArtifacts(item.actor, {
       chatThreadId: item.sourceThreadId,
     });
     const hosted = catalog.artifacts.find((artifact) => {

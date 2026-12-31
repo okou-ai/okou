@@ -1,6 +1,6 @@
 import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { command, state, type Command } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
   memberChannelName,
@@ -32,7 +32,6 @@ import {
   Reason,
   resetSignal,
   setLoop,
-  settle,
   waitLoopUntil,
   throwIfAbort,
 } from "./utils.ts";
@@ -120,14 +119,15 @@ interface RealtimeSession {
 }
 
 const realtimeInitialization$ = state<Promise<RealtimeSession> | null>(null);
+export const realtimeStartup$ = computed((get) => {
+  return get(realtimeInitialization$);
+});
 const pendingAblySubscriptions$ = state<
   readonly DeferredPromise<RealtimeSession>[]
 >([]);
 
 interface RealtimeSubscribeOptions {
   readonly onSubscribed?: () => void;
-  /** Handle a background subscription failure in its owning feature. */
-  readonly onError?: (error: unknown) => void;
 }
 
 export type RealtimeInvalidationCommands = readonly [
@@ -150,17 +150,6 @@ interface RealtimeLoopArgs {
   readonly channel: RealtimeSubscriptionChannel;
   readonly topic: string;
   readonly action: RealtimeLoopAction;
-  readonly options?: RealtimeSubscribeOptions;
-}
-
-interface RealtimePayloadLoopArgs {
-  readonly channel: RealtimeSubscriptionChannel;
-  readonly topic: string | null;
-  readonly loopCommand$: Command<
-    Promise<boolean> | boolean,
-    [unknown, AbortSignal]
-  >;
-  readonly includeMessage?: boolean;
   readonly options?: RealtimeSubscribeOptions;
 }
 
@@ -188,7 +177,6 @@ interface SetAblyPayloadLoopArgs {
     [unknown, AbortSignal]
   >;
   readonly includeMessage?: boolean;
-  readonly options?: RealtimeSubscribeOptions;
 }
 
 interface RealtimePayloadLoopState {
@@ -216,7 +204,7 @@ interface SubscribeChannelArgs {
 async function subscribeChannel(
   { channel, topic, callback, run }: SubscribeChannelArgs,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<() => Promise<void>> {
   signal.throwIfAborted();
 
   const unsubscribeOnAbort = onDomEventFn(() => {
@@ -225,10 +213,13 @@ async function subscribeChannel(
   signal.addEventListener("abort", unsubscribeOnAbort, { once: true });
   await channel.subscribe(topic, callback, signal);
   signal.throwIfAborted();
-  await run();
-  signal.throwIfAborted();
-  signal.removeEventListener("abort", unsubscribeOnAbort);
-  await channel.unsubscribe(topic, callback);
+  return async () => {
+    signal.throwIfAborted();
+    await run();
+    signal.throwIfAborted();
+    signal.removeEventListener("abort", unsubscribeOnAbort);
+    await channel.unsubscribe(topic, callback);
+  };
 }
 
 const runWithChannel$ = command(
@@ -255,7 +246,7 @@ const runWithChannel$ = command(
       L.debug("got message from topic", topic, message);
       pokeLoop();
     };
-    await subscribeChannel(
+    const listen = await subscribeChannel(
       {
         channel,
         topic,
@@ -301,6 +292,7 @@ const runWithChannel$ = command(
       },
       signal,
     );
+    await listen();
   },
 );
 
@@ -347,14 +339,16 @@ const runPayloadLoopIteration$ = command(
   },
 );
 
-const runWithChannelPayload$ = command(
+const openAblyPayloadSubscription$ = command(
   async (
     { set },
-    args: RealtimePayloadLoopArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const { channel, topic, loopCommand$, includeMessage, options } = args;
+    { scope, topic, loopCommand$, includeMessage }: SetAblyPayloadLoopArgs,
+    parent: AbortSignal,
+  ) => {
+    const { channels, owner } = await set(realtimeSession$, parent);
+    const signal = AbortSignal.any([parent, owner]);
     signal.throwIfAborted();
+    const channel = channels[scope];
     const subscriptionLabel = topic ?? "channel";
     const state: RealtimePayloadLoopState = {
       deferred: createDeferredPromise(signal),
@@ -378,14 +372,12 @@ const runWithChannelPayload$ = command(
       state.pendingPayloads.push(includeMessage ? message : message.data);
       pokeLoop();
     };
-    await subscribeChannel(
+    return subscribeChannel(
       {
         channel,
         topic,
         callback,
         run: async () => {
-          options?.onSubscribed?.();
-          signal.throwIfAborted();
           L.debug("subscribed to payload topic: " + subscriptionLabel);
 
           await waitLoopUntil(
@@ -533,11 +525,7 @@ function createServiceStatusChannel(
           channel.state === "initialized" &&
           ably.connection.state === "connected"
         ) {
-          detach(
-            attachRealtimeChannels([channel], signal),
-            Reason.Daemon,
-            "service status attach",
-          );
+          detach(channel.attach(), Reason.Daemon, "service status attach");
         }
       };
       base.watchRecovery(invalidate, signal, attach);
@@ -602,7 +590,12 @@ function createSessionOutputSubscriptionChannel(
       }
       entry.callbacks.delete(callback);
       entry.channel.unsubscribe(topic, listener);
-      if (entry.callbacks.size > 0) {
+      // Detaching during attach rejects subscribe() with Ably 90000. Wait for
+      // the next channel state so a returning reader can reuse the attachment.
+      if (entry.callbacks.size === 0 && entry.channel.state === "attaching") {
+        await entry.channel.once();
+      }
+      if (entry.callbacks.size > 0 || entries.get(name) !== entry) {
         return;
       }
       // FAILED channels can be released directly. Ably rejects detach()
@@ -667,25 +660,13 @@ function isDenied(channel: RealtimeChannel): boolean {
  * that is required: from there `Channels.onTransportActive()` reattaches the
  * channel after every later drop, and a channel that drops is `suspended`
  * rather than `initialized`, so it never falls out of that set again.
- *
- * A permission failure is terminal for the current token. The session
- * handles it once for all subscribers to the affected channels.
  */
 async function attachRealtimeChannels(
   channels: readonly RealtimeChannel[],
-  signal: AbortSignal,
 ): Promise<void> {
   await Promise.all(
-    channels.map(async (channel) => {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const result = await settle(channel.attach(), signal);
-      if (result.ok || isDenied(channel)) {
-        return;
-      }
-      L.warn("realtime channel attach failed", {
-        channelState: channel.state,
-        error: result.error,
-      });
+    channels.map((channel) => {
+      return channel.attach();
     }),
   );
 }
@@ -798,7 +779,7 @@ function watchChannelGrants(
       return;
     }
     connectedToken = issuedToken();
-    await attachRealtimeChannels([...denied].filter(isDenied), signal);
+    await attachRealtimeChannels([...denied].filter(isDenied));
   });
   ably.connection.on(onConnection);
   signal.addEventListener(
@@ -854,7 +835,6 @@ const connectRealtimeClient$ = command(
   ): Promise<ConnectedRealtimeClient> => {
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
-    let closed = false;
     let issuedToken: string | undefined;
     const ably: AblyRealtime = createAblyRealtime({
       clientId: identity.userId,
@@ -870,15 +850,13 @@ const connectRealtimeClient$ = command(
       closeOnUnload: false,
     });
 
-    const closeConnection = (): void => {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      signal.removeEventListener("abort", closeConnection);
-      ably.close();
-    };
-    signal.addEventListener("abort", closeConnection, { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        ably.close();
+      },
+      { once: true },
+    );
 
     const deferred = createDeferredPromise(signal);
     ably.connection.once("connected", () => {
@@ -896,12 +874,8 @@ const connectRealtimeClient$ = command(
       }
     });
 
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const initialConnectionResult = await settle(deferred.promise, signal);
-    if (!initialConnectionResult.ok) {
-      closeConnection();
-      throw initialConnectionResult.error;
-    }
+    await deferred.promise;
+    signal.throwIfAborted();
 
     const channels = connectedRealtimeChannels(
       ably,
@@ -920,6 +894,8 @@ const connectRealtimeClient$ = command(
         realtimeChannelOptions(),
       ),
     };
+    await attachRealtimeChannels(realtimeChannelList(channels));
+    signal.throwIfAborted();
     watchChannelGrants(
       client,
       () => {
@@ -930,8 +906,6 @@ const connectRealtimeClient$ = command(
       },
       signal,
     );
-    await attachRealtimeChannels(realtimeChannelList(channels), signal);
-    signal.throwIfAborted();
     return client;
   },
 );
@@ -1090,7 +1064,7 @@ function setupForegroundPresence(
         ably.connection.state === "connected" &&
         (channel.state === "initialized" || channel.state === "detached")
       ) {
-        await attachRealtimeChannels([channel], loopSignal);
+        await channel.attach();
         loopSignal.throwIfAborted();
       }
       // Visibility may have changed while the channel was attaching.
@@ -1158,7 +1132,7 @@ const internalSetAblyLoop$ = command(
 );
 
 /** Run existing synchronous invalidation commands for every notification. */
-const internalSetAblyInvalidationLoop$ = command(
+export const waitAblyInvalidationLoopUntil$ = command(
   async (
     { set },
     {
@@ -1204,62 +1178,11 @@ const internalSetAblyInvalidationLoop$ = command(
   },
 );
 
-const internalSetAblyPayloadLoop$ = command(
-  async (
-    { set },
-    {
-      scope,
-      topic,
-      loopCommand$,
-      includeMessage,
-      options,
-    }: SetAblyPayloadLoopArgs,
-    signal: AbortSignal,
-  ) => {
-    const { channels, owner } = await set(realtimeSession$, signal);
-    signal.throwIfAborted();
-    await set(
-      runWithChannelPayload$,
-      {
-        channel: channels[scope],
-        topic,
-        loopCommand$,
-        includeMessage,
-        options,
-      },
-      AbortSignal.any([signal, owner]),
-    );
-    signal.throwIfAborted();
-  },
-);
-
-/** The daemon owns transport failures after the starting command has returned. */
-async function observeAblySubscription(
-  subscription: Promise<void>,
-  options: RealtimeSubscribeOptions | undefined,
-  signal: AbortSignal,
-): Promise<void> {
-  // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-  const result = await settle(subscription, signal);
-  signal.throwIfAborted();
-  if (!result.ok) {
-    if (options?.onError) {
-      options.onError(result.error);
-    } else {
-      throw result.error;
-    }
-  }
-}
-
 /** Start a subscription owned by signal and return immediately. */
 export const setAblyLoop$ = command(
   ({ set }, args: SetAblyLoopArgs, signal: AbortSignal): void => {
     detach(
-      observeAblySubscription(
-        set(internalSetAblyLoop$, args, signal),
-        args.options,
-        signal,
-      ),
+      set(internalSetAblyLoop$, args, signal),
       Reason.Daemon,
       "ably subscription",
     );
@@ -1270,26 +1193,7 @@ export const setAblyLoop$ = command(
 export const setAblyInvalidationLoop$ = command(
   ({ set }, args: SetAblyInvalidationLoopArgs, signal: AbortSignal): void => {
     detach(
-      observeAblySubscription(
-        set(internalSetAblyInvalidationLoop$, args, signal),
-        args.options,
-        signal,
-      ),
-      Reason.Daemon,
-      "ably subscription",
-    );
-  },
-);
-
-/** Start a subscription owned by signal and return immediately. */
-export const setAblyPayloadLoop$ = command(
-  ({ set }, args: SetAblyPayloadLoopArgs, signal: AbortSignal): void => {
-    detach(
-      observeAblySubscription(
-        set(internalSetAblyPayloadLoop$, args, signal),
-        args.options,
-        signal,
-      ),
+      set(waitAblyInvalidationLoopUntil$, args, signal),
       Reason.Daemon,
       "ably subscription",
     );
@@ -1298,11 +1202,28 @@ export const setAblyPayloadLoop$ = command(
 
 /** Wait until the subscription finishes, fails, or is cancelled. */
 export const waitAblyPayloadLoopUntil$ = command(
-  (
-    { set },
-    args: SetAblyPayloadLoopArgs,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    return set(internalSetAblyPayloadLoop$, args, signal);
+  async ({ set }, args: SetAblyPayloadLoopArgs, signal: AbortSignal) => {
+    const listen = await set(openAblyPayloadSubscription$, args, signal);
+    await listen();
+  },
+);
+
+/** Start a subscription owned by signal and return immediately. */
+export const setAblyPayloadLoop$ = command(
+  ({ set }, args: SetAblyPayloadLoopArgs, signal: AbortSignal): void => {
+    detach(
+      set(waitAblyPayloadLoopUntil$, args, signal),
+      Reason.Daemon,
+      "ably subscription",
+    );
+  },
+);
+
+/** Wait for registration before reading a snapshot. Delivery runs in the background. */
+export const subscribeAblyPayload$ = command(
+  async ({ set }, args: SetAblyPayloadLoopArgs, signal: AbortSignal) => {
+    const listen = await set(openAblyPayloadSubscription$, args, signal);
+    signal.throwIfAborted();
+    detach(listen(), Reason.Daemon, "ably subscription");
   },
 );

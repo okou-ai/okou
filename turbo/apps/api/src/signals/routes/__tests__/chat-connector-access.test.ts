@@ -1,4 +1,3 @@
-import { nowDate } from "../../../lib/time";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -96,14 +95,6 @@ describe("Chat connector account configuration", () => {
             }),
             [404],
           ),
-          accept(
-            accessApi().approveAccount({
-              headers,
-              params: { connectionId },
-              body: { target: OPENAI },
-            }),
-            [404],
-          ),
         ];
       }),
       accept(
@@ -117,14 +108,6 @@ describe("Chat connector account configuration", () => {
         }),
         [404],
       ),
-      accept(
-        accessApi().approveAccount({
-          headers,
-          params: { connectionId: ownAccount },
-          body: { target: { kind: "builtin", connectorSlug: "slack" } },
-        }),
-        [404],
-      ),
     ]);
     expect(own.body.id).toBe(ownAccount);
     expect(
@@ -132,7 +115,7 @@ describe("Chat connector account configuration", () => {
         return response.status;
       }),
     ).toStrictEqual(
-      Array.from({ length: 8 }, () => {
+      Array.from({ length: 4 }, () => {
         return 404;
       }),
     );
@@ -182,49 +165,17 @@ describe("Chat connector account configuration", () => {
     ]);
   });
 
-  it("uses the selected account duration and preserves a longer existing approval", async () => {
-    signIn(member());
-    const connectionId = await addOpenAiAccount("Work");
-    const api = accessApi();
-    const params = { connectionId };
-    await accept(
-      api.updateAccountPolicy({
-        headers,
-        params,
-        body: { target: OPENAI, policy: "deny" },
-      }),
-      [200],
-    );
-    const grant = await accept(
-      api.approveAccount({
-        headers,
-        params,
-        body: { target: OPENAI, expiresIn: "24h" },
-      }),
-      [200],
-    );
-    expect(grant.body).toMatchObject({ enabled: true });
-    expect(
-      Date.parse(grant.body.expiresAt ?? "") - nowDate().getTime(),
-    ).toBeGreaterThan(23 * 3_600_000);
-    const shorter = await accept(
-      api.approveAccount({ headers, params, body: { target: OPENAI } }),
-      [200],
-    );
-    expect(shorter.body.expiresAt).toBe(grant.body.expiresAt);
-  });
-
-  it("publishes connectorAccountAccessChanged when approving or updating an account policy", async () => {
+  it("publishes connectorAccountAccessChanged when updating an account policy", async () => {
     const actor = member();
     signIn(actor);
     const connectionId = await addOpenAiAccount("Work");
     const api = accessApi();
 
     await accept(
-      api.approveAccount({
+      api.updateAccountPolicy({
         headers,
         params: { connectionId },
-        body: { target: OPENAI },
+        body: { target: OPENAI, policy: "allow-1h" },
       }),
       [200],
     );

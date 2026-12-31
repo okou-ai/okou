@@ -59,7 +59,11 @@ export function NodeShortcut({
         aria-label={title}
         className="flex min-w-0 items-center rounded-md text-left"
         onClick={() => {
-          open(threadId, { connectionId: paired.id, type: "dashboard" });
+          open(threadId, {
+            deviceId: device.id,
+            connectionId: paired.id,
+            type: "dashboard",
+          });
         }}
       >
         {name}

@@ -116,4 +116,5 @@
     <string name="conversation_load_failed">無法載入聊天</string>
     <string name="conversation_load_failed_detail">請檢查網路後重試，你的草稿仍然保留。</string>
     <string name="conversation_share_chat">分享對話</string>
+    <string name="conversation_queue_skill_automation">技能自動化</string>
 </resources>

@@ -1,3 +1,6 @@
+import { toolConfirmation } from "./helpers/tool-confirmation";
+import { chatActionsRoutes } from "../chat-actions";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { startOAuth } from "./helpers/connector-oauth-client";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -155,12 +158,11 @@ async function confirmRunRequest(
   connectionId: string,
   link: string,
 ) {
-  const url = new URL(link);
-  expect(url.pathname).toBe("/connectors/oauth/confirm");
-  const confirmationId = url.searchParams.get("attemptId");
-  if (!confirmationId) {
-    throw new Error("Missing run authorization attempt");
-  }
+  const confirmationId = await requestAttempt(
+    link,
+    bdd.authenticate(actor),
+    connectorId,
+  );
   const confirmed = await accept(
     startOAuth(
       context,
@@ -537,28 +539,129 @@ describe("MCP form continuations", () => {
       } as const;
     }
 
-    return { envSetup, first, invocation, createForm };
+    async function approve(form: Awaited<ReturnType<typeof createForm>>) {
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const created = await accept(
+        actions.create({
+          headers: bearerHeaders(first.okouToken),
+          body: {
+            schemaVersion: 1,
+            request: {
+              actionType: "mcp.elicitation",
+              arguments: {
+                elicitationId: form.requestId,
+                payload: {
+                  v: 1,
+                  source: "manual-mcp",
+                  message: invocation.message,
+                  requestedSchema: invocation.requestedSchema,
+                },
+              },
+            },
+          },
+        }),
+        [201],
+      );
+      await accept(
+        actions.decide({
+          headers: signInRunActor(envSetup.actor),
+          params: { actionId: created.body.actionId },
+          body: { choice: "respond", answer: form.answer },
+        }),
+        [200],
+      );
+    }
+    return { envSetup, first, invocation, createForm, approve };
   }
+
+  it("binds one chat decision to the original encrypted MCP request", async () => {
+    const { envSetup, first, invocation, createForm } = await startFormRun();
+    const form = await createForm();
+    const actions = setupApp({ context, routes: chatActionsRoutes })(
+      chatActionsContract,
+    );
+    const headers = bearerHeaders(first.okouToken);
+    const create = (message: string) => {
+      return actions.create({
+        headers,
+        body: {
+          schemaVersion: 1,
+          request: {
+            actionType: "mcp.elicitation",
+            arguments: {
+              elicitationId: form.requestId,
+              payload: {
+                v: 1,
+                source: "manual-mcp",
+                message,
+                requestedSchema: invocation.requestedSchema,
+              },
+            },
+          },
+        },
+      });
+    };
+    await accept(create("Different question"), [409]);
+    const issued = await accept(create(invocation.message), [201]);
+    await accept(create(invocation.message), [409]);
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [404]);
+    const decision = await accept(
+      actions.decide({
+        headers: signInRunActor(envSetup.actor),
+        params: { actionId: issued.body.actionId },
+        body: { choice: "respond", answer: form.answer },
+      }),
+      [200],
+    );
+    expect(decision.body).toMatchObject({
+      status: "approved",
+      continued: true,
+    });
+    await accept(
+      mcpApi.consumeElicitation({
+        headers,
+        body: {
+          ...form,
+          answer: { action: "accept", content: { approved: false } },
+        },
+      }),
+      [404],
+    );
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [200]);
+    await accept(mcpApi.consumeElicitation({ headers, body: form }), [404]);
+  });
 
   it(
     "restricts direct forms to the owning Chat and rejects expired forms",
     { timeout },
     async () => {
-      const { envSetup, first, createForm } = await startFormRun();
+      const { envSetup, first, createForm, approve } = await startFormRun();
       const [other, body, expiring] = await Promise.all([
         envSetup.startRun(),
         createForm(),
         createForm(),
       ]);
       expect(other.threadId).not.toBe(first.threadId);
+      await accept(
+        mcpApi.consumeElicitation({
+          headers: bearerHeaders(first.okouToken),
+          body,
+        }),
+        [404],
+      );
+      await approve(body);
+      await approve(expiring);
 
       await Promise.all([
         // A direct MCP request never exposes a member approval token.
         accept(
-          mcpApi.toolForm({
-            headers: signInRunActor(envSetup.actor),
-            query: { threadId: first.threadId, requestId: body.requestId },
-          }),
+          toolConfirmation(
+            context,
+            signInRunActor(envSetup.actor),
+            body.requestId,
+          ),
           [404],
         ),
         accept(
@@ -585,8 +688,10 @@ describe("MCP form continuations", () => {
     "resumes in the owning Chat after the first Run ends and consumes the form once",
     { timeout },
     async () => {
-      const { envSetup, first, invocation, createForm } = await startFormRun();
+      const { envSetup, first, invocation, createForm, approve } =
+        await startFormRun();
       const body = await createForm();
+      await approve(body);
       const { binding } = body;
       await envSetup.cancelAndAcknowledge(first);
       const second = await envSetup.startRun({ threadId: first.threadId });
@@ -1610,12 +1715,11 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       expect(reauth.body.kind).toBe("oauth");
-      const confirmUrl = new URL(reauth.body.authorizationUrl);
-      expect(confirmUrl.pathname).toBe("/connectors/oauth/confirm");
-      const id = confirmUrl.searchParams.get("attemptId");
-      if (!id) {
-        throw new Error("Expected reserved attempt");
-      }
+      const id = await requestAttempt(
+        reauth.body.authorizationUrl,
+        headers,
+        connector.id,
+      );
       const account = {
         intent: "reconnect" as const,
         connectionId: initialAccount.id,
@@ -1633,6 +1737,30 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         scopes: ["mcp.read", "mcp.write"],
         target: { kind: "custom", customConnectorId: connector.id },
       });
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
+      );
+      const params = {
+        actionId: new URL(reauth.body.authorizationUrl).pathname.slice(9),
+      };
+      // A replacement account must not consume or retarget this confirmation.
+      await accept(
+        customOAuth.start({
+          params: { id: connector.id },
+          headers,
+          extraHeaders: { origin: browserOrigin },
+          body: {
+            account: { intent: "add" },
+            completion: { mode: "web", confirmationId: id },
+          },
+        }),
+        [400],
+      );
+      const unchanged = await accept(actions.get({ headers, params }), [200]);
+      expect(unchanged.body.status).toBe("pending");
+      expect(unchanged.body.dialog.connectorTarget).toStrictEqual(
+        preview.body.pendingAuthorization?.target,
+      );
       const confirmed = await accept(
         customOAuth.start({
           params: { id: connector.id },
@@ -1666,15 +1794,21 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       const cookie = confirmed.headers.get("set-cookie")?.split(";")[0] ?? "";
-      const completed = await accept(
-        completion.complete({
+      const finish = () => {
+        return completion.complete({
           headers,
           extraHeaders: { origin: browserOrigin, cookie },
           body: { kind: "return", attemptId: id, ticket: staged.body.ticket },
-        }),
-        [200],
-      );
+        });
+      };
+      const completed = await accept(finish(), [200]);
       expect(completed.body.status).toBe("success");
+      const receipt = await accept(actions.get({ headers, params }), [200]);
+      expect(receipt.body.status).toBe("completed");
+      expect(receipt.body.continued).toBeFalsy();
+      await accept(finish(), [400]);
+      const replayed = await accept(actions.get({ headers, params }), [200]);
+      expect(replayed.body).toStrictEqual(receipt.body);
 
       const updatedAccounts = await connectors.listCustomConnectorAccounts(
         actor,
@@ -1781,3 +1915,28 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
     },
   );
 });
+
+async function requestAttempt(
+  link: string,
+  headers: { authorization?: string },
+  customConnectorId: string,
+) {
+  const url = new URL(link);
+  expect(url.pathname + url.search).toMatch(/^\/actions\/[0-9a-f-]{36}$/u);
+  const action = await accept(
+    setupApp({ context, routes: chatActionsRoutes })(chatActionsContract).get({
+      headers,
+      params: { actionId: url.pathname.slice(9) },
+    }),
+    [200],
+  );
+  if (action.body.request.actionType !== "connector.authorize") {
+    throw new Error("Missing authenticated connector confirmation");
+  }
+  expect(action.body.status).toBe("pending");
+  expect(action.body.dialog.connectorTarget).toStrictEqual({
+    kind: "custom",
+    customConnectorId,
+  });
+  return action.body.request.arguments.attemptId;
+}

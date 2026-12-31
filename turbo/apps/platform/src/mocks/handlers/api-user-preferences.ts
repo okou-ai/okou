@@ -11,6 +11,7 @@ export function defaultPreferences(): UserPreferences {
     locale: null,
     supportedLocales: [...SUPPORTED_USER_LOCALES],
     sendMode: "enter",
+    imagePreviewMode: "sidebar",
     cloudBrowserEnabledByDefault: true,
     forYouCoverId: null,
     threadRecentsCollapsed: true,
@@ -57,7 +58,17 @@ export const apiUserPreferencesHandlers = [
     return respond(200, mockPreferences);
   }),
   mockApi(userPreferencesContract.update, ({ body, respond }) => {
-    Object.assign(mockPreferences, body);
+    const { shortcuts, ...rest } = body;
+    Object.assign(mockPreferences, rest);
+    if (shortcuts) {
+      const next = { ...mockPreferences.shortcuts };
+      if (Object.keys(shortcuts.overrides).length) {
+        next[shortcuts.platform] = shortcuts.overrides;
+      } else {
+        delete next[shortcuts.platform];
+      }
+      mockPreferences.shortcuts = next;
+    }
     return respond(200, mockPreferences);
   }),
 ];

@@ -44,25 +44,29 @@ internal class ChatRowMutationOwner(
         threadId: String,
         action: ChatRowAction,
         value: String?,
-        pinGroup: ChatListGroup?,
-        index: Int,
-        state: ChatListUiState,
+        pinOrderLock: ChatPinOrderLock?,
+        threads: List<ConfirmedChat>,
         eventId: String?,
     ): List<ChatRowEdit> {
         val orders =
             when (action) {
                 ChatRowAction.Pin ->
                     withContext(dispatcher) {
-                        val order = ChatPinOrder.first(checkNotNull(pinGroup).rankScope(state))
+                        val order =
+                            ChatPinOrder.first(threads, checkNotNull(pinOrderLock).projectId)
                         listOf(ChatPinOrderUpdate(threadId, order))
                     }
                 ChatRowAction.MovePinUp,
                 ChatRowAction.MovePinDown ->
                     withContext(dispatcher) {
-                        val before = action == ChatRowAction.MovePinUp
-                        val group = checkNotNull(pinGroup)
-                        val target = checkNotNull(group.pinNeighbor(index, if (before) -1 else 1))
-                        ChatPinOrder.move(group.rankScope(state), threadId, target.id, before)
+                        val lock = checkNotNull(pinOrderLock)
+                        ChatPinOrder.move(
+                            threads,
+                            lock.projectId,
+                            threadId,
+                            checkNotNull(lock.moveTargetId),
+                            before = action == ChatRowAction.MovePinUp,
+                        )
                     }
                 ChatRowAction.MoveProject ->
                     return listOf(

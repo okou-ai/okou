@@ -5,6 +5,7 @@ import Synchronization
 import XCTest
 
 final class MailDraftBatchHTTPFixture: Sendable {
+  static let actionID = "63010000-0000-4000-8000-0000000000a0"
   static let threadID = "63010000-0000-4000-8000-000000000002"
   static let ids = [
     "63010000-0000-4000-8000-0000000000aa", "63010000-0000-4000-8000-0000000000bb",
@@ -116,6 +117,13 @@ final class MailDraftBatchHTTPFixture: Sendable {
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
               """)
         }
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/chat/actions/\(Self.actionID)",
+          query: ["details": "grouped"])
+        {
+          value.requests.append(request)
+          return Self.actionResponse()
+        }
         if let id = Self.requestedBatchReviewID(request) {
           value.requests.append(request)
           return try Self.batchReviewResponse(id: id, &value)
@@ -188,6 +196,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
       await beforeResponse(request, response)
       return response
     }
+  }
+
+  private static func actionResponse() -> ChatHTTPResponse {
+    ChatHTTPResponse(
+      body: """
+        {"schemaVersion":1,"actionId":"\(Self.actionID)","threadId":"\(Self.threadID)",
+         "request":{"actionType":"email.review","arguments":{"batchId":"\(Self.batchID)"}},
+         "status":"pending","continued":false,"expiresAt":"2099-01-01T00:00:00Z",
+         "dialog":{"title":"Review email drafts","reviewRequired":true,
+         "description":"Review the recipients","details":[],"actions":[]}}
+        """)
   }
 
   private static func readOrDiscard(
@@ -272,8 +291,8 @@ final class MailDraftBatchHTTPFixture: Sendable {
 
   static func batchReviewPath(_ id: String) -> String { "/api/mail/batches/" + id + "/review" }
 
-  static func link(batch: String = MailDraftBatchHTTPFixture.batchID) -> String {
-    "/mail/drafts/batch?batch=" + batch
+  static func link() -> String {
+    "/actions/" + actionID
   }
 
   /// A stored batch as the API returns it, for tests that begin after the card read it.

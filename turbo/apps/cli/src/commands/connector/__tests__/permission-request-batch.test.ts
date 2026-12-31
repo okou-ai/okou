@@ -1,3 +1,8 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +15,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
 import { permissionRequestCommand } from "../permission-request";
+stubChatActions();
 
 const CHAT_THREAD_ID = "20000000-0000-4000-8000-000000000001";
 
@@ -132,15 +138,21 @@ describe("okou connector permission-request --batch-file", () => {
       { ...slack, url: "https://slack.com/api/chat.update" },
     ]);
     const url = actionUrl();
-    expect(url.pathname).toBe("/connectors/permissions/batch");
-    expect(url.searchParams.get("orgId")).toBe("test-org");
-    expect(url.searchParams.get("userId")).toBe("test-user");
-    expect(url.searchParams.has("threadId")).toBe(false);
-    expect(JSON.parse(url.searchParams.get("items") ?? "")).toStrictEqual([
-      { connectorSlug: "slack", permission: slack.permission },
-      { connectorSlug: "gmail", permission: gmail.permission },
+    expect(url.pathname).toBe(actionPath);
+    expect(url.search).toBe("");
+    expect(issuedActions).toMatchObject([
+      {
+        request: {
+          actionType: "connector.permission",
+          arguments: {
+            items: [
+              { connectorSlug: "slack", permission: slack.permission },
+              { connectorSlug: "gmail", permission: gmail.permission },
+            ],
+          },
+        },
+      },
     ]);
-    expect(url.searchParams.get("action")).toBe("allow");
     expect(output()).toContain("Item 3: slack / chat:write: ask");
     expect(output()).toContain("AS THE USER");
     expect(output()).toContain("send emails directly as the user");
@@ -156,9 +168,15 @@ describe("okou connector permission-request --batch-file", () => {
       [slack, gmail],
       ["--callback-prompt", "Retry the pending operation"],
     );
-    expect(
-      JSON.parse(actionUrl().searchParams.get("items") ?? ""),
-    ).toStrictEqual([{ connectorSlug: "gmail", permission: gmail.permission }]);
+    expect(issuedActions).toMatchObject([
+      {
+        request: {
+          arguments: {
+            items: [{ connectorSlug: "gmail", permission: gmail.permission }],
+          },
+        },
+      },
+    ]);
     expect(output()).toContain("already allowed; skipped");
     expect(output()).toContain("provider-side diagnosis");
   });
@@ -167,14 +185,14 @@ describe("okou connector permission-request --batch-file", () => {
     diagnostics([{ outcome: "allow", basis: "allow-list" }]);
     await run([slack]);
     expect(output()).toContain("All requested permissions are already allowed");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
     expect(output()).not.toContain("end the current turn");
   });
 
   it("requires a next step when a Web Chat batch needs approval", async () => {
     await expect(run([slack, gmail])).rejects.toThrow("exit");
     expect(errors()).toContain("--callback-prompt");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
   it("rejects a callback to a malformed Chat before printing a batch link", async () => {
@@ -185,14 +203,14 @@ describe("okou connector permission-request --batch-file", () => {
     expect(errors()).toContain(
       "--callback-prompt requires the current web chat",
     );
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
   it("adds exactly one callback to the single batch action", async () => {
     await run([slack, gmail], ["--callback-prompt", "Continue & verify"]);
-    expect(actionUrl().searchParams.get("threadId")).toBe(CHAT_THREAD_ID);
-    expect(actionUrl().searchParams.getAll("callbackPrompt")).toStrictEqual([
-      "Continue & verify",
+    expect(actionUrl().search).toBe("");
+    expect(issuedActions).toMatchObject([
+      { resumePrompt: "Continue & verify" },
     ]);
     expect(output().match(/end the current turn/g)).toHaveLength(1);
   });
@@ -202,7 +220,7 @@ describe("okou connector permission-request --batch-file", () => {
       run([slack, { ...gmail, permission: "drafts.write" }]),
     ).rejects.toThrow("exit");
     expect(errors()).toContain("does not match");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
   it("still diagnoses duplicate grants for different endpoints", async () => {
@@ -214,7 +232,7 @@ describe("okou connector permission-request --batch-file", () => {
       run([slack, { ...slack, url: "https://slack.com/api/chat.update" }]),
     ).rejects.toThrow("exit");
     expect(errors()).toContain("policy is unavailable");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
   it.each([
@@ -230,7 +248,7 @@ describe("okou connector permission-request --batch-file", () => {
   ])("excludes single-request arguments %j", async (...flags) => {
     await expect(run([slack], flags)).rejects.toThrow("exit");
     expect(errors()).toContain("cannot be combined");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
   it.each([
@@ -245,10 +263,10 @@ describe("okou connector permission-request --batch-file", () => {
   ])("rejects invalid batch shape %# before any action", async ({ input }) => {
     await expect(run(input)).rejects.toThrow("exit");
     expect(errors()).toContain("Invalid batch file");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 
-  it("enforces the final encoded URL byte limit including callback", async () => {
+  it("keeps large batches and Unicode callbacks out of the URL", async () => {
     const operations = Array.from({ length: 20 }, (_, index) => {
       return {
         ...slack,
@@ -263,11 +281,9 @@ describe("okou connector permission-request --batch-file", () => {
     expect(Buffer.byteLength(actionUrl().href)).toBeLessThanOrEqual(8192);
     log.mockClear();
     diagnostics(undefined, permissions);
-    await expect(
-      run(operations, ["--callback-prompt", "继".repeat(200)]),
-    ).rejects.toThrow("exit");
-    expect(errors()).toContain("exceeds 8192 UTF-8 bytes");
-    expect(output()).not.toContain("action=allow");
+    await run(operations, ["--callback-prompt", "继".repeat(200)]);
+    expect(actionUrl().pathname + actionUrl().search).toBe(actionPath);
+    expect(issuedActions[1]?.resumePrompt).toBe("继".repeat(200));
   });
 
   it("reports an unreadable file without generating an action", async () => {
@@ -280,6 +296,6 @@ describe("okou connector permission-request --batch-file", () => {
       ]),
     ).rejects.toThrow("exit");
     expect(errors()).toContain("readable JSON file");
-    expect(output()).not.toContain("action=allow");
+    expect(output()).not.toContain(actionPath);
   });
 });

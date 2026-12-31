@@ -6,7 +6,8 @@ import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-i
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   currentImageModelId,
-  isImageModelId,
+  isQwenImageModel,
+  qwenImageModel,
   type ImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
@@ -14,6 +15,8 @@ import {
   DEFAULT_IMAGE_MODEL,
   isExpandedImageModel,
 } from "@okouai/core/image-model-catalog";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
@@ -48,6 +51,7 @@ import {
 import { falBuiltInGenerationWebhookUrl } from "../services/built-in-generation-provider-webhooks.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import { admitRunBuiltInImageGeneration$ } from "../services/run-built-in-admission.service";
+import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import { userModelPreference } from "../services/user-data.service";
 import { checkFreeImageQuota$ } from "../services/free-image-quota.service";
 import { resolveProviderReferenceUrls$ } from "../services/provider-reference-url.service";
@@ -208,7 +212,7 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       : undefined;
   const orgId = auth.orgId;
   const userId = auth.userId;
-  let runImageModel: ImageModelId | null = null;
+  let model: ImageModelId | null = null;
   if (runId) {
     const [run] = await db
       .select({ selectedImageModel: activeAgentRuns.selectedImageModel })
@@ -223,16 +227,23 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       )
       .limit(1);
     signal.throwIfAborted();
-    runImageModel =
-      run && isImageModelId(run.selectedImageModel)
-        ? run.selectedImageModel
-        : null;
+    model = currentImageModelId(run?.selectedImageModel);
   }
-  const preference =
-    runImageModel === null
-      ? await get(userModelPreference({ orgId, userId }))
-      : null;
-  signal.throwIfAborted();
+  if (model === null) {
+    const preference = await get(userModelPreference({ orgId, userId }));
+    signal.throwIfAborted();
+    model =
+      preference.selectedExpandedImageModel ??
+      preference.selectedImageModel ??
+      DEFAULT_IMAGE_MODEL;
+    if (isQwenImageModel(model)) {
+      const features = await get(userFeatureSwitchContext(orgId, userId));
+      signal.throwIfAborted();
+      model = qwenImageModel(
+        isFeatureEnabled(FeatureSwitchKey.QwenImage35, features),
+      );
+    }
+  }
   let cachedPlanKey: string | null | undefined;
   const resolvePlanKey = async () => {
     if (cachedPlanKey === undefined) {
@@ -241,12 +252,6 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return cachedPlanKey;
   };
-  let model =
-    currentImageModelId(
-      runImageModel ??
-        preference?.selectedExpandedImageModel ??
-        preference?.selectedImageModel,
-    ) ?? DEFAULT_IMAGE_MODEL;
   if (
     isImageModelRestrictedForPlan(model, null) &&
     isImageModelRestrictedForPlan(model, await resolvePlanKey())

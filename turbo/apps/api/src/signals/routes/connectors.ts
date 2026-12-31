@@ -1,3 +1,5 @@
+import { bindConnectionAction$ } from "../services/chat-action-binding";
+import { completeConnectionAction$ } from "../services/chat-action-connection";
 import {
   workspaceMcpService,
   workspaceMcpOnly,
@@ -83,7 +85,7 @@ import {
 } from "../../lib/connector-oauth-state";
 import { connectorNativeAppAuthorization } from "./connector-native-app-authorization";
 import {
-  connectorStartUrl,
+  connectorStartUrl$,
   connectorHttpsCallbackUrl,
   connectorHttpsReturnState,
 } from "../services/connector-native-return";
@@ -327,6 +329,25 @@ const connectManualGrantBuiltinConnectorInner$ = command(
       return connectorAccountMutationFailureResponse(result.status);
     }
 
+    const attemptId = crypto.randomUUID();
+    const bound = await set(
+      bindConnectionAction$,
+      {
+        ...auth,
+        connectorSlug: params.connectorSlug,
+        accountMutation: bodyResult.data.account,
+      },
+      attemptId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (bound) {
+      await set(
+        completeConnectionAction$,
+        { ...auth, attemptId, connectionId: result.connector.id },
+        signal,
+      );
+    }
     return {
       status: 200 as const,
       body: { connectionId: result.connector.id },
@@ -381,6 +402,25 @@ const connectNoAuthBuiltinConnectorInner$ = command(
       return connectorAccountMutationFailureResponse(result.status);
     }
 
+    const attemptId = crypto.randomUUID();
+    const bound = await set(
+      bindConnectionAction$,
+      {
+        ...auth,
+        connectorSlug: params.connectorSlug,
+        accountMutation: bodyResult.data.account,
+      },
+      attemptId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (bound) {
+      await set(
+        completeConnectionAction$,
+        { ...auth, attemptId, connectionId: result.connector.id },
+        signal,
+      );
+    }
     return {
       status: 200 as const,
       body: { connectionId: result.connector.id },
@@ -688,7 +728,12 @@ function startBuiltinConnectorAuthorization(
     return {
       status: 200 as const,
       body: {
-        authorizationUrl: connectorStartUrl(attemptId, url, completionBinding),
+        authorizationUrl: await set(
+          connectorStartUrl$,
+          attemptId,
+          url,
+          completionBinding,
+        ),
         nativeCallbackUrl: connectorHttpsCallbackUrl(stored.state, attemptId),
         nativeAppAuthorization: attempt.nativeAppAuthorization,
         connectionId: connectorOAuthAccountIds(family, account, attemptId)

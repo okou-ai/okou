@@ -457,8 +457,7 @@ async function sideBySide(failPrimary = false) {
     cachedChatThreadEvents: { snapshot: null, events: [] },
     path: "/chats/" + left.id + "?pnl_type=chat&pnl_threadId=" + right.id,
     featureSwitches: {
-      [FeatureSwitchKey.WorkspacePanelToggle]: true,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: true,
+      [FeatureSwitchKey.WorkspaceMode]: true,
     },
   });
   return {
@@ -479,18 +478,15 @@ test("chat-metadata-009 The primary and side composers become usable when their 
     await world.page.content;
     await usable(left.id);
     expect(pane(right.id)).toBeUndefined();
-    const pin = "Keep panel open when switching chats or pages";
     const toggle = "Toggle right panel";
-    click(await findFastControl("button", pin));
     click(await findFastControl("button", toggle));
     expect(location.search).toContain("pnl_collapsed=1");
     click(await findFastControl("button", toggle));
     expect(location.search).not.toContain("pnl_collapsed");
-    expect(location.search).toContain("pnl_pinned=1");
     expect(rightSignal.aborted).toBeFalsy();
     world.right.response.resolve();
     await usable(right.id);
-    await expect(findFastControl("button", pin)).resolves.toHaveAttribute(
+    await expect(findFastControl("button", toggle)).resolves.toHaveAttribute(
       "aria-pressed",
       "true",
     );

@@ -238,6 +238,49 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             typeTab("All").performClick()
             rows.assertCountEquals(minOf(count, 2))
         }
+        typeTab("Messages").performClick()
+        rows.assertCountEquals(0)
+        tag("chat_search_query").assertIsNotFocused().assertTextContains("Launch")
+        typeTab("All").performClick()
+        rows.assertCountEquals(2)
+        assertSearchCount("Chats", 3)
+    }
+
+    @Test
+    fun returningFromBlankMessagesUsesTheCurrentRecentOrderAndVisibility() {
+        val first = confirmedChat("one", "First chat")
+        val second = confirmedChat("two", "Second chat")
+        var list by mutableStateOf(chatState(first, second))
+        var recents by mutableStateOf(listOf(second.id, first.id))
+        setSearchContent(ChatSearchState(), state = { list }, recentlyOpened = { recents })
+        val query = tag("chat_search_query")
+        val firstRow = text("First chat")
+        val secondRow = text("Second chat")
+        assertTrue(secondRow.displayedBounds().top < firstRow.displayedBounds().top)
+
+        compose.runWithManualClock {
+            typeTab("Chats").performClick()
+            advanceFrame()
+            typeTab("Messages").performClick()
+            advanceFrame()
+            assertDisplayedWithout("Search messages", "Recent chats", "First chat", "Second chat")
+            query.assertIsFocused()
+            typeTab("All").performClick()
+            advanceFrame()
+            typeTab("All").assertIsSelected()
+            query.assertIsNotFocused()
+            assertDisplayedWithout("Recent chats", "Search messages")
+            assertTrue(secondRow.displayedBounds().top < firstRow.displayedBounds().top)
+        }
+
+        typeTab("Messages").performClick()
+        compose.runOnIdle { recents = listOf(first.id, second.id) }
+        typeTab("All").performClick()
+        assertTrue(firstRow.displayedBounds().top < secondRow.displayedBounds().top)
+        typeTab("Messages").performClick()
+        compose.runOnIdle { list = chatState(first.copy(hidden = true), second) }
+        typeTab("All").performClick()
+        assertDisplayedWithout("Second chat", "First chat")
     }
 
     @Test

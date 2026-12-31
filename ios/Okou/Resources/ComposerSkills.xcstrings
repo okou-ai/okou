@@ -1,6 +1,43 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Dismiss skill suggestions": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skill-Vorschläge schließen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cerrar sugerencias de skills" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Fermer les suggestions de skills" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल के सुझाव बंद करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tutup saran skill" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Chiudi i suggerimenti di skill" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルの候補を閉じる" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 추천 닫기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Fechar sugestões de skills" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "关闭技能建议" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "關閉技能建議" }
+        }
+      }
+    },
     "Insert skill": {
       "localizations": {
         "de": {
@@ -35,6 +72,80 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "插入技能" }
+        }
+      }
+    },
+    "Loading skills…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skills werden geladen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Cargando skills…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Chargement des skills…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल लोड हो रही हैं…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Memuat skill…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Caricamento delle skill…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルを読み込み中…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 불러오는 중…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Carregando skills…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "正在加载技能…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "正在載入技能…" }
+        }
+      }
+    },
+    "Okou skill": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Okou-Skill" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Skill de Okou" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Skill Okou" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou स्किल" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Skill Okou" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Skill di Okou" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou スキル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou 스킬" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Skill do Okou" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "Okou 技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "Okou 技能" }
         }
       }
     },
@@ -112,6 +223,43 @@
         }
       }
     },
+    "Retry Okou skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Okou-Skills erneut laden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Volver a cargar las skills de Okou" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Recharger les skills Okou" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou स्किल फिर लोड करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Muat ulang skill Okou" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Ricarica le skill di Okou" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou スキルを再読み込み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou 스킬 다시 불러오기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Recarregar skills do Okou" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "重试加载 Okou 技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "重新載入 Okou 技能" }
+        }
+      }
+    },
     "Retry skills": {
       "localizations": {
         "de": {
@@ -146,6 +294,117 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "重新載入技能" }
+        }
+      }
+    },
+    "Search skills…": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skills suchen…" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Buscar skills…" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Rechercher des skills…" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल खोजें…" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Cari skill…" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Cerca skill…" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルを検索…" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 검색…" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Buscar skills…" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "搜索技能…" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "搜尋技能…" }
+        }
+      }
+    },
+    "Skill template": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skill-Vorlage" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Plantilla de skill" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Modèle de skill" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल टेम्प्लेट" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Templat skill" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Modello di skill" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルテンプレート" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 템플릿" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Modelo de skill" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "技能模板" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "技能範本" }
+        }
+      }
+    },
+    "Skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skills" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Skills" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Skills" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल्स" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Skill" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Skill" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Skills" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "技能" }
         }
       }
     },

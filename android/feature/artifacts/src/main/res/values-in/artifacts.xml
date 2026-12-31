@@ -19,7 +19,6 @@
     <string name="artifact_favorite">Tambahkan ke favorit</string>
     <string name="artifact_unfavorite">Hapus dari favorit</string>
     <string name="artifact_favorites_empty">Belum ada favorit</string>
-    <string name="artifact_unavailable">Tidak tersedia</string>
     <string name="artifact_actions">Tindakan artefak</string>
     <string name="artifact_actions_failed">Tidak dapat memeriksa akses artefak.</string>
     <string name="artifact_favorite_failed">Tidak dapat memperbarui favorit.</string>
@@ -184,4 +183,6 @@
     <string name="artifact_details_kind">Jenis</string>
     <string name="artifact_details_created">Dibuat</string>
     <string name="artifact_details_source">Percakapan sumber</string>
+    <string name="chat_resources_skills">Skill yang pernah dipicu</string>
+    <string name="chat_resources_skills_load_failed">Skill terkait tidak dapat dimuat untuk sementara</string>
 </resources>

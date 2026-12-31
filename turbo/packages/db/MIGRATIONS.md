@@ -42,9 +42,10 @@ before traffic moves. A normal rerun will skip that entry. Follow the
 for the marked statements.
 
 Keep the Browser and Email replay tests with the SQL replacements selected by
-`migration-runner.ts`. Billing preservation and Feishu account ownership still
-have targeted data fixtures. When a temporary cutover test is retired, keep
-any current storage or migration-runner guarantee independently testable.
+`migration-runner.ts`. Keep the billing preservation fixtures and check
+that Feishu connections require an explicit organization on both schemas.
+When retiring a cutover test, keep current storage and migration-runner
+guarantees independently testable.
 
 The standalone `test:migration-runner` and `test:migration-smoke-diagnostics`
 commands cover timeouts, transactions, resumable batches and smoke diagnostics.

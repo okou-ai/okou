@@ -1,9 +1,15 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { Command } from "commander";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { server } from "../../../mocks/server";
 import { registerRequestedCommand } from "../../../okou";
+stubChatActions();
 
 const threadId = "059b308b-2876-4319-b48c-5835dc82551f";
 const prompt = "Please resume my daily updates. Keep the schedule & format.";
@@ -58,8 +64,18 @@ it.each([
     ).toEqual({
       channel: target,
       flow: "connect",
-      url: `https://app.okou.ai/settings/${target}?${new URLSearchParams({ callbackPrompt: prompt, threadId })}`,
+      url: "https://app.okou.ai" + actionPath,
     });
+    expect(issuedActions).toEqual([
+      {
+        schemaVersion: 1,
+        resumePrompt: prompt,
+        request: {
+          actionType: "channel.connect",
+          arguments: { channel: target },
+        },
+      },
+    ]);
   },
 );
 
@@ -80,9 +96,7 @@ it.each([
   expect(console.log).not.toHaveBeenCalled();
   enabled.push(key);
   await run(channel, "--callback-prompt", prompt);
-  expect(console.log).toHaveBeenCalledWith(
-    expect.stringContaining(`/settings/${channel}?callbackPrompt=`),
-  );
+  expect(console.log).toHaveBeenCalledWith(expect.stringContaining(actionPath));
   expect(console.log).toHaveBeenCalledWith(
     expect.stringContaining("on its own line"),
   );
@@ -91,9 +105,7 @@ it.each([
 it("omits chat claims on external channels, even when the run has an internal thread", async () => {
   vi.stubEnv("OKOU_CURRENT_INTEGRATION", "slack");
   await run("sms");
-  expect(console.log).toHaveBeenCalledWith(
-    "https://app.okou.ai/settings/agentphone",
-  );
+  expect(console.log).toHaveBeenCalledWith("https://app.okou.ai" + actionPath);
   await expect(run("sms", "--callback-prompt", prompt)).rejects.toThrow(
     "command exited",
   );

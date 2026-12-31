@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
 import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
@@ -9,12 +8,10 @@ import { and, isNotNull, sql } from "drizzle-orm";
 import {
   codexUsageKey,
   unchangedCodexMember,
-  usageColumns,
-  visibleUsage,
 } from "./subscription-usage-storage";
 import { notFound } from "../../lib/error";
-import { now, nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { nowDate } from "../../lib/time";
+import { writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
@@ -23,42 +20,7 @@ import {
   type CodexRateLimitResetCreditOutcome,
 } from "./codex-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import {
-  connectedPersonalAccounts,
-  isPersonalSubscriptionProviderType,
-  personalModelProviderAccountOrder,
-} from "./model-provider-account.service";
-import { subscriptionResponse } from "./subscription-usage-snapshot";
-
-export const readPersonalSubscriptions$ = command(
-  async (
-    { get },
-    request: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly accountId?: string;
-    },
-    signal: AbortSignal,
-  ): Promise<ModelProviderListResponse> => {
-    const rows = await get(db$)
-      .select({ account: modelProviderAccounts, shared: usageColumns() })
-      .from(modelProviderAccounts)
-      .leftJoin(usage, visibleUsage())
-      .where(connectedPersonalAccounts(request, request.accountId))
-      .orderBy(...personalModelProviderAccountOrder());
-    signal.throwIfAborted();
-    const nowMs = now();
-    return {
-      modelProviders: rows
-        .filter(({ account }) => {
-          return isPersonalSubscriptionProviderType(account.type);
-        })
-        .map(({ account, shared }) => {
-          return subscriptionResponse(account, shared, nowMs);
-        }),
-    };
-  },
-);
+import { connectedPersonalAccounts } from "./model-provider-account.service";
 
 type NotFoundResponse = ReturnType<typeof notFound>;
 

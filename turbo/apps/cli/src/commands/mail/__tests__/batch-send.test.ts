@@ -14,7 +14,7 @@ const GMAIL_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440002";
 const OUTLOOK_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440003";
 const THIRD_DRAFT_ID = "550e8400-e29b-41d4-a716-446655440004";
 const BATCH_ID = "550e8400-e29b-41d4-a716-446655440099";
-const BATCH_URL = `${APP}/mail/drafts/batch?batch=${BATCH_ID}`;
+const BATCH_URL = `${APP}/actions/${BATCH_ID}`;
 
 function resetOptions(): void {
   batchSendCommand.setOptionValue("provider", undefined);
@@ -56,7 +56,7 @@ describe("okou mail batch-send", () => {
         }
         return HttpResponse.json({
           mailDraftId: id,
-          mailDraftUrl: `${APP}/mail/drafts/${id}?source=mail`,
+          mailDraftUrl: `${APP}/actions/${id}`,
         });
       }),
     );
@@ -397,7 +397,7 @@ describe("okou mail batch-send", () => {
         if (bodies.length === 1) {
           return HttpResponse.json({
             mailDraftId: GMAIL_DRAFT_ID,
-            mailDraftUrl: `${APP}/mail/drafts/${GMAIL_DRAFT_ID}`,
+            mailDraftUrl: `${APP}/actions/${GMAIL_DRAFT_ID}`,
           });
         }
         return HttpResponse.json(

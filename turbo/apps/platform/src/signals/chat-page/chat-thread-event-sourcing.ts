@@ -20,11 +20,8 @@ import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reason
 import { visibleChatThreads } from "../chat-database/visible-chat-threads.ts";
 import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
-import {
-  type ChatThreadMetadataShortcutOutcome,
-  captureChatThreadMetadataShortcut$,
-} from "../../lib/posthog.ts";
-import { resetSignal, createDeferredPromise, settle } from "../utils.ts";
+import { captureChatThreadMetadataShortcut$ } from "../../lib/posthog.ts";
+import { resetSignal, createDeferredPromise } from "../utils.ts";
 import type { ChatThreadEventQueryResult } from "../chat-database/types.ts";
 import type {
   OptimisticChatThreadEvent,
@@ -72,14 +69,6 @@ interface ThreadMetaLookupResult {
   readonly cacheMissResolutionMs?: number;
   readonly meta: ThreadMeta | null;
   readonly resolutionPath: ThreadMetaResolutionPath;
-}
-
-interface ThreadMetadataShortcutResponse {
-  readonly metadata: ChatThreadMetadata | null;
-  readonly outcome: Exclude<
-    ChatThreadMetadataShortcutOutcome,
-    "transport-failure"
-  >;
 }
 
 const chatThreadEventState$ = state<ChatThreadEventQueryResult>({
@@ -384,12 +373,12 @@ function threadMetaFromMetadata(metadata: ChatThreadMetadata): ThreadMeta {
   };
 }
 
-const fetchThreadMetadataShortcut$ = command(
+const attemptThreadMetadataShortcut$ = command(
   async (
-    { get },
+    { get, set },
     threadId: string,
     signal: AbortSignal,
-  ): Promise<ThreadMetadataShortcutResponse> => {
+  ): Promise<ThreadMetadataShortcutAttempt> => {
     const client = get(apiClient$)(chatThreadMetadataContract);
     const result = await accept(
       client.get({
@@ -400,10 +389,13 @@ const fetchThreadMetadataShortcut$ = command(
       signal,
       { showErrorToast: false },
     );
+    signal.throwIfAborted();
     if (result.status === 404 || result.body.hidden) {
-      return { metadata: null, outcome: "not-found" };
+      set(captureChatThreadMetadataShortcut$, "not-found");
+      return { source: "metadata-unavailable" };
     }
-    return { metadata: result.body, outcome: "hit" };
+    set(captureChatThreadMetadataShortcut$, "hit");
+    return { source: "metadata", meta: threadMetaFromMetadata(result.body) };
   },
 );
 
@@ -420,33 +412,6 @@ const lookupEventStreamThreadMeta$ = command(
     return {
       source: "event-stream",
       meta: get(chatThreadMetaMap$).get(threadId) ?? null,
-    };
-  },
-);
-
-const attemptThreadMetadataShortcut$ = command(
-  async (
-    { set },
-    threadId: string,
-    signal: AbortSignal,
-  ): Promise<ThreadMetadataShortcutAttempt> => {
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const result = await settle(
-      set(fetchThreadMetadataShortcut$, threadId, signal),
-      signal,
-    );
-    if (!result.ok) {
-      set(captureChatThreadMetadataShortcut$, "transport-failure");
-      return { source: "metadata-unavailable" };
-    }
-    set(captureChatThreadMetadataShortcut$, result.value.outcome);
-    const { metadata } = result.value;
-    if (metadata === null) {
-      return { source: "metadata-unavailable" };
-    }
-    return {
-      source: "metadata",
-      meta: threadMetaFromMetadata(metadata),
     };
   },
 );
@@ -601,6 +566,8 @@ const syncCurrentChatThreadDocumentTitle$ = command(
     }
   },
 );
+
+export const discardOptimisticChatThreadEvent$ = threadEdits.discard$;
 
 export const registerOptimisticChatThreadEvent$ = command(
   ({ get, set }, input: OptimisticChatThreadEventInput) => {

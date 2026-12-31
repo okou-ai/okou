@@ -12,7 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { isOrgAdmin$ } from "../../signals/org.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   setWorkflowWebhookUpgradeDialogOpen$,
   upgradeForWorkflowWebhooks$,
@@ -21,23 +21,27 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function WorkflowWebhookUpgradeDialog() {
-  const { t } = useTranslation();
   const open = useGet(workflowWebhookUpgradeDialogOpen$);
+  return open ? <UpgradeDialog /> : null;
+}
+
+function UpgradeDialog() {
+  const { t } = useTranslation();
   const setOpen = useSet(setWorkflowWebhookUpgradeDialogOpen$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const upgradeForWebhooks = useSet(upgradeForWorkflowWebhooks$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   const upgrade = () => {
     detach(
-      upgradeForWebhooks(pageSignal),
+      upgradeForWebhooks(viewSignal),
       Reason.DomCallback,
       "open Team billing plans for webhook automations",
     );
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open onOpenChange={setOpen}>
       <DialogContent smMaxWidth="md">
         <DialogHeader>
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">

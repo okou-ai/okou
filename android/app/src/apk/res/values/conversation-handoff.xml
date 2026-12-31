@@ -7,20 +7,4 @@
     <string name="handoff_plan_free">Free</string>
     <string name="handoff_plan_pro">Pro</string>
     <string name="handoff_plan_team">Team</string>
-    <string name="handoff_wallet_callback">Link Wallet authorization is complete. Continue the previous task.</string>
-    <string name="handoff_wallet_connect_title">Connect Link Wallet</string>
-    <string name="handoff_wallet_spend_title">Approve purchase</string>
-    <string name="handoff_wallet_hosted_title">Continue with Link</string>
-    <string name="handoff_wallet_open_link">Open in Link</string>
-    <string name="handoff_wallet_check_failed">Couldn’t check authorization.</string>
-    <string name="handoff_wallet_spend_pending">Waiting for approval</string>
-    <string name="handoff_wallet_connect_pending">Waiting for connection</string>
-    <string name="handoff_wallet_authorized">Link Wallet connected</string>
-    <string name="handoff_wallet_approved">Approved · Continuing</string>
-    <string name="handoff_wallet_spend_continued">Approved · Chat continued</string>
-    <string name="handoff_wallet_expired">Authorization link expired</string>
-    <string name="handoff_wallet_failed">Authorization failed</string>
-    <string name="handoff_wallet_stopped">Automatic waiting has ended.</string>
-    <string name="handoff_wallet_authorize">Authorize</string>
-    <string name="handoff_wallet_review">Review in Link</string>
 </resources>

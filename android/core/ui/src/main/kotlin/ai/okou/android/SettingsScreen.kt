@@ -54,6 +54,7 @@ fun SettingsPage(
 @Composable
 fun LazySettingsPage(
     state: LazyListState,
+    modifier: Modifier = Modifier,
     progress: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
@@ -62,7 +63,8 @@ fun LazySettingsPage(
         ProvideDetailsCardWidth(cardWidth) {
             LazyColumn(
                 modifier =
-                    Modifier.widthIn(max = SettingsMaxWidth + sideInset * 2)
+                    modifier
+                        .widthIn(max = SettingsMaxWidth + sideInset * 2)
                         .fillMaxSize()
                         .topScrollEdge(LocalOkouColors.current.groupedBackground, state),
                 state = state,

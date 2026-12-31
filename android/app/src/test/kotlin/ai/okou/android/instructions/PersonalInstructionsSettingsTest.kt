@@ -26,7 +26,7 @@ class InstructionsApplication : TestOkouApplication() {
     override fun onCreate() {
         fixture = InstructionsApiFixture()
         fixture.beforeRead = { readGate.await() }
-        instructionsService = fixture.service
+        instructionsService = fixture.service.personalInstructions
         draftDirectory = Files.createTempDirectory("instructions-ui-").toFile()
         instructionsStore = PersonalInstructionsDraftStore(this, draftDirectory)
         super.onCreate()
@@ -167,7 +167,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertFocusedSelection(input, TextRange(13))
         compose.pressSystemBack()
         discard.clickAndExpect { assertMissing(input) }
-        text("Appearance").assertExists()
+        compose.settingsRow("Appearance")
         clickBackAndExpect { desc("Chats").assertExists() }
     }
 
@@ -187,7 +187,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         compose.pressBackAndExpect {
             assertMissing(tag("personal_instructions"), text("Keep editing"))
         }
-        text("Appearance").assertExists()
+        compose.settingsRow("Appearance")
     }
 
     @After
@@ -213,7 +213,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     }
 
     private fun openInstructionsRow(viaSemantics: Boolean = false) {
-        val row = text("Personal instructions").performScrollTo()
+        val row = compose.settingsRow("Personal instructions")
         if (viaSemantics) row.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         else row.performClick()
     }
@@ -224,7 +224,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     ) {
         desc("Chats").assertExists()
         compose.openChatListSettings()
-        if (verifyDisplayMode) text("Appearance").assertExists()
+        if (verifyDisplayMode) compose.settingsRow("Appearance")
         openInstructionsRow(clickViaSemantics)
     }
 

@@ -13,6 +13,7 @@ use tracing::{info, warn};
 
 use super::cli_framework::EffectiveCliFramework;
 use super::effective_cli_framework;
+use super::env::HostEnv;
 use crate::telemetry::JobTelemetry;
 use runner_types::types::{ExecutionContext, FirewallEntry, SandboxReuseResult};
 
@@ -97,10 +98,11 @@ impl StartedCodexModelCatalogPrefetch {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         reuse_result: SandboxReuseResult,
+        host_env: &HostEnv,
         cancel: &CancellationToken,
     ) -> CodexModelCatalogPrefetchStart {
         let started_at = Instant::now();
-        if !is_eligible(context, reuse_result) {
+        if !is_eligible(context, reuse_result, host_env) {
             return CodexModelCatalogPrefetchStart::Usable(Self::disabled_at(started_at));
         }
         if cancel.is_cancelled() {
@@ -357,9 +359,16 @@ impl<'a> CodexModelCatalogPrefetch<'a> {
     }
 }
 
-pub(super) fn is_eligible(context: &ExecutionContext, reuse_result: SandboxReuseResult) -> bool {
+pub(super) fn is_eligible(
+    context: &ExecutionContext,
+    reuse_result: SandboxReuseResult,
+    host_env: &HostEnv,
+) -> bool {
     reuse_result != SandboxReuseResult::Reused
         && effective_cli_framework(&context.cli_agent_type) == EffectiveCliFramework::Codex
+        && !host_env
+            .mock_codex_for(context)
+            .is_some_and(guest_contracts::env::mock_codex_enabled)
         && context.codex_runtime_config.is_none()
         && context.firewall_token.is_some()
         && has_codex_oauth_firewall(context)

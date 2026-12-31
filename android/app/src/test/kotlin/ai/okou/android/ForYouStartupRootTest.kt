@@ -15,8 +15,17 @@ import org.robolectric.annotation.Config
 
 private const val StartupMailId = "aaaaaa00-0000-4000-8000-000000000001"
 private const val StartupBatchId = "aaaaaa00-0000-4000-8000-000000000002"
-private const val StartupMailUrl = "/mail/drafts/$StartupMailId"
-private const val StartupBatchUrl = "/mail/drafts/batch?batch=$StartupBatchId"
+private const val MailAction = "aaaaaa00-0000-4000-8000-000000000003"
+private const val BatchAction = "aaaaaa00-0000-4000-8000-000000000004"
+private const val StartupMailUrl = "/actions/$MailAction"
+private const val StartupBatchUrl = "/actions/$BatchAction"
+
+private fun startupReview(actionId: String, arguments: String) =
+    """{"schemaVersion":1,"actionId":"$actionId","threadId":"$CHAT_PERSONAL",
+        "request":{"actionType":"email.review","arguments":$arguments},"continued":false,
+        "status":"pending","dialog":{"title":"Review emails","description":"Check the recipients",
+           "reviewRequired":true,"details":[],"actions":[{"id":"review"}]}}"""
+        .toJsonResponse()
 
 open class ForYouStartupApplication : FreshWorkspaceAccessApplication() {
     internal val feed = ForYouApiFixture()
@@ -49,8 +58,6 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
     internal val connectorApi = ConnectorApiFixture(includeGrantExamples = true)
     override val cachedHistoryReply =
         """
-        /connectors/$CONNECTOR_MANUAL_EXAMPLE/connect?threadId=$CHAT_PERSONAL
-
         /browsers/$CHAT_PERSONAL
 
         $StartupMailUrl
@@ -65,6 +72,10 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/browser" ->
                     browserSessionWire(name = "Restored browser").toJsonResponse()
+                "/api/chat/actions/$MailAction" ->
+                    startupReview(MailAction, """{"draftId":"$StartupMailId"}""")
+                "/api/chat/actions/$BatchAction" ->
+                    startupReview(BatchAction, """{"batchId":"$StartupBatchId"}""")
                 "/api/mail/drafts/$StartupMailId" ->
                     """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":16,"partId":"1"}],"provider":"gmail"}}"""
                         .toJsonResponse()
@@ -95,6 +106,7 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
         return object : WorkspaceSession by session {
             override val browserSessions = cardApi.service.browserSessions
             override val mailDrafts = cardApi.service.mailDrafts
+            override val approvals = cardApi.service.approvals
         }
     }
 }
@@ -218,9 +230,8 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         val waiting = hasTestTag("conversation-action-model-skeleton")
         val browser = tag("browser-session-card")
         val browserFailure = str(BrowserR.string.conversation_browser_session_read_failed)
-        waitExists(waiting, 5_000)
-        assertExists(node(waiting), browser)
-        compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
+        compose.waitUntilNodeCount(waiting, 2, 5_000)
+        browser.assertExists()
         browser.assertHasNoClickAction()
         assertMissing(tag("conversation_unavailable_action_card"), text(browserFailure))
         assertMissing(text(StartupMailUrl), text(StartupBatchUrl))

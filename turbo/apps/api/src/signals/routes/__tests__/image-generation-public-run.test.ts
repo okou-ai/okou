@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
@@ -13,6 +14,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -24,6 +26,7 @@ import { imageIoGenerateRoutes } from "../image-io-generate";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
   createImageIoTestApp,
@@ -326,6 +329,19 @@ function schemeError(scheme: string) {
     msg: `Value error, Invalid URL scheme '${scheme}' in image URL. Only http://, https://, and data: URLs are supported. Browser-only URLs like blob: cannot be used.`,
   };
 }
+
+test("rejects an unauthenticated Fal callback before processing its payload", async () => {
+  const response = await accept(
+    callbacks.post({
+      params: { generationId: randomUUID() },
+      query: { visualKey: "abc", token: "invalid" },
+      body: "null",
+      extraHeaders: { "content-type": "application/json" },
+    }),
+    [401],
+  );
+  expect(response.body).toStrictEqual({ error: "Invalid token" });
+});
 
 test(
   "image-io-generate-018 returns an actionable input safety result without charges",
@@ -676,6 +692,49 @@ test(
     ]);
     await image.settle(fromRun.body.generationId, successfulImage());
     await image.settle(fromMember.body.generationId, successfulImage());
+  },
+);
+
+test(
+  "a dispatched Qwen Image 3.5 Run keeps its fal endpoint and price after the member switches back to 3",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const qwen3 = "alibaba/qwen-image-3/text-to-image";
+    const image = await activeImage(qwen3, 0);
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(
+      image.actor,
+      {
+        qwenImage35: false,
+      },
+    );
+    const fromMember = await accept(image.submit({}, image.session()), [202]);
+    const { body } = await accept(image.submit(), [202]);
+    expect(
+      image.requests.map(({ path }) => {
+        return path;
+      }),
+    ).toStrictEqual([
+      "/alibaba/qwen-image-3/text-to-image",
+      "/alibaba/qwen-image-3.5/text-to-image",
+    ]);
+    await image.settle(fromMember.body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, fromMember.body.generationId, image.session()),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: { model: qwen3, provider: "fal", creditsCharged: 40 },
+    });
+    await image.settle(body.generationId, successfulImage());
+    await expect(
+      readGeneration(image, body.generationId),
+    ).resolves.toMatchObject({
+      status: "completed",
+      result: {
+        model: "alibaba/qwen-image-3.5",
+        provider: "fal",
+        creditsCharged: 12,
+      },
+    });
   },
 );
 

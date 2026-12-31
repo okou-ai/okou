@@ -37,6 +37,7 @@ type Traffic = {
   readonly rx: number;
 };
 export type ResourceSample = Infer<typeof snapshot> & {
+  readonly stale?: boolean;
   readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
@@ -149,7 +150,6 @@ export function createResourceMonitor(location: "sidebar" | "standalone") {
       const id = location === "sidebar" ? device.id : connectionId;
       const follow = () => {
         const signal = set(resetViewer$, parent);
-        set(viewer$, undefined);
         if (document.hidden) {
           return;
         }
@@ -157,7 +157,9 @@ export function createResourceMonitor(location: "sidebar" | "standalone") {
           () => {
             return set(readResources$, id, viewer$, signal).finally(() => {
               if (!signal.aborted) {
-                set(viewer$, null);
+                set(viewer$, (last) => {
+                  return last ? { ...last, stale: true } : null;
+                });
               }
             });
           },

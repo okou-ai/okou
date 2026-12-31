@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import okhttp3.mockwebserver.MockResponse
 import org.junit.*
 import org.junit.Assert.*
@@ -26,46 +25,11 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
     private val animationScale = mutableFloatStateOf(1f)
     override val composeEffectContext = TestMotionDurationScale(animationScale)
     private val threadId = "10000000-0000-7000-8000-000000000001"
-    private val authorizationId = "11111111-1111-4111-8111-111111111111"
-    private val consentUrl =
-        "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
-    private val consentMarkdown = "[Authorize Link Wallet]($consentUrl)"
-
-    @Test
-    fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab(): Unit =
-        ChatListApiFixture().use { fixture ->
-            val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
-            render(fixture, "[Verify purchase]($url)")
-            compose.tapCardAction("Open in Link", fromDialog = true)
-            assertCustomTabLaunched(url)
-        }
-
-    @Test
-    fun walletConsentCanOpenInLinkAfterStatusRetriesAreExhausted() =
-        withWalletConsent({ httpStatusResponse(503, retryAfter = "0") }) { fixture, reads ->
-            render(fixture, consentMarkdown)
-            compose.waitForCardText("Couldn’t check authorization.")
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-            compose.assertStatusColor("Couldn’t check authorization.", colors.onSurfaceVariant)
-            assertEquals(3, reads.get())
-            assertMissing("Continue")
-            compose.tapCardAction("Open in Link", fromDialog = true)
-            assertCustomTabLaunched(consentUrl)
-        }
-
-    @Test
-    fun walletConsentShowsConfirmedProviderFailureInErrorColor() =
-        withWalletConsent({ statusJson("failed") }) { fixture, _ ->
-            render(fixture, consentMarkdown, dark = true)
-            compose.waitForCardText("Authorization failed")
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-            compose.assertStatusColor("Authorization failed", colors.error)
-        }
 
     @Test
     fun presentationPaywallCardHidesRawUrlAndOpensPreservedDestinationAcrossPlans() {
         val paywallUrl =
-            "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=$authorizationId"
+            "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=11111111-1111-4111-8111-111111111111"
         val markdown = "Free workspaces can create up to 12 slides.\n\n($paywallUrl)"
         billingPlanTest(markdown, nullStatus = 403) { emitTier ->
             compose.waitForCardText("Current plan: Free")
@@ -89,29 +53,6 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
             assertMissing("Compare plans on Web")
         }
     }
-
-    @Test
-    fun historyReceiptReconcilesWalletConsentCardWithoutCompositionLocalReceipts() {
-        val history = MutableStateFlow(ConversationUiState())
-        withWalletConsent { fixture, _ ->
-            render(fixture, consentMarkdown, TestChatComposerService(), history = history)
-            compose.waitForCardText("Link Wallet connected")
-            text("Continue").assertIsEnabled()
-            onIdle { history.value = historyWithInput(threadId, authorizationId) }
-            compose.waitForCardText("Follow-up sent")
-            assertMissing("Continue")
-        }
-    }
-
-    private fun statusJson(status: String) = """{"status":"$status"}""".toJsonResponse()
-
-    private fun authorizedWalletResponse() =
-        """{"status":"authorized","authorizationId":"$authorizationId"}""".toJsonResponse()
-
-    private fun withWalletConsent(
-        respond: (Int) -> MockResponse = { authorizedWalletResponse() },
-        block: (ChatListApiFixture, AtomicInteger) -> Unit,
-    ) = withHandoffFixture("/api/wallet/connect/status", respond, block)
 
     private fun withHandoffFixture(
         endpoint: String,
@@ -168,26 +109,29 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
 
     private fun render(
         fixture: ChatListApiFixture,
-        markdown: String,
-        composer: ChatComposerService = TestChatComposerService(),
+        markdown: String = "",
+        request: ConversationHandoff? = null,
         fontScale: Float = 1f,
         invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
         open: Boolean = true,
     ) {
-        compose.renderMarkdownActionCard(threadId, markdown, invalidations, fontScale, dark) { scope
-            ->
+        compose.renderConversationCard(
+            {
+                if (request != null) ConversationHandoffCard(request, androidx.compose.ui.Modifier)
+                else ActionCardMarkdown(markdown, ConversationActionContext(threadId))
+            },
+            invalidations,
+            fontScale,
+            dark,
+        ) { scope ->
             val apkFinancialCards =
                 ApkFinancialCards(
                     conversationHandoffs =
                         ConversationHandoffModel(
                             fixture.service.conversationActions::handoff,
-                            composer,
-                            {},
                             {},
                             scope = scope,
-                            history = history,
                         ),
                 )
             ConversationActionCardStores(financialCards = apkFinancialCards)

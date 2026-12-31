@@ -24,6 +24,380 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+data class ChatActionViewRequestArguments(
+    val `draftId`: String? = null,
+    val `batchId`: String? = null,
+)
+
+@Serializable
+data class ChatActionViewRequest(
+    val `actionType`: String,
+    val `arguments`: ChatActionViewRequestArguments? = null,
+)
+
+@Serializable(with = ChatActionViewDialogConnectorTargetSerializer::class)
+sealed interface ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant1Kind {
+    @SerialName("builtin") BUILTIN,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant1(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant1Kind,
+    val `connectorSlug`: String,
+) : ChatActionViewDialogConnectorTarget
+
+@Serializable
+enum class ChatActionViewDialogConnectorTargetVariant2Kind {
+    @SerialName("custom") CUSTOM,
+}
+
+@Serializable
+data class ChatActionViewDialogConnectorTargetVariant2(
+    val `kind`: ChatActionViewDialogConnectorTargetVariant2Kind,
+    val `customConnectorId`: String,
+) : ChatActionViewDialogConnectorTarget
+
+object ChatActionViewDialogConnectorTargetSerializer :
+    KSerializer<ChatActionViewDialogConnectorTarget> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.ChatActionViewDialogConnectorTarget",
+        )
+
+    override fun deserialize(decoder: Decoder): ChatActionViewDialogConnectorTarget {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ChatActionViewDialogConnectorTarget",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ChatActionViewDialogConnectorTarget",
+                )
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("builtin")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("custom")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ChatActionViewDialogConnectorTarget variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown ChatActionViewDialogConnectorTarget variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionViewDialogConnectorTarget) {
+        when (value) {
+            is ChatActionViewDialogConnectorTargetVariant1 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant1.serializer(),
+                    value,
+                )
+            is ChatActionViewDialogConnectorTargetVariant2 ->
+                encoder.encodeSerializableValue(
+                    ChatActionViewDialogConnectorTargetVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class ChatActionViewDialogGroupsItemType {
+    @SerialName("group") GROUP,
+}
+
+@Serializable
+data class ChatActionViewDialogGroupsItemItemsItem(
+    val `label`: String,
+    val `icon`: String? = null,
+    val `description`: String? = null,
+)
+
+@Serializable
+data class ChatActionViewDialogGroupsItem(
+    val `type`: ChatActionViewDialogGroupsItemType,
+    val `icon`: String? = null,
+    val `title`: String,
+    val `description`: String? = null,
+    val `items`: List<ChatActionViewDialogGroupsItemItemsItem>,
+    val `previewCount`: Long,
+)
+
+@Serializable
+data class ChatActionViewDialogActionsItem(
+    val `id`: String,
+    val `durations`: List<String>? = null,
+)
+
+@Serializable
+data class ChatActionViewDialog(
+    val `connectorTarget`: ChatActionViewDialogConnectorTarget? = null,
+    val `title`: String,
+    val `description`: String,
+    val `details`: List<String>,
+    val `groups`: List<ChatActionViewDialogGroupsItem>? = null,
+    val `reviewRequired`: Boolean,
+    val `actions`: List<ChatActionViewDialogActionsItem>,
+)
+
+@Serializable
+enum class ChatActionViewStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("approved") APPROVED,
+    @SerialName("denied") DENIED,
+    @SerialName("expired") EXPIRED,
+    @SerialName("completed") COMPLETED,
+    @SerialName("cancelled") CANCELLED,
+}
+
+@Serializable
+data class ChatActionView(
+    val `actionId`: String,
+    val `schemaVersion`: CanonicalInteger1,
+    val `request`: ChatActionViewRequest,
+    val `threadId`: String?,
+    val `dialog`: ChatActionViewDialog,
+    val `status`: ChatActionViewStatus,
+    val `continued`: Boolean,
+)
+
+typealias ChatActionFormContent = Map<String, JsonElement>
+
+@Serializable(with = ChatActionDecisionSerializer::class) sealed interface ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant1Choice {
+    @SerialName("approve") APPROVE,
+}
+
+@Serializable
+enum class ChatActionDecisionVariant1Duration {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class ChatActionDecisionVariant1(
+    val `choice`: ChatActionDecisionVariant1Choice,
+    val `duration`: ChatActionDecisionVariant1Duration? = null,
+    val `reviewedPolicy`: String? = null,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant2Choice {
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class ChatActionDecisionVariant2(
+    val `choice`: ChatActionDecisionVariant2Choice,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant3Choice {
+    @SerialName("open") OPEN,
+}
+
+@Serializable
+data class ChatActionDecisionVariant3(
+    val `choice`: ChatActionDecisionVariant3Choice,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant4Choice {
+    @SerialName("respond") RESPOND,
+}
+
+@Serializable(with = ChatActionDecisionVariant4AnswerSerializer::class)
+sealed interface ChatActionDecisionVariant4Answer
+
+@Serializable
+enum class ChatActionDecisionVariant4AnswerVariant1Action {
+    @SerialName("accept") ACCEPT,
+}
+
+@Serializable
+data class ChatActionDecisionVariant4AnswerVariant1(
+    val `action`: ChatActionDecisionVariant4AnswerVariant1Action,
+    val `content`: Map<String, JsonElement>,
+) : ChatActionDecisionVariant4Answer
+
+@Serializable
+enum class ChatActionDecisionVariant4AnswerVariant2Action {
+    @SerialName("decline") DECLINE,
+    @SerialName("cancel") CANCEL,
+}
+
+@Serializable
+data class ChatActionDecisionVariant4AnswerVariant2(
+    val `action`: ChatActionDecisionVariant4AnswerVariant2Action,
+) : ChatActionDecisionVariant4Answer
+
+object ChatActionDecisionVariant4AnswerSerializer : KSerializer<ChatActionDecisionVariant4Answer> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatActionDecisionVariant4Answer")
+
+    override fun deserialize(decoder: Decoder): ChatActionDecisionVariant4Answer {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for ChatActionDecisionVariant4Answer",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for ChatActionDecisionVariant4Answer",
+                )
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("accept")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("decline", "cancel")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous ChatActionDecisionVariant4Answer variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionDecisionVariant4AnswerVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ChatActionDecisionVariant4AnswerVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ChatActionDecisionVariant4Answer variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionDecisionVariant4Answer) {
+        when (value) {
+            is ChatActionDecisionVariant4AnswerVariant1 ->
+                encoder.encodeSerializableValue(
+                    ChatActionDecisionVariant4AnswerVariant1.serializer(),
+                    value,
+                )
+            is ChatActionDecisionVariant4AnswerVariant2 ->
+                encoder.encodeSerializableValue(
+                    ChatActionDecisionVariant4AnswerVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+data class ChatActionDecisionVariant4(
+    val `choice`: ChatActionDecisionVariant4Choice,
+    val `answer`: ChatActionDecisionVariant4Answer,
+    val `token`: String? = null,
+) : ChatActionDecision
+
+@Serializable
+enum class ChatActionDecisionVariant5Choice {
+    @SerialName("continue") CONTINUE,
+}
+
+@Serializable
+data class ChatActionDecisionVariant5(
+    val `choice`: ChatActionDecisionVariant5Choice,
+) : ChatActionDecision
+
+object ChatActionDecisionSerializer : KSerializer<ChatActionDecision> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.ChatActionDecision")
+
+    override fun deserialize(decoder: Decoder): ChatActionDecision {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for ChatActionDecision")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for ChatActionDecision")
+        val matches =
+            listOf(
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("approve")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("deny")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("open")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("respond")
+                } == true,
+                (value["choice"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("continue")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous ChatActionDecision variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant2.serializer(), value)
+            2 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant3.serializer(), value)
+            3 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant4.serializer(), value)
+            4 -> input.json.decodeFromJsonElement(ChatActionDecisionVariant5.serializer(), value)
+            else -> throw SerializationException("Unknown ChatActionDecision variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ChatActionDecision) {
+        when (value) {
+            is ChatActionDecisionVariant1 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant1.serializer(), value)
+            is ChatActionDecisionVariant2 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant2.serializer(), value)
+            is ChatActionDecisionVariant3 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant3.serializer(), value)
+            is ChatActionDecisionVariant4 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant4.serializer(), value)
+            is ChatActionDecisionVariant5 ->
+                encoder.encodeSerializableValue(ChatActionDecisionVariant5.serializer(), value)
+        }
+    }
+}
+
+@Serializable
+data class ChatActionHandoff(
+    val `url`: String,
+)
+
+@Serializable
 data class ConversationShareCreated(
     val `id`: String,
 )
@@ -1650,6 +2024,18 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8(
     val `nameSnapshot`: String,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
+) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -1695,6 +2081,9 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 } == true,
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("remote_device")
+                } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
                 } == true,
             )
         if (matches.count { it } != 1)
@@ -1747,6 +2136,12 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             7 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8
+                        .serializer(),
+                    value,
+                )
+            8 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9
                         .serializer(),
                     value,
                 )
@@ -1807,6 +2202,12 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant8
+                        .serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9
                         .serializer(),
                     value,
                 )
@@ -2037,6 +2438,18 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant16(
     val `nameSnapshot`: String,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type,
+) : SaveWorkspaceDraftDraftUserMessagePartsItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -2203,6 +2616,14 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
+                (value.containsKey("connectionId") &&
+                    value.containsKey("instanceId") &&
+                    (value["type"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("local_agent")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "local_agent")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -2287,6 +2708,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             15 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            16 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant17.serializer(),
                     value,
                 )
             else ->
@@ -2376,6 +2802,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant16 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant17 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant17.serializer(),
                     value,
                 )
         }
@@ -3350,6 +3781,18 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8(
     val `nameSnapshot`: String,
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
+) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
+
 object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -3396,6 +3839,9 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("remote_device")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -3440,6 +3886,11 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             7 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8.serializer(),
+                    value,
+                )
+            8 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9.serializer(),
                     value,
                 )
             else ->
@@ -3492,6 +3943,11 @@ object SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant8.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9.serializer(),
                     value,
                 )
         }
@@ -3721,6 +4177,18 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant16(
     val `nameSnapshot`: String,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant17Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant17(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant17Type,
+) : SaveThreadDraftDraftUserMessagePartsItem
+
 object SaveThreadDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -3887,6 +4355,14 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
+                (value.containsKey("connectionId") &&
+                    value.containsKey("instanceId") &&
+                    (value["type"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("local_agent")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "local_agent")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -3971,6 +4447,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             15 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            16 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant17.serializer(),
                     value,
                 )
             else ->
@@ -4060,6 +4541,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             is SaveThreadDraftDraftUserMessagePartsItemVariant16 ->
                 encoder.encodeSerializableValue(
                     SaveThreadDraftDraftUserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant17 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant17.serializer(),
                     value,
                 )
         }
@@ -4224,97 +4710,6 @@ data class ChatThreadMetadata(
     val `id`: String,
     val `title`: String?,
     val `hidden`: Boolean? = null,
-)
-
-@Serializable
-data class WalletConnectStatusRequest(
-    val `state`: String,
-)
-
-@Serializable(with = WalletConnectStatusSerializer::class) sealed interface WalletConnectStatus
-
-@Serializable
-enum class WalletConnectStatusVariant1Status {
-    @SerialName("authorized") AUTHORIZED,
-}
-
-@Serializable
-data class WalletConnectStatusVariant1(
-    val `status`: WalletConnectStatusVariant1Status,
-    val `authorizationId`: String,
-) : WalletConnectStatus
-
-@Serializable
-enum class WalletConnectStatusVariant2Status {
-    @SerialName("pending") PENDING,
-    @SerialName("expired") EXPIRED,
-    @SerialName("failed") FAILED,
-    @SerialName("unavailable") UNAVAILABLE,
-}
-
-@Serializable
-data class WalletConnectStatusVariant2(
-    val `status`: WalletConnectStatusVariant2Status,
-) : WalletConnectStatus
-
-object WalletConnectStatusSerializer : KSerializer<WalletConnectStatus> {
-    override val descriptor =
-        buildClassSerialDescriptor("ai.okou.android.api.generated.WalletConnectStatus")
-
-    override fun deserialize(decoder: Decoder): WalletConnectStatus {
-        val input =
-            decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON object for WalletConnectStatus")
-        val value =
-            input.decodeJsonElement() as? JsonObject
-                ?: throw SerializationException("Expected object for WalletConnectStatus")
-        val matches =
-            listOf(
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString && it.content in setOf("authorized")
-                } == true,
-                (value["status"] as? JsonPrimitive)?.let {
-                    it.isString &&
-                        it.content in setOf("pending", "expired", "failed", "unavailable")
-                } == true,
-            )
-        if (matches.count { it } != 1)
-            throw SerializationException("Unknown or ambiguous WalletConnectStatus variant")
-        return when (matches.indexOf(true)) {
-            0 -> input.json.decodeFromJsonElement(WalletConnectStatusVariant1.serializer(), value)
-            1 -> input.json.decodeFromJsonElement(WalletConnectStatusVariant2.serializer(), value)
-            else -> throw SerializationException("Unknown WalletConnectStatus variant")
-        }
-    }
-
-    override fun serialize(encoder: Encoder, value: WalletConnectStatus) {
-        when (value) {
-            is WalletConnectStatusVariant1 ->
-                encoder.encodeSerializableValue(WalletConnectStatusVariant1.serializer(), value)
-            is WalletConnectStatusVariant2 ->
-                encoder.encodeSerializableValue(WalletConnectStatusVariant2.serializer(), value)
-        }
-    }
-}
-
-@Serializable
-data class WalletSpendStatusRequest(
-    val `threadId`: String,
-    val `approvalUrl`: String,
-)
-
-@Serializable
-enum class WalletSpendStatusStatus {
-    @SerialName("pending") PENDING,
-    @SerialName("approved") APPROVED,
-    @SerialName("continued") CONTINUED,
-    @SerialName("stopped") STOPPED,
-    @SerialName("unavailable") UNAVAILABLE,
-}
-
-@Serializable
-data class WalletSpendStatus(
-    val `status`: WalletSpendStatusStatus,
 )
 
 @Serializable(with = HistoryCatchUpRequestItemSerializer::class)
@@ -5424,6 +5819,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8(
     val `nameSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type,
+) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
+
 object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItemVariant10NoteItem> {
     override val descriptor =
@@ -5470,6 +5877,9 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
                 (value["type"] as? JsonPrimitive)?.let {
                     it.isString && it.content in setOf("remote_device")
                 } == true,
+                (value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("local_agent")
+                } == true,
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -5514,6 +5924,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             7 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8.serializer(),
+                    value,
+                )
+            8 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9.serializer(),
                     value,
                 )
             else ->
@@ -5566,6 +5981,11 @@ object SendRequestVariant1UserMessagePartsItemVariant10NoteItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant8.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9.serializer(),
                     value,
                 )
         }
@@ -5813,6 +6233,18 @@ data class SendRequestVariant1UserMessagePartsItemVariant17(
     val `nameSnapshot`: String,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant18Type {
+    @SerialName("local_agent") LOCAL_AGENT,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant18(
+    val `connectionId`: String,
+    val `instanceId`: String,
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant18Type,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -5985,6 +6417,14 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
+                (value.containsKey("connectionId") &&
+                    value.containsKey("instanceId") &&
+                    (value["type"] as? JsonPrimitive)?.let {
+                        it.isString && it.content in setOf("local_agent")
+                    } == true) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "local_agent")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -6074,6 +6514,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             16 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant17.serializer(),
+                    value,
+                )
+            17 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant18.serializer(),
                     value,
                 )
             else ->
@@ -6168,6 +6613,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             is SendRequestVariant1UserMessagePartsItemVariant17 ->
                 encoder.encodeSerializableValue(
                     SendRequestVariant1UserMessagePartsItemVariant17.serializer(),
+                    value,
+                )
+            is SendRequestVariant1UserMessagePartsItemVariant18 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant18.serializer(),
                     value,
                 )
         }

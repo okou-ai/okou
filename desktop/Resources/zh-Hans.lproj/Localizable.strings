@@ -10,14 +10,12 @@
 "Connecting to Okou…" = "正在连接 Okou…";
 "Account" = "账号";
 "Welcome to Okou" = "欢迎使用 Okou";
-"Sign in to continue on this Mac." = "登录后即可在这台 Mac 上使用 Okou。";
-"Your browser will open for sign-in." = "将在浏览器中打开登录页面。";
-"Opening Okou…" = "正在打开 Okou…";
+"Use an existing account or create a new one." = "使用已有账号，或创建新账号。";
+"Sign in with Apple in your browser" = "在浏览器中使用 Apple 登录";
 "Couldn’t open your workspace" = "无法打开工作区";
 "We couldn’t load your workspace settings." = "无法加载工作区设置，请重试。";
-"Sign in" = "登录";
-"Finish signing in" = "请完成登录";
-"Complete sign-in in the window that opened. We’ll continue automatically." = "请在打开的窗口中登录，完成后会自动继续。";
+"Sign in or sign up" = "登录或注册";
+"Continue in the window that opened. You’ll return here automatically." = "请在新窗口中登录或注册，完成后会自动返回。";
 "Select a workspace" = "选择工作区";
 "Select workspace" = "选择工作区";
 "Where would you like this Mac to appear?" = "你希望在哪个工作区使用这台 Mac？";
@@ -52,8 +50,6 @@
 "Disconnecting…" = "正在断开连接…";
 "Disabled" = "已停用";
 "Connection error" = "连接出错";
-"Reconnect this Mac?" = "要重新连接这台 Mac 吗？";
-"People with desktop access can view and control this Mac while it’s online." = "这台 Mac 在线时，拥有桌面访问权限的人可以查看和操作它。";
 "Couldn’t open the Okou chat window." = "无法打开 Okou 聊天窗口。";
 "Open Okou" = "打开 Okou";
 "In a chat, type @ and select %@ to use this Mac." = "在对话中输入 @，选择 %@ 即可使用这台 Mac。";

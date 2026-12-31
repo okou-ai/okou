@@ -1,3 +1,7 @@
+import {
+  actionPath,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +13,8 @@ import {
   stubConnectorCatalog,
 } from "../../__tests__/helpers/connector-catalog";
 import { createGenerateCommand } from "../index";
+
+stubChatActions();
 
 const generateCommand = createGenerateCommand();
 
@@ -85,7 +91,7 @@ describe("generation current-member directory", () => {
     );
     expect(output()).toContain("no saved accounts");
     expect(output()).toContain(
-      "[Connect fal.ai](http://localhost:3000/connectors/fal/connect)",
+      `[Connect fal.ai](http://localhost:3000${actionPath})`,
     );
   });
 

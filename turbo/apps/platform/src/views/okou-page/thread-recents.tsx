@@ -1,8 +1,7 @@
-import { Collapsible } from "@base-ui/react/collapsible";
 import { Separator } from "@base-ui/react/separator";
-import { Button } from "@okouai/ui";
+import { cn } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { ChevronRight, History } from "lucide-react";
+import { History } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import {
@@ -18,6 +17,8 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { SidebarSection } from "./sidebar-list.tsx";
+import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { RecentChatThreadRows } from "./sidebar-threads.tsx";
 
 // The separator paints one line. Its transparent hit area spans 12px so
@@ -94,44 +95,35 @@ export function ThreadRecents() {
     return $.appShell.sidebar.recents;
   });
   return (
-    <section ref={panelRef} aria-label={label} className="shrink-0 px-3 pb-2">
+    <section
+      ref={panelRef}
+      aria-label={label}
+      className={cn(SIDEBAR_INSET_CLASS, "shrink-0 pb-2")}
+    >
       <RecentsDivider count={count} expandedRows={expandedRows} limit={limit} />
-      <Collapsible.Root
+      <SidebarSection
+        icon={
+          <History aria-hidden className="size-3.5 text-muted-foreground" />
+        }
+        label={label}
         open={count > 0}
         onOpenChange={(open) => {
           detach(changeLayout(open, expandedRows, signal), Reason.DomCallback);
         }}
       >
-        <Collapsible.Trigger
-          render={
-            <Button
-              variant="quiet"
-              size="sm"
-              className="group/recents h-8 w-full justify-start gap-2 px-2 font-semibold"
-            />
-          }
-        >
-          <History aria-hidden className="size-3.5 text-muted-foreground" />
-          {label}
-          <ChevronRight
-            aria-hidden
-            className="size-3 text-muted-foreground group-aria-expanded/recents:rotate-90"
-          />
-        </Collapsible.Trigger>
-        <Collapsible.Panel className="overflow-clip">
-          {threads.length === 0 && (
-            <p
-              ref={layoutRef}
-              className="h-8 truncate px-2 text-xs leading-8 text-muted-foreground"
-            >
-              {t(($) => {
-                return $.appShell.sidebar.recentsEmpty;
-              })}
-            </p>
-          )}
+        {threads.length === 0 ? (
+          <p
+            ref={layoutRef}
+            className="h-8 truncate px-2 text-xs leading-8 text-muted-foreground"
+          >
+            {t(($) => {
+              return $.appShell.sidebar.recentsEmpty;
+            })}
+          </p>
+        ) : (
           <RecentChatThreadRows items={threads.slice(0, count)} />
-        </Collapsible.Panel>
-      </Collapsible.Root>
+        )}
+      </SidebarSection>
     </section>
   );
 }

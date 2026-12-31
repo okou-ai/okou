@@ -4,7 +4,7 @@ import { Command } from "commander";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
-  connectorSetupAction,
+  connectorSetupLink,
   printConnectorSetup,
 } from "../connector/action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
@@ -78,7 +78,7 @@ async function printRunConnect(
   const account = connector.account;
   const reconnect = account.metadata.connectionStatus === "reconnect-required";
   const setup = reconnect
-    ? connectorSetupAction(origin, connectorSlug, account.connectionId)
+    ? await connectorSetupLink(origin, connectorSlug, account.connectionId)
     : null;
   if (options.json) {
     console.log(

@@ -13,7 +13,7 @@ pub(super) use self::config::{
     test_executor_config, test_executor_config_with_http, test_executor_config_with_startup_api,
     test_executor_http_client, test_telemetry,
 };
-pub(super) use self::context::{context_with_env, minimal_context};
+pub(super) use self::context::{codex_oauth_context, context_with_env, minimal_context};
 pub(super) use self::env::{
     build_env_for_test, build_env_for_test_result, build_env_for_test_with_host_env,
 };

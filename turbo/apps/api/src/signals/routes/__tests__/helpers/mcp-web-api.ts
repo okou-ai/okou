@@ -31,17 +31,27 @@ export const MCP_WEB_SCOPES =
   "user:org:read okou:chat:read okou:project:read okou:subscription:read okou:chat:send okou:chat:manage okou:run:cancel";
 const version = "2026-07-28";
 
-export function createMcpWebApi(context: TestContext) {
+export const MCP_ISSUER = "https://clerk.mcp.example.test";
+export const MCP_RESOURCE = "https://api.mcp.example.test/mcp";
+
+export function configureMcpEnvironment() {
+  mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
+  mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
+  server.use(
+    http.post("https://api.clerk.com/v1/mcp_events", () => {
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+}
+
+export function createMcpWebApi(context: TestContext, baseUrl?: string) {
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
   function authorize(actor: ApiTestUser) {
     if (!actor.orgId) {
       throw new Error("MCP requires an organization");
     }
-    const issuer = "https://clerk.mcp.example.test";
-    const resource = "https://api.mcp.example.test/mcp";
-    mockEnv("MCP_RESOURCE_URL", resource);
-    mockEnv("MCP_OAUTH_ISSUER", issuer);
+    configureMcpEnvironment();
     const kid = randomUUID();
     server.use(
       http.get("https://api.clerk.com/v1/jwks", () => {
@@ -73,8 +83,8 @@ export function createMcpWebApi(context: TestContext) {
         return Buffer.from(JSON.stringify(value)).toString("base64url");
       };
       const input = `${encode({ alg: "RS256", kid, typ: "at+jwt" })}.${encode({
-        iss: issuer,
-        aud: resource,
+        iss: MCP_ISSUER,
+        aud: MCP_RESOURCE,
         sub: actor.userId,
         org_id: actor.orgId,
         client_id: "mcp_test_client",
@@ -95,39 +105,39 @@ export function createMcpWebApi(context: TestContext) {
     modern = true,
   ) {
     const response = await accept(
-      setupApp({ context, routes: mcpServerRoutes })(mcpServerContract).request(
-        {
-          extraHeaders: {
-            authorization: `Bearer ${token}`,
-            accept: "application/json, text/event-stream",
-            "MCP-Protocol-Version": modern ? version : "2025-11-25",
-            ...(modern ? { "MCP-Method": method } : {}),
-            ...(modern && typeof params.name === "string"
-              ? { "MCP-Name": params.name }
+      setupApp({ context, routes: mcpServerRoutes, baseUrl })(
+        mcpServerContract,
+      ).request({
+        extraHeaders: {
+          authorization: `Bearer ${token}`,
+          accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": modern ? version : "2025-11-25",
+          ...(modern ? { "MCP-Method": method } : {}),
+          ...(modern && typeof params.name === "string"
+            ? { "MCP-Name": params.name }
+            : {}),
+        },
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: {
+            ...params,
+            ...(modern
+              ? {
+                  _meta: {
+                    "io.modelcontextprotocol/protocolVersion": version,
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                    "io.modelcontextprotocol/clientInfo": {
+                      name: "okou-test",
+                      version: "1",
+                    },
+                  },
+                }
               : {}),
           },
-          body: {
-            jsonrpc: "2.0",
-            id: 1,
-            method,
-            params: {
-              ...params,
-              ...(modern
-                ? {
-                    _meta: {
-                      "io.modelcontextprotocol/protocolVersion": version,
-                      "io.modelcontextprotocol/clientCapabilities": {},
-                      "io.modelcontextprotocol/clientInfo": {
-                        name: "okou-test",
-                        version: "1",
-                      },
-                    },
-                  }
-                : {}),
-            },
-          },
         },
-      ),
+      }),
       [200],
     );
     const body: unknown = response.body;

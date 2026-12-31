@@ -16,7 +16,6 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ConversationVisualizationFormatter
-import ai.okou.android.chat.LocalComposerVoiceOnly
 import ai.okou.android.chat.LocalConversationFinancialAdvice
 import ai.okou.android.chat.LocalConversationVisualizationSummary
 import ai.okou.android.chat.LocalVoicePlayback
@@ -109,8 +108,6 @@ internal data class OkouAppConfig(
     val feedbackInOverlay: Boolean = false,
     val debugRunLinksEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
-    val composerVoiceOnly: Boolean = false,
-    val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
@@ -127,7 +124,6 @@ internal data class OkouAppConfig(
 internal data class OkouAppHost(
     val settingsContent: SettingsPageContent,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
-    val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
     val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
@@ -136,6 +132,7 @@ internal data class OkouAppHost(
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
+    val retryStartup: () -> Unit = {},
 )
 
 @Composable
@@ -146,12 +143,10 @@ internal fun OkouApp(
     dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val startupPhase =
-        if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listState =
         models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
-                remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
+                remember { ChatListUiState(listPhase = ChatReadPhase.Loading) },
             )
     val threadsState =
         remember(listState) {
@@ -211,7 +206,6 @@ internal fun OkouApp(
             workflowTimezone = workflowTimezone,
             debugRunLinksEnabled = config.debugRunLinksEnabled,
             chatFormsEnabled = config.chatFormsEnabled,
-            mediaGalleryEnabled = config.mediaGalleryEnabled,
             showReplyAvatars = config.showReplyAvatars,
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
@@ -219,6 +213,7 @@ internal fun OkouApp(
             isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
+            retryStartup = host.retryStartup,
         )
     val state =
         rememberWorkspaceState(
@@ -257,7 +252,6 @@ internal fun OkouApp(
         }
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
-        LocalComposerVoiceOnly provides config.composerVoiceOnly,
         LocalConversationVisualizationSummary provides AppConversationVisualizationFormatter,
         LocalConversationFinancialAdvice provides (financialActions != null),
         LocalSystemTimeFormatRevision provides timeFormatRevision,
@@ -298,8 +292,14 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    // The first queued reply can appear before the new chat has a confirmed thread ID.
-    host.conversationDebugVisibility(session.targets.modelVisible)
+    // Search and deep links can show workflow labels before the first chat is opened.
+    // Keep the shared switch read alive when a directory covers the conversation.
+    val workflowLabelsVisible =
+        state.hub.searchActive ||
+            state.hub.showingDirectWorkflow ||
+            state.showingDirectConnector ||
+            state.resourcesId != null
+    host.conversationDebugVisibility(session.targets.modelVisible || workflowLabelsVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(
@@ -356,14 +356,11 @@ private fun WorkspaceContentHost(
                     state = state,
                     frame = retainedFrame,
                     workspaceAvatar = host.workspaceAvatar,
-                    startupRecovery = host.startupRecovery,
                     fullCodeReader = fullCodeReader,
                 )
             }
-            is WorkspaceScreen.DirectConnector ->
-                WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
-            is WorkspaceScreen.DirectWorkflow ->
-                WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
+            is WorkspaceScreen.DirectConnector -> WorkspaceDirectConnectorHost(page, state)
+            is WorkspaceScreen.DirectWorkflow -> WorkspaceDirectWorkflowHost(page.route, state)
             is WorkspaceScreen.Settings -> {
                 DisposableEffect(Unit) {
                     mountedSettingsScenes++

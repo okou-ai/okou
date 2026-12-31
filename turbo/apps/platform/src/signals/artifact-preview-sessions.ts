@@ -36,8 +36,16 @@ function sameSharedFile(url: string, source: string) {
 
 // A sidebar selection resolves its file asynchronously. Only that same
 // file can consume the request, while the originating chat is still mounted.
-export const showDesktopSharing$ = command(
-  ({ get, set }, url: string, signal: AbortSignal) => {
+export const previewAndShareDesktopFile$ = command(
+  async (
+    { get, set },
+    url: string,
+    preview: (() => unknown) | undefined,
+    signal: AbortSignal,
+  ) => {
+    // Share follows the saved preference without forcing the panel.
+    await preview?.();
+    signal.throwIfAborted();
     const sidebar = getArtifactShareScope("sidebar");
     const pending = set(resetDesktopShare$, signal);
     for (const scope of [getArtifactShareScope("dialog"), sidebar]) {

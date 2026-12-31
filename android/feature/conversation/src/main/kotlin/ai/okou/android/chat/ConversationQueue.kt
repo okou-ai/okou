@@ -16,6 +16,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -262,7 +263,13 @@ private fun QueueRow(
         remember(message) {
             message.queuedWorkflow?.name ?: message.blocks.userSummaryText()
         }
-    val metadata = stringResource(R.string.conversation_queue_automation)
+    val metadata =
+        stringResource(
+            workflowLabel(
+                R.string.conversation_queue_automation,
+                R.string.conversation_queue_skill_automation,
+            ),
+        )
     val action = stringResource(R.string.conversation_skip_automation)
     ListItem(
         modifier = modifier.fillMaxWidth().testTag("message_${message.id}"),

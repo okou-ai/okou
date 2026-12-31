@@ -38,7 +38,7 @@ const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 export const driveArtifactRestriction$ = computed(async (get) => {
   if (
     get(organizationAuthContext$).tokenType === "session" ||
-    !workspaceMcpOnly(await get(driveFeatures$), DRIVE_MCP)
+    !workspaceMcpOnly(await get(driveFeatures$))
   ) {
     return null;
   }
@@ -86,7 +86,7 @@ export const chatGoogleDriveAccount$ = command(
       auth.userId === userId &&
       auth.orgId === orgId &&
       args.featureSwitchContext !== undefined &&
-      workspaceMcpOnly(args.featureSwitchContext, DRIVE_MCP);
+      workspaceMcpOnly(args.featureSwitchContext);
     const rows = await set(writeDb$)
       .select()
       .from(

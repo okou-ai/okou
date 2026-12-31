@@ -302,13 +302,7 @@ export function SitePreviewCard({
       <div className="flex min-h-10 items-center border-b border-border/60 bg-background/95 px-3 py-2">
         {/* The card is a card, not a link: Markdown's anchor color reaches the
             title through the enclosing <a> unless the title states its own. */}
-        <span
-          className={
-            actions
-              ? "min-w-0 flex-1 truncate pr-9 text-sm font-medium text-foreground"
-              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
-          }
-        >
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
           {title}
         </span>
       </div>

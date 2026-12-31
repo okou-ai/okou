@@ -87,6 +87,7 @@ class ArtifactPreviewActions(
     internal val pdfSelectionQuote:
         @Composable
         (ArtifactPreviewState?, () -> Unit) -> PdfSelectionQuoteAction?,
+    internal val onRetry: (() -> Unit)? = null,
 )
 
 /** Keep root Find across overlays. Each linked document has its own pager, Find and save picker. */
@@ -128,6 +129,7 @@ fun ArtifactDocumentHost(
             allowQuote = root || actions.forwardQuoteToDocumentOverlay,
             textSelectionModifier = actions.textSelectionModifier,
             pdfSelectionQuote = actions.pdfSelectionQuote,
+            onRetry = actions.onRetry,
         )
     }
     if (standalone == null && !visit.canHostDocumentOverlay) {

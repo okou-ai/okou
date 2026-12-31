@@ -178,9 +178,6 @@ const subscribeServiceStatus$ = command(
           onSubscribed: onDomEventFn<void>(async () => {
             await set(refreshServiceStatus$, signal);
           }),
-          onError: (error) => {
-            L.warn("Service status subscription unavailable", error);
-          },
         },
       },
       signal,

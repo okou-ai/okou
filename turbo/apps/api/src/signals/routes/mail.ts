@@ -1,3 +1,7 @@
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { db$ } from "../external/db";
+import { env } from "../../lib/env";
 import { command } from "ccstate";
 import {
   mailDraftBatchGetIosTransforms,
@@ -12,7 +16,6 @@ import {
 } from "@okouai/api-contracts/validators/mail";
 import {
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
-  mailDraftBatchRefUrl,
   mailDraftBatchSchema,
 } from "@okouai/core/mail-draft-batch";
 
@@ -23,7 +26,7 @@ import {
   notFound,
   providerUnavailable,
 } from "../../lib/error";
-import { env } from "../../lib/env";
+import { createChatAction$ } from "../services/chat-actions";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -73,39 +76,62 @@ const listThreadMailInner$ = command(
   },
 );
 
-function mailDraftUrl(mailDraftId: string): string {
-  return `${env("APP_URL")}/mail/drafts/${mailDraftId}`;
-}
+// Reads may expose an existing review. Historical drafts without a request
+// link back to the workspace and never manufacture a replacement.
+const mutationResponse$ = command(
+  async ({ get }, result: MailDraftMutationResult) => {
+    const owner = get(organizationAuthContext$);
+    switch (result.kind) {
+      case "ok": {
+        const [request] = await get(db$)
+          .select({ id: chatActionRequests.id })
+          .from(chatActionRequests)
+          .where(
+            and(
+              eq(chatActionRequests.orgId, owner.orgId),
+              eq(chatActionRequests.userId, owner.userId),
+              eq(chatActionRequests.actionType, "email.review"),
+              sql`${chatActionRequests.arguments}->>'draftId'=${result.mailDraftId}`,
+            ),
+          )
+          .orderBy(desc(chatActionRequests.createdAt))
+          .limit(1);
+        return {
+          status: 200 as const,
+          body: {
+            mailDraftId: result.mailDraftId,
+            mailDraftUrl: new URL(
+              request ? "/actions/" + request.id : "/",
+              env("APP_URL"),
+            ).href,
+            mailDraft: result.mailDraft,
+          },
+        };
+      }
+      case "not_found": {
+        return notFound(result.message);
+      }
+      case "conflict": {
+        return conflict(result.message);
+      }
+    }
+  },
+);
 
-function mutationResponse(result: MailDraftMutationResult) {
+function linkMutationResponse(
+  result: MailDraftLinkMutationResult,
+  reviewUrl: string | undefined,
+) {
   switch (result.kind) {
     case "ok": {
+      if (!reviewUrl) {
+        return conflict("Email review unavailable");
+      }
       return {
         status: 200 as const,
         body: {
           mailDraftId: result.mailDraftId,
-          mailDraftUrl: mailDraftUrl(result.mailDraftId),
-          mailDraft: result.mailDraft,
-        },
-      };
-    }
-    case "not_found": {
-      return notFound(result.message);
-    }
-    case "conflict": {
-      return conflict(result.message);
-    }
-  }
-}
-
-function linkMutationResponse(result: MailDraftLinkMutationResult) {
-  switch (result.kind) {
-    case "ok": {
-      return {
-        status: 200 as const,
-        body: {
-          mailDraftId: result.mailDraftId,
-          mailDraftUrl: mailDraftUrl(result.mailDraftId),
+          mailDraftUrl: reviewUrl,
         },
       };
     }
@@ -155,7 +181,25 @@ const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  return linkMutationResponse(result);
+  if (result.kind !== "ok") {
+    return linkMutationResponse(result, undefined);
+  }
+  const action = await set(
+    createChatAction$,
+    {
+      schemaVersion: 1,
+      resumePrompt: input.resumePrompt,
+      request: {
+        actionType: "email.review",
+        arguments: { draftId: result.mailDraftId },
+      },
+    },
+    signal,
+  );
+  if (!action) {
+    return conflict("Cannot create email review");
+  }
+  return linkMutationResponse(result, action.url);
 });
 
 const mailRateLimitedResponse$ = command(
@@ -205,11 +249,25 @@ const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.kind === "not_found") {
     return notFound(result.message);
   }
+  const action = await set(
+    createChatAction$,
+    {
+      schemaVersion: 1,
+      request: {
+        actionType: "email.review",
+        arguments: { batchId: result.batchId },
+      },
+    },
+    signal,
+  );
+  if (!action) {
+    return conflict("Cannot create email review");
+  }
   return {
     status: 200 as const,
     body: {
       batchId: result.batchId,
-      batchUrl: mailDraftBatchRefUrl(env("APP_URL"), result.batchId).href,
+      batchUrl: action.url,
     },
   };
 });
@@ -303,7 +361,7 @@ const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return result.kind === "rate_limited"
     ? set(mailRateLimitedResponse$, 409, result)
-    : mutationResponse(result);
+    : set(mutationResponse$, result);
 });
 
 const getAttachmentParams$ = pathParamsOf(mailContract.getAttachment);
@@ -437,7 +495,7 @@ const deleteDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   if (result.kind !== "ok") {
-    return mutationResponse(result);
+    return set(mutationResponse$, result);
   }
   return { status: 204 as const, body: undefined };
 });
@@ -480,7 +538,7 @@ function reviewedAction(action: "send" | "trash" | "read") {
       }
       return badRequestMessage(result.message);
     }
-    return mutationResponse(result);
+    return set(mutationResponse$, result);
   });
 }
 
@@ -513,7 +571,7 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)
-    : mutationResponse(result);
+    : set(mutationResponse$, result);
 });
 
 const bounceParams$ = pathParamsOf(mailContract.gmailBounceAccess);

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.InterruptibleRetryWait
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -40,7 +41,7 @@ class ConversationRunUsageStore(
 ) {
     private data class RunKey(val threadId: String, val runId: String)
 
-    private data class Retry(val count: Int, val deadline: TimeMark)
+    private class Retry(val deadline: TimeMark, var dispatched: Int)
 
     private val cache = linkedMapOf<RunKey, RunUsageResult>()
     private val failures = mutableMapOf<String, Long>()
@@ -58,6 +59,7 @@ class ConversationRunUsageStore(
     private var viewport: Any? = null
     private var visible = emptyList<String>()
     private var request: Job? = null
+    private var inFlight: MutableList<String>? = null
 
     fun historyChanged(threadId: String?, terminatedRuns: Set<String>?) {
         if (this.threadId == threadId && this.terminatedRuns == terminatedRuns) return
@@ -68,6 +70,8 @@ class ConversationRunUsageStore(
             cache.keys.removeAll { it.threadId == threadId && it.runId !in terminatedRuns }
             failures.keys.retainAll { it in terminatedRuns }
             retries.keys.retainAll { it in terminatedRuns }
+            inFlight?.retainAll(terminatedRuns)
+            if (inFlight?.isEmpty() == true) cancelRequest()
             releaseUnusedRevision()
         }
         publish()
@@ -98,7 +102,8 @@ class ConversationRunUsageStore(
 
     fun hide(viewport: Any) {
         if (this.viewport !== viewport) return
-        endViewport()
+        // Pause and share selection replace the viewport within the same authorized history.
+        endViewport(keepRetries = authorized())
         publish()
     }
 
@@ -121,13 +126,27 @@ class ConversationRunUsageStore(
         publish()
     }
 
-    private fun endViewport() {
+    private fun cancelRequest() {
         request?.cancel()
         request = null
+        inFlight = null
+    }
+
+    private fun endViewport(keepRetries: Boolean = false) {
+        cancelRequest()
         viewport = null
         visible = emptyList()
-        failures.clear()
-        retries.clear()
+        if (keepRetries) {
+            // Cancelling the last retry leaves no attempt to dispatch on resume.
+            retries.entries.removeAll { (run, retry) ->
+                val exhausted = retry.dispatched == finiteReadRetryDelays.size
+                if (exhausted) failures[run] = checkNotNull(threadRevisions[threadId])
+                exhausted
+            }
+        } else {
+            failures.clear()
+            retries.clear()
+        }
         releaseUnusedRevision()
     }
 
@@ -183,10 +202,15 @@ class ConversationRunUsageStore(
             for (run in visible) {
                 if (run !in currentRuns || !needsRead(thread, revision, run)) continue
 
-                val remaining = retries[run]?.let { -it.deadline.elapsedNow() }
-                if (remaining != null && remaining.isPositive()) {
-                    waitMillis = minOf(waitMillis ?: Long.MAX_VALUE, remaining.inWholeMilliseconds)
-                    continue
+                val retry = retries[run]
+                if (retry != null) {
+                    val remaining = -retry.deadline.elapsedNow()
+                    if (remaining.isPositive()) {
+                        waitMillis =
+                            minOf(waitMillis ?: Long.MAX_VALUE, remaining.inWholeMilliseconds)
+                        continue
+                    }
+                    retry.dispatched++
                 }
                 batch += run
                 if (batch.size == CHAT_THREAD_USAGE_RUN_LIMIT) break
@@ -200,11 +224,18 @@ class ConversationRunUsageStore(
         }
     }
 
-    private suspend fun readBatch(thread: String, job: Job, revision: Long, batch: List<String>) {
+    private suspend fun readBatch(
+        thread: String,
+        job: Job,
+        revision: Long,
+        batch: MutableList<String>,
+    ) {
         threadRevisions[thread] = revision
+        // History can retire individual runs without changing the IDs sent to the service.
+        inFlight = batch
         val result =
             try {
-                service.read(thread, batch)
+                service.read(thread, batch.toList())
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -226,6 +257,8 @@ class ConversationRunUsageStore(
                     publish()
                 }
                 return
+            } finally {
+                if (inFlight === batch) inFlight = null
             }
 
         if (!current(job)) return
@@ -247,13 +280,13 @@ class ConversationRunUsageStore(
         val failed = mutableListOf<String>()
         val now = clock.markNow()
         for (run in batch) {
-            val count = retries[run]?.count ?: 0
-            val wait = error.boundedApiRetryDelayMillis(count)
+            val dispatched = retries[run]?.dispatched ?: 0
+            val wait = error.boundedApiRetryDelayMillis(dispatched)
             if (wait == null) {
                 retries.remove(run)
                 failed += run
             } else if (terminatedRuns?.contains(run) == true) {
-                retries[run] = Retry(count + 1, now + wait.milliseconds)
+                retries[run] = Retry(now + wait.milliseconds, dispatched)
             }
         }
         return failed

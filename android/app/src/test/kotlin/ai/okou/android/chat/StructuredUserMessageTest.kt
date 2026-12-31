@@ -126,6 +126,31 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun findReachesFilesAfterInlineMentionsAcrossRepeatedMisses() = runTest {
+        val mixed = eventParts(proj("Android Core"), filePart(id = "private-file-id"))
+        val legacy =
+            eventParts(
+                """{"type":"attachment"}""",
+                """{"type":"image"}""",
+                id = HISTORY_LAST_EVENT,
+                seq = 2,
+            )
+        val rows = listOf(mixed, legacy)
+        val search = ConversationFindRows(projectEvents(rows).messages, rows)
+        ConversationFindTextCache().use { cache ->
+            suspend fun find(query: String) = search.results(false, emptyMap(), query, cache)
+            assertTrue(find("").single { it.id == legacy.id }.attachmentOnly)
+            assertTrue(find(projectId).isEmpty())
+            assertTrue(find("private-file-id").isEmpty())
+            val hit = find("brief").single()
+            assertEquals(mixed.id, hit.id)
+            assertEquals("brief.pdf", hit.text)
+            assertNull(hit.passage)
+            assertEquals(0, find("Android Core").single().passage?.bodyIndex)
+        }
+    }
+
+    @Test
     fun interveningAttachmentsDoNotSplitInlineSummaryOrFindPassages() = runTest {
         val mixed =
             eventParts(

@@ -44,7 +44,7 @@ import {
   type WorkspaceSearchChatThread,
 } from "../../signals/okou-page/workspace-chat-search.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   threadNumberShortcutsEnabled$,
   threadNumberShortcutIndex$,
@@ -485,7 +485,7 @@ export function ThreeColumnSearchDialog({
   const { t } = useTranslation("common");
   const query = useGet(chatListQuery$);
   const setQuery = useSet(setChatListQuery$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const threadMatches = useGet(threeColumnSearchChatThreads$);
   const shortcutIndex = useSet(threadNumberShortcutIndex$);
   const threadMap = useGet(workspaceSearchChatThreadMap$);

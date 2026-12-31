@@ -1,3 +1,9 @@
+import {
+  CLIENT_TYPE_DESKTOP,
+  CLIENT_TYPE_HEADER,
+  CLIENT_VERSION_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { object, string } from "zod";
 
 import compatibilityConfig from "./desktop-compatibility.json";
@@ -34,6 +40,17 @@ export function desktopMinimumSupportedVersion(): string | null {
 export function nodeMinimumSupportedVersion(): string | null {
   return nodeCompatibilityConfigSchema.parse(nodeCompatibilityConfig)
     .minimumSupportedVersion;
+}
+
+// Device and Run requests share the v3 routes. Only a known old Desktop
+// version can select the upgrade path before the device body is validated.
+export function desktopHostUpgradeMinimum(headers: Headers): string | null {
+  if (headers.get(CLIENT_TYPE_HEADER) !== CLIENT_TYPE_DESKTOP) {
+    return null;
+  }
+  const version = headers.get(CLIENT_VERSION_HEADER);
+  const minimum = desktopMinimumSupportedVersion();
+  return version && hasComputerUpdate(version, minimum) ? minimum : null;
 }
 
 export function desktopUpgradeRequired(minimumSupportedVersion: string) {

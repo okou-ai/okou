@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
-import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -14,27 +13,6 @@ import java.util.TimeZone
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.Node
 import org.junit.Assert.*
-
-internal fun historyWithInput(
-    threadId: String,
-    eventId: String,
-    outcome: FollowupDelivery = FollowupDelivery.Sent,
-) =
-    ConversationUiState(
-        thread = testConfirmedChat(threadId),
-        transcript =
-            HistoryTranscript(
-                listOf(
-                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
-                ),
-                HistoryExecution.Idle,
-                0,
-                persistedIds = setOf(eventId),
-                pendingInputIds =
-                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = mapOf(eventId to outcome),
-            ),
-    )
 
 internal fun assertApproxDp(expected: Dp, actual: Dp) =
     assertEquals(expected.value, actual.value, 1f)
@@ -86,9 +64,6 @@ internal abstract class ConversationLinkFixture {
     }
 
     protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
-
-    protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
-        assertEquals(url, ExternalBlock.RemoteDevice(url, request), action(url))
 
     protected fun assertUnavailable(url: String) =
         assertEquals(url, ActionBlock.Unavailable(url), action(url))

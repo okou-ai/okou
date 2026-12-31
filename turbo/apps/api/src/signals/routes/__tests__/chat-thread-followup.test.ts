@@ -17,6 +17,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
   OPENROUTER_URL,
+  isFollowupRequest,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
@@ -50,7 +51,7 @@ describe("chat thread follow-up for the latest run", () => {
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
         const parsed = openRouterTextRequest(await request.json());
-        if (parsed.model !== "google/gemini-3.8-flash") {
+        if (!isFollowupRequest(parsed)) {
           return openRouterTextResponse("Follow-up Test Thread");
         }
         requests.push(parsed);
@@ -177,6 +178,7 @@ describe("chat thread follow-up for the latest run", () => {
       });
       expect(requests).toHaveLength(1);
       const request = requests[0];
+      expect(request?.model).toBe("@preset/okou-flash");
       expect(request?.response_format?.type).toBe("json_schema");
       expect(request?.response_format?.json_schema.schema).toMatchObject({
         type: "object",
@@ -295,6 +297,13 @@ describe("chat thread follow-up for the latest run", () => {
         followup: { kind: "talk", prompt: "Run the regression tests" },
       });
       expect(requests).toHaveLength(3);
+      for (const request of requests) {
+        expect(request).toMatchObject({
+          model: "@preset/okou-flash",
+          provider: { zdr: true, require_parameters: true },
+          response_format: { type: "json_schema" },
+        });
+      }
     },
   );
 

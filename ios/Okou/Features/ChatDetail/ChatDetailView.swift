@@ -131,14 +131,12 @@ struct ChatDetailView: View {
       fork: fork,
       refresh: {
         await conversation.refresh()
-        await conversation.connectorActions.refreshKnown()
       },
       content: { row, anchor in
         rowContent(row, anchor: anchor)
           .frame(maxWidth: ConversationCollectionRow.readableWidth)
           .frame(maxWidth: .infinity)
           .environment(\.openURL, openURL)
-          .environment(\.permissionWorkspaceName, workspaceName)
           .environment(\.aiDataSharingGate, requireAIDataSharing)
           .environment(\.composerTemplates, templates)
       }
@@ -166,9 +164,6 @@ struct ChatDetailView: View {
       }
     }
     .task(id: displayedMessages.last) { await scrolling.latestMessageChanged() }
-    .onChange(of: gmailAttachmentReviews) { _, enabled in
-      if !enabled { conversation.approvals.interruptGmailAttachments() }
-    }
     .onChange(of: transcript.chatFormsEnabled, initial: true) { _, _ in
       conversation.reconcileQuestionLayout()
     }
@@ -182,7 +177,6 @@ struct ChatDetailView: View {
     .onDisappear {
       conversation.cancelSharing()
       scrolling.deactivate()
-      conversation.connectorActions.cancel()
       conversation.setDetailVisible(false, owner: activityOwner)
     }
     .messageAttachmentPreview(viewer: conversation.attachmentViewer)
@@ -204,9 +198,6 @@ struct ChatDetailView: View {
       .presentationDragIndicator(.visible)
       .okouSheetBackground()
     }
-    .connectorAuthorization(
-      store: conversation.connectorActions, failureTitle: "Unable to open connection"
-    )
     .onReceive(
       NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)
     ) { _ in
@@ -216,7 +207,6 @@ struct ChatDetailView: View {
       if phase == .active {
         scrolling.confirmLatest()
         localDay = .now
-        Task { await conversation.connectorActions.refreshKnown() }
       }
     }
     .modifier(ChatReadingPane())
@@ -287,20 +277,10 @@ struct ChatDetailView: View {
 }
 
 extension ChatDetailView {
-  private var gmailAttachmentReviews: Bool {
-    models?.snapshot.switches?.isEnabled("_googleOAuthRemediation") == true
-  }
-
   private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
     MessageActionContext(
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
-      mediaGalleryEnabled: models?.snapshot.switches?.isEnabled("chatMediaGallery") == true,
-      attachmentEventID: gmailAttachmentReviews
-        && message.text.contains("#gmail-attachment?")
-        && (history.persistedEventIDs.contains(message.id)
-          || history.messages.contains { $0.id == message.id })
-        ? message.id : nil,
       separatesQuestions: transcript.chatFormsEnabled && message.text.contains("/elicitation/"))
   }
 
@@ -309,7 +289,6 @@ extension ChatDetailView {
     return .init(
       webURL: conversation.webURL,
       action: assistant ? messageActionContext(message) : nil,
-      permissionMember: conversation.permissionActions.member,
       artifacts: assistant ? conversation.artifacts : nil)
   }
 
@@ -496,8 +475,6 @@ extension ChatDetailView {
           text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
           actionContext: message.role == .assistant
             ? messageActionContext(message) : nil,
-          connectorActions: conversation.connectorActions,
-          permissionActions: conversation.permissionActions,
           approvals: message.role == .assistant ? conversation.approvals : nil,
           artifacts: message.role == .assistant ? conversation.artifacts : nil,
           artifactGroup: conversation.artifactGroup(for: message.id),

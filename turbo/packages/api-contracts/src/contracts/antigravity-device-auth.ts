@@ -37,7 +37,7 @@ const antigravityDeviceAuthCancelResponseSchema = object({
 });
 
 /**
- * Personal Google AI (Antigravity) sign-in for the internal staff pilot.
+ * Personal Google AI (Antigravity) sign-in.
  *
  * Google redirects the official Antigravity client to a loopback address that
  * no hosted service can receive, so the member pastes the final redirect URL

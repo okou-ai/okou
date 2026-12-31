@@ -1,32 +1,20 @@
-import { watchWhatsappConnection$ } from "../okou-page/whatsapp.ts";
-import { reloadFeishuChannelStatus$ } from "./feishu-channel-status.ts";
-import {
-  setEmailConnectDialogOpen$,
-  watchEmailConnection$,
-} from "../okou-page/email.ts";
-import { initWechat$, wechatStatus$ } from "../okou-page/wechat.ts";
+import { refreshChannels$, watchChannels$ } from "./channel-connections.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { WorksPage } from "../../views/okou-page/works-page.tsx";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import { initSlackOrg$, watchSlackConnection$ } from "../okou-page/slack.ts";
-import { watchDiscordConnection$ } from "../okou-page/discord.ts";
+import { initSlackOrg$ } from "../okou-page/slack.ts";
 import { ownDiscordApprovalRoute$ } from "../okou-page/discord-oauth-approval.ts";
-import { watchTeamsConnection$ } from "../okou-page/teams.ts";
-import { watchGithubIntegration$ } from "../okou-page/github.ts";
-import {
-  reloadTelegramBots$,
-  watchTelegramConnection$,
-} from "../okou-page/telegram.ts";
-import { setAgentPhoneConnectDialogOpen$ } from "../okou-page/agentphone.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import {
+  detachedNavigateTo$,
   replacePathSilently$,
   replaceSearchParams$,
   searchParams$,
 } from "../route.ts";
+import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { ROUTES } from "../route-paths.ts";
 import { setupDiscordConnectPage$ } from "../okou-page/discord-connect-page.ts";
 import { discordConnectParams } from "../okou-page/discord-connect-params.ts";
@@ -55,7 +43,7 @@ const initWorksRedirect$ = command(({ get, set }) => {
   set(replaceSearchParams$, params);
 });
 
-export const setupWorksPage$ = command(
+export const setupWorksRoute$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const discordStatus = get(searchParams$).get("discord");
     if (
@@ -74,33 +62,34 @@ export const setupWorksPage$ = command(
       await set(setupDiscordConnectPage$, signal);
       return;
     }
-    set(ownDiscordApprovalRoute$, signal);
-    set(setAgentPhoneConnectDialogOpen$, false);
-    set(setEmailConnectDialogOpen$, false);
-    set(reloadTelegramBots$);
-    set(reloadFeishuChannelStatus$);
-    set(initWechat$);
-    set(updatePage$, createElement(WorksPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.works.documentTitle;
-      }),
-    );
     set(initWorksRedirect$);
-    set(initSlackOrg$);
-
-    await Promise.all([
-      set(hideAppSkeleton$, signal),
-      set(watchSlackConnection$, signal),
-      set(watchTeamsConnection$, signal),
-      set(watchDiscordConnection$, signal),
-      get(wechatStatus$),
-      set(watchGithubIntegration$, signal),
-      set(watchTelegramConnection$, signal),
-      set(watchWhatsappConnection$, signal),
-      set(watchEmailConnection$, signal),
-    ]);
-    signal.throwIfAborted();
+    if (get(desktopWorkspaceMode$)) {
+      set(detachedNavigateTo$, ROUTES.home, {
+        searchParams: new URLSearchParams({ settings: "channels" }),
+        replace: true,
+      });
+      return;
+    }
+    await set(setupWorksPage$, signal);
   },
 );
+
+// The standalone email connection flow also uses this surface.
+export const setupWorksPage$ = command(async ({ set }, signal: AbortSignal) => {
+  set(ownDiscordApprovalRoute$, signal);
+  set(refreshChannels$);
+  set(updatePage$, createElement(WorksPage), "sidebar");
+  set(
+    updateDocumentTitle$,
+    i18n.t(($) => {
+      return $.works.documentTitle;
+    }),
+  );
+  set(initSlackOrg$);
+
+  await Promise.all([
+    set(hideAppSkeleton$, signal),
+    set(watchChannels$, signal),
+  ]);
+  signal.throwIfAborted();
+});

@@ -166,7 +166,7 @@ export const watchCodexResets$ = command(
       },
       CODEX_RESET_INTERVAL_MS,
       signal,
-      { testIntervalMs: CODEX_RESET_INTERVAL_MS },
+      { testIntervalMs: 0 },
     );
   },
 );

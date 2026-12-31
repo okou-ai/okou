@@ -18,6 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal sealed interface AccountPrompt {
     val account: ModelAccountSubscription?
 
+    // Each opening is distinct, even when a refresh restores the same account before the next
+    // frame.
+    class Reset(override val account: ModelAccountSubscription) : AccountPrompt
+
     data class Disconnect(
         override val account: ModelAccountSubscription,
         val pending: Boolean = false,
@@ -38,6 +42,7 @@ internal enum class LinkPhase {
     InvalidCode,
     Submitting,
     Expired,
+    UnsupportedRegion,
     Failed,
 }
 
@@ -72,7 +77,12 @@ internal class ModelAccountAccess(
         val current = mutable.value ?: return
         val accounts = settings().accounts.value ?: return dismiss()
         val reviewed = current.account ?: return
-        if (accounts.any { it.matchesReviewedAccount(reviewed) }) return
+        val latest = accounts.find { it.matchesReviewedAccount(reviewed) }
+        if (
+            latest != null &&
+                (current !is AccountPrompt.Reset || latest.availableResetCredits() != null)
+        )
+            return
         // Retire a stale attempt during token lookup, but keep an in-flight request's receipt.
         val pending = pendingSend
         if (pending == null || pending.compareAndSet(true, false)) dismiss()
@@ -155,7 +165,13 @@ internal class ModelAccountAccess(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 onFailure(error)
-                if (authorized()) mutable.value = start.copy(phase = LinkPhase.Failed)
+                if (authorized()) {
+                    val phase =
+                        if (error is ApiFailure.Http && error.code == "CODEX_UNSUPPORTED_REGION")
+                            LinkPhase.UnsupportedRegion
+                        else LinkPhase.Failed
+                    mutable.value = start.copy(phase = phase)
+                }
             } finally {
                 session?.let { cancelRemote(it) }
             }
@@ -214,6 +230,16 @@ internal class ModelAccountAccess(
         dismiss()
         connect(link.provider, link.account?.id)
     }
+
+    fun requestReset(id: String) {
+        if (!authorized() || mutable.value != null) return
+        val state = settings()
+        if (id in state.resetting || id in state.switching.values) return
+        val account = state.accounts.value?.find { it.id == id } ?: return
+        if (account.availableResetCredits() != null) mutable.value = AccountPrompt.Reset(account)
+    }
+
+    fun dismissReset(reviewed: AccountPrompt.Reset): Boolean = mutable.compareAndSet(reviewed, null)
 
     fun requestDisconnect(id: String) {
         if (!available() || mutable.value != null) return

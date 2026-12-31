@@ -271,7 +271,79 @@ describe("AUTH-02: platform realtime token", () => {
   });
 });
 
+function codexRegionDenied() {
+  return HttpResponse.json(
+    {
+      error: {
+        code: "unsupported_country_region_territory",
+        message: "Country, region, or territory not supported",
+        param: null,
+        type: "request_forbidden",
+      },
+    },
+    { status: 403 },
+  );
+}
+
 describe("MODEL-PROVIDER: device auth boundaries", () => {
+  it("auth-device.bdd-024 explains a regional restriction before issuing a Codex code", async () => {
+    server.use(
+      http.post(
+        "https://auth.openai.com/api/accounts/deviceauth/usercode",
+        codexRegionDenied,
+      ),
+    );
+    const result = await api.requestCodexStart(newUser(), "personal", [400]);
+    expect(result.body).toStrictEqual({
+      error: {
+        code: "CODEX_UNSUPPORTED_REGION",
+        message: "This subscription is unavailable in your current region.",
+      },
+    });
+  });
+
+  it.each([
+    "https://auth.openai.com/api/accounts/deviceauth/token",
+    "https://auth.openai.com/oauth/token",
+  ])(
+    "auth-device.bdd-025 ends Codex sign-in when %s denies the region",
+    async (endpoint) => {
+      const user = newUser();
+      mockCodexDeviceAuthProvider();
+      server.use(http.post(endpoint, codexRegionDenied));
+      const started = await api.requestCodexStart(user, "personal", [200]);
+      if (started.status !== 200) {
+        throw new Error("Expected a started Codex sign-in");
+      }
+      const result = await api.requestCodexComplete(
+        user,
+        started.body.sessionToken,
+        [400],
+      );
+      expect(result.body).toMatchObject({
+        error: { code: "CODEX_UNSUPPORTED_REGION" },
+      });
+    },
+  );
+
+  it("auth-device.bdd-026 keeps unrelated Codex provider failures unavailable", async () => {
+    server.use(
+      http.post(
+        "https://auth.openai.com/api/accounts/deviceauth/usercode",
+        () => {
+          return HttpResponse.json(
+            { error: { code: "access_denied", type: "request_forbidden" } },
+            { status: 403 },
+          );
+        },
+      ),
+    );
+    const result = await api.requestCodexStart(newUser(), "personal", [503]);
+    expect(result.body).toMatchObject({
+      error: { code: "CODEX_DEVICE_AUTH_UNAVAILABLE" },
+    });
+  });
+
   it("auth-device.bdd-007 lets only the owner cancel a pending Codex sign-in", async () => {
     const user = newUser({ orgRole: "org:member" });
     const otherMember = newUser({ orgId: user.orgId, orgRole: "org:member" });

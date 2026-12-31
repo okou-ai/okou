@@ -44,6 +44,18 @@ function usesRegisteredSwitchesOnly(clientType: string | undefined) {
   );
 }
 
+// App 1.5.0, Android 0.235.0 and installed iOS clients gate artifacts on
+// startup membership and Lab refresh. App 1.13.0, Android 0.242.0 and iOS
+// 0.155.0 still do this for computers. Retire each key from both responses
+// once enforced client floors exclude its last gated readers.
+function readsDirectorySwitches(clientType: string | undefined) {
+  return (
+    clientType === CLIENT_TYPE_APP ||
+    clientType === CLIENT_TYPE_ANDROID ||
+    clientType === CLIENT_TYPE_IOS
+  );
+}
+
 function featureSwitchResponseBody(params: {
   readonly clientType: string | undefined;
   readonly orgId: string;
@@ -51,11 +63,16 @@ function featureSwitchResponseBody(params: {
   readonly switches: Record<string, boolean>;
 }) {
   const { clientType, orgId, userId, switches } = params;
-  const effectiveSwitches = getAllFeatureStates({
-    orgId,
-    userId,
-    overrides: switches,
-  });
+  const effectiveSwitches = {
+    ...getAllFeatureStates({
+      orgId,
+      userId,
+      overrides: switches,
+    }),
+    ...(readsDirectorySwitches(clientType)
+      ? { artifactLocalSync: true, remoteDeviceLocalSync: true }
+      : {}),
+  };
   if (usesRegisteredSwitchesOnly(clientType)) {
     return { switches, effectiveSwitches };
   }
@@ -75,7 +92,15 @@ function featureSwitchResponseBody(params: {
       // Installed iOS apps also refresh their effective settings from this response.
       // Remove once supported builds show batch approvals and Computers directly.
       ...(clientType === CLIENT_TYPE_IOS
-        ? { remoteBatchApproval: true, computers: true }
+        ? {
+            remoteBatchApproval: true,
+            computers: true,
+            // Lab refresh on iOS replaces the startup list. Remove together
+            // with the matching enabled keys after the iOS floors advance.
+            composerImageCategories: true,
+            composerVoiceOnly: true,
+            presentationColorThemes: true,
+          }
         : {}),
     },
   };
@@ -117,6 +142,31 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    if (readsDirectorySwitches(clientType)) {
+      enabled.push("artifactLocalSync", "remoteDeviceLocalSync");
+    }
+    if (clientType === CLIENT_TYPE_APP) {
+      // Old Web -> new API: open tabs interpret a missing key as disabled.
+      // Remove these entries once the replacement Web build is live and
+      // the enforced Web floor excludes all earlier readers (including #60590).
+      enabled.push(
+        "composerWebsiteCategories",
+        "developerOnboarding",
+        "holidayTemplates",
+        "newyear",
+        "smoothMailDraftExpansion",
+        "terminalColorThemes",
+      );
+    }
+    // Web and iOS read membership at startup. Retire these entries once both
+    // enforced floors exclude the last builds with gated composer controls.
+    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
+      enabled.push(
+        "composerImageCategories",
+        "composerVoiceOnly",
+        "presentationColorThemes",
+      );
+    }
     if (clientType !== CLIENT_TYPE_ANDROID && clientType !== CLIENT_TYPE_CLI) {
       // Surface: old app -> API. Pre-cleanup Web, iOS, and unidentified builds
       // treat a missing markdownHtmlPreview entry as disabled. Android follows
@@ -203,6 +253,7 @@ const updateFeatureSwitchesBody$ = bodyResultOf(featureSwitchesContract.update);
 
 const updateFeatureSwitchesInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = get(organizationAuthContext$);
     const bodyResult = await get(updateFeatureSwitchesBody$);
     signal.throwIfAborted();

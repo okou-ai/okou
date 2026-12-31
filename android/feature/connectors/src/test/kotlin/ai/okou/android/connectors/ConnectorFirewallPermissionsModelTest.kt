@@ -4,7 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorFirewallChoice as Choice
 import ai.okou.android.connectors.ConnectorFirewallPolicy as Policy
 import ai.okou.android.connectors.ConnectorPermissionAccess as Access
-import ai.okou.android.connectors.ConnectorPermissionInvalidation as Invalidation
 import ai.okou.android.connectors.ConnectorPermissionSave as SaveState
 import ai.okou.android.connectors.ConnectorReadFailure as ReadFailure
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -31,7 +30,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
 
     private fun withCalPerms(
         configure: (ConnectorApiFixture) -> Unit = {},
-        invalidations: Flow<Invalidation> = emptyFlow(),
+        invalidations: Flow<Unit> = emptyFlow(),
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
         withModel(CONNECTOR_CALENDAR, configure, permissionInvalidations = invalidations) { f, m ->
@@ -123,16 +122,16 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
 
     @Test
     fun realtimeReadbackPreservesTheDraftAndLossOfTheLastAccountDiscardsGrants() {
-        val changes = MutableSharedFlow<Invalidation>()
+        val changes = MutableSharedFlow<Unit>()
         withCalPerms(invalidations = changes) { fixture, model ->
             model.edit(CAL_WRITE, Choice.Deny)
             fixture.grant(CAL_READ, "allow")
-            changes.emit(Invalidation.Refresh)
+            changes.emit(Unit)
             val refreshed = model.await { it.permissionGrants.data?.containsKey(CAL_READ) == true }
             assertEquals(mapOf(CAL_WRITE to Choice.Deny), refreshed.plan()?.grants)
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
             fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-            changes.emit(Invalidation.Refresh)
+            changes.emit(Unit)
             val preview = model.await { !it.canEditPermissions }
             assertNotNull(preview.permissions.data)
             assertEquals(emptyList<ConnectorSavedAccount>(), preview.accounts.data)
@@ -176,23 +175,6 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     @Test
-    fun cardReceiptReplacesBothPermissionReadsBeforeTheirOldRepliesArrive() {
-        val changes = MutableSharedFlow<Invalidation>()
-        withCalPerms(invalidations = changes) { fixture, model ->
-            model.withHeldPermissionReplies(fixture) {
-                val tool = "find_time"
-                fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ, tool) }
-                fixture.grant(tool, "allow")
-                changes.emit(Invalidation.CardApplied("calendar"))
-                val updated = model.await {
-                    it.permissions.data?.supports(tool) == true && it.policy(tool) == Policy.Allow
-                }
-                assertTrue(updated.canEditPermissions)
-            }
-        }
-    }
-
-    @Test
     fun localResetReplacesAnInFlightCatalogBeforeItsOldReplyArrives() =
         withCalPerms(configure = { it.grant(CAL_WRITE, "deny") }) { fixture, model ->
             model.withHeldPermissionReplies(fixture) {
@@ -209,7 +191,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
 
     @Test
     fun remoteResetRemovesPersonalToolsAndKeepsEditsToOtherPermissions() {
-        val changes = MutableSharedFlow<Invalidation>()
+        val changes = MutableSharedFlow<Unit>()
         val tool = "find_time"
         withModel(CONNECTOR_CALENDAR, permissionInvalidations = changes) { fixture, model ->
             fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ, tool) }
@@ -227,7 +209,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                     ConnectorFirewallSavePlan(replace = true, grants = emptyMap()),
                 )
             fixture.firewallCatalogNamesForSlug = { listOf(CAL_READ) }
-            changes.emit(Invalidation.Refresh)
+            changes.emit(Unit)
             val refreshed = model.await {
                 it.permissionGrants.data?.isEmpty() == true &&
                     it.permissions.data?.supports(tool) == false
@@ -343,12 +325,12 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
 
     @Test
     fun realtimeRefreshPrunesConvergedEditsWhileKeepingRemainingChanges() {
-        val changes = MutableSharedFlow<Invalidation>()
+        val changes = MutableSharedFlow<Unit>()
         withCalPerms(invalidations = changes) { fixture, model ->
             model.edit(CAL_READ, Choice.AllowAlways)
             model.edit(CAL_WRITE, Choice.Deny)
             fixture.grant(CAL_READ, "allow")
-            changes.emit(Invalidation.Refresh)
+            changes.emit(Unit)
             val refreshed = model.await { it.policy(CAL_READ) == Policy.Allow }
             assertEquals(mapOf(CAL_WRITE to Choice.Deny), refreshed.permissionDraft.edits)
         }

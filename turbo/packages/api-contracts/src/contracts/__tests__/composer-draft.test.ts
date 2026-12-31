@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { readStoredDraftMessage } from "../../validators/chat-threads";
+import {
+  readStoredDraftMessage,
+  restoreDraftMessage,
+} from "../../validators/chat-threads";
 import {
   composerDraftRequestSchema,
   composerDraftResponseSchema,
@@ -49,6 +52,28 @@ describe("composer draft contract", () => {
         draftAttachments: null,
       }).success,
     ).toBe(false);
+  });
+
+  it("round trips exact local Agent references in a draft and its feedback", () => {
+    const target = {
+      connectionId: crypto.randomUUID(),
+      instanceId: crypto.randomUUID(),
+    };
+    const agent = { type: "local_agent", ...target };
+    const message = {
+      version: 1,
+      parts: [agent, { type: "feedback", quote: "Review", note: [agent] }],
+    };
+    const draft = composerDraftResponseSchema.parse({
+      draftUserMessage: readStoredDraftMessage(message),
+      draftAttachments: null,
+    }).draftUserMessage;
+    const span = { type: "text", text: "@Agent", localAgent: target };
+    expect(draft?.parts).toStrictEqual([
+      span,
+      { type: "feedback", quote: "Review", note: [span] },
+    ]);
+    expect(restoreDraftMessage(draft)).toStrictEqual(message);
   });
 
   it("requires userMessage for non-empty composer drafts", () => {

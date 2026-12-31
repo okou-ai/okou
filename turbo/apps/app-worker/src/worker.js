@@ -5,7 +5,7 @@ import {
   okouAppPreviewJobRef,
 } from "@okouai/core/platform-service-origin";
 import { isDomainConnectReturn } from "@okouai/core/integration-routes";
-import { artifactOgHtml } from "@okouai/core/artifact-og";
+import { ARTIFACT_OG_BRAND, artifactOgHtml } from "@okouai/core/artifact-og";
 import { artifactOgMetadataSchema } from "@okouai/api-contracts/contracts/artifact-og-metadata";
 import { HOSTED_SITE_ACCESS_PATH } from "@okouai/api-contracts/contracts/hosted-site-access";
 
@@ -70,7 +70,6 @@ const OKOU_APP_METADATA = {
     "An AI teammate that connects to 4,000+ tools: get the right data, run agentic workflows, and deliver finished work with team-wide context.",
   documentTitle: "AI Teammate for Real Work — More Done, Same Team | Okou",
   openGraphTitle: "AI Teammate for Real Work — More Done, Same Team | Okou",
-  socialImagePath: "web/okou-og-image-nov-427x224-ec83aece7b39.png",
   staticAssetsOrigin: "https://static.okou.io",
   twitterDescription:
     "An AI teammate that connects to 4,000+ tools: get the right data, run agentic workflows, and deliver finished work with team-wide context.",
@@ -106,10 +105,6 @@ function removeElement() {
       element.remove();
     },
   };
-}
-
-function staticAssetUrl(metadata, path) {
-  return `${metadata.staticAssetsOrigin}/${path.replace(/^\/+/u, "")}`;
 }
 
 function previewAppAssetHtml(indexHtml, requestUrl, env) {
@@ -495,12 +490,7 @@ function rewriteAppPage(
       'meta[property="og:description"]',
       setMetaContent(OKOU_APP_METADATA.description),
     )
-    .on(
-      'meta[property="og:image"]',
-      setMetaContent(
-        staticAssetUrl(OKOU_APP_METADATA, OKOU_APP_METADATA.socialImagePath),
-      ),
-    )
+    .on('meta[property="og:image"]', setMetaContent(ARTIFACT_OG_BRAND.imageUrl))
     .on(
       'meta[property="og:image:alt"]',
       setMetaContent(OKOU_APP_METADATA.openGraphTitle),
@@ -518,9 +508,7 @@ function rewriteAppPage(
     )
     .on(
       'meta[name="twitter:image"]',
-      setMetaContent(
-        staticAssetUrl(OKOU_APP_METADATA, OKOU_APP_METADATA.socialImagePath),
-      ),
+      setMetaContent(ARTIFACT_OG_BRAND.imageUrl),
     )
     .on("head", {
       element(element) {
@@ -616,20 +604,13 @@ function rewriteFound(response, title, canonicalUrl) {
     )
     .on('meta[property="og:title"]', setMetaContent(title))
     .on('meta[property="og:description"]', setMetaContent(sharedDescription))
-    .on(
-      'meta[property="og:image"]',
-      setMetaContent(
-        staticAssetUrl(OKOU_APP_METADATA, OKOU_APP_METADATA.socialImagePath),
-      ),
-    )
+    .on('meta[property="og:image"]', setMetaContent(ARTIFACT_OG_BRAND.imageUrl))
     .on('meta[property="og:image:alt"]', setMetaContent(title))
     .on('meta[name="twitter:title"]', setMetaContent(title))
     .on('meta[name="twitter:description"]', setMetaContent(sharedDescription))
     .on(
       'meta[name="twitter:image"]',
-      setMetaContent(
-        staticAssetUrl(OKOU_APP_METADATA, OKOU_APP_METADATA.socialImagePath),
-      ),
+      setMetaContent(ARTIFACT_OG_BRAND.imageUrl),
     )
     .on("head", {
       element(element) {
@@ -846,8 +827,9 @@ function withAppHeaders(response, requestUrl) {
     headers.set(name, value);
   }
   if (
+    requestUrl.pathname.startsWith("/actions/") ||
     hasPrefillContinuation(requestUrl) ||
-    /^\/connectors\/(?:[^/]+\/callback|oauth\/(?:return|confirm))\/?$/iu.test(
+    /^\/connectors\/(?:[^/]+\/callback|oauth\/return)\/?$/iu.test(
       requestUrl.pathname,
     ) ||
     requestUrl.pathname === "/integrations/lark/callback" ||

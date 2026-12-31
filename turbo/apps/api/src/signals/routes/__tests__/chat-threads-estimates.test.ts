@@ -90,6 +90,14 @@ describe("chat thread run estimates", () => {
       estimatedCredits: 59,
     },
     {
+      classification: { kind: "image", imageSize: "2048x2048" },
+      imageModel: "alibaba/qwen-image-3/text-to-image",
+      prompt: "Draw a 2048x2048 lighthouse using a saved Qwen selection",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 39,
+    },
+    {
       classification: { kind: "image", imageSize: "1536x1024" },
       imageModel: "fal-ai/flux-2-pro",
       prompt: "Draw a lighthouse at 1536x1024",

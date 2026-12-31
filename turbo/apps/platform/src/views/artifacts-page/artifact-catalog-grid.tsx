@@ -16,7 +16,7 @@ function ArtifactCatalogCard({
   onOpen,
 }: {
   readonly artifact: CatalogArtifact;
-  readonly onOpen: (artifactId: string) => void;
+  readonly onOpen: (artifact: CatalogArtifact) => void;
 }) {
   const { t } = useTranslation();
   const displayKind = artifactGalleryKind(artifact);
@@ -34,7 +34,7 @@ function ArtifactCatalogCard({
         },
       )}
       onClick={() => {
-        onOpen(artifact.id);
+        onOpen(artifact);
       }}
       className="group flex w-full min-w-0 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-surface"
     >
@@ -57,7 +57,7 @@ export function ArtifactCatalogGrid({
   onOpen,
 }: {
   readonly artifacts: readonly CatalogArtifact[];
-  readonly onOpen: (artifactId: string) => void;
+  readonly onOpen: (artifact: CatalogArtifact) => void;
 }) {
   return (
     <div

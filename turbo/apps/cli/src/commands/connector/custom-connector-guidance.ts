@@ -1,3 +1,4 @@
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { uuid } from "zod";
 import type { ConnectorCheckPolicy } from "@okouai/api-contracts/contracts/connector-check";
 import {
@@ -5,19 +6,25 @@ import {
   type CustomConnectorResponse,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 
-export function managedCustomConnectorLandingAction(
+export async function managedCustomConnectorLandingAction(
   connector: CustomConnectorResponse,
-  platformOrigin: string,
-): { readonly label: string; readonly url: string } | null {
+  _platformOrigin: string,
+): Promise<{ readonly label: string; readonly url: string } | null> {
   if (!isIntegrationManagedCustomConnector(connector)) return null;
-  const path = connector.connectedAccountId
-    ? `/connectors/custom:${connector.id}/reconnect/${connector.connectedAccountId}`
-    : `/connectors/${connector.slug}/connect`;
+  const url = await requestChatAction({
+    actionType: "connector.connect",
+    arguments: {
+      connectorSlug: connector.connectedAccountId
+        ? "custom:" + connector.id
+        : connector.slug,
+      connectionId: connector.connectedAccountId ?? undefined,
+    },
+  });
   return {
     label: connector.connectedAccountId
       ? `Reconnect ${connector.displayName}`
       : `Connect ${connector.displayName}`,
-    url: new URL(path, platformOrigin).toString(),
+    url,
   };
 }
 

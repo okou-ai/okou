@@ -6,7 +6,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 
-private val ConversationFrameBottom = HorizontalAlignmentLine(::maxOf)
+val ConversationFrameBottom = HorizontalAlignmentLine(::maxOf)
 
 fun Modifier.conversationFrame() = layout { measurable, constraints ->
     val frame = measurable.measure(constraints)

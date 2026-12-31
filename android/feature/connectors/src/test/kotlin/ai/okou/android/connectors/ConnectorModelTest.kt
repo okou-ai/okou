@@ -33,7 +33,7 @@ internal abstract class ConnectorModelTestFixture {
         snapshotClock: TimeSource = clock,
         wallClock: Clock = Clock.System,
         isAuthorized: () -> Boolean = { true },
-        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        permissionInvalidations: Flow<Unit> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((Target, String?) -> Unit)? = null,
         onSessionFailure: (Exception) -> Unit = {
@@ -89,7 +89,7 @@ internal abstract class ConnectorModelTestFixture {
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
-        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        permissionInvalidations: Flow<Unit> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((Target, String?) -> Unit)? = null,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
@@ -115,7 +115,7 @@ internal abstract class ConnectorModelTestFixture {
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
-        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        permissionInvalidations: Flow<Unit> = emptyFlow(),
         awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =

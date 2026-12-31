@@ -52,6 +52,7 @@ import {
 } from "./helpers/chat-events-fixture";
 import {
   OPENROUTER_URL,
+  isFollowupRequest,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
@@ -1905,8 +1906,7 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : parsed.model === "google/gemini-3.8-flash" ||
-                  systemText.includes("recommended follow-up message")
+              : isFollowupRequest(parsed)
                 ? "followup"
                 : "other";
             providerRequests.push({
@@ -1939,7 +1939,7 @@ describe("chat-events-pi-lifecycle", () => {
 
         expect(providerRequests).toContainEqual({
           authorization: "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
-          model: "google/gemini-3.1-flash-lite",
+          model: "@preset/okou-flash",
           kind: "title",
         });
         expect(
@@ -1997,7 +1997,7 @@ describe("chat-events-pi-lifecycle", () => {
           {
             authorization:
               "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
-            model: "google/gemini-3.1-flash-lite",
+            model: "@preset/okou-flash",
             kind: "title",
           },
         ]);
@@ -2019,7 +2019,7 @@ describe("chat-events-pi-lifecycle", () => {
         server.use(
           http.post(OPENROUTER_URL, async ({ request }) => {
             const parsed = openRouterTextRequest(await request.json());
-            if (parsed.model === "google/gemini-3.8-flash") {
+            if (isFollowupRequest(parsed)) {
               followupModelCalls += 1;
               return openRouterTextResponse(
                 JSON.stringify({

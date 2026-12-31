@@ -67,15 +67,26 @@ class ChatComposerModel(
     history: ComposerHistory? = null,
     sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
-    val mentionSource: ComposerMentions? = null,
+    mentionSource: ComposerMentions? = null,
     val workflowCatalog: ComposerWorkflowCatalog? = null,
     onWorkflowsAccepted: (Set<String>) -> Unit = {},
     val workspaceFiles: ComposerWorkspaceFiles? = null,
     val skillWorkspaces: ComposerSkillWorkspaces? = null,
     skillInvalidations: Flow<ChatChanges> = emptyFlow(),
     foreground: StateFlow<Boolean> = MutableStateFlow(true),
-    templateImageCategories: suspend () -> Boolean = { false },
 ) : ViewModel() {
+    var mentionSource by mutableStateOf(mentionSource)
+        private set
+
+    fun bindCachedMentions(available: Flow<Boolean>, source: ComposerMentions) {
+        check(!connection.hasRemoteService)
+        viewModelScope.launch {
+            available.collect { ready ->
+                mentionSource = source.takeIf { ready && it.authorized() }
+            }
+        }
+    }
+
     val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
 
@@ -110,7 +121,6 @@ class ChatComposerModel(
                 viewModelScope,
                 connection::current,
                 onFailure,
-                templateImageCategories,
             )
         }
 
@@ -354,10 +364,10 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachments(connection, selection, uris, replacing)
 
-    fun addVoice(input: DraftInput, wav: ByteArray) = owner.addVoice(connection, input, wav)
+    internal suspend fun newVoiceFile() = owner.newVoiceFile()
 
-    internal fun addVoice(input: DraftInput, wav: ByteArray, upload: VoiceOpusUpload?) =
-        owner.addVoice(connection, input, wav, upload)
+    internal fun addVoice(input: DraftInput, recording: VoiceResult, upload: VoiceOpusUpload?) =
+        owner.addVoice(connection, input, recording, upload)
 
     internal fun addCapturedPhoto(
         selection: DraftInput,

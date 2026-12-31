@@ -250,6 +250,7 @@ fn retirement_removes_only_redundant_archive_and_preserves_replacement() {
     for extra_file in [false, true] {
         let (_root, home, _, _) = setup();
         let archive = seed_retirement_archive(&home);
+        let source_lock = home.storage_lock("name", "v1");
         let extra = archive.with_file_name("unrelated");
         if extra_file {
             fs::write(&extra, b"keep").unwrap();
@@ -257,6 +258,11 @@ fn retirement_removes_only_redundant_archive_and_preserves_replacement() {
         assert!(retire_archive(&home, "name", "v1", &CancellationToken::new()).unwrap());
         assert!(!archive.exists());
         assert_eq!(archive.parent().unwrap().exists(), extra_file);
+        assert_eq!(
+            source_lock.exists(),
+            extra_file,
+            "source lock should be removed only when the archive directory is fully removed"
+        );
         if extra_file {
             assert_eq!(fs::read(extra).unwrap(), b"keep");
         }
@@ -278,7 +284,10 @@ fn retirement_recreates_an_orphaned_source_lock_only_for_observed_data() {
     fs::remove_file(&source_lock).unwrap();
     assert!(retire_archive(&home, "name", "v1", &CancellationToken::new()).unwrap());
     assert!(!archive.exists());
-    fs::remove_file(&source_lock).unwrap();
+    assert!(
+        !source_lock.exists(),
+        "successful archive retirement must remove the recreated source lock"
+    );
     assert!(!retire_archive(&home, "name", "v1", &CancellationToken::new()).unwrap());
     assert!(!source_lock.exists());
 }

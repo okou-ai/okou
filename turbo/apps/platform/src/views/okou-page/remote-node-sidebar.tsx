@@ -1,257 +1,44 @@
+import { Button, cn, PanelBody, PanelHeader } from "@okouai/ui";
+import type {
+  RemoteDeviceConnection,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
+import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import { now } from "../../lib/time.ts";
+import type { NodeTool } from "../../signals/panel-routes.ts";
 import { panelRouteParams$ } from "../../signals/route.ts";
-import type { ReactNode } from "react";
-import { RemoteViewport } from "./remote-viewport.tsx";
+import {
+  nodePanel,
+  panelDevice$,
+  type RemotePanelTarget,
+} from "../../signals/remote-node.ts";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   thisMac$,
   canOpenViewer,
   openMacAgent$,
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
+import { ProjectWorkspace } from "../projects/project-git.tsx";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import {
+  DashboardSkeleton,
+  SessionSurface,
+  SystemUsage,
+  previewHeight,
+} from "./device-dashboard.tsx";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
-import { AgentTab, AgentPanel } from "./remote-agent.tsx";
+import { AgentList, AgentPanel } from "./remote-agent.tsx";
+import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
+import { useDeviceHost } from "./remote-device-directory.tsx";
 import { getNodeCapabilities } from "./remote-node-actions.tsx";
-import {
-  Button,
-  PanelBody,
-  PanelHeader,
-  DropdownMenuLabel,
-  DropdownMenuGroup,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Skeleton,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-  TooltipHint,
-} from "@okouai/ui";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Bot,
-  Check,
-  ChevronDown,
-  Ellipsis,
-  ExternalLink,
-  Laptop,
-  type LucideIcon,
-  Minimize,
-  Monitor,
-  Plus,
-  Smartphone,
-  SquareTerminal,
-  X,
-} from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { now } from "../../lib/time.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { sidebarViewport } from "../../signals/remote-viewport.ts";
-import { desktopHref } from "../../signals/remote-desktop.ts";
-import {
-  remoteDeviceDirectory$,
-  terminalDevice,
-} from "../../signals/remote-device-directory.ts";
-import {
-  nodePanel,
-  remotePanel$,
-  type NodeTab,
-} from "../../signals/remote-node.ts";
-import { ResourceDetails } from "./node-resources.tsx";
-import {
-  DesktopMenu,
-  RemoteDesktop,
-  RemotePanelActions,
-} from "./remote-desktop.tsx";
-import { SidebarDesktopControls } from "./remote-session-bar.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
+import { RemoteViewport } from "./remote-viewport.tsx";
+import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
-function TerminalTab({ menuOnly = false }: { readonly menuOnly?: boolean }) {
-  const { t } = useTranslation();
-  const { ids, id, titles, phase } = useGet(nodePanel.terminal.terminalView$);
-  const send = useSet(nodePanel.terminal.terminalAction$);
-  const title = (key: string, index: number) => {
-    return (
-      titles?.[key]?.trim() ||
-      t(
-        ($) => {
-          return $.webTerminal.numbered;
-        },
-        { number: index + 1 },
-      )
-    );
-  };
-  const first = ids[0];
-  const current = id && ids.includes(id) ? id : first;
-  const label = current
-    ? title(current, ids.indexOf(current))
-    : t(($) => {
-        return $.webTerminal.title;
-      });
-  const disabled = phase !== "ready" && phase !== "unavailable";
-  const items = (
-    <>
-      {ids.map((key, i) => {
-        return (
-          <DropdownMenuItem
-            key={key}
-            onClick={() => {
-              send({ type: "attach", id: key });
-            }}
-          >
-            <SquareTerminal />
-            <span className="truncate" dir="auto">
-              {title(key, i)}
-            </span>
-            {key === id && <Check className="ml-auto" />}
-          </DropdownMenuItem>
-        );
-      })}
-      {ids.length > 0 && <DropdownMenuSeparator />}
-      <DropdownMenuItem
-        onClick={() => {
-          send({ type: "create" });
-        }}
-      >
-        <Plus />
-        {t(($) => {
-          return $.webTerminal.create;
-        })}
-      </DropdownMenuItem>
-      {id && (
-        <DropdownMenuItem
-          onClick={() => {
-            send({ type: "end", id });
-          }}
-        >
-          <X />
-          {t(($) => {
-            return $.webTerminal.end;
-          })}
-        </DropdownMenuItem>
-      )}
-    </>
-  );
-  if (menuOnly) {
-    return disabled ? null : items;
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        render={
-          <TabsTrigger value="terminal" className="min-w-0 max-w-64 shrink">
-            <SquareTerminal aria-hidden />
-            <TooltipHint
-              disabled={!current}
-              delay={300}
-              className="wrap-anywhere"
-              render={
-                <span className="truncate font-mono" dir="auto">
-                  {label}
-                </span>
-              }
-            >
-              <span dir="auto">{label}</span>
-            </TooltipHint>
-            <ChevronDown aria-hidden />
-          </TabsTrigger>
-        }
-      />
-      <DropdownMenuContent align="start" localPortal className="w-60">
-        {items}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function Dashboard({
-  name,
-  supported,
-}: {
-  readonly name: string;
-  readonly supported: boolean;
-}) {
-  const { t } = useTranslation();
-  const data = useGet(nodePanel.dashboard.sample$);
-  const { latency } = useGet(nodePanel.terminal.terminalView$);
-  const fullscreen = useGet(sidebarViewport.active$);
-  const rtt = data?.network?.rttMs;
-  const ms = rtt === undefined ? latency : Math.round(rtt);
-  return (
-    <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
-      <div
-        className={cn(
-          "flex items-center justify-between gap-2",
-          fullscreen && "me-12",
-        )}
-      >
-        <h2 className="text-sm font-medium">
-          {t(($) => {
-            return $.remoteDevices.dashboard;
-          })}
-        </h2>
-        {ms !== undefined && (
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <span>
-              {t(($) => {
-                return $.remoteDesktop.latency;
-              })}
-            </span>
-            {t(
-              ($) => {
-                return $.remoteDevices.latencyMs;
-              },
-              { ms },
-            )}
-          </span>
-        )}
-      </div>
-      {!supported || data === null ? (
-        <p role="status">
-          {t(($) => {
-            return $.remoteDevices.usage.unavailable;
-          })}
-        </p>
-      ) : data ? (
-        <ResourceDetails data={data} name={name} />
-      ) : (
-        <Skeleton className="h-36" />
-      )}
-    </div>
-  );
-}
-
-function useNode(connectionId: string) {
-  const { t } = useTranslation();
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  const { device, connection, agent } = terminalDevice(devices, connectionId);
-  const mac = useGet(thisMac$);
-  const { terminal, desktop } = getNodeCapabilities(
-    device,
-    connection,
-    now(),
-    mac,
-  );
-  const title =
-    device?.displayName ??
-    t(($) => {
-      return $.remoteDevices.title;
-    });
-  return {
-    title,
-    terminal,
-    desktop,
-    agent,
-    device,
-    kind: connection?.kind,
-    native: mac !== undefined,
-    known: devices !== undefined,
-  };
-}
-function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
+function usePopout(tab: NodeTool, connectionId: string, onClose: () => void) {
   // The destination must follow the selection, even before the host attaches.
   const params = useGet(panelRouteParams$);
   const session = useGet(nodePanel.terminal.sessionId$);
@@ -300,454 +87,307 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
         (session ? "&session=" + encodeURIComponent(session) : "")
       : undefined;
 }
-interface SidebarProps {
-  readonly connectionId: string;
+interface NodeProps {
+  readonly device: RemoteDirectoryDevice;
+  readonly connection: RemoteDeviceConnection;
+  readonly requested: NodeTool;
   readonly onClose: () => void;
 }
 
-export function RemoteNodeSidebar(props: SidebarProps) {
-  const target = useGet(remotePanel$);
-  return target?.connectionId === props.connectionId ? (
-    <NodePanel key={target.connectionId} {...props} />
-  ) : null;
-}
-
-function isNodeTab(value: unknown): value is NodeTab {
-  return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "agent" ||
-    value === "desktop"
-  );
-}
-
-interface Navigation {
-  readonly title: string;
-  readonly Device: LucideIcon;
-  readonly dashboard: string;
-  readonly tab: NodeTab;
-  readonly others: readonly {
-    readonly value: NodeTab;
-    readonly Icon: LucideIcon;
-    readonly label: string;
-  }[];
-  readonly desktopMenu: ReactNode;
-}
-function NodeTabs({
-  title,
-  Device,
-  dashboard,
-  tab,
-  others,
-  desktopMenu,
-}: Navigation) {
+function EmptyTerminal() {
   const { t } = useTranslation();
-  const desktop = t(($) => {
-    return $.remoteDesktop.title;
-  });
-  const connected = !!desktopMenu;
-  const desktopTab = (
-    <TabsTrigger
-      value="desktop"
-      aria-label={desktop}
-      className="min-w-0 max-w-36"
-    >
-      <Monitor aria-hidden />
-      <span className="hidden truncate @md:block">{desktop}</span>
-      {connected && <ChevronDown aria-hidden />}
-    </TabsTrigger>
-  );
+  const shell = useGet(nodePanel.terminal.terminalView$);
+  const create = useSet(nodePanel.newTerminal$);
+  if (shell.phase !== "ready" || shell.id || shell.ids.length) {
+    return null;
+  }
   return (
-    <TabsList
-      aria-label={title}
-      variant="plain"
-      className="h-8 min-w-0 flex-1 justify-start [&>[role=tab]]:px-2 [&>[role=tab]]:text-[13px] [&>[role=tab][data-active]]:bg-transparent [&>[role=tab][data-active]:hover]:bg-state-hover @max-md:[&>[role=tab]]:gap-1 @max-md:[&>[role=tab]]:px-1"
-    >
-      <TooltipHint
-        delay={300}
-        side="bottom"
-        render={
-          <TabsTrigger
-            value="dashboard"
-            aria-label={title + " · " + dashboard}
-            className={cn(
-              "min-w-0 shrink",
-              tab !== "dashboard" && "max-w-[42%] shrink-2 @lg:max-w-[34%]",
-            )}
-          >
-            <Device
-              aria-hidden
-              className={cn(tab !== "dashboard" && "hidden @md:block")}
-            />
-            <span dir="auto" className="truncate">
-              {title}
-            </span>
-          </TabsTrigger>
-        }
-      >
-        {title} · {dashboard}
-      </TooltipHint>
-      {tab !== "dashboard" && <span aria-hidden>/</span>}
-      {tab === "terminal" && <TerminalTab />}
-      {tab === "agent" && <AgentTab />}
-      {tab === "desktop" &&
-        (connected ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={desktopTab} />
-            <DropdownMenuContent localPortal align="start" className="min-w-52">
-              {desktopMenu}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          desktopTab
-        ))}
-      <span className="flex-1" />
-      {others.map(({ value, Icon, label }) => {
-        return (
-          <TooltipHint
-            key={value}
-            delay={300}
-            side="bottom"
-            render={
-              <TabsTrigger
-                value={value}
-                aria-label={label}
-                className={
-                  connected
-                    ? "hidden @xl:inline-flex"
-                    : "hidden @lg:inline-flex"
-                }
-              >
-                <Icon aria-hidden />
-                <span
-                  className={cn(
-                    "max-w-24 truncate",
-                    connected ? "hidden @4xl:block" : "hidden @2xl:block",
-                  )}
-                >
-                  {label}
-                </span>
-              </TabsTrigger>
-            }
-          >
-            {label}
-          </TooltipHint>
-        );
-      })}
-    </TabsList>
+    <div className="flex flex-1 items-end justify-center">
+      <Button onClick={create}>
+        {t(($) => {
+          return $.webTerminal.create;
+        })}
+      </Button>
+    </div>
   );
 }
-
-interface WindowActions {
-  readonly fullscreen: boolean;
-  readonly popout: ReturnType<typeof usePopout>;
-  readonly onClose: () => void;
+interface SessionProps extends Pick<NodeProps, "device" | "onClose"> {
+  readonly id: string;
+  readonly tool: NodeTool;
+  readonly terminal?: boolean;
+  readonly desktop?: boolean;
 }
-function WindowMenuItems({ fullscreen, popout, onClose }: WindowActions) {
-  const { t } = useTranslation();
-  const toggle = useSet(sidebarViewport.toggle$);
-  const view = useViewSignal();
-  return (
-    <>
-      {(fullscreen || popout) && <DropdownMenuSeparator />}
-      {fullscreen && (
-        <DropdownMenuItem
-          onClick={() => {
-            toggle(view);
-          }}
-        >
-          <Minimize />
-          {t(($) => {
-            return $.artifacts.actions.exitFullscreen;
-          })}
-        </DropdownMenuItem>
-      )}
-      {popout && (
-        <DropdownMenuItem
-          render={
-            typeof popout === "string" ? (
-              <a href={popout} target="_blank" rel="noopener noreferrer" />
-            ) : undefined
-          }
-          onClick={typeof popout === "function" ? popout : undefined}
-        >
-          <ExternalLink />
-          {t(($) => {
-            return $.artifacts.actions.openNewWindow;
-          })}
-        </DropdownMenuItem>
-      )}
-      {fullscreen && (
-        <DropdownMenuItem onClick={onClose}>
-          <X />
-          {t(($) => {
-            return $.actions.close;
-          })}
-        </DropdownMenuItem>
-      )}
-    </>
-  );
-}
-
-function NodeOverflow({
-  title,
-  Device,
-  dashboard,
-  tab,
-  others,
-  desktopMenu,
-  fullscreen,
-  popout,
+function SessionViews({
+  tool,
+  id,
+  device,
   onClose,
-}: Navigation & WindowActions) {
-  const { t } = useTranslation();
-  const select = useSet(nodePanel.select$);
-  const connected = !!desktopMenu;
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            size="icon-sm"
-            variant="quiet"
-            className={cn(
-              !fullscreen && (connected ? "@xl:hidden" : "@lg:hidden"),
-            )}
-            aria-label={t(($) => {
-              return $.settings.shared.moreOptions;
-            })}
-          />
-        }
-      >
-        <Ellipsis />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent localPortal align="end" className="w-64">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="truncate">{title}</DropdownMenuLabel>
-          {fullscreen && tab !== "dashboard" && (
-            <DropdownMenuItem
-              onClick={() => {
-                select("dashboard");
-              }}
-            >
-              <Device />
-              {dashboard}
-            </DropdownMenuItem>
-          )}
-          {others.map(({ value, Icon, label }) => {
-            return (
-              <DropdownMenuItem
-                key={value}
-                onClick={() => {
-                  select(value);
-                }}
-              >
-                <Icon />
-                {label}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuGroup>
-        {fullscreen && tab !== "dashboard" && (
-          <>
-            <DropdownMenuSeparator />
-            {tab === "terminal" && <TerminalTab menuOnly />}
-            {tab === "agent" && <AgentTab menuOnly />}
-            {desktopMenu}
-          </>
-        )}
-
-        <WindowMenuItems
-          fullscreen={fullscreen}
-          popout={popout}
-          onClose={onClose}
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function NodeControls({
-  node,
-  tab,
-  connectionId,
-  onClose,
-  popout,
-}: SidebarProps & {
-  readonly node: ReturnType<typeof useNode>;
-  readonly tab: NodeTab;
-  readonly popout: ReturnType<typeof usePopout>;
-}) {
-  const { t } = useTranslation();
-  const { title, kind } = node;
-  const fullscreen = useGet(sidebarViewport.active$);
-  const disconnect = useSet(nodePanel.disconnect$);
-  const phase = useGet(nodePanel.desktop.phase$);
-  const controlling = phase === "controlling";
-  const connected = tab === "desktop" && (controlling || phase === "watching");
-  const Device = kind === "android" ? Smartphone : Laptop;
-  const dashboard = t(($) => {
-    return $.remoteDevices.dashboard;
-  });
-  const desktop = t(($) => {
-    return $.remoteDesktop.title;
-  });
-  const views = [
-    {
-      value: "terminal",
-      Icon: SquareTerminal,
-      label: t(($) => {
-        return $.webTerminal.title;
-      }),
-    },
-    { value: "desktop", Icon: Monitor, label: desktop },
-    {
-      value: "agent",
-      Icon: Bot,
-      label: t(($) => {
-        return $.localAgent.title;
-      }),
-    },
-  ] as const;
-  const others = views.filter(({ value }) => {
-    return node[value] && tab !== value;
-  });
-  const desktopMenu = connected && (
-    <DesktopMenu
-      connectionId={connectionId}
-      signals={nodePanel.desktop}
-      active={controlling}
-      onClose={disconnect}
-    />
-  );
-
-  const navigation = { title, Device, dashboard, tab, others, desktopMenu };
-  return (
-    <PanelHeader
-      className={cn(
-        "z-20 h-11 min-h-11 gap-1 border-divider px-2 py-1 text-foreground @max-md:gap-0 @max-md:px-1",
-        fullscreen &&
-          "absolute end-3 top-3 rounded-xl border bg-background/95 px-1 shadow-md",
-      )}
-    >
-      {!fullscreen && <NodeTabs {...navigation} />}
-      {connected && (
-        <SidebarDesktopControls
-          signals={nodePanel.desktop}
-          controlling={controlling}
-        />
-      )}
-      {(fullscreen || others.length > 0 || popout) && (
-        <NodeOverflow
-          {...navigation}
-          fullscreen={fullscreen}
-          popout={popout}
-          onClose={onClose}
-        />
-      )}
-      {!fullscreen && (
-        <div
-          className={cn(
-            "border-divider @lg:ms-1 @lg:border-s @lg:ps-1",
-            connected
-              ? "@max-xl:[&_[data-slot=panel-open-window]]:hidden"
-              : "@max-lg:[&_[data-slot=panel-open-window]]:hidden",
-          )}
-        >
-          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
-        </div>
-      )}
-    </PanelHeader>
-  );
-}
-
-function NodePanel({ connectionId, onClose }: SidebarProps) {
-  const node = useNode(connectionId);
-  const { title, terminal, desktop, agent, device, native } = node;
-  const requested = useGet(nodePanel.tab$);
-  const agentOpen = useGet(nodePanel.agentOpen$);
-  const select = useSet(nodePanel.select$);
-  const supported = { dashboard: true, agent, desktop, terminal };
-  // The URL identifies the window before the directory responds. The
-  // actual terminal, desktop and agent still require confirmed capability.
-  const tab =
-    requested && (!node.known || supported[requested])
-      ? requested
-      : "dashboard";
-  const popout = usePopout(tab, connectionId, onClose);
+  terminal,
+  desktop,
+}: SessionProps) {
   const disconnect = useSet(nodePanel.disconnect$);
   const terminalOpen = useGet(nodePanel.terminalOpen$);
   const desktopOpen = useGet(nodePanel.desktopOpen$);
-  if (
-    native &&
-    ((requested === "terminal" && (!terminalOpen || !terminal)) ||
-      (requested === "desktop" && (!desktopOpen || !desktop)))
-  ) {
-    return (
-      <RemoteViewport sidebar label={title}>
-        <PanelHeader className="justify-end">
-          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
-        </PanelHeader>
-        <MacViewerPrompt
-          action={requested}
-          connectionId={connectionId}
-          onConfirm={() => {
-            select(requested);
-          }}
-          onClose={onClose}
-        />
-      </RemoteViewport>
-    );
-  }
+  const home = tool === "dashboard";
+  const phase = useGet(nodePanel.desktop.phase$);
+  const shell = useGet(nodePanel.terminal.terminalView$);
+  const previewTerminal = !!shell.id && terminal;
+  const previewDesktop =
+    desktopOpen && desktop && (phase === "watching" || phase === "controlling");
   return (
-    <RemoteViewport sidebar label={title}>
-      <Tabs
-        value={tab}
-        onValueChange={(next) => {
-          if (isNodeTab(next)) {
-            select(next);
-          }
-        }}
-        render={<PanelBody scrollable={false} />}
-        className="relative flex flex-col"
-      >
-        <NodeControls
-          popout={popout}
-          node={node}
-          tab={tab}
-          connectionId={connectionId}
-          onClose={onClose}
-        />
-        <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
-          <Dashboard name={title} supported={!!device?.supportsResources} />
-        </TabsContent>
-        {agent && agentOpen && (
-          <TabsContent value="agent" className="min-h-0 flex-1">
-            <AgentPanel panel={nodePanel.agent} connectionId={connectionId} />
-          </TabsContent>
-        )}
-        {terminal && terminalOpen && (
-          <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
-            <RemoteTerminal
-              embedded
-              signals={nodePanel.terminal}
-              connectionId={connectionId}
+    <div
+      hidden={
+        home
+          ? !previewTerminal && !previewDesktop
+          : tool !== "terminal" && tool !== "desktop"
+      }
+      className={cn(
+        "flex min-h-0",
+        home ? cn("shrink-0 gap-3 [&>div]:flex-1", previewHeight) : "flex-1",
+      )}
+    >
+      {terminal && terminalOpen && (
+        <SessionSurface
+          kind="terminal"
+          visible={home ? !!previewTerminal : tool === "terminal"}
+          preview={home}
+        >
+          {tool === "terminal" && <EmptyTerminal />}
+          <RemoteTerminal
+            embedded
+            signals={nodePanel.terminal}
+            connectionId={id}
+            onClose={onClose}
+          />
+        </SessionSurface>
+      )}
+      {desktop && desktopOpen && (
+        <SessionSurface
+          kind="desktop"
+          visible={home ? !!previewDesktop : tool === "desktop"}
+          preview={home}
+        >
+          <RemoteDesktop
+            embedded
+            preview={home}
+            signals={nodePanel.desktop}
+            connectionId={id}
+            name={device.displayName}
+            onClose={disconnect}
+          />
+        </SessionSurface>
+      )}
+    </div>
+  );
+}
+function useConfirmViewer(
+  requested: NodeTool,
+  terminal?: boolean,
+  desktop?: boolean,
+) {
+  const mac = useGet(thisMac$);
+  const terminalOpen = useGet(nodePanel.terminalOpen$);
+  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  if (
+    requested === "terminal" &&
+    mac !== undefined &&
+    (!terminalOpen || !terminal)
+  ) {
+    return requested;
+  }
+  if (requested === "desktop" && (desktop ? !desktopOpen : mac !== undefined)) {
+    return requested;
+  }
+  return undefined;
+}
+
+function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
+  const id = connection.id;
+  const mac = useGet(thisMac$);
+  const { terminal, desktop } = getNodeCapabilities(
+    device,
+    connection,
+    now(),
+    mac,
+  );
+  const agent = !!connection.supportsAgent && !!connection.supportsTerminal;
+  const supported = {
+    terminal,
+    desktop,
+    agent,
+    dashboard: true,
+    project: true,
+  };
+  const tool = supported[requested] ? requested : "dashboard";
+  const popout = usePopout(tool, id, onClose);
+  const select = useSet(nodePanel.select$);
+  const mount = useSet(nodePanel.mount$);
+  const shown = useSet(nodePanel.dashboardShown$);
+
+  const loading = useGet(nodePanel.loading$);
+  const home = tool === "dashboard";
+  const confirm = useConfirmViewer(requested, terminal, desktop);
+  return (
+    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+      {home && loading && !confirm ? (
+        <DashboardSkeleton />
+      ) : (
+        <>
+          <WorkspaceDeviceControls
+            device={device}
+            connection={connection}
+            tool={tool}
+            terminal={terminal}
+            desktop={desktop}
+            agent={agent}
+            popout={popout}
+            onClose={onClose}
+          />
+          {confirm ? (
+            <MacViewerPrompt
+              action={confirm}
+              connectionId={id}
+              onConfirm={() => {
+                return select(requested);
+              }}
               onClose={onClose}
             />
-          </TabsContent>
-        )}
-        {desktop && desktopOpen && (
-          <TabsContent value="desktop" keepMounted className="min-h-0 flex-1">
-            <RemoteDesktop
-              embedded
-              connectionId={connectionId}
-              signals={nodePanel.desktop}
-              name={title}
-              onClose={disconnect}
-            />
-          </TabsContent>
-        )}
-      </Tabs>
+          ) : (
+            <PanelBody
+              contentClassName={cn(
+                "flex flex-col",
+                home ? "gap-5 px-4 pb-5 @lg:px-6" : "h-full overflow-hidden",
+              )}
+            >
+              {home && (
+                <div ref={shown} className="shrink-0">
+                  <SystemUsage
+                    name={device.displayName}
+                    supported={!!device.supportsResources}
+                  />
+                </div>
+              )}
+              <SessionViews
+                tool={tool}
+                terminal={terminal}
+                desktop={desktop}
+                onClose={onClose}
+                id={id}
+                device={device}
+              />
+              {home && agent && <AgentList />}
+              {tool === "agent" && (
+                <AgentPanel panel={nodePanel.agent} connectionId={id} />
+              )}
+              {tool === "project" && <ProjectWorkspace />}
+            </PanelBody>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function RemoteNodeSidebar({
+  target,
+  onClose,
+}: {
+  readonly target: RemotePanelTarget;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const result = useLastLoadable(panelDevice$);
+  const data = result.state === "hasData" ? result.data : undefined;
+  const device = data?.device;
+  const connection = data?.connection;
+  const host = useDeviceHost(connection);
+  const choose = useSet(nodePanel.switchDevice$);
+  const title =
+    device?.displayName ??
+    t(($) => {
+      return $.remoteDevices.title;
+    });
+  return (
+    <RemoteViewport sidebar label={title}>
+      {result.state === "loading" ? (
+        <DashboardSkeleton />
+      ) : !device ? (
+        <>
+          <PanelHeader>
+            <span className="flex-1">{title}</span>
+            <RemotePanelActions sidebar onClose={onClose} />
+          </PanelHeader>
+          <p role="status" className="p-4 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.appShell.sidebar.workspace.unavailable;
+            })}
+          </p>
+        </>
+      ) : connection && host?.status !== "offline" ? (
+        <ConnectedNode
+          key={JSON.stringify([
+            connection.id,
+            device.ownerAccess,
+            deviceAccessAllowed(device, now(), "exec"),
+            deviceAccessAllowed(device, now(), "desktop"),
+            connection.supportsTerminal,
+            connection.supportsAgent,
+            connection.supportsRemoteDesktop,
+            device.supportsResources,
+          ])}
+          device={device}
+          connection={connection}
+          requested={target.type}
+          onClose={onClose}
+        />
+      ) : (
+        <>
+          <WorkspaceDeviceControls
+            tool="dashboard"
+            device={device}
+            onClose={onClose}
+          />
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-5 text-center text-sm text-muted-foreground">
+            {connection ? (
+              <>
+                <p>
+                  {t(($) => {
+                    return $.remoteDevices.offline;
+                  })}
+                </p>
+                <p>
+                  {t(($) => {
+                    return $.computers.reconnect;
+                  })}
+                </p>
+              </>
+            ) : device.connections.length ? (
+              device.connections.map((c) => {
+                return (
+                  <Button
+                    variant="outline"
+                    key={c.id}
+                    onClick={() => {
+                      return choose(device.id, c.id);
+                    }}
+                  >
+                    {c.displayName}
+                  </Button>
+                );
+              })
+            ) : (
+              <>
+                <p>
+                  {t(($) => {
+                    return $.remoteDevices.noConnectionsHelp;
+                  })}
+                </p>
+                {!device.sharedWithMe && <AddNodeDialog />}
+              </>
+            )}
+          </div>
+        </>
+      )}
     </RemoteViewport>
   );
 }

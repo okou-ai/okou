@@ -42,7 +42,7 @@ export function useComposerPrimaryAction(
   const input = useGet(signals.submission.inputState$);
   const action = choices?.[input] ?? "disabled";
   const uploads = useLoadable(signals.draft.usableAttachments$);
-  const sending = useLastResolved(signals.submission.sending$) ?? false;
+  const sending = useGet(signals.submission.sending$);
   const availableAction =
     uploads.state === "hasData" ? action : sending ? "stop" : "disabled";
   const selectedModelOauthAvailable =

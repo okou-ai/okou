@@ -157,6 +157,27 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatResumesOnlyTheLastVerifiedNativeSessionAndWorkspace() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let owner = try XCTUnwrap(signedInSnapshot().identity)
+    let preferences = try Preferences(directory: directory)
+    XCTAssertFalse(preferences.canResumeChat(for: owner))
+    try preferences.setChatSession(owner)
+
+    let reopened = try Preferences(directory: directory)
+    XCTAssertTrue(reopened.canResumeChat(for: owner))
+    for other in [
+      DesktopSessionIdentity(userId: "user_b", sessionId: "session_a", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_b", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: "org_b"),
+    ] {
+      XCTAssertFalse(reopened.canResumeChat(for: other))
+    }
+    try reopened.setChatSession(nil)
+    XCTAssertFalse(try Preferences(directory: directory).canResumeChat(for: owner))
+  }
+
   func testChatAccountRequestsRequireOneCurrentWorkspaceAndAnExplicitSwitchTarget() {
     let change = #"{"action":"switchWorkspace","currentOrgId":"org_A","organizationId":"org_B"}"#
     let request = DesktopChatRequest.parse(change)
@@ -210,6 +231,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
 
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
     let id = UUID().uuidString
     let session = UUID().uuidString
     let terminal = #"{"action":"terminal","connectionId":"\#(id)","sessionId":"\#(session)"}"#
@@ -227,7 +249,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
   }
 
-  func testConfirmedSettingsRequireTheRightProfileAndABoundedName() {
+  func testChatSettingsRequireTheRightProfileAndABoundedName() {
     let id = "95460738-d1e0-443c-935b-47bdeedb4926"
     let name = String(repeating: "🎾", count: 40)
     let save = #"{"action":"saveChromeName","profileId":"\#(id)","profileName":"\#(name)"}"#
@@ -241,25 +263,13 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
     let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: id, with: "Work")))
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "profileId", with: "connectionId")))
     for action in ["goOnline", "stopAllChrome", "revealChrome"] {
       XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
       XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
     }
   }
-
-  func testChatSettingsMayRequestAPromptForOneChromeProfile() {
-    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
-    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
-    for action in ["renameProfile", "stopProfile"] {
-      let request = #"{"action":"\#(action)","profileId":"\#(id)"}"#
-      XCTAssertEqual(DesktopChatRequest.parse(request)?.profileId, id)
-      XCTAssertNil(DesktopChatRequest.parse(request.replacingOccurrences(of: id, with: "Work")))
-      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
-      XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#))
-    }
-    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopAllProfiles","profileId":"\#(id)"}"#))
-  }
-
 
   @MainActor
   func testDesktopFeaturesFollowLabChangesWithoutChangingHostAccess() async throws {
@@ -307,6 +317,32 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testNativeSignInWaitsForDismissalBeforeOpeningTheVerifiedWorkspace() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+
+    // A cancelled sign-in can leave an unfinished session in the SDK.
+    try await coordinator.transition { source.change(signedInSnapshot(active: false)) }
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+
+    try await coordinator.transition {
+      source.change(signedInSnapshot())
+      // The OAuth return activates the app while Clerk still owns the sheet.
+      await coordinator.synchronize()
+      XCTAssertEqual(coordinator.state.destination, .signIn)
+      XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
+    }
+    XCTAssertEqual(coordinator.state.webChatIdentity?.organizationId, "org_a")
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
     await coordinator.stop()
   }
 

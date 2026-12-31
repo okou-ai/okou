@@ -12,6 +12,7 @@ import {
   ORG_SCOPED_FEATURE_SWITCH_KEYS,
   ORG_SENTINEL_USER_ID,
   splitFeatureSwitchesByScope,
+  featureSwitchStorageKey,
   userFeatureSwitchOverridesFromRows,
   userFeatureSwitchRowCondition,
   featureSwitchContextFromRows,
@@ -150,7 +151,7 @@ export const updateUserFeatureSwitches$ = command(
             switches: sql`COALESCE((
               SELECT jsonb_object_agg(entry.key, entry.value)
               FROM jsonb_each(${userFeatureSwitches.switches}) AS entry
-              WHERE entry.key = ANY(${sql.param(Object.keys(getAllFeatureStates({})))}::text[])
+              WHERE entry.key = ANY(${sql.param(Object.keys(getAllFeatureStates({})).map(featureSwitchStorageKey))}::text[])
             ), '{}'::jsonb) || excluded.switches`,
             updatedAt,
           },

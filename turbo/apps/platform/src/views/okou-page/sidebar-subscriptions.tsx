@@ -4,7 +4,9 @@ import {
   useLastLoadable,
   useLastResolved,
   useLoadableState,
+  useSet,
 } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Button,
   DropdownMenuItem,
@@ -20,10 +22,18 @@ import { useTranslation } from "react-i18next";
 
 import {
   ACCOUNT_MENU_SUBSCRIPTION_PROVIDERS,
+  confirmAccountMenuCodexUsageReset$,
   sidebarSubscriptionUsage$,
   type AccountMenuSubscriptionUsageRow,
   type AccountMenuSubscriptionUsageWindow,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
+import { openSidebarSubscriptionResetDialog$ } from "../../signals/okou-page/sidebar-subscription-entry.ts";
+import {
+  accountMenuCodexResetDialog$,
+  setAccountMenuCodexResetDialog$,
+} from "../../signals/okou-page/settings/personal-model-providers.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { detach, Reason } from "../../signals/utils.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   numberFormat$,
@@ -37,6 +47,7 @@ import {
   type SubscriptionUsageDisplayWindow,
 } from "../../lib/subscription-usage-windows.ts";
 import { SubscriptionUsageUpdatedAt } from "./components/preferences/subscription-usage-rings.tsx";
+import { CodexResetUsageDialog } from "./components/preferences/codex-reset-usage-dialog.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { formatSubscriptionCredits } from "./subscription-credits-format.ts";
@@ -57,16 +68,12 @@ export function useSubscriptionUsageRows() {
 export function AccountMenuSubscriptionsPanel({
   loading,
   rows,
-  onResetCodexUsage,
   onOpenUsage,
-  resetPending = false,
   resetControl = "menu",
 }: {
   readonly loading: boolean;
   readonly rows: readonly AccountMenuSubscriptionUsageRow[];
-  readonly onResetCodexUsage?: (resetCredits: number | null) => void;
   readonly onOpenUsage?: () => void;
-  readonly resetPending?: boolean;
   readonly resetControl?: "menu" | "button";
 }) {
   return (
@@ -83,9 +90,7 @@ export function AccountMenuSubscriptionsPanel({
                 <AccountMenuSubscriptionProviderSection
                   key={row.type}
                   row={row}
-                  resetPending={resetPending}
                   resetControl={resetControl}
-                  onResetCodexUsage={onResetCodexUsage}
                   onOpenUsage={onOpenUsage}
                 />
               );
@@ -140,15 +145,11 @@ function AccountMenuSubscriptionsSkeleton() {
 
 function AccountMenuSubscriptionProviderSection({
   row,
-  resetPending,
   resetControl,
-  onResetCodexUsage,
   onOpenUsage,
 }: {
   readonly row: AccountMenuSubscriptionUsageRow;
-  readonly resetPending: boolean;
   readonly resetControl: "menu" | "button";
-  readonly onResetCodexUsage?: (resetCredits: number | null) => void;
   readonly onOpenUsage?: () => void;
 }) {
   const { t } = useTranslation();
@@ -173,8 +174,7 @@ function AccountMenuSubscriptionProviderSection({
     exhausted &&
     resetCredits !== null &&
     resetCredits !== undefined &&
-    resetCredits > 0 &&
-    onResetCodexUsage !== undefined;
+    resetCredits > 0;
   const creditBalance = exhausted
     ? formatSubscriptionCredits(
         {
@@ -246,10 +246,7 @@ function AccountMenuSubscriptionProviderSection({
       {canReset && (
         <AccountMenuCodexResetControl
           resetControl={resetControl}
-          resetPending={resetPending}
-          onReset={() => {
-            onResetCodexUsage(resetCredits);
-          }}
+          resetCredits={resetCredits}
         />
       )}
     </section>
@@ -421,19 +418,47 @@ function SubscriptionResetTimes({
   );
 }
 
+export function AccountCodexResetDialog() {
+  const dialog = useGet(accountMenuCodexResetDialog$);
+  const setDialog = useSet(setAccountMenuCodexResetDialog$);
+  const [reset, confirmReset] = useLoadableSet(
+    confirmAccountMenuCodexUsageReset$,
+  );
+  const viewSignal = useViewSignal();
+
+  return (
+    <CodexResetUsageDialog
+      open={dialog.open}
+      resetCredits={dialog.resetCredits}
+      resetting={reset.state === "loading"}
+      error={reset.state === "hasError" ? String(reset.error) : null}
+      onOpenChange={(open) => {
+        setDialog({ ...dialog, open });
+      }}
+      onConfirm={() => {
+        detach(confirmReset(viewSignal), Reason.DomCallback);
+      }}
+    />
+  );
+}
+
 function AccountMenuCodexResetControl({
   resetControl,
-  resetPending,
-  onReset,
+  resetCredits,
 }: {
   readonly resetControl: "menu" | "button";
-  readonly resetPending: boolean;
-  readonly onReset: () => void;
+  readonly resetCredits: number;
 }) {
   const { t } = useTranslation();
   // The rows keep the last usage during a refresh. Only the reset action
   // needs to know whether the displayed credits are current.
   const status = useLoadableState(sidebarSubscriptionUsage$);
+  const dialog = useGet(accountMenuCodexResetDialog$);
+  const openResetDialog = useSet(openSidebarSubscriptionResetDialog$);
+  const disabled = dialog.open || status !== "hasData";
+  const onReset = () => {
+    openResetDialog(resetCredits);
+  };
   const resetAction = (
     <>
       <RotateCcw strokeWidth={1.5} />
@@ -453,7 +478,7 @@ function AccountMenuCodexResetControl({
               className="w-full justify-center font-normal"
             />
           }
-          disabled={resetPending || status !== "hasData"}
+          disabled={disabled}
           onClick={onReset}
         >
           {resetAction}
@@ -462,7 +487,7 @@ function AccountMenuCodexResetControl({
         <Button
           variant="outline"
           className="w-full font-normal"
-          disabled={resetPending || status !== "hasData"}
+          disabled={disabled}
           onClick={onReset}
         >
           {resetAction}

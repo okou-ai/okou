@@ -9,7 +9,7 @@ import {
 import {
   choose,
   controlValue,
-  findLabel,
+  findByName,
   operation,
   point,
   probe,
@@ -21,6 +21,11 @@ import { pressEnter } from "./enter.js";
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
 const scalar = (value) => ({ result: { type: typeof value, value } });
+const choiceKeys = new Map([
+  ["Enter", 13],
+  ["ArrowUp", 38],
+  ["ArrowDown", 40],
+]);
 const normalize = (code) =>
   typeof code === "string" ? code.replace(/\s+/g, " ").trim() : "";
 
@@ -132,6 +137,25 @@ function field({
 
 function hitTest(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
+  // Styled radios can draw the circle behind a transparent native input.
+  // Recheck the hit and the associated label after any pending blur.
+  if (Number(getComputedStyle(this).opacity) === 0) {
+    const labeledRadio =
+      hit === this &&
+      this.matches("input[type=radio]") &&
+      Array.from(this.labels).some((label) => {
+        const { width, height } = label.getBoundingClientRect();
+        return (
+          width > 0 &&
+          height > 0 &&
+          label.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        );
+      });
+    if (!labeledRadio) return { reason: "not actionable" };
+  }
   const blocked =
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
@@ -144,6 +168,30 @@ function hitTest(x, y) {
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
+}
+
+async function renderedOption(send, objectId, name) {
+  // A background tab can suspend the popup's animation at zero opacity.
+  // Only advance frames while locating the same option, never replay input.
+  for (let frame = 0; ; frame++) {
+    const { result, exceptionDetails } = await send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: function (name) {
+        return globalThis.okouActivity?.resolveOption(this, name);
+      }.toString(),
+      arguments: [{ value: name }],
+    });
+    // A regular option outside the current search keeps its original handle.
+    if (!exceptionDetails && result.subtype === "null") return;
+    if (result.value === "animating" && frame < 4) {
+      await renderInputFrame(send);
+      continue;
+    }
+    await send("Runtime.releaseObject", { objectId });
+    if (exceptionDetails || result.subtype !== "node")
+      throw new Error("Option unavailable");
+    return result;
+  }
 }
 
 function frameTree(frame) {
@@ -211,6 +259,8 @@ export function controller(
 ) {
   let documentVersion = 0;
   const nodes = new Map();
+  const options = new Map();
+  const comboboxes = new Map();
   const objects = new Map();
   const worlds = new Map();
   const enterContexts = new Map();
@@ -388,6 +438,8 @@ export function controller(
 
   function resetTargets() {
     nodes.clear();
+    options.clear();
+    comboboxes.clear();
     objects.clear();
     candidate = pressed = editable = body = keyboardTarget = down = undefined;
   }
@@ -425,6 +477,12 @@ export function controller(
       return response;
     };
     const isolated = (id) => objects.get(id)?.isolated === true;
+    const confirmedChoice = async (id) => {
+      const response = await call(id, function () {
+        return globalThis.okouActivity.confirmChoice(this);
+      }).catch(() => null);
+      return !!response?.result.value;
+    };
     const edit = (id, args) => {
       if (interrupted) throw new Error("Tab activated");
       return call(id, field, [
@@ -448,11 +506,18 @@ export function controller(
         ...(executionContextId !== undefined && { executionContextId }),
       });
       check();
-      const { objectId, type, subtype } = object;
+      const name = options.get(backendNodeId);
+      const choice =
+        executionContextId !== undefined && name
+          ? await renderedOption(send, object.objectId, name)
+          : undefined;
+      check();
+      const { objectId, type, subtype } = choice ?? object;
       if (!objectId) throw new Error("No element");
       objects.set(objectId, {
         backendNodeId,
         isolated: executionContextId !== undefined,
+        choice: !!choice,
       });
       return { objectId, type, subtype };
     };
@@ -472,11 +537,26 @@ export function controller(
         clearSnapshot();
         const result = await send(method);
         check();
+        const previousKey = keyboardTarget;
         resetTargets();
         frameId = result.nodes[0]?.frameId;
         const filtered = result.nodes.map(pageNode);
         for (const node of filtered) {
           if (!node.backendDOMNodeId) continue;
+          if (
+            !node.ignored &&
+            node.role?.value === "option" &&
+            node.name?.value
+          )
+            options.set(node.backendDOMNodeId, node.name.value.trim());
+          if (!node.ignored && node.role?.value === "combobox") {
+            const open = node.properties?.some(
+              (p) => p.name === "expanded" && p.value.value === true,
+            );
+            comboboxes.set(node.backendDOMNodeId, open);
+            if (open && previousKey === node.backendDOMNodeId)
+              keyboardTarget = previousKey;
+          }
           const control = [
             "textbox",
             "searchbox",
@@ -552,9 +632,15 @@ export function controller(
       }
       case "DOM.getBoxModel":
       case "DOM.getContentQuads":
-      case "DOM.scrollIntoViewIfNeeded":
+      case "DOM.scrollIntoViewIfNeeded": {
         if (!nodes.has(p.backendNodeId)) break;
+        // Keep agent-browser's snapshot ID, but measure the same rendered
+        // element that will be hit-tested and receive the native press.
+        const target = objects.get(candidate?.objectId);
+        if (target?.choice && target.backendNodeId === p.backendNodeId)
+          return send(method, { objectId: candidate.objectId });
         return send(method, { backendNodeId: p.backendNodeId });
+      }
       case "DOM.resolveNode":
         return { object: await resolve(p.backendNodeId) };
       case "DOM.describeNode": {
@@ -596,7 +682,7 @@ export function controller(
         return send(method, { objectId: p.objectId });
       case "Runtime.evaluate": {
         if (p.returnByValue !== true) {
-          const label = findLabel(p.expression, nodes);
+          const label = findByName(p.expression, nodes, options);
           if (label !== undefined) return { result: await resolve(label) };
         }
         const text = normalize(p.expression);
@@ -806,6 +892,57 @@ export function controller(
           break;
         const { objectId } = await resolve(pending.id);
         if (interrupted) break;
+        if (
+          comboboxes.has(pending.id) &&
+          choiceKeys.has(key) &&
+          isolated(objectId)
+        ) {
+          const ready = await call(
+            objectId,
+            function (key, expanded) {
+              if (!this.matches('input[role="combobox"][aria-expanded="true"]'))
+                return expanded ? false : null;
+              return globalThis.okouActivity.prepareChoiceKey(this, key);
+            },
+            [key, comboboxes.get(pending.id)],
+          );
+          if (ready.result.value === false || interrupted) break;
+          if (ready.result.value) {
+            // Only target the verified search input. Do not include text,
+            // modifiers or commands that could trigger implicit submission.
+            if (key === "Enter") keyboardTarget = undefined;
+            const params = {
+              key,
+              code: key,
+              windowsVirtualKeyCode: choiceKeys.get(key),
+            };
+            try {
+              await send("Input.dispatchKeyEvent", {
+                ...params,
+                type: "rawKeyDown",
+              });
+              const stillFocused = await call(objectId, function () {
+                return document.activeElement === this && !this.form;
+              });
+              if (!stillFocused.result.value || interrupted)
+                throw new Error("Focus changed");
+              await send("Input.dispatchKeyEvent", {
+                ...params,
+                type: "keyUp",
+              });
+              if (
+                interrupted ||
+                (key === "Enter" && !(await confirmedChoice(objectId)))
+              )
+                throw new Error("Option not selected");
+              return {};
+            } catch (error) {
+              keyboardTarget = undefined;
+              if (key === "Enter") throw new ActionError("ENTER_UNCONFIRMED");
+              throw error;
+            }
+          }
+        }
         if (key === "Enter" && emulating) {
           // The early Enter guard operates only in a genuinely hidden tab.
           if (!isolated(objectId)) break;
@@ -858,9 +995,10 @@ export function controller(
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
         const target = candidate;
         candidate = pressed = undefined;
-        if (interrupted) throw new ActionError("CLICK_BLOCKED");
+        const object = objects.get(target.objectId);
+        if (interrupted || !object) throw new ActionError("CLICK_BLOCKED");
         try {
-          await finishEdit(target.objectId);
+          if (!object.choice) await finishEdit(target.objectId);
         } catch {
           throw new ActionError("CLICK_BLOCKED");
         }
@@ -869,8 +1007,7 @@ export function controller(
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
-        const object = objects.get(target.objectId);
-        const { backendNodeId: nodeId, toggle } = object;
+        const { backendNodeId: nodeId, toggle, choice } = object;
         const ticket = target.chooser;
         const context = worlds.get(frameId);
         if (
@@ -896,6 +1033,7 @@ export function controller(
               backgroundOnly,
               isolated: isolated(target.objectId),
               fileChooser: !!ticket,
+              choice,
               clickId,
             },
           ])
@@ -910,6 +1048,18 @@ export function controller(
         if (!outcome?.dispatched && !outcome?.native) break;
         if (outcome.native) {
           await nativeClick(send, clickId, p, ticket);
+          if (choice && !(await confirmedChoice(target.objectId)))
+            throw new ActionError("CLICK_UNCONFIRMED");
+          // Only a confirmed press can account for page-directed focus. A
+          // navigation may already have discarded this isolated document.
+          if (outcome.trackFocus && !interrupted && version === documentVersion)
+            await call(
+              target.objectId,
+              function (id) {
+                globalThis.okouActivity?.finishClick(id);
+              },
+              [clickId],
+            ).catch(() => null);
           if (ticket?.node && ticket === chooser)
             ticket.input = await chosenInput(send, ticket.node, context);
         }

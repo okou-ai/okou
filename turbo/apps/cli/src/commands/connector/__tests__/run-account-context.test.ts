@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import {
+  connectorAccountsContract,
+  type ConnectorAccountTarget,
+} from "@okouai/api-contracts/contracts/connector-accounts";
 import type { CustomConnectorMcpResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import chalk from "chalk";
 import { http, HttpResponse } from "msw";
@@ -17,9 +20,11 @@ import {
 } from "../../__tests__/helpers/connector-catalog";
 import {
   customConnector,
+  managedCustomConnector,
   stubCustomConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import { server } from "../../../mocks/server";
+import { stubRunConnectorAccountInspection } from "../../__tests__/helpers/run-connector-accounts";
 import { listCommand } from "../list";
 import { RUN_CONNECTOR_ACCOUNT_CONTEXT_MAX_BYTES } from "../run-account-context";
 import { statusCommand } from "../status";
@@ -27,13 +32,7 @@ import { statusCommand } from "../status";
 const PINNED_CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const DELETED_CONNECTION_ID = "22222222-2222-4222-8222-222222222222";
 
-function accountMetadata(
-  connectionId: string,
-  target: {
-    readonly kind: "builtin";
-    readonly connectorSlug: string;
-  },
-) {
+function accountMetadata(connectionId: string, target: ConnectorAccountTarget) {
   return {
     missingRequiredFields: [],
     configuredFieldKeys: [],
@@ -328,6 +327,39 @@ describe("run connector account inspection", () => {
     expect(output).toContain("metadata unavailable or deleted");
     expect(output).toContain("unavailable for this run");
     expect(output).not.toContain("default");
+  });
+
+  it("lists the managed Teams account selected for the run and resolves its status", async () => {
+    const managed = managedCustomConnector("teams", PINNED_CONNECTION_ID);
+    const target = { kind: "custom" as const, customConnectorId: managed.id };
+    writeContext([{ ...target, connectionId: PINNED_CONNECTION_ID }]);
+    server.use(
+      stubConnectorCatalog([]),
+      stubCustomConnectors([managed, managedCustomConnector("feishu")]),
+      stubRunConnectorAccountInspection([
+        accountMetadata(PINNED_CONNECTION_ID, target),
+      ]),
+    );
+    await listCommand.parseAsync(["node", "cli"]);
+    const text = mockConsoleLog.mock.calls.flat().join("\n");
+    expect(text).toContain(managed.slug);
+    expect(text).toContain(PINNED_CONNECTION_ID);
+
+    const selected = {
+      slug: managed.slug,
+      account: { state: "available", connectionId: PINNED_CONNECTION_ID },
+    };
+    mockConsoleLog.mockClear();
+    await listCommand.parseAsync(["node", "cli", "--json"]);
+    expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toMatchObject(
+      { context: "run", connectors: [selected] },
+    );
+
+    mockConsoleLog.mockClear();
+    await statusCommand.parseAsync(["node", "cli", managed.slug, "--json"]);
+    expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toMatchObject(
+      { connector: selected },
+    );
   });
 
   it("treats an empty run projection as known empty without enrichment", async () => {

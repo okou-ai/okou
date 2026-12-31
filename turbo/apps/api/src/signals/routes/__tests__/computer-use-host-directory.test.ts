@@ -1,11 +1,22 @@
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { createDesktopUpdatePublicApi } from "./helpers/desktop-update-public";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  updateFeatureSwitchesForUser,
+  deleteFeatureSwitchesForUser,
+} from "./helpers/feature-switches";
+import {
+  countPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  type ComputerUpdateTarget,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
@@ -176,6 +187,92 @@ describe("standalone Computer Use host directory", () => {
         topic: "updateRequested",
       }),
     ).toBe(1);
+  });
+
+  it("sends one update per eligible owned device and reports only confirmed publications", async () => {
+    const bdd = createBddApi(context);
+    const api = createComputerUseBddApi(context);
+    const owner = {
+      ...bdd.user({ orgRole: "org:member" }),
+      orgId: `org_${randomUUID()}`,
+    };
+    const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
+    await publicPlanLifecycle(context, owner).update("active");
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    const options = {
+      appVersion: "1.27.0",
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.v3.presence.v1",
+        "node.service.v1",
+        "node.update.v1",
+      ],
+    };
+    const first = await api.startComputerUseHost(owner, options);
+    const second = await api.startComputerUseHost(owner, {
+      ...options,
+      appVersion: "1.28.0",
+    });
+    const stale = await api.startComputerUseHost(owner, options);
+    const offline = await api.startComputerUseHost(owner, options);
+    await api.stopComputerUseHost(offline.connection);
+    const manual = await api.startComputerUseHost(owner, {
+      appVersion: "1.27.0",
+    });
+    const other = await api.startComputerUseHost(peer, options);
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const request = (devices: ComputerUpdateTarget[]) => {
+      return client.updateMany({
+        headers: sessionHeaders(context, owner),
+        body: { devices },
+      });
+    };
+    const target = { deviceId: first.hostId, currentVersion: "1.27.0" };
+    await accept(request([target]), [404]);
+    onTestFinished(async () => {
+      await deleteFeatureSwitchesForUser(context, owner);
+    });
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.WorkspaceMode]: true,
+    });
+    await accept(request([]), [400]);
+    await accept(
+      request([target, { ...target, deviceId: first.hostId.toUpperCase() }]),
+      [400],
+    );
+    const result = await accept(
+      request([
+        target,
+        { deviceId: second.hostId, currentVersion: "1.28.0" },
+        { deviceId: stale.hostId, currentVersion: "1.26.0" },
+        { ...target, deviceId: offline.hostId },
+        { ...target, deviceId: manual.hostId },
+        { ...target, deviceId: other.hostId },
+      ]),
+      [200],
+    );
+    expect([...result.body.sent].sort()).toStrictEqual(
+      [first.hostId, second.hostId].sort(),
+    );
+    expect(
+      publishedChannelMessages(context.mocks, "updateRequested")
+        .map(({ channel }) => {
+          return channel;
+        })
+        .sort(),
+    ).toStrictEqual([first.v3Channel, second.v3Channel].sort());
+    context.mocks.ably.publish.mockRejectedValueOnce(
+      new Error("Delivery unavailable"),
+    );
+    const unconfirmed = await accept(
+      request([{ ...target, deviceId: stale.hostId }]),
+      [200],
+    );
+    expect(unconfirmed.body.sent).toStrictEqual([]);
   });
 
   it("computer-use-host-directory-002 returns the complete ordered active, unsupported and stopped-installation directory without foreign hosts", async () => {

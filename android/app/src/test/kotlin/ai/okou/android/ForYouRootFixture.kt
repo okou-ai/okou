@@ -34,7 +34,7 @@ class ForYouRootApplication : TestOkouApplication() {
         chatService = feed.composer.workspace
         composerService = feed.composer.service
         workflows = feed.composer.workspace.workflowService
-        proactivePreferencesService = feed.composer.workspace.proactivePreferences
+        proactivePreferencesService = feed.composer.workspace.settings.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun source(id: String) =

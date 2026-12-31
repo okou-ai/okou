@@ -22,7 +22,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "okou-ai/okou"
 ORIGIN = f"https://github.com/{REPO}.git"
-MAX_PREDECESSORS = 5
+MAX_QUEUE_BYTES = 4096
 ACTIONS_BOT_ID = 41898282
 ACTIONS_APP_ID = 15368
 RELEASE_MANIFEST = ".release-please-manifest.json"
@@ -293,16 +293,15 @@ def trusted_pr(entry, team, token, *, preceding=False):
     return pr
 
 
-def allowed_path(path, *, native, preceding=False):
+def allowed_path(path, *, native):
     # The worker checkout may use a case-insensitive volume.
     path = path.casefold()
-    if preceding and (path == "ios" or path.startswith("ios/")):
-        return False
     # The installed guard runs before checkout. Keep the shared CI inputs from
     # ci-changed.sh and archive-promotion.py in this trusted copy of the policy.
     if path in {
         ".github/workflows/ios.yml",
         ".github/workflows/release-please.yml",
+        ".github/workflows/security.yml",
         ".github/scripts/checks/changed-base-ref.sh",
         ".github/scripts/checks/read-ios-availability.mjs",
         "release-please-config.json",
@@ -319,14 +318,25 @@ def allowed_path(path, *, native, preceding=False):
         )
     ):
         return False
+    if not native:
+        return True
+    if path in {
+        "ios/.tools",
+        "ios/.swiftlint-version",
+        "ios/tools/swiftlint",
+        "ios/version.txt",
+    }:
+        return False
     # The full worker compiles SwiftLint rules, executes their Python fixtures
     # and loads directory-specific configs on the persistent Mac.
-    return not native or not (
+    return not (
         path.startswith(("ios/config/", "ios/tools/swiftlint/", "ios/.tools/"))
-        or path in {"ios/.tools", "ios/.swiftlint-version", "ios/tools/swiftlint"}
         or (
             path.startswith("ios/")
-            and Path(path).name in {".swift-format", ".swiftlint.yml"}
+            and (
+                Path(path).name in {".swift-format", ".swiftlint.yml"}
+                or path.endswith(".entitlements")
+            )
         )
         or path.endswith((".xcconfig", ".gitattributes", ".gitmodules"))
         or re.fullmatch(r"package(?:@swift-.*)?\.swift", Path(path).name)
@@ -369,7 +379,7 @@ def release_metadata(path):
     )
 
 
-def native_paths(pr, token, preceding):
+def native_paths(pr, token):
     # GitHub caps this endpoint at 3,000 files. Never infer safety from a prefix.
     count = pr["changed_files"]
     if not 0 < count <= 3000:
@@ -400,31 +410,44 @@ def native_paths(pr, token, preceding):
                 paths.add(file["previous_filename"])
     if release and RELEASE_MANIFEST not in paths:
         return None
-    if all(allowed_path(p, native=True, preceding=preceding) for p in paths):
+    if all(allowed_path(p, native=True) for p in paths):
         return paths
     return None
 
 
+def pending_chain(chain, main):
+    """The target stays live only if main is still an exact base in its chain."""
+    for index, item in enumerate(chain):
+        if item.entry.base == main:
+            return chain[: index + 1]
+    return []
+
+
 def native_chain(entry, main, team, token):
-    """Trace the target back to the exact revision running the trusted policy."""
+    """Walk the actual queue, newest first, within the worker's proof budget."""
     chain = []
     while entry:
         if any(item.entry.number == entry.number for item in chain):
             return None
         preceding = bool(chain)
         pr = trusted_pr(entry, team, token, preceding=preceding)
-        if not pr or not (paths := native_paths(pr, token, preceding)):
-            return None
+        if not pr or not (paths := native_paths(pr, token)):
+            break
         chain.append(
             CheckedPR(
                 entry, pr["head"]["sha"], str(pr["user"]["id"]), digest(sorted(paths))
             )
         )
+        if len(encode_queue(chain)) > MAX_QUEUE_BYTES:
+            return None
         if entry.base == main:
             return chain
-        if len(chain) > MAX_PREDECESSORS:
-            return None
         entry = predecessor(entry.base, token)
+    # A predecessor may have closed while Linux read the earlier PRs.
+    if chain:
+        return pending_chain(
+            chain, github("git/ref/heads/main", token)["object"]["sha"]
+        )
     return None
 
 
@@ -447,13 +470,13 @@ def encode_queue(chain):
 
 def worker_chain(parent, main, team, payload):
     """Treat dispatch inputs as untrusted, even from the Actions bot."""
-    if not isinstance(payload, str) or not 0 < len(payload) <= 4096:
+    if not isinstance(payload, str) or not 0 < len(payload) <= MAX_QUEUE_BYTES:
         return None
     try:
         rows = json.loads(payload)
     except (ValueError, RecursionError):
         return None
-    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_PREDECESSORS + 1:
+    if not isinstance(rows, list) or not rows:
         return None
     head = parent.head
     chain = []
@@ -480,7 +503,23 @@ def worker_chain(parent, main, team, payload):
             return None
         chain.append(CheckedPR(entry, row["tip"], author, row["paths"]))
         head = entry.base
-    return chain if head == main and encode_queue(chain) == payload else None
+    if encode_queue(chain) != payload:
+        return None
+    return pending_chain(chain, main)
+
+
+def changed_paths(git, before, after):
+    diff = git(
+        "diff-tree",
+        "-r",
+        "--no-commit-id",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        before,
+        after,
+    )
+    return set(diff.split("\0")[:-1])
 
 
 def matches_squash(git, item, preceding):
@@ -488,29 +527,21 @@ def matches_squash(git, item, preceding):
     base, head = entry.base, entry.head
     if git("rev-list", "--parents", "-n1", head).split() != [head, base]:
         return False
-    # A clean merge may change a blob touched on both branches. Compare
-    # both path sets, then the complete tree including modes and deletes.
-    for before, after in ((git("merge-base", base, tip).strip(), tip), (base, head)):
-        diff = git(
-            "diff-tree",
-            "-r",
-            "--no-commit-id",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            before,
-            after,
-        )
-        paths = set(diff.split("\0")[:-1])
-        if not paths or digest(sorted(paths)) != paths_digest:
+    # A previous squash may already contain some of this PR's edits. Bind the
+    # file receipt to the PR and verify the complete resulting tree below.
+    release = author == str(ACTIONS_BOT_ID)
+    for before, after, source in (
+        (git("merge-base", base, tip).strip(), tip, True),
+        (base, head, False),
+    ):
+        paths = changed_paths(git, before, after)
+        if (source or release) and (not paths or digest(sorted(paths)) != paths_digest):
             return False
-        if not all(
-            allowed_path(path, native=True, preceding=preceding) for path in paths
-        ):
+        if not all(allowed_path(path, native=True) for path in paths):
             return False
         # A lowercase diff filter excludes modifications. Release metadata
         # must already exist on both sides of the squash.
-        if author == str(ACTIONS_BOT_ID) and (
+        if release and (
             not preceding
             or RELEASE_MANIFEST not in paths
             or not all(release_metadata(path) for path in paths)
@@ -531,8 +562,8 @@ def matches_squash(git, item, preceding):
     )
 
 
-def verify_squashes(main, chain):
-    """Rebuild each squash in an isolated, credential-free bare repository."""
+def verify_squashes(policy, chain):
+    """Rebuild the squashes and return only entries still awaiting merge."""
     deadline = time.monotonic() + 30
     with tempfile.TemporaryDirectory() as directory:
 
@@ -561,6 +592,7 @@ def verify_squashes(main, chain):
                 check=True,
             ).stdout.decode()
 
+        main = chain[-1].entry.base
         refs = {"refs/heads/main": main}
         for entry, tip, _, _ in chain:
             refs[entry.ref] = entry.head
@@ -575,15 +607,29 @@ def verify_squashes(main, chain):
             "--depth=128",
             "--filter=blob:none",
             "origin",
-            *refs.values(),
+            *dict.fromkeys([policy, *refs.values()]),
         )
+        if policy != main:
+            # The checked-out policy must still govern this newer main.
+            git("merge-base", "--is-ancestor", policy, main)
+            if not all(
+                allowed_path(p, native=True) for p in changed_paths(git, policy, main)
+            ):
+                return None
         for item in reversed(chain):
             if not matches_squash(git, item, preceding=item != chain[0]):
-                return False
-        # Reject stale PR heads, removed queue refs and main advancing mid-proof.
-        return set(git("ls-remote", "--refs", "origin", *refs).splitlines()) == {
-            f"{sha}\t{ref}" for ref, sha in refs.items()
-        }
+                return None
+        # Read all refs together. Only entries that landed on main may disappear.
+        lines = git("ls-remote", "--refs", "origin", *refs).splitlines()
+        live = {ref: sha for sha, ref in (line.split("\t") for line in lines)}
+        pending = pending_chain(chain, live.get("refs/heads/main"))
+        for entry, tip, _, _ in pending:
+            if (
+                live.get(entry.ref) != entry.head
+                or live.get(f"refs/pull/{entry.number}/head") != tip
+            ):
+                return None
+        return pending
 
 
 def authorized_inputs(event, token):
@@ -603,36 +649,40 @@ def authorized_inputs(event, token):
         main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
         native = native_job()
         inputs = {"parent": os.environ["GITHUB_RUN_ID"], "commit": entry.head}
+    if not re.fullmatch(SHA, main) or not re.fullmatch(SHA, pin):
+        return None
+    live = github("git/ref/heads/main", token)["object"]["sha"]
     if (
-        not re.fullmatch(SHA, main)
-        or not re.fullmatch(SHA, pin)
-        or github("git/ref/heads/main", token)["object"]["sha"] != main
+        not re.fullmatch(SHA, live)
         or github(f"contents/.github/workflows/ios.yml?ref={entry.head}", token)["sha"]
         != pin
     ):
         return None
     if not native:
-        if entry.base != main or inputs.get("queue"):
+        if live != main or entry.base != main or inputs.get("queue"):
             return None
         pr = trusted_pr(entry, team, token)
-        return inputs if pr and simulator_files(entry, pr, token) else None
+        return (inputs, {main}) if pr and simulator_files(entry, pr, token) else None
 
     if token is None:
         chain = worker_chain(entry, main, team, inputs.get("queue"))
+        if chain:
+            chain = pending_chain(chain, live)
     else:
-        chain = native_chain(entry, main, team, token)
+        chain = native_chain(entry, live, team, token)
     if not chain:
         return None
     try:
-        if not verify_squashes(main, chain):
+        chain = verify_squashes(main, chain)
+        if not chain:
             return None
     except (OSError, subprocess.SubprocessError) as exc:
         print(f"Could not verify queue trees ({type(exc).__name__})")
         return None
-    print(f"Verified {len(chain)} queue entries against main {main}")
+    print(f"Verified {len(chain)} queue entries against main {chain[-1].entry.base}")
     if token is not None:
         inputs.update(native="true", queue=encode_queue(chain))
-    return inputs
+    return inputs, {item.entry.base for item in chain}
 
 
 def grant_name(child, main, inputs):
@@ -645,7 +695,7 @@ def grant_name(child, main, inputs):
     return name
 
 
-def job_for(child, main, token, timeout=4):
+def job_for(child, verified_bases, token, timeout=4):
     try:
         page = github(
             f"actions/runs/{child}/attempts/1/jobs?per_page=100", token, timeout=timeout
@@ -663,7 +713,7 @@ def job_for(child, main, token, timeout=4):
         or job["name"] != "build-test-mini"
         or str(job["run_id"]) != child
         or job["run_attempt"] != 1
-        or job["head_sha"] != main
+        or job["head_sha"] not in verified_bases
     ):
         raise ValueError("Unexpected worker job")
     if job["status"] in ("queued", "waiting", "pending", "requested"):
@@ -679,10 +729,10 @@ def offer(event, token):
     """Dispatch once. No child is authorized until a separate grant is uploaded."""
     if os.environ.get("IOS_SIMULATOR_RUNNER_ID") != "21" or not token:
         return None
-    inputs = authorized_inputs(event, token)
-    if not inputs:
+    authorization = authorized_inputs(event, token)
+    if not authorization:
         return None
-    main = os.environ["IOS_SIMULATOR_MAIN_SHA"]
+    inputs, verified_bases = authorization
     deadline = time.monotonic() + 20
     result = github(
         f"actions/workflows/{WORKER}/dispatches",
@@ -698,9 +748,12 @@ def offer(event, token):
     )
     try:
         while (remaining := deadline - time.monotonic()) > 0:
-            job = job_for(child, main, token, timeout=min(4, remaining))
+            job = job_for(child, verified_bases, token, timeout=min(4, remaining))
             if job and job["status"] == "in_progress" and time.monotonic() < deadline:
-                return child, grant_name(child, main, inputs)
+                # Dispatch resolves main on GitHub. Bind pickup and finish to
+                # this worker even if a predecessor landed in the meantime.
+                main = job["head_sha"]
+                return child, main, grant_name(child, main, inputs)
             if job and job["status"] == "completed":
                 break
             time.sleep(max(0, min(2, deadline - time.monotonic())))
@@ -848,7 +901,7 @@ def finish(token):
         raise ValueError("Missing worker run")
     deadline = time.monotonic() + 26 * 60
     while time.monotonic() < deadline:
-        job = job_for(child, os.environ["IOS_SIMULATOR_MAIN_SHA"], token)
+        job = job_for(child, {os.environ["IOS_SIMULATOR_MAIN_SHA"]}, token)
         if job and job["status"] == "completed":
             return outcome(job, token)
         time.sleep(5)
@@ -883,8 +936,8 @@ def main():
             print(f"Simulator was not authorized ({type(exc).__name__})")
             pickup = None
         if pickup:
-            child, grant = pickup
-            result = f"child={child}\ngrant={grant}"
+            child, worker_sha, grant = pickup
+            result = f"child={child}\nworker_sha={worker_sha}\ngrant={grant}"
         else:
             result = "route=hosted"
     else:

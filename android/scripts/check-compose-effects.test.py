@@ -68,7 +68,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assert_findings(0)
 
     def test_rejects_raw_navigation_back_handler_outside_allowlist(self) -> None:
-        for file, name in (("OkouNavDisplay", "Host"), ("WorkspaceToolbarChrome", "Menu")):
+        for file, name in (("OkouNavDisplay", "Host"), ("WorkspaceSearchMotion", "Search")):
             self.main_source(
                 f"{file}.kt",
                 "import androidx.navigationevent.compose.NavigationBackHandler\n"
@@ -76,8 +76,9 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 module="core/ui",
             )
         self.main_source(
-            "WorkspaceToolbar.kt",
-            "fun LegacyMenu() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            "WorkspaceToolbarChrome.kt",
+            "fun Menu() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            module="core/ui",
         )
         self.main_source(
             "ExampleNavBack.kt",
@@ -144,7 +145,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         for module, file, name in (
             ("app", "connectors/ConnectorIcon.kt", "LegacyIcon"),
             ("feature/connectors", "connectors/ConnectorIcon.kt", "Icon"),
-            ("feature/connectors", "connectors/CustomConnectorIcon.kt", "CustomIcon"),
             ("app", "artifacts/ArtifactImageViewer.kt", "LegacyImage"),
             ("app", "artifacts/ArtifactVideoViewer.kt", "LegacyVideo"),
             ("core/media", "artifacts/ArtifactImageViewer.kt", "ImageViewer"),

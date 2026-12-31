@@ -77,10 +77,10 @@ async fn gc_job_logs_skips_log_removed_before_unlink() {
     std::fs::write(&runner_log, "log content").unwrap();
     set_mtime(&runner_log, old_gc_time());
 
-    let report = gc_job_logs_with_clock_and_remove(&home, false, SystemTime::now, async |path| {
+    let report = gc_job_logs_with_clock_and_remove(&home, false, SystemTime::now, |path| {
         // Simulate rotation after GC has read the metadata.
-        tokio::fs::remove_file(&path).await.unwrap();
-        let error = tokio::fs::remove_file(path).await.unwrap_err();
+        std::fs::remove_file(path).unwrap();
+        let error = std::fs::remove_file(path).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         Err(error)
     })
@@ -120,9 +120,14 @@ async fn gc_job_logs_respects_age_boundary() {
     let mtime = std::fs::metadata(&boundary).unwrap().modified().unwrap();
     let now = mtime + JOB_LOG_MAX_AGE;
 
-    let report = gc_job_logs_with_clock_and_remove(&home, false, || now, tokio::fs::remove_file)
-        .await
-        .unwrap();
+    let report = gc_job_logs_with_clock_and_remove(
+        &home,
+        false,
+        move || now,
+        |path| std::fs::remove_file(path),
+    )
+    .await
+    .unwrap();
     assert_eq!(report.activity_count, 0);
     assert!(boundary.exists(), "file at max age should be kept");
 
@@ -130,8 +135,8 @@ async fn gc_job_logs_respects_age_boundary() {
     let report = gc_job_logs_with_clock_and_remove(
         &home,
         false,
-        || now + Duration::from_nanos(1),
-        tokio::fs::remove_file,
+        move || now + Duration::from_nanos(1),
+        |path| std::fs::remove_file(path),
     )
     .await
     .unwrap();

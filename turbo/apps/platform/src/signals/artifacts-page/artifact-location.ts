@@ -1,7 +1,7 @@
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
 import { uuid } from "zod";
 import { panelSearchParams$, pathParams$ } from "../route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { artifactIdPathParamsSchema } from "@okouai/api-contracts/validators/artifact-catalog";
 import { computed } from "ccstate";
 
@@ -19,7 +19,7 @@ export const favoritePreview$ = computed((get) => {
 });
 export const fromArtifactsPanel$ = computed((get) => {
   return (
-    get(workspacePanelToggleEnabled$) &&
+    get(workspaceModeEnabled$) &&
     get(panelSearchParams$).get("pnl_artifactSource") === "panel"
   );
 });

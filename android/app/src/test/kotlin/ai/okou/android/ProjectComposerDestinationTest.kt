@@ -325,7 +325,7 @@ internal class ProjectComposerDestinationTest : ProjectComposerRootTestFixture()
         onIdle { composer.addAttachments(DraftInput(target.key), listOf(file)) }
         val failed =
             hasContentDescription("notes.txt") and
-                stateDesc(str(ComposerR.string.chat_attachment_failed))
+                stateDesc(str(ComposerR.string.chat_attachment_unavailable))
         waitExists(failed)
         val confirmation = str(ComposerR.string.composer_skip_attachments_title)
         send.clickAndExpect { awaitLabel(confirmation).assertIsDisplayed() }

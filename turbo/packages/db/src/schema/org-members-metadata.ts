@@ -37,6 +37,10 @@ export const orgMembersMetadata = pgTable(
         sql`${table.threadRecentsExpandedRows} BETWEEN 1 AND 6`,
       ),
       check(
+        "chk_org_members_metadata_image_preview_mode",
+        sql`${table.imagePreviewMode} IN ('dialog', 'sidebar')`,
+      ),
+      check(
         "chk_org_members_metadata_presentation_format",
         sql`${table.presentationFormat} IS NULL OR ${table.presentationFormat} IN ('html', 'pptx')`,
       ),

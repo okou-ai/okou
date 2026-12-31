@@ -83,71 +83,54 @@ final class ApprovalCardRegistry {
     }
   }
 
+  func chatAction(id: UUID) -> ChatActionClient {
+    ChatActionClient(client: client, id: id, threadID: thread.id)
+  }
+
   private let client: APIClient
   private let graph: CCState.Store
   private let didContinue: @MainActor () async -> Void
-  private let remoteDevices: RemoteDeviceResources?
   private let thread: ChatThread
   private let commands: ChatCommands
-  private let sync: ChatSync
   private let didFail: @MainActor (Error) -> Void
 
   var stateStore: CCState.Store { graph }
-  private let featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>?
   private let gmailReviewEnabled: Computed<Bool>
   private let mailIconLifetime = CCState.State(true)
   private let mailIconTasks = LifecycleTasks()
   private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
-  private let inputReceipts: Computed<[String: ChatInputReceipt]>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
-  private var gmailAttachments = RetainedCards<ChatGmailAttachmentRequest, GmailAttachmentStore>()
   private var mailDrafts = RetainedCards<String, MailDraftCardStore>()
   private var mailDraftBatchLinks = RetainedCards<String, MailDraftBatchLinkStore>()
   private var mailDraftBatches = RetainedCards<String, MailDraftBatchStore>()
-  private var computers = RetainedCards<
-    ChatComputerAuthorizationAction, ComputerAuthorizationStore
-  >()
-  private var deviceApprovals =
-    RetainedCards<ChatRemoteDeviceApprovalAction, RemoteDeviceApprovalStore>()
   private var browserSessions = RetainedCards<String, BrowserSessionStore>()
   private var browserUserActions = RetainedCards<
     ChatBrowserUserActionLink, BrowserUserActionStore
   >()
-  private var bankingCards = RetainedCards<ChatBankingAction, BankingActionStore>()
   private var elicitations = RetainedCards<String, ElicitationStore>()
-  private var walletCards = RetainedCards<ChatWalletAction, WalletActionStore>()
-  private var subscriptionResets = RetainedCards<
-    ChatSubscriptionResetAction, SubscriptionResetStore
-  >()
   private var planUpgrades = RetainedCards<ChatPlanUpgradeAction, PlanUpgradeStore>()
 
   private var active = false
   private var closed = false
 
   init(
-    thread: ChatThread, commands: ChatCommands, sync: ChatSync, graph: CCState.Store,
+    thread: ChatThread, commands: ChatCommands, graph: CCState.Store,
     featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     persistedEventIDs: Computed<Set<String>>? = nil,
-    inputReceipts: Computed<[String: ChatInputReceipt]>? = nil,
-    remoteDevices: RemoteDeviceResources? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void
   ) {
     self.thread = thread
     self.commands = commands
-    self.sync = sync
     self.graph = graph
-    self.remoteDevices = remoteDevices
     self.didFail = didFail
     self.client = commands.approvalClient
     let catalog = ChatComposerAccess(client: commands.approvalClient)
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
-    self.inputReceipts = inputReceipts
-    self.featureSwitches = featureSwitches
     gmailReviewEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
@@ -179,7 +162,7 @@ final class ApprovalCardRegistry {
   var isBusy: Bool {
     mailDraftBatches.liveCards().contains(where: \.isWorking)
       || mailDrafts.liveCards().contains(where: \.isWorking)
-      || !elicitations.interactions.isEmpty || !gmailAttachments.interactions.isEmpty
+      || !elicitations.interactions.isEmpty
   }
 
   /// A reply from another device can settle a draft even while its row is offscreen.
@@ -196,17 +179,12 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph, featureSwitches: featureSwitches,
-          gmailIcon: gmailIcon,
+          form: form, commands: commands, graph: graph,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })
       },
       activate: { $0.activate() }, close: { $0.close() })
-    // Member links carry a target, not a draft. JSON key order doesn't change that target.
-    if form.requiresMemberConfirmation, card.form.requiresMemberConfirmation {
-      return card.form.grant == form.grant ? card : nil
-    }
     // One event ID cannot safely stand for two different prompts.
     return card.form == form ? card : nil
   }
@@ -225,26 +203,6 @@ final class ApprovalCardRegistry {
     case "outlook": return outlookIcon
     default: return nil
     }
-  }
-
-  func interruptGmailAttachments() {
-    for card in gmailAttachments.liveCards() { card.interrupt() }
-  }
-
-  func gmailAttachment(_ request: ChatGmailAttachmentRequest, connectors: ConnectorActionStore)
-    -> GmailAttachmentStore?
-  {
-    guard request.threadID == thread.id else { return nil }
-    return gmailAttachments.resolve(
-      request, state: lifecycleState,
-      make: {
-        GmailAttachmentStore(
-          card: request, client: client, graph: graph, enabled: gmailReviewEnabled,
-          connectors: connectors, didFail: didFail, didContinue: didContinue,
-          retain: { [weak self] card in self?.gmailAttachments.retain(card, for: request) },
-          release: { [weak self] in self?.gmailAttachments.release(request) })
-      },
-      activate: { $0.activate() }, close: { $0.deactivate() })
   }
 
   func mailDraft(_ id: String) -> MailDraftCardStore {
@@ -308,18 +266,6 @@ final class ApprovalCardRegistry {
     }
   }
 
-  func computer(_ action: ChatComputerAuthorizationAction) -> ComputerAuthorizationStore {
-    computers.resolve(
-      action, state: lifecycleState,
-      make: {
-        ComputerAuthorizationStore(
-          action: action, thread: thread, commands: commands, sync: sync, graph: graph,
-          didFail: didFail, didContinue: didContinue,
-          didRetainInteraction: { [weak self] card in self?.computers.retain(card, for: action) })
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
   func browserSession(_ action: ChatBrowserSessionAction) -> BrowserSessionStore {
     browserSessions.resolve(
       action.threadID, state: lifecycleState,
@@ -343,40 +289,6 @@ final class ApprovalCardRegistry {
       activate: { $0.activate() }, close: { $0.close() })
   }
 
-  func banking(_ action: ChatBankingAction) -> BankingActionStore {
-    bankingCards.resolve(
-      action, state: lifecycleState,
-      make: {
-        BankingActionStore(
-          action: action, thread: thread, commands: commands, client: client, graph: graph,
-          didFail: didFail, didContinue: didContinue,
-          didRetainInteraction: { [weak self] card in self?.bankingCards.retain(card, for: action) }
-        )
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
-  func wallet(_ action: ChatWalletAction) -> WalletActionStore {
-    walletCards.resolve(
-      action, state: lifecycleState,
-      make: {
-        WalletActionStore(
-          action: action, thread: thread, commands: commands, client: client, graph: graph,
-          didFail: didFail, didContinue: didContinue,
-          didRetainInteraction: { [weak self] card in self?.walletCards.retain(card, for: action) })
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
-  func subscriptionReset(_ action: ChatSubscriptionResetAction) -> SubscriptionResetStore {
-    subscriptionResets.resolve(
-      action, state: lifecycleState,
-      make: {
-        SubscriptionResetStore(action: action, client: client, graph: graph, didFail: didFail)
-      },
-      activate: { $0.activate() }, close: { $0.close() })
-  }
-
   func planUpgrade(_ action: ChatPlanUpgradeAction) -> PlanUpgradeStore {
     planUpgrades.resolve(
       action, state: lifecycleState,
@@ -386,64 +298,35 @@ final class ApprovalCardRegistry {
       activate: { $0.activate() }, close: { $0.close() })
   }
 
-  func remoteDevice(_ action: ChatRemoteDeviceApprovalAction) -> RemoteDeviceApprovalStore? {
-    guard !closed, let remoteDevices else { return nil }
-    return deviceApprovals.resolve(
-      action, state: lifecycleState,
-      make: {
-        RemoteDeviceApprovalStore(
-          action: action, resources: remoteDevices, graph: graph, thread: thread,
-          commands: commands, inputReceipts: inputReceipts,
-          didContinue: didContinue, didFail: didFail,
-          didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
-      },
-      activate: { $0.activate() }, close: { $0.deactivate() })
-  }
-
   func activate() {
     guard !closed else { return }
     active = true
-    deviceApprovals.forEachLive { $0.activate() }
-    gmailAttachments.forEachLive { $0.activate() }
     mailDrafts.forEachLive { $0.activate() }
     mailDraftBatchLinks.forEachLive { $0.activate() }
     mailDraftBatches.forEachLive { $0.activate() }
-    computers.forEachLive { $0.activate() }
     browserSessions.forEachLive { $0.activate() }
     browserUserActions.forEachLive { $0.activate() }
-    bankingCards.forEachLive { $0.activate() }
     elicitations.forEachLive { $0.activate() }
-    walletCards.forEachLive { $0.activate() }
-    subscriptionResets.forEachLive { $0.activate() }
     planUpgrades.forEachLive { $0.activate() }
   }
 
   func deactivate() {
     active = false
-    deviceApprovals.forEachLive { $0.deactivate() }
     mailDraftBatchLinks.forEachLive { $0.deactivate() }
     // A dismissed Gmail prompt can synchronously release its batch from interactions.
     for batch in mailDraftBatches.liveCards() { batch.deactivate() }
-    for card in gmailAttachments.liveCards() { card.deactivate() }
     mailDrafts.forEachLive { $0.deactivate() }
-    computers.forEachLive { $0.deactivate() }
     browserSessions.forEachLive { $0.deactivate() }
     browserUserActions.forEachLive { $0.deactivate() }
-    bankingCards.forEachLive { $0.deactivate() }
     // Cancelling a preflight can release the card from interactions.
     for card in elicitations.liveCards() { card.deactivate() }
-    walletCards.forEachLive { $0.deactivate() }
-    subscriptionResets.forEachLive { $0.deactivate() }
     planUpgrades.forEachLive { $0.deactivate() }
   }
 
   func refreshComputers() async {
     guard !closed else { return }
-    for card in computers.liveCards() { await card.refresh() }
     for card in browserSessions.liveCards() { await card.refresh() }
     for card in browserUserActions.liveCards() { await card.refresh() }
-    for card in bankingCards.liveCards() { await card.refresh() }
-    for card in walletCards.liveCards() { await card.refresh() }
   }
 
   func close() {
@@ -452,18 +335,12 @@ final class ApprovalCardRegistry {
     mailIconTasks.close()
     do { try graph.set(mailIconLifetime, false) } catch { didFail(error) }
     active = false
-    deviceApprovals.closeAll { $0.deactivate() }
     mailDraftBatchLinks.closeAll { $0.close() }
     mailDraftBatches.closeAll { $0.close() }
-    gmailAttachments.closeAll { $0.deactivate() }
     mailDrafts.closeAll { $0.close() }
-    computers.closeAll { $0.close() }
     browserSessions.closeAll { $0.close() }
     browserUserActions.closeAll { $0.close() }
-    bankingCards.closeAll { $0.close() }
     elicitations.closeAll { $0.close() }
-    walletCards.closeAll { $0.close() }
-    subscriptionResets.closeAll { $0.close() }
     planUpgrades.closeAll { $0.close() }
   }
 }

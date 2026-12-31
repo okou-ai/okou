@@ -34,7 +34,7 @@ async fn shutdown_before_discovery_skips_registration() {
 }
 
 #[tokio::test]
-async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
+async fn standalone_registers_a_new_endpoint_on_restart() {
     use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use tokio_util::sync::CancellationToken;
@@ -42,88 +42,52 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct RegisterPayload {
+        installation_id: String,
         iroh_transport: IrohTransportRegistration,
     }
 
     let home = tempfile::tempdir().unwrap();
-    let config_dir = home.path().join("config");
-    std::fs::create_dir(&config_dir).unwrap();
-    let config_path = config_dir.join("node.json");
-    let legacy_key = config_dir.join("iroh-identity.key");
-    std::fs::write(&legacy_key, b"legacy-plaintext-key").unwrap();
+    let installation_id = Uuid::new_v4().to_string();
 
     let api = MockServer::start_async().await;
-    let seen_endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let captured = seen_endpoints.clone();
+    let registrations = Arc::new(Mutex::new(Vec::new()));
+    let captured = registrations.clone();
     api.mock_async(move |when, then| {
         when.method(POST).path("/api/node-tunnel/v3/register");
         then.respond_with(move |req: &HttpMockRequest| {
             let body: RegisterPayload =
                 serde_json::from_slice(req.body_ref()).expect("valid register payload");
-            assert!(body.iroh_transport.endpoint_registration);
-            captured
-                .lock()
-                .unwrap()
-                .push(body.iroh_transport.endpoint_id);
+            captured.lock().unwrap().push(body);
             HttpMockResponse::builder().status(403).build()
         });
     })
     .await;
 
-    let make_options = || NodeRuntimeOptions {
-        config_path: config_path.clone(),
-        api_url: api.base_url(),
-        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
-        installation_id: Uuid::new_v4().to_string(),
-        host_name: "local-test".into(),
-        home_dir: home.path().into(),
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
+    for _ in 0..2 {
+        let options = NodeRuntimeOptions {
+            config_path: home.path().join("node.json"),
+            api_url: api.base_url(),
+            token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+            installation_id: installation_id.clone(),
+            host_name: "local-test".into(),
+            home_dir: home.path().into(),
+        };
+        let error = run_node_service(options, CancellationToken::new(), None)
             .await
-            .is_err()
-    );
-    assert!(
-        !legacy_key.exists(),
-        "legacy plaintext key file must be removed on standalone startup"
-    );
-
-    #[cfg(unix)]
-    let symlink_target = {
-        let target = home.path().join("keep-target.txt");
-        std::fs::write(&target, b"keep-me").unwrap();
-        std::os::unix::fs::symlink(&target, &legacy_key).unwrap();
-        target
-    };
-
-    assert!(
-        run_node_service(make_options(), CancellationToken::new(), None)
-            .await
-            .is_err()
-    );
-
-    #[cfg(unix)]
-    {
-        assert!(
-            std::fs::symlink_metadata(&legacy_key)
-                .unwrap()
-                .file_type()
-                .is_symlink(),
-            "legacy cleanup must not delete symlinks"
-        );
-        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
+            .unwrap_err();
+        assert_eq!(error, okou_node::api::ApiError::Forbidden.to_string());
     }
-    #[cfg(not(unix))]
-    assert!(!legacy_key.exists());
 
-    let endpoints = seen_endpoints.lock().unwrap();
-    assert_eq!(endpoints.len(), 2);
-    assert_eq!(endpoints[0].len(), 64);
-    assert_eq!(endpoints[1].len(), 64);
+    let registrations = registrations.lock().unwrap();
+    assert_eq!(registrations.len(), 2);
+    for registration in registrations.iter() {
+        assert_eq!(registration.installation_id, installation_id);
+        assert!(registration.iroh_transport.endpoint_registration);
+        assert_eq!(registration.iroh_transport.endpoint_id.len(), 64);
+    }
     assert_ne!(
-        endpoints[0], endpoints[1],
-        "standalone restart must generate a fresh ephemeral endpointId"
+        registrations[0].iroh_transport.endpoint_id,
+        registrations[1].iroh_transport.endpoint_id
     );
 }
 
@@ -420,6 +384,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
 
     let installation_id = Uuid::new_v4().to_string();
     let enroll_body = HostRegisterBody {
+        has_local_agent_session: None,
         installation_id: installation_id.clone(),
         host_name: "enroll-test".to_string(),
         app_version: "1.5.0".to_string(),
@@ -546,5 +511,139 @@ async fn discover_oauth_rejects_cross_origin_token_endpoint() {
     assert!(
         err.to_string().contains("origin does not match issuer"),
         "unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn foreground_mode_fast_fails_without_retrying() {
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let api = MockServer::start_async().await;
+    for status in [503u16, 426u16] {
+        let register = api
+            .mock_async(|when, then| {
+                when.method(POST).path("/api/node-tunnel/v3/register");
+                then.status(status);
+            })
+            .await;
+        let options = NodeRuntimeOptions {
+            config_path: home.path().join(format!("node-{status}.json")),
+            api_url: api.base_url(),
+            token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+            installation_id: Uuid::new_v4().to_string(),
+            host_name: "local-test".into(),
+            home_dir: home.path().into(),
+        };
+        let err = run_node_service(options, CancellationToken::new(), None)
+            .await
+            .unwrap_err();
+        assert!(!err.is_empty());
+        register.assert_calls_async(1).await;
+        register.delete_async().await;
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn service_mode_retries_in_process_preserving_doctor_socket_and_unmanaged_binary() {
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use std::time::Duration;
+    use tokio::net::UnixStream;
+    use tokio_util::sync::CancellationToken;
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RegisterPayload {
+        iroh_transport: IrohTransportRegistration,
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let config_path = home.path().join("custom-node.json");
+    let fake_exe = home.path().join("okou-node");
+    std::fs::write(&fake_exe, b"unmanaged-binary").unwrap();
+
+    let api = MockServer::start_async().await;
+    let endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let first_attempt = Arc::new(tokio::sync::Notify::new());
+    let second_attempt = Arc::new(tokio::sync::Notify::new());
+    let captured = endpoints.clone();
+    let notify_first = first_attempt.clone();
+    let notify_second = second_attempt.clone();
+    api.mock_async(move |when, then| {
+        when.method(POST).path("/api/node-tunnel/v3/register");
+        then.respond_with(move |req: &HttpMockRequest| {
+            let body: RegisterPayload =
+                serde_json::from_slice(req.body_ref()).expect("valid register payload");
+            let mut list = captured.lock().unwrap();
+            list.push(body.iroh_transport.endpoint_id);
+            let count = list.len();
+            drop(list);
+            if count == 1 {
+                notify_first.notify_one();
+                // Return 426 on attempt 1 to confirm unmanaged service skips binary mutation.
+                HttpMockResponse::builder()
+                    .status(426)
+                    .body(r#"{"minimumSupportedVersion":"9.0.0"}"#)
+                    .build()
+            } else {
+                notify_second.notify_one();
+                HttpMockResponse::builder().status(503).build()
+            }
+        });
+    })
+    .await;
+
+    let shutdown = CancellationToken::new();
+    let options = NodeRuntimeOptions {
+        config_path: config_path.clone(),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "service-test".into(),
+        home_dir: home.path().into(),
+    };
+    let task = tokio::spawn(run_node_service(
+        options,
+        shutdown.clone(),
+        Some(fake_exe.clone()),
+    ));
+
+    // Attempt 1 runs and enters in-process backoff; doctor socket stays reachable.
+    tokio::time::timeout(Duration::from_secs(10), first_attempt.notified())
+        .await
+        .expect("first service registration attempt");
+    let doctor_socket = config_path.with_added_extension("doctor");
+    UnixStream::connect(&doctor_socket)
+        .await
+        .expect("doctor socket must stay live during retry backoff");
+
+    // Attempt 2 runs after backoff (~4-5s) with a fresh ephemeral endpoint and the same doctor socket.
+    tokio::time::timeout(Duration::from_secs(10), second_attempt.notified())
+        .await
+        .expect("second service registration attempt after in-process backoff");
+    UnixStream::connect(&doctor_socket)
+        .await
+        .expect("doctor socket must stay live across attempts");
+
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .expect("shutdown cancels retry backoff promptly")
+        .unwrap()
+        .unwrap();
+
+    let seen = endpoints.lock().unwrap();
+    assert!(seen.len() >= 2);
+    assert_ne!(
+        seen[0], seen[1],
+        "each in-process retry must bind a fresh ephemeral endpoint"
+    );
+    assert_eq!(
+        std::fs::read(&fake_exe).unwrap(),
+        b"unmanaged-binary",
+        "unmanaged service must never modify its binary"
     );
 }

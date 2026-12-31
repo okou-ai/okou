@@ -7,10 +7,8 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { command, computed, state } from "ccstate";
-import {
-  setImagePreviewMode$,
-  type ImagePreviewMode,
-} from "../image-preview-mode.ts";
+import { galleryImageId } from "../chat-page/image-gallery.ts";
+import { readGallery$, type ImageGallery } from "../chat-page/image-panel.ts";
 import {
   openArtifactSidebar$,
   openThreadCatalogArtifact$,
@@ -76,9 +74,7 @@ type AttachmentPreviewSource =
   | { readonly url?: string; readonly file: File };
 
 type AttachmentImageLightboxInput = AttachmentPreviewSource & {
-  readonly imagePreviewMode?: ImagePreviewMode;
   readonly kind: "image";
-  readonly sourceEventId?: string;
   readonly groupId?: string;
   readonly contentType?: string | undefined;
   readonly artifactKind?: "hosted-site" | "presentation-html" | undefined;
@@ -129,6 +125,7 @@ export type AttachmentLightboxState = AttachmentLightboxInput &
     readonly preview: AttachmentPreviewSignals;
     readonly artifactReads?: MessageArtifactReads;
     readonly ownerSignal?: AbortSignal;
+    readonly gallery?: Promise<ImageGallery>;
   };
 
 export const attachmentDiagramPreview = createArtifactDiagramPreviewSignals();
@@ -191,8 +188,9 @@ const publishLightbox$ = command(
     input: AttachmentLightboxInput,
     preview: AttachmentPreviewSignals,
     ownerSignal: AbortSignal,
+    gallery?: Promise<ImageGallery>,
   ) => {
-    const entry = { ...input, preview, ...preview, ownerSignal };
+    const entry = { ...input, preview, ...preview, ownerSignal, gallery };
     const artifactReads = set(messageArtifactReads$, entry.threadId, entry.url);
     set(internalLightboxState$, { ...entry, artifactReads });
     set(
@@ -243,9 +241,6 @@ export const closeLightboxWithDialogExit$ = command(
 export const openLightboxInSplitView$ = command(
   ({ set }, preview: AttachmentLightboxState, signal: AbortSignal) => {
     if (set(openArtifactSidebar$, preview)) {
-      if (preview.kind === "image") {
-        set(setImagePreviewMode$, "sidebar");
-      }
       set(closeLightboxWithDialogExit$, signal);
     }
   },
@@ -272,9 +267,7 @@ const chatGroupForImageEvent$ = command(
         return pane?.threadId === threadId;
       },
     );
-    return thread
-      ? set(thread.imageNavigation.openGroupForImage$, eventId)
-      : undefined;
+    return thread ? set(thread.imageGroupId$, eventId) : undefined;
   },
 );
 
@@ -314,7 +307,20 @@ const openAttachmentDialog$ = command(({ set }, input: AttachmentOpenInput) => {
   const ready = isTextDocument(source)
     ? withTextPreview(source, preview)
     : source;
-  set(publishLightbox$, ready, preview, owner);
+  // A dialog owns its turn snapshot independently of the workspace panel.
+  const gallery =
+    source.kind === "image" && source.threadId && source.groupId
+      ? set(
+          readGallery$,
+          {
+            threadId: source.threadId,
+            groupId: source.groupId,
+            imageId: galleryImageId(source.url),
+          },
+          owner,
+        )
+      : undefined;
+  set(publishLightbox$, ready, preview, owner, gallery);
 });
 
 // Ordinary message links may have no catalog entry for this viewer.
@@ -353,32 +359,40 @@ const openMessageLink$ = command(
 );
 
 export const openAttachmentLightbox$ = command(
-  async ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
-    const input =
-      value.kind === "image"
-        ? {
-            ...value,
-            groupId:
-              value.groupId ??
-              (value.sourceEventId && value.threadId
-                ? set(
-                    chatGroupForImageEvent$,
-                    value.threadId,
-                    value.sourceEventId,
-                  )
-                : undefined),
-          }
-        : value;
+  async ({ set }, input: AttachmentOpenInput, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (input.kind === "image" && input.imagePreviewMode) {
-      set(setImagePreviewMode$, input.imagePreviewMode);
-    }
     const current = set(resetLink$, signal);
     if (input.splitViewAvailable === false || ("file" in input && input.file)) {
       set(openAttachmentDialog$, input);
     } else if (!set(openArtifactSidebar$, input)) {
       await set(openMessageLink$, input, current);
     }
+  },
+);
+
+export type MessageImage = AttachmentImageLightboxInput & {
+  readonly threadId: string;
+  readonly eventId: string;
+  readonly url: string;
+};
+
+export const openMessageImage$ = command(
+  async (
+    { set },
+    image: MessageImage,
+    dialog: boolean,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const { eventId, ...source } = image;
+    const groupId = set(chatGroupForImageEvent$, source.threadId, eventId);
+    const input = { ...source, groupId };
+    if (dialog) {
+      set(resetLink$, signal);
+      set(openAttachmentDialog$, input);
+      return;
+    }
+    await set(openAttachmentLightbox$, input, signal);
   },
 );
 
@@ -394,32 +408,40 @@ export const openDiagramLightbox$ = command(
   },
 );
 
-/**
- * Swap the previewed image without re-opening the dialog. Unlike
- * `openAttachmentLightbox$`, this preserves the current fullscreen state so
- * keyboard/arrow navigation between images does not collapse fullscreen.
- */
+export const lightboxGallery$ = computed((get) => {
+  return get(lightboxUrl$)?.gallery ?? null;
+});
+
+// Keep fullscreen and the gallery snapshot when the selected image changes.
 export const navigateImageLightbox$ = command(
   (
-    { set },
-    value: {
-      url: string;
-      filename?: string;
-      threadId?: string;
-      groupId?: string;
-      preview?: AttachmentPreviewSignals;
-      shareAvailable?: boolean;
-      splitViewAvailable?: boolean;
-    },
+    { get, set },
+    preview: AttachmentLightboxState,
+    ref: ImageGallery[number]["ref"],
   ) => {
+    if (
+      preview !== get(lightboxUrl$) ||
+      preview.kind !== "image" ||
+      !get(lightboxDialogVisible$)
+    ) {
+      return;
+    }
     set(attachmentLightboxImageCanvasSignals.reset$);
-    const ownerSignal = set(resetLightboxPreviewSignal$);
-    set(attachmentDiagramPreview.dispose$);
+    const owner = set(resetLightboxPreviewSignal$);
     set(
       publishLightbox$,
-      { kind: "image", ...value },
-      attachmentPreviewSignalsFor(value),
-      ownerSignal,
+      {
+        kind: "image",
+        threadId: preview.threadId,
+        groupId: preview.groupId,
+        url: ref.url,
+        filename: ref.filename,
+        contentType: ref.contentType,
+        shareAvailable: ref.shareAvailable,
+      },
+      ref,
+      owner,
+      preview.gallery,
     );
   },
 );

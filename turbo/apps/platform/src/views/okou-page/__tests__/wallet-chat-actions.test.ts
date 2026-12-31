@@ -1,457 +1,34 @@
-import {
-  bankingWorkspaceContract,
-  type BankingWorkspaceStatus,
-} from "@okouai/api-contracts/contracts/banking";
-import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import {
-  completedEvent,
-  promptEvent,
-  publishRunUpdate,
-  revokedInputEvent,
-} from "./chat-run-test-fixtures.ts";
-import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { screen, within, waitFor } from "@testing-library/react";
-import { test, expect, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
-  setupPage,
-  click,
-  queryAllByRoleFast,
-  fill,
-} from "../../../__tests__/page-helper.ts";
-import { bankingActionUrl } from "./chat-capability-connector-test-helpers.ts";
-import {
-  FIRST_CAPABILITY_RUN_ID,
-  RUN_PATH,
-  RUN_THREAD_ID,
-  createChatCapabilityHelpers,
-  completedConversation,
-  type CapturedChatSend,
-} from "./chat-capability-test-helpers.ts";
+  actionLink,
+  approval,
+  approvalCard,
+  chatWithActions,
+  installApproval,
+} from "./approval-story.ts";
+import { reviewId } from "./chat-action-fixture.ts";
 import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { HttpResponse } from "msw";
-import {
-  walletUserContract,
-  type WalletConnectStatus,
-} from "@okouai/api-contracts/contracts/wallet";
-import {
-  ATTACHMENT_RUN_ID,
-  ATTACHMENT_THREAD_ID,
-} from "./chat-attachment-test-helpers.ts";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
-
 const context = testContext();
-
-const reason = "Review recent cash-flow activity";
-const resume = "Continue the cash-flow review";
-const provider = "https://bank.example.test/member/sign-in";
-const sessionId = "bf790000-0000-4000-a000-000000000001";
-const accountId = "bf790000-0000-4000-a000-000000000002";
-function connected(): BankingWorkspaceStatus["connection"] {
-  return {
-    id: "bf790000-0000-4000-a000-000000000003",
-    status: "active",
-    accounts: [
-      {
-        id: accountId,
-        name: "Operating account",
-        institutionName: "Example Bank",
-        type: "checking",
-        last4: "0284",
-        repairRequired: false,
-      },
-    ],
-    repairInstitutions: [],
-  };
-}
-async function request(status: BankingWorkspaceStatus) {
-  const sends: CapturedChatSend[] = [];
-  const revocations: unknown[] = [];
-  const link = bankingActionUrl({ reason, callbackPrompt: resume });
-  const events = completedConversation(
-    "Please review this request. [Banking access](" + link + ")",
-  );
-  createChatCapabilityHelpers(context).installCapabilityChat({
-    events,
-    onSend: (s) => {
-      sends.push(s);
-    },
-  });
-  context.mocks.api(
-    bankingWorkspaceContract.accessRequestStatus,
-    ({ respond }) => {
-      return respond(200, status);
-    },
-  );
-  context.mocks.api(
-    bankingWorkspaceContract.createConnectSession,
-    ({ body, respond }) => {
-      status.session = {
-        id: sessionId,
-        mode: body.mode,
-        status: "pending",
-        institutionLoginId: null,
-      };
-      return respond(200, { sessionId, url: provider });
-    },
-  );
-  context.mocks.api(
-    bankingWorkspaceContract.revokeGrant,
-    ({ body, respond }) => {
-      revocations.push(body);
-      status.grant = null;
-      return respond(200, status);
-    },
-  );
-  await setupPage({ context, path: RUN_PATH });
-  const card = await screen.findByTestId("banking-action-card");
-  click(
-    await findFastControl(
-      "button",
-      status.grant ? "View details" : "Review permissions",
-      card,
-    ),
-  );
-  const dialog = await screen.findByRole("dialog", {
-    name: "Allow Okou to view your bank accounts?",
-  });
-  return { card, dialog, sends, revocations, events };
-}
-test("chat-capability-connectors-001 Bank sign-in redirects the opened window and a completed connection exposes the operating account", async () => {
-  const status: BankingWorkspaceStatus = {
-    connection: null,
-    session: null,
-    grant: null,
-  };
-  const popup = context.mocks.browser.authWindow();
-  const replace = vi.fn<(url: string) => void>();
-  Object.defineProperty(popup, "location", { value: { replace } });
-  const open = context.mocks.browser.open(popup);
-  const { dialog } = await request(status);
-  await within(dialog).findByText(reason);
-  click(await findFastControl("button", "Connect a bank", dialog));
-  await waitFor(() => {
-    return expect(replace).toHaveBeenCalledWith(provider);
-  });
-  expect(open.calls).toStrictEqual([
-    { url: "about:blank", target: "_blank", features: null },
-  ]);
-  await within(dialog).findByText(/Finish there, then return to Chat/);
-  expect(
-    within(dialog).queryByRole("checkbox", { name: /Operating account/ }),
-  ).toBeNull();
-  status.connection = connected();
-  status.session = null;
-  context.mocks.ably.trigger("bankingAccessChanged", {});
-  await expect(
-    within(dialog).findByRole("checkbox", { name: /Operating account/ }),
-  ).resolves.toBeVisible();
-});
-test("An Android receipt settles only the matching banking request, even for identical links", async () => {
-  const link = bankingActionUrl({ reason, callbackPrompt: resume });
-  const sends: CapturedChatSend[] = [];
-  createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation(link, link),
-    onSend(send) {
-      sends.push(send);
-    },
-  });
-  context.mocks.api(
-    bankingWorkspaceContract.accessRequestStatus,
-    ({ respond }) => {
-      return respond(200, {
-        connection: connected(),
-        session: null,
-        grant: {
-          status: "active",
-          accountIds: [accountId],
-          purpose: reason,
-          expiresAt: null,
-        },
-      });
-    },
-  );
-  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
-    const recorded = params.eventId === "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327";
-    const createdAt = "2026-11-20T08:00:00.000Z";
-    return respond(200, {
-      threadId: params.threadId,
-      eventId: params.eventId,
-      status: recorded ? "revoked" : "unavailable",
-      input: recorded ? { eventId: params.eventId, seqId: 5, createdAt } : null,
-      replacement: recorded
-        ? { eventId: accountId, seqId: 6, createdAt }
-        : null,
-      runId: null,
-      terminal: null,
-    });
-  });
-  await setupPage({ context, path: RUN_PATH });
-  await waitFor(() => {
-    expect(screen.getAllByTestId("banking-action-card")).toHaveLength(2);
-  });
-  async function continueCard(card: HTMLElement) {
-    click(await findFastControl("button", "View details", card));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Allow Okou to view your bank accounts?",
-    });
-    click(await findFastControl("button", "Continue", dialog));
-    return dialog;
-  }
-  const [first, second] = screen.getAllByTestId("banking-action-card");
-  const dialog = await continueCard(first);
-  await within(dialog).findByText("Follow-up revoked");
-  expect(within(dialog).queryByText("Continue")).toBeNull();
-  expect(sends).toHaveLength(0);
-  click(await findFastControl("button", "Close", dialog));
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
-  await continueCard(second);
-  await waitFor(() => {
-    expect(sends).toMatchObject([
-      {
-        prompt: resume,
-        clientEventId: "fbcf4413-d6be-35b9-83ea-f1b5f9430aa5",
-        chatThreadSortEventId: "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
-      },
-    ]);
-  });
-});
-
-async function failBankingFollowup() {
-  const { card, dialog, events } = await request({
-    connection: connected(),
-    session: null,
-    grant: {
-      status: "active",
-      accountIds: [accountId],
-      purpose: reason,
-      expiresAt: null,
-    },
-  });
-  context.mocks.api(chatEventsContract.send, ({ respond }) => {
-    return respond(503, {
-      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
-    });
-  });
-  click(await findFastControl("button", "Continue", dialog));
-  await within(card).findByText("Run dispatch busy");
-  return { card, dialog, events };
-}
-
-async function revokeBankingAccess(dialog: HTMLElement) {
-  click(await findFastControl("button", "Revoke", dialog));
-  await within(dialog).findByText("Revoke banking access for this workspace?");
-  click(await findFastControl("button", "Revoke", dialog));
-}
-
-test("Revoking banking access clears the previous follow-up failure", async () => {
-  const { card, dialog } = await failBankingFollowup();
-  await revokeBankingAccess(dialog);
-  await within(dialog).findByRole("checkbox", { name: /Operating account/ });
-  expect(within(card).queryByText("Run dispatch busy")).toBeNull();
-  expect(within(dialog).queryByText("Run dispatch busy")).toBeNull();
-});
-
-test("A late receipt clears only the banking follow-up failure and leaves grant errors visible", async () => {
-  const { card, dialog, events } = await failBankingFollowup();
-  const inputId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327";
-  events.push(
-    completedEvent({
-      id: "first-completed",
-      runId: FIRST_CAPABILITY_RUN_ID,
-      seqId: 3,
-    }),
-    promptEvent({ id: inputId, seqId: 4, text: resume }),
-    revokedInputEvent(inputId, 5),
-  );
-  publishRunUpdate(RUN_THREAD_ID);
-  await within(dialog).findByText("Follow-up revoked");
-  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
-  expect(within(dialog).queryByText("Run dispatch busy")).toBeNull();
-  expect(within(dialog).queryByText("Continue")).toBeNull();
-
-  context.mocks.api(bankingWorkspaceContract.revokeGrant, ({ respond }) => {
-    return respond(503, {
-      error: {
-        code: "SERVICE_UNAVAILABLE",
-        message: "Could not revoke access",
-      },
-    });
-  });
-  await revokeBankingAccess(dialog);
-  await within(dialog).findByText("Could not revoke access");
-});
-
-test("chat-capability-connectors-003 Repeated continuations share both event identifiers and confirmed revocation reopens account selection", async () => {
-  const status: BankingWorkspaceStatus = {
-    connection: connected(),
-    session: null,
-    grant: {
-      status: "active",
-      accountIds: [accountId],
-      purpose: reason,
-      expiresAt: null,
-    },
-  };
-  const { dialog, sends, revocations } = await request(status);
-  const proceed = await findFastControl("button", "Continue", dialog);
-  click(proceed);
-  await waitFor(() => {
-    return expect(sends[0]?.prompt).toBe(resume);
-  });
-  await waitFor(() => {
-    return expect(proceed).toBeEnabled();
-  });
-  click(proceed);
-  await waitFor(() => {
-    return expect(sends[1]?.prompt).toBe(resume);
-  });
-  const first = sends[0];
-  // Shared with Android ChatActionContinuationTest.
-  expect(first?.clientEventId).toBe("c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327");
-  expect(first?.chatThreadSortEventId).toBe(
-    "61ab6a41-090d-3b05-8d96-4e47bdf4288d",
-  );
-  expect(sends[1]?.clientEventId).toBe(first?.clientEventId);
-  expect(sends[1]?.chatThreadSortEventId).toBe(first?.chatThreadSortEventId);
-  await revokeBankingAccess(dialog);
-  await expect(
-    within(dialog).findByRole("checkbox", { name: /Operating account/ }),
-  ).resolves.not.toBeChecked();
-  await expect(
-    findFastControl("button", "Grant access", dialog),
-  ).resolves.toBeDisabled();
-  expect(revocations).toStrictEqual([{}]);
-});
-
+const verification =
+  "https://hooks.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_";
 const authorization =
   "https://login.link.com/auth?scope=userinfo%3Aread&state=" +
   "demo".repeat(12) +
   "&lang=en";
 const purchase =
   "https://app.link.com/activity/approve/sample-coffee?locale=en&screen=review";
-const authorizationId = "e0d23750-71a7-472c-b466-247049759ff1";
-const continuation =
-  "Link wallet authorization is complete. Continue the previous task.";
-type Approval =
-  "pending" | "approved" | "continued" | "stopped" | "unavailable";
-function wallet(
-  initial: WalletConnectStatus = { status: "pending" },
-  purchaseStatus: Approval = "unavailable",
-) {
-  const server = { authorization: initial, approval: purchaseStatus };
-  context.mocks.api(walletUserContract.connectStatus, ({ body, respond }) => {
-    return respond(
-      200,
-      body.state === new URL(authorization).searchParams.get("state")
-        ? server.authorization
-        : { status: "unavailable" },
-    );
-  });
-  context.mocks.api(walletUserContract.spendStatus, ({ body, respond }) => {
-    return respond(200, {
-      status:
-        body.threadId === ATTACHMENT_THREAD_ID && body.approvalUrl === purchase
-          ? server.approval
-          : "unavailable",
-    });
-  });
-  return server;
-}
-async function readConversation(
-  content: string,
-  options: Pick<
-    NonNullable<Parameters<typeof mockChatLifecycle>[1]>,
-    "sendGate" | "onSendRequest"
-  > = {},
-) {
-  context.mocks.http.get("https://login.link.com/auth", () => {
-    return HttpResponse.text("Provider consent fixture");
-  });
-  mockChatLifecycle(context, {
-    ...options,
-    threadId: ATTACHMENT_THREAD_ID,
-    threadTitle: "Checkout notes",
-    chatEvents: [
-      {
-        role: "assistant",
-        content,
-        createdAt: "2026-08-12T08:30:00Z",
-        runId: ATTACHMENT_RUN_ID,
-        runEventId: "checkout-summary",
-        sequenceNumber: 1,
-      },
-    ],
-  });
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: "/chats/" + ATTACHMENT_THREAD_ID,
-  });
-}
-function change(orgId: string, claimed?: string) {
-  context.mocks.ably.trigger("wallet:changed", { orgId, status: claimed });
-}
-async function watching() {
-  await waitFor(() => {
-    return expect(
-      context.mocks.ably.hasSubscription("wallet:changed"),
-    ).toBeTruthy();
-  });
-}
-function safeAction(link: HTMLElement, href: string) {
-  expect(link).toHaveAttribute("href", href);
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link.getAttribute("rel")?.split(/\s+/u)).toStrictEqual(
-    expect.arrayContaining(["noopener", "noreferrer"]),
-  );
-}
-test("wallet-action-card-012 Consent and purchase cards preserve their URLs, domains and surrounding instructions", async () => {
-  wallet();
-  await readConversation(
-    [
-      "Before checkout, confirm the two steps.",
-      authorization,
-      "Then review the purchase.",
-      purchase,
-      "Keep the receipt.",
-    ].join("\n\n"),
-  );
-  safeAction(await findFastControl("link", "Authorize"), authorization);
-  safeAction(await findFastControl("link", "Review"), purchase);
-  for (const text of [
-    "Before checkout, confirm the two steps.",
-    "login.link.com",
-    "Then review the purchase.",
-    "app.link.com",
-    "Keep the receipt.",
-  ]) {
-    expect(screen.getByText(text)).toBeVisible();
-  }
-});
-test("wallet-action-card-015 Path and query approval URLs both retain their address and Review purchase action", async () => {
-  wallet();
-  const query = "https://app.link.com/approve?intent=lunch%2Ftwo&review=1";
-  await readConversation(purchase + "\n\n" + query);
-  await waitFor(() => {
-    return expect(
-      queryAllByRoleFast("link")
-        .filter((el) => {
-          return el.textContent === "Review";
-        })
-        .map((el) => {
-          return el.getAttribute("href");
-        }),
-    ).toStrictEqual([purchase, query]);
-  });
-});
 test("wallet-action-card-017 Ordinary and untrusted provider destinations retain their original links", async () => {
   const links = [
+    authorization,
+    purchase,
+    verification,
     "https://login.link.com/help",
     "https://stripe.com/payments",
     "https://app.link.com.example.test/approve/fixture",
@@ -459,7 +36,8 @@ test("wallet-action-card-017 Ordinary and untrusted provider destinations retain
     "https://app.link.com:8443/approve/b",
     "http://app.link.com/approve/c",
   ];
-  await readConversation(
+  await chatWithActions(
+    context,
     links
       .map((url, index) => {
         return "[Reference " + String(index + 1) + "](" + url + ")";
@@ -471,188 +49,108 @@ test("wallet-action-card-017 Ordinary and untrusted provider destinations retain
       findFastControl("link", "Reference " + String(index + 1)),
     ).resolves.toHaveAttribute("href", url);
   }
+  expect(screen.queryByTestId("chat-action-card")).toBeNull();
   expect(
     queryFastControl("link", /^(?:Review|Authorize|Continue)$/),
   ).toBeNull();
 });
-test("wallet-action-card-020 A stopped purchase replaces the approved waiting message and offers no further action", async () => {
-  const remote = wallet({ status: "pending" }, "approved");
-  await readConversation(purchase);
-  await expect(
-    screen.findByText("Approved; waiting to continue"),
-  ).resolves.toBeVisible();
-  expect(screen.getByText("Allowed")).toBeInTheDocument();
-  await watching();
-  remote.approval = "stopped";
-  change("org_default");
-  await expect(
-    screen.findByText("Automatic waiting has ended."),
-  ).resolves.toBeVisible();
-  expect(screen.queryByText("Allowed")).toBeNull();
-  expect(queryFastControl("link", "Review")).toBeNull();
-});
-test("wallet-action-card-009 An expired authorization gives no action or continuation", async () => {
-  wallet({ status: "expired" });
-  await readConversation(authorization);
-  await screen.findByText("Authorization expired");
-  expect(queryFastControl("button", "Continue")).toBeNull();
-  expect(queryFastControl("link", "Authorize")).toBeNull();
-  expect(screen.queryByText(continuation)).toBeNull();
-});
-test("wallet-action-card-005 An authorized notification cannot override failed consent or send a continuation", async () => {
-  const remote = wallet();
-  await readConversation(authorization);
-  click(await findFastControl("link", "Authorize"));
-  await screen.findByText("Waiting for authorization");
-  await watching();
-  remote.authorization = { status: "failed" };
-  change("org_default", "authorized");
-  await screen.findByText("Authorization not completed");
-  expect(queryFastControl("button", "Continue")).toBeNull();
-  expect(screen.queryByText("Waiting for authorization")).toBeNull();
-  expect(screen.queryByText(continuation)).toBeNull();
-});
-test("wallet-action-card-007 A confirmed continuation remains busy until the owning chat accepts it", async () => {
-  wallet({ status: "authorized", authorizationId });
-  const received = context.mocks.deferred<void>(),
-    release = context.mocks.deferred<void>();
-  try {
-    await readConversation(authorization, {
-      sendGate: async () => {
-        received.resolve();
-        await release.promise;
-      },
-    });
-    const action = await findFastControl("button", "Continue");
-    click(action);
-    await received.promise;
-    expect(action).toHaveAttribute("aria-busy", "true");
-    release.resolve();
-    await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
-  } finally {
-    if (!release.settled()) {
-      release.resolve();
-    }
-  }
-});
-test("wallet-action-card-002 Authorization alone leaves the conversation untouched until the user continues once", async () => {
-  const remote = wallet();
-  await readConversation(authorization);
-  await findFastControl("link", "Authorize");
-  await watching();
-  remote.authorization = { status: "authorized", authorizationId };
-  change("org_default");
-  const confirm = await findFastControl("button", "Continue");
-  expect(screen.queryByText(continuation)).toBeNull();
-  click(confirm);
-  await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    return expect(screen.getAllByText(continuation)).toHaveLength(1);
-  });
-  expect(location.pathname).toBe("/chats/" + ATTACHMENT_THREAD_ID);
-});
-test("wallet authorization continues once when a newer notification arrives during a pending read", async () => {
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let phase: "initial" | "checking" | "authorized" = "initial";
-  context.mocks.api(walletUserContract.connectStatus, async ({ respond }) => {
-    if (phase === "authorized") {
-      return respond(200, { status: "authorized", authorizationId });
-    }
-    if (phase === "checking") {
-      started.resolve();
-      await release.promise;
-    }
-    return respond(200, { status: "pending" });
-  });
-  await readConversation(authorization);
-  click(await findFastControl("link", "Authorize"));
-  await screen.findByText("Waiting for authorization");
-  await watching();
-  phase = "checking";
-  change("org_default");
-  await started.promise;
-  phase = "authorized";
-  change("org_default");
-  try {
-    await findFastControl("button", "Continue");
-  } finally {
-    release.resolve();
-  }
-  await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
-  await waitFor(() => {
-    return expect(screen.getAllByText(continuation)).toHaveLength(1);
-  });
-});
-
-test("wallet-action-card-001 An authorization notification after subscription attachment continues the owning chat once", async () => {
-  const remote = wallet();
-  const joining = context.mocks.ably.deferSubscribeOnChannel(
-    "user-org:test-user-123:org_default:member",
-    "wallet:changed",
+function wallet(consent: boolean) {
+  return approval(
+    consent
+      ? { actionType: "wallet.connect", arguments: {} }
+      : { actionType: "wallet.approval", arguments: { requestId: reviewId } },
+    {
+      title: consent ? "Connect Link" : "Review purchase on Link",
+      description: consent ? "Check the provider" : "Coffee · 10.00 USD",
+      details: consent
+        ? ["login.link.com"]
+        : ["https://coffee.example.org", "Approval does not confirm payment."],
+      actions: [{ id: "open" }],
+    },
   );
-  let attached = false;
-  try {
-    await readConversation(authorization);
-    const authorize = await findFastControl("link", "Authorize");
-    safeAction(authorize, authorization);
-    click(authorize);
-    await joining.started;
-    remote.authorization = { status: "authorized", authorizationId };
-    joining.attach();
-    attached = true;
-    await watching();
-    change("another-organization");
-    change("org_default");
-    change("org_default");
-    await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
-    await waitFor(() => {
-      return expect(screen.getAllByText(continuation)).toHaveLength(1);
-    });
-    expect(location.pathname).toBe("/chats/" + ATTACHMENT_THREAD_ID);
-  } finally {
-    if (!attached) {
-      joining.attach();
-    }
-  }
-});
-
-test("wallet-action-card-019 A new purchase notification after reconnect updates the continued purchase", async () => {
-  const provider = wallet({ status: "pending" }, "pending");
-  await readConversation(purchase);
-  await findFastControl("link", "Review");
-  await watching();
-  provider.approval = "approved";
-  change("other-organization");
-  const editor = await screen.findByRole("textbox", { name: "Message" });
-  await fill(editor, "Draft a note for the purchasing team");
-  expect(editor).toHaveTextContent("Draft a note for the purchasing team");
-  expect(screen.queryByText("Approved; waiting to continue")).toBeNull();
-  expect(queryFastControl("link", "Review")).toBeInTheDocument();
-  change("org_default");
-  await screen.findByText("Approved; waiting to continue");
-  expect(screen.getByText("Allowed")).toBeInTheDocument();
-  context.mocks.ably.triggerConnectionState("suspended");
-  provider.approval = "continued";
-  context.mocks.ably.triggerConnectionState("connected");
-  change("org_default");
-  await screen.findByText("Purchase request continued");
-  expect(screen.getByText("Allowed")).toBeInTheDocument();
-});
-
-test("a bare Link wallet URL ending in an underscore keeps its signature beside CJK punctuation", async () => {
-  const signedState = "sig_abc_123_";
-  const signedAuthorization = `https://login.link.com/auth?scope=userinfo%3Aread&state=${signedState}`;
-  context.mocks.api(walletUserContract.connectStatus, ({ body, respond }) => {
-    return respond(
-      200,
-      body.state === signedState
-        ? { status: "pending" }
-        : { status: "unavailable" },
+}
+test.each([
+  authorization,
+  purchase,
+  verification,
+  "https://app.link.com/approve?intent=lunch%2Ftwo&review=1",
+])(
+  "an explicit handoff preserves %s without reporting a payment or continuing the chat",
+  async (url) => {
+    const user = userEvent.setup();
+    const view = wallet(url === authorization);
+    const writes: unknown[] = [];
+    installApproval(context, view);
+    context.mocks.api(
+      chatActionsContract.decide,
+      ({ body, params, respond }) => {
+        writes.push({ id: params.actionId, body });
+        return respond(202, { url });
+      },
     );
+    await chatWithActions(
+      context,
+      "Before checkout\n\n[Review the receipt](" +
+        actionLink +
+        ")\n\nKeep the receipt.",
+    );
+    const card = await approvalCard(view.dialog.title);
+    expect(screen.getByText("Keep the receipt.")).toBeInTheDocument();
+    expect(card.getByText(view.dialog.description)).toBeInTheDocument();
+    await user.click(card.getByText("Review"));
+    const modal = within(await screen.findByRole("dialog"));
+    for (const line of view.dialog.details) {
+      expect(modal.getByText(line)).toBeInTheDocument();
+    }
+    expect(writes).toStrictEqual([]);
+    await user.click(modal.getByText("Review on Link"));
+    await waitFor(() => {
+      expect(location.href).toBe(url);
+    });
+    expect(writes).toStrictEqual([{ id: reviewId, body: { choice: "open" } }]);
+    expect(card.queryByText(/Approved|Completed|Task queued/u)).toBeNull();
+  },
+);
+test.each([
+  "http://app.link.com/approve",
+  "https://app.link.com:8443/approve",
+  "https://app.link.com.example.org/approve",
+  "https://user@app.link.com/approve",
+  "https://hooks.stripe.com.example.org/3d_secure_2/hosted/test",
+])("a wallet handoff rejects %s", async (url) => {
+  const user = userEvent.setup();
+  const view = wallet(false);
+  installApproval(context, view);
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    return respond(202, { url });
   });
-  await readConversation(`请授权：${signedAuthorization}（完成后继续）`);
-  const authorize = await findFastControl("link", "Authorize");
-  safeAction(authorize, signedAuthorization);
-  expect(screen.getByText(/（完成后继续）/)).toBeInTheDocument();
+  await chatWithActions(context, actionLink);
+  const previous = location.href;
+  const card = await approvalCard(view.dialog.title);
+  await user.click(card.getByText("Review"));
+  const modal = within(await screen.findByRole("dialog"));
+  await user.click(modal.getByText("Review on Link"));
+  await modal.findByText("Decision unconfirmed. Check the request status.");
+  expect(location.href).toBe(previous);
 });
+test.each(["expired", "cancelled", "denied", "completed"] as const)(
+  "an authoritative %s wallet receipt cannot open Link or dispatch a second message",
+  async (status) => {
+    const view = wallet(false);
+    const { writes } = installApproval(context, {
+      ...view,
+      status,
+      dialog: { ...view.dialog, actions: [] },
+    });
+    await chatWithActions(context, actionLink);
+    const card = await approvalCard(view.dialog.title);
+    expect(
+      card.getByText((text) => {
+        return text.toLowerCase() === status;
+      }),
+    ).toBeInTheDocument();
+    expect(card.queryByText("Review")).toBeNull();
+    expect(card.queryByText(/Task queued/u)).toBeNull();
+    expect(writes).toStrictEqual([]);
+  },
+);

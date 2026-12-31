@@ -48,11 +48,7 @@ import {
   type CatalogEntry,
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
-import {
-  hidesLegacyWorkspaceSkill,
-  DRIVE_MCP,
-  SLIDES_MCP,
-} from "./google-workspace-access";
+import { SLIDES_MCP } from "./google-workspace-access";
 import { isGmailConnector, withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogEntriesReadPlan,
@@ -859,14 +855,32 @@ function preferWorkspaceAgentRoutes(
   }
 }
 
-function workspaceSearchAccess(states: ConnectorFeatureStates) {
+function workspaceSearchGuidance(
+  connectors: readonly BuiltinConnectorSearchItem[],
+  states: ConnectorFeatureStates,
+): Omit<BuiltinConnectorSearchResponse, "connectors" | "total"> {
+  const mcpOnly = states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true;
+  const showGmailGuidance =
+    mcpOnly &&
+    connectors.some((hit) => {
+      return !hit.custom && isGmailConnector(hit.slug);
+    });
   return {
-    workspaceMcpOnly:
-      states?.[FeatureSwitchKey.GoogleOAuthRemediation] === true,
-    driveMcpOnly: states?.[googleRemediationSwitch(DRIVE_MCP)] === true,
-    slidesMcpOnly: states?.[googleRemediationSwitch(SLIDES_MCP)] === true,
-    docsMcpOnly: states?.[googleRemediationSwitch("google-docs")] === true,
-    sheetsMcpOnly: states?.[googleRemediationSwitch("google-sheets")] === true,
+    ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
+    ...(mcpOnly
+      ? {
+          driveMcpOnly: true,
+          slidesMcpOnly: true,
+          docsMcpOnly: true,
+          sheetsMcpOnly: true,
+        }
+      : {}),
+    ...(states?.[googleRemediationSwitch("google-calendar")]
+      ? { calendarMcpOnly: true }
+      : {}),
+    ...(states?.[googleRemediationSwitch("google-contacts")]
+      ? { contactsMcpOnly: true }
+      : {}),
   };
 }
 
@@ -878,7 +892,6 @@ export function connectorCatalogSearchFromSnapshot(
     featureStates: args.featureStates,
   });
   const { skillSlugs } = args;
-  const access = workspaceSearchAccess(args.featureStates);
   const keyword = args.keyword?.trim();
   const relevance = keyword ? connectorScorer(keyword) : null;
   const hits: BuiltinConnectorSearchItem[] = [];
@@ -897,9 +910,12 @@ export function connectorCatalogSearchFromSnapshot(
       }),
       ...(connector.custom ? { custom: connector.custom } : {}),
       skillAvailable:
+        skillSlugs.has(connector.slug) &&
         !(
-          !connector.custom && hidesLegacyWorkspaceSkill(connector.slug, access)
-        ) && skillSlugs.has(connector.slug),
+          !connector.custom &&
+          workspaceReplacements.has(connector.slug) &&
+          args.featureStates?.[googleRemediationSwitch(connector.slug)] === true
+        ),
       score,
     });
   };
@@ -929,18 +945,9 @@ export function connectorCatalogSearchFromSnapshot(
     preferWorkspaceAgentRoutes(hits, keyword);
   }
   const connectors = hits.slice(0, limit);
-  const showGmailGuidance =
-    access.workspaceMcpOnly &&
-    connectors.some((hit) => {
-      return !hit.custom && isGmailConnector(hit.slug);
-    });
   return {
     connectors,
-    ...(showGmailGuidance ? { gmailMcpOnly: true } : {}),
-    ...(access.driveMcpOnly ? { driveMcpOnly: true } : {}),
-    ...(access.slidesMcpOnly ? { slidesMcpOnly: true } : {}),
-    ...(access.docsMcpOnly ? { docsMcpOnly: true } : {}),
-    ...(access.sheetsMcpOnly ? { sheetsMcpOnly: true } : {}),
+    ...workspaceSearchGuidance(connectors, args.featureStates),
     total: keyword ? hits.length : effective.length + args.custom.length,
   };
 }

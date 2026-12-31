@@ -57,7 +57,7 @@ while preserving adjacent content, quotes and sent history.
   already present. Spaces in a title do not separate commands.
 - If Android recognizes a reference without changing the text, retain focus
   and typing and move the selection to its boundaries. On replacement, close
-  obsolete pickers and return focus. Never apply typing, a choice or dictation
+  obsolete pickers and return focus. Never apply typing or a choice
   intended for replaced text to another field.
 - Keep each occurrence on its own side of a [quote](composer.md#quoted-passages),
   even with identical labels. Keep note edits with their quote and drop them
@@ -137,9 +137,10 @@ uploaded animations only when clear of progress or errors.
   in a panel with name, kind, size, explanation, tonal `Save` and filled
   `Open with`. Below `480dp` height move the filename into the header so save
   confirmation leaves it visible.
-- Show `Upload failed` for unreadable files and failed transfers. Offer
-  `Retry attachment` for a failed transfer with a readable copy or `Choose
-  file again` for unreadable or oversized files. Replace the file in place.
+- Show `File unavailable` for unreadable files and `Upload failed` for failed
+  transfers. Offer `Retry attachment` for a failed transfer with a readable
+  copy or `Choose file again` for unreadable or oversized files. Replace the
+  file in place.
 - Failed attachments alone cannot send. With other valid content, ask
   `Skip attachments that didn’t upload?` and list filenames and numbered voice
   messages. `Return to editing` keeps everything. Only `Continue sending` on

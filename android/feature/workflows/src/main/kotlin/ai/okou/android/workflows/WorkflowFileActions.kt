@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.share.isAllowedSharedUri
+import ai.okou.android.workflowLabel
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
@@ -143,7 +144,15 @@ internal fun WorkflowFileRow(
                     { model.deleteFile(detail.id, path, file.content) },
                     enabled = enabled,
                 ) {
-                    Text(stringResource(R.string.workflow_delete_file_note, path))
+                    Text(
+                        stringResource(
+                            workflowLabel(
+                                R.string.workflow_delete_file_note,
+                                R.string.skill_delete_file_note,
+                            ),
+                            path,
+                        ),
+                    )
                 }
         }
     }

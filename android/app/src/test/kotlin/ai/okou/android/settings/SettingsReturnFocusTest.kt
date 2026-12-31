@@ -21,6 +21,8 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -95,6 +97,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     private fun withSettingsSession(
         includeExternalEditor: Boolean = false,
         pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
+        windowFocused: (() -> Boolean)? = null,
         block:
             (
                 focus: () -> FocusManager,
@@ -124,7 +127,18 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 val sessionState by session.uiState.collectAsStateWithLifecycle()
                 val account by session.account.collectAsStateWithLifecycle(initialValue = null)
                 val presentedGeneration = sessionState.generation
-                CompositionLocalProvider(LocalInputModeManager provides input) {
+                val window = LocalWindowInfo.current
+                val hostWindow =
+                    if (windowFocused == null) window
+                    else
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = windowFocused()
+                        }
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalWindowInfo provides hostWindow,
+                ) {
                     OkouTheme(dark = false) {
                         val root: @Composable () -> Unit = {
                             SessionRoot(
@@ -166,7 +180,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 activeSession.uiState.value.ready != null
             }
             compose.openChatListSettings()
-            awaitLabel("Account and security", 5_000)
+            awaitLabel("Credit balance", 5_000)
             val ready = checkNotNull(activeSession.uiState.value.ready)
             waitMainIdle("Settings overview reads settle") {
                 ready.settings.defaultModel.state.value.let {
@@ -232,9 +246,34 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @KeyboardInput
+    fun personalInstructionsReturnsFocusInTheModeActiveWhenSettingsRegainsWindowFocus() {
+        InstructionsApiFixture().use { instructions ->
+            app.instructionsService = instructions.service.personalInstructions
+            var windowFocused by mutableStateOf(true)
+            withSettingsSession(windowFocused = { windowFocused }) { focus, setMode, _, _ ->
+                val label = "Personal instructions"
+                for ((openMode, returnMode) in modeCombinations) {
+                    activateRow(focus, openMode, setMode, compose.settingsRow(label))
+                    waitTag("instructions_editor")
+                    // Keep the host window unfocused across dismissal and the input mode change.
+                    onIdle { windowFocused = false }
+                    text("Cancel").performClick()
+                    waitGone(hasTestTag("personal_instructions"))
+                    text(label).assertIsNotFocused()
+                    onIdle { setMode(returnMode) }
+                    text(label).assertIsNotFocused()
+                    onIdle { windowFocused = true }
+                    assertReturnFocus(label, returnMode, setMode)
+                }
+            }
+        }
+    }
+
+    @Test
+    @KeyboardInput
     fun settingsOverviewSignOutCancelCoversAllInputModesAndConfirmRetires() {
         withSettingsSession { focus, setMode, _, _ ->
-            val signOut = text("Sign out").performScrollTo()
+            val signOut = compose.settingsRow("Sign out")
             val signOutBounds = signOut.assertIsDisplayed().bounds()
             for ((openMode, returnMode) in modeCombinations) {
                 activateRow(focus, openMode, setMode, signOut)
@@ -284,7 +323,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
             val enabledReads = settings.featureSwitchReads.get()
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Feature switches", 5_000))
             awaitLabel("futureFeature", 5_000)
             assertEquals(enabledReads, settings.featureSwitchReads.get())
@@ -319,7 +363,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredDeveloperOptionsWaitsForAccessAndReturnsToAccountOnRevocation() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Developer options", 5_000))
+            activateRow(
+                focus,
+                InputMode.Keyboard,
+                setMode,
+                compose.settingsRow("Developer options"),
+            )
             awaitLabel("Feature switches", 5_000)
 
             val loading = desc("Refreshing feature switches")
@@ -344,7 +393,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun restoredModelUsageKeepsLoadingUntilDataArrivesAndReturnsToSubscriptionsOnCheckFailure() {
         app.settings.enabledFeatureSwitches = listOf("usageSubscriptionTokens")
         withSettingsSession { focus, setMode, _, replaceSession ->
-            activateRow(focus, InputMode.Keyboard, setMode, awaitLabel("Model usage", 5_000))
+            activateRow(focus, InputMode.Keyboard, setMode, compose.settingsRow("Model usage"))
             awaitLabel("170K", 5_000)
 
             val loading = desc("Refreshing model usage")
@@ -390,7 +439,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         }
         withSettingsSession(pushDiagnostics = pushDiagnostics) { _, setMode, _, replaceSession ->
             onIdle { setMode(InputMode.Touch) }
-            val developerRow = awaitLabel("Developer options", 5_000).performScrollTo()
+            val developerRow = compose.settingsRow("Developer options")
             val overviewAnchorTop = text("Time zone").displayedBounds().top
             developerRow.performClick()
             awaitLabel("Push diagnostics", 5_000)
@@ -449,7 +498,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         }
         withSettingsSession { _, setMode, _, replaceSession ->
             onIdle { setMode(InputMode.Touch) }
-            val usageRow = awaitLabel("Model usage", 5_000).performScrollTo()
+            val usageRow = compose.settingsRow("Model usage")
             val overviewAnchorTop = text("Subscriptions").displayedBounds().top
             usageRow.performClick()
             awaitLabel("Model 01", 5_000)
@@ -563,7 +612,12 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             text("Credit usage").assertIsNotFocused()
 
             // Switching accounts inside Profile retires the workspace and its pending return.
-            activateRow(focus, InputMode.Touch, setMode, text("Account and security"))
+            activateRow(
+                focus,
+                InputMode.Touch,
+                setMode,
+                compose.settingsRow("Account and security"),
+            )
             awaitLabel("Close profile", 5_000)
             onIdle {
                 val auth = app.authentication as TestAuthentication

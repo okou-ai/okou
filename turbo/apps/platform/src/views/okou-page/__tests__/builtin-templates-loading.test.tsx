@@ -1,7 +1,6 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -109,27 +108,24 @@ async function openPendingCatalog() {
   const catalog = buildBuiltinTemplatesResponse();
   const former = catalog.documents[0]!;
   const current = catalog.documents[1]!;
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const delivered = context.mocks.deferred<void>();
-  context.mocks.api(
-    builtinTemplatesContract.get,
-    async ({ request, respond }) => {
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      const response = respond(200, { ...catalog, documents: [former] });
-      if (!delivered.settled()) {
-        delivered.resolve();
-      }
-      return response;
-    },
-  );
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    const response = respond(200, { ...catalog, documents: [former] });
+    if (!delivered.settled()) {
+      delivered.resolve();
+    }
+    return response;
+  });
 
   await setupPage({ context: app, path: "/" });
   const shelf = await openDocuments();
-  const request = await started.promise;
+  await started.promise;
   expect(shelf).toHaveAttribute("aria-busy", "true");
 
   // The old workspace's response is still in flight when the next one opens.
@@ -157,36 +153,8 @@ async function openPendingCatalog() {
       queryAction("button", "Use template " + former.title, latest),
     ).toBeNull();
   }
-  return { app, request, checkLateResponse };
+  return { app, checkLateResponse };
 }
-
-test("Switching workspaces keeps the new document templates when the old catalog arrives late", async () => {
-  const pending = await openPendingCatalog();
-  expect(pending.request.aborted).toBeFalsy();
-  const clerk = context.mocks.clerk();
-  act(() => {
-    clerk.organization({
-      activeOrg: { id: "org_next", name: "New workspace" },
-      memberships: [{ id: "org_next" }],
-    });
-    clerk.stateChanged();
-  });
-  await pending.checkLateResponse();
-});
-
-test("Switching accounts in the same workspace ignores the former member's pending catalog", async () => {
-  const pending = await openPendingCatalog();
-  expect(pending.request.aborted).toBeFalsy();
-  const clerk = context.mocks.clerk();
-  act(() => {
-    clerk.user(
-      { id: "next-member", fullName: "Next member" },
-      { token: "next-session" },
-    );
-    clerk.stateChanged();
-  });
-  await pending.checkLateResponse();
-});
 
 test("A replacement app cannot receive a late document catalog from the disposed app", async () => {
   const { app, checkLateResponse } = await openPendingCatalog();
@@ -220,7 +188,6 @@ test("A failed built-in catalog can be retried in the same session without losin
     context,
     host: "app.okou.ai",
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
   });
   await fill(await screen.findByLabelText("Message"), "Keep this brief.");
   await clickComposerAddMenuItem("Create");
@@ -274,15 +241,12 @@ test("Christmas Studio keeps local designs available while retrying the catalog"
   await setupPage({
     context: app,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.HolidayTemplates]: true,
-      [FeatureSwitchKey.NewYear]: false,
-    },
   });
-  click(await findAction("button", "Christmas Studio"));
+  click(await findAction("button", "Holiday Studio"));
   const studio = await screen.findByRole("region", {
-    name: "Christmas Studio",
+    name: "Holiday Studio",
   });
+  click(await findAction("radio", "Christmas", studio));
   const retry = await findAction("button", "Retry", studio);
   await expect(
     findAction("button", "Starlit tree", studio),

@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.settings.ForYouSources
 import ai.okou.android.api.generated.settings.ProactiveSuggestionsPreference
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import java.util.Collections
@@ -108,6 +109,7 @@ class ProactiveSettingsModel(
     private fun <T : Any> reader(
         read: suspend () -> T,
         onSuccess: (T) -> Unit,
+        rerunPendingOnFailure: (Int) -> Boolean = ::rerunWhileRetriesRemain,
         onFailure: (Exception, Boolean) -> Unit,
     ) =
         CoalescedRead(
@@ -115,6 +117,7 @@ class ProactiveSettingsModel(
             canRead = authorized,
             read = read,
             onSuccess = onSuccess,
+            rerunPendingOnFailure = rerunPendingOnFailure,
             isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
             onFailure = { error, denied ->
                 onFailure(error, denied)
@@ -152,6 +155,10 @@ class ProactiveSettingsModel(
                 service.readFeedSources(saves::clear)
             },
             onSuccess = ::receiveFeed,
+            // A queued read after a write needs a newer snapshot than the in-flight feed.
+            rerunPendingOnFailure = { remaining ->
+                feedInvalidated || rerunWhileRetriesRemain(remaining)
+            },
             onFailure = { error, denied ->
                 if (denied) revokeFeed(error) else finishFeed(Result.failure(error))
             },

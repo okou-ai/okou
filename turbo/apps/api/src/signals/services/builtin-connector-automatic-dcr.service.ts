@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { command } from "ccstate";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { builtinConnectorDcrRegistrations } from "@okouai/db/schema/connector-dcr-registration";
@@ -63,7 +64,7 @@ export function retireBuiltinDcrRegistrationSql(
             FROM ${builtinConnectorAccountOauthBindings}
             WHERE ${boundToRegistration})`,
       )}
-      RETURNING ${connectors.id}
+      RETURNING ${connectors.id}, ${connectorMutation()} AS stream_seq
     ), removed_bindings AS (
       DELETE FROM ${builtinConnectorAccountOauthBindings}
       WHERE ${boundToRegistration}

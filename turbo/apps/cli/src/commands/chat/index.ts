@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 
 import { createFormCommand } from "../shared/chat-form";
@@ -56,6 +57,6 @@ Run lifecycle:
   Send a self-contained first message. send starts or queues a target run and
   returns without waiting; the target run's lifetime is independent.
   messages is a point-in-time read, not a completion subscription. For
-  event-driven completion, use a chat-run-finished workflow automation rather
+  event-driven completion, use a chat-run-finished ${workflowTerms.automation} rather
   than polling.`,
   );

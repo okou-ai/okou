@@ -134,4 +134,15 @@
     <string name="workflow_subject_required">विषय में खोजने के लिए टेक्स्ट डालें।</string>
     <string name="workflow_calendar_id_required">कैलेंडर आईडी डालें।</string>
     <string name="workspace_workflows">वर्कफ़्लो</string>
+    <string name="skill_catalog_refresh_failed">स्किल निर्देशिका रीफ़्रेश नहीं हो सकी। लोड की गई स्किल दिख रही हैं।</string>
+    <string name="skill_empty">अभी कोई स्किल नहीं है</string>
+    <string name="skill_empty_scope">इस दायरे में कोई स्किल नहीं है</string>
+    <string name="skill_instructions_heading">स्किल के निर्देश</string>
+    <string name="skill_no_matches">कोई मेल खाती स्किल नहीं है</string>
+    <string name="skill_scope_filter">स्किल के दायरे से फ़िल्टर करें</string>
+    <string name="skill_select">विवरण देखने के लिए कोई स्किल चुनें</string>
+    <string name="skill_shadowed">एक निजी स्किल इस कमांड का इस्तेमाल करती है।</string>
+    <string name="skill_unavailable">स्किल उपलब्ध नहीं है</string>
+    <string name="skill_write_conflict">सहेजते समय यह स्किल बदल गई। आपके बदलाव सुरक्षित हैं।</string>
+    <string name="workspace_skills">स्किल्स</string>
 </resources>

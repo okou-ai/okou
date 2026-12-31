@@ -64,10 +64,6 @@ const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     // Only autoplay denial or unsupported media retires the preview.
     "Promise.allSettled([video.play()])": 1,
   },
-  "src/signals/patch-preview.ts": {
-    // Preserve the original patch text if the diff parser rejects it.
-    "Promise.allSettled([parsePatch(patch)])": 1,
-  },
   "src/signals/realtime.ts": {
     // Report Ably listener cleanup errors even when teardown starts on abort.
     "Promise.allSettled([\n      Promise.resolve(channel.unsubscribe(topic, callback)),\n    ])": 1,

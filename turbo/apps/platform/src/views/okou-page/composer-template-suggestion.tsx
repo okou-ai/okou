@@ -1,8 +1,7 @@
 import { TemplateCard, type TemplatePreviewEvents } from "./template-card.tsx";
 import { TEMPLATE_TILE_NAME } from "./template-tile.ts";
 import type { ReactNode } from "react";
-import { Eye } from "lucide-react";
-import { Button, cn, DeferredIconButton } from "@okouai/ui";
+import { Button, cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -40,76 +39,57 @@ function labelHoverInk(previewTone: "light" | "dark" | undefined) {
 }
 
 /**
- * Keep the corner control and the card as sibling buttons, with separate hit
- * targets. On a shelf the card selects and the corner previews; where the card
- * itself opens the preview, the corner is the Use action instead.
+ * Keep the corner Use action and the card as sibling buttons, with separate
+ * hit targets: clicking the card opens the preview, and the corner applies the
+ * template directly.
  */
 export function ComposerTemplateSuggestion({
   title,
-  onPreview,
   onUse,
   previewTone,
   children,
 }: {
   readonly title: string;
   readonly previewTone?: "light" | "dark" | undefined;
-  readonly onPreview?: () => void;
-  readonly onUse?: () => void;
+  readonly onUse: () => void;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     <div className="group/tile group/suggestion relative min-w-0">
       {children}
-      {onUse ? (
-        <Button
-          variant="quiet"
-          size="sm"
-          aria-label={t(
-            ($) => {
-              return $.chat.templates.useTemplate;
-            },
-            { title },
-          )}
-          className={cn(
-            CORNER_CONTROL,
-            cornerTone(previewTone),
-            labelHoverInk(previewTone),
-          )}
-          onClick={onUse}
-        >
-          {t(($) => {
-            return $.chat.templates.use;
-          })}
-        </Button>
-      ) : onPreview ? (
-        <DeferredIconButton
-          aria-label={t(
-            ($) => {
-              return $.chat.templates.previewTemplate;
-            },
-            { title },
-          )}
-          aria-haspopup="dialog"
-          className={cn(CORNER_CONTROL, cornerTone(previewTone))}
-          onClick={onPreview}
-        >
-          <Eye size={18} aria-hidden />
-        </DeferredIconButton>
-      ) : null}
+      <Button
+        variant="quiet"
+        size="sm"
+        aria-label={t(
+          ($) => {
+            return $.chat.templates.useTemplate;
+          },
+          { title },
+        )}
+        className={cn(
+          CORNER_CONTROL,
+          cornerTone(previewTone),
+          labelHoverInk(previewTone),
+        )}
+        onClick={onUse}
+      >
+        {t(($) => {
+          return $.chat.templates.use;
+        })}
+      </Button>
     </div>
   );
 }
 
 /**
- * On the shelf a card selects its template and its corner previews it. On the
- * template page a card opens its preview, and its corner offers Use instead.
+ * On the template page a card opens its preview, and its corner offers Use
+ * instead.
  */
 export function TemplateSuggestionCard({
   title,
   captionAction,
   ratio = "aspect-video",
-  label,
   description,
   previewTitle,
   previewEvents,
@@ -117,12 +97,10 @@ export function TemplateSuggestionCard({
   children,
   onSelect,
   onPreview,
-  page,
 }: {
   readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly captionAction?: ReactNode;
-  readonly label?: string;
   readonly previewTitle?: string;
   readonly previewEvents?: TemplatePreviewEvents | undefined;
   readonly description?: string;
@@ -130,13 +108,11 @@ export function TemplateSuggestionCard({
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview?: () => void;
-  readonly page: boolean;
 }) {
   return (
     <ComposerTemplateSuggestion
       title={previewTitle ?? title}
-      onPreview={page ? undefined : onPreview}
-      onUse={page ? onSelect : undefined}
+      onUse={onSelect}
       previewTone={previewTone}
     >
       <TemplateCard
@@ -146,12 +122,12 @@ export function TemplateSuggestionCard({
             <span className={cn(TEMPLATE_TILE_NAME, "mr-10")}>{title}</span>
           ) : undefined
         }
-        label={page ? title : (label ?? title)}
+        label={title}
         description={description}
         ratio={ratio}
-        opensDialog={page}
+        opensDialog
         previewEvents={previewEvents}
-        onSelect={page && onPreview ? onPreview : onSelect}
+        onSelect={onPreview ?? onSelect}
       >
         {children}
       </TemplateCard>

@@ -28,4 +28,5 @@
     <plurals name="chat_search_matches">
         <item quantity="other">%d hasil</item>
     </plurals>
+    <string name="chat_search_skills">Skill</string>
 </resources>

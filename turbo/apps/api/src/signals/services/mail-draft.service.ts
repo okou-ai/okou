@@ -1,3 +1,5 @@
+import { connectorMutation } from "./connector-mutation";
+import { mailSendReceipt$ } from "./chat-action-mail";
 import {
   GMAIL_ATTACHMENT_MAX_BYTES,
   type GmailAttachmentRequest,
@@ -1766,6 +1768,7 @@ const markMailNeedsReconnect$ = command(
         })
         .where(eq(connectors.id, args.connection.connectorId))
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           auditEventId: connectorAccountAuditSql(
             "account.reconnect_required",
           ).as("audit_event_id"),
@@ -2528,6 +2531,8 @@ const sendOutlookDraft$ = command(
       .where(
         and(eq(mailDrafts.id, args.row.id), eq(mailDrafts.status, "sending")),
       );
+    signal.throwIfAborted();
+    await set(mailSendReceipt$, args.row, signal);
     signal.throwIfAborted();
     return okResult(args.row.id, {
       ...current.mailDraft,
@@ -4045,6 +4050,8 @@ const markGmailSent$ = command(
         bounceCheckAt: nextMailBounceCheckAt(sentAt, sentAt),
       })
       .where(eq(mailDrafts.id, args.row.id));
+    signal.throwIfAborted();
+    await set(mailSendReceipt$, args.row, signal);
     signal.throwIfAborted();
     await set(
       publishMailDraftChangedSafely$,

@@ -123,6 +123,67 @@ fn upgrade_moves_enrollment_once_and_logout_clears_the_migrated_credential() {
 }
 
 #[cfg(target_os = "linux")]
+fn run_service_until_called(
+    cmd: &mut Command,
+    calls: impl Fn() -> usize,
+    expected: usize,
+) -> std::process::Output {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut deadline = Instant::now() + Duration::from_secs(10);
+    let mut signalled = false;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(signalled, "service exited before SIGTERM: {status}");
+            return child.wait_with_output().unwrap();
+        }
+        if !signalled && calls() >= expected {
+            let pid: libc::pid_t = child.id().try_into().unwrap();
+            // SAFETY: the spawned child has not been reaped.
+            let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
+            assert_eq!(rc, 0, "failed to signal service child with SIGTERM");
+            signalled = true;
+            deadline = Instant::now() + Duration::from_secs(10);
+        }
+        if Instant::now() >= deadline {
+            // A service keeps retrying even when no registration matches.
+            let _ = child.kill();
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "service timed out (expected {expected}, saw {}, SIGTERM sent {signalled}): {output:?}",
+                calls()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn service_uses_the_explicit_token_even_with_a_different_saved_credential() {
+    let home = tempfile::tempdir().unwrap();
+    enrolled(home.path());
+    let api = httpmock::MockServer::start();
+    let register = api.mock(|when, then| {
+        when.path("/api/node-tunnel/v3/register")
+            .header("authorization", "Bearer override");
+        then.status(401);
+    });
+    let mut cmd = cli(home.path());
+    cmd.env("OKOU_NODE_TOKEN", "override")
+        .args(["run", "--service", "--api-url", &api.base_url()]);
+    let output = run_service_until_called(&mut cmd, || register.calls(), 1);
+    assert!(output.status.success(), "{output:?}");
+    register.assert_calls(1);
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect() {
     let home = tempfile::tempdir().unwrap();
@@ -137,21 +198,21 @@ fn upgrade_keeps_the_runtime_path_while_the_previous_updater_waits_for_reconnect
             .body_includes("local-test");
         then.status(403);
     });
-    // Make a mismatched registration terminal too, so it fails the assertion without retrying.
     api.mock(|_, then| {
         then.status(403);
     });
-    let run = || {
-        cli(home.path())
-            .args(["run", "--service", "--api-url", &api.base_url()])
-            .output()
-            .unwrap()
+    let run = |expected| {
+        let mut cmd = cli(home.path());
+        cmd.args(["run", "--service", "--api-url", &api.base_url()]);
+        run_service_until_called(&mut cmd, || register.calls(), expected)
     };
-    let first = run();
+    let first = run(1);
+    assert!(first.status.success(), "{first:?}");
     register.assert_calls(1);
     assert!(legacy.with_added_extension("run").exists(), "{first:?}");
     drop(updater);
-    let second = run();
+    let second = run(2);
+    assert!(second.status.success(), "{second:?}");
     register.assert_calls(2);
     assert!(path.with_added_extension("run").exists(), "{second:?}");
     assert!(path.exists());
@@ -210,14 +271,13 @@ mod linux {
                 .body_excludes("node.update.v1");
             then.status(403);
         });
-        let register = |args: &[&str]| {
-            cli(home.path())
-                .args(["run", "--api-url", &api.base_url()])
-                .args(args)
-                .output()
-                .unwrap();
-        };
-        register(&["--service"]);
+        let mut first = cli(home.path());
+        first.args(["run", "--api-url", &api.base_url(), "--service"]);
+        assert!(
+            run_service_until_called(&mut first, || local.calls(), 1)
+                .status
+                .success()
+        );
         local.assert_calls(1);
         assert!(
             cli(home.path())
@@ -227,9 +287,18 @@ mod linux {
                 .status
                 .success()
         );
-        register(&[]);
+        cli(home.path())
+            .args(["run", "--api-url", &api.base_url()])
+            .output()
+            .unwrap();
         local.assert_calls(2);
-        register(&["--service"]);
+        let mut third = cli(home.path());
+        third.args(["run", "--api-url", &api.base_url(), "--service"]);
+        assert!(
+            run_service_until_called(&mut third, || remote.calls(), 1)
+                .status
+                .success()
+        );
         remote.assert_calls(1);
     }
 

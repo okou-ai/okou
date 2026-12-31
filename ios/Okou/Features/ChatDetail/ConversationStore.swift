@@ -53,14 +53,6 @@ final class ConversationStore {
   var attachmentDraft: AttachmentDraftStore { composer.attachments }
   private let draftStorage: ChatDraftStorage?
   private let draftTarget: ChatDraftTarget
-  lazy var connectorActions = ConnectorActionStore(
-    service: commands.connectorActions, graph: graph, commands: commands, thread: thread,
-    didContinue: { [weak self] in
-      guard let self, !closed else { return }
-      await modelSelection?.connectors.refresh()
-      didSend()
-      await refresh()
-    }, didFail: didFail)
   lazy var attachmentViewer = MessageAttachmentStore(
     commands: commands, artifacts: artifacts, didFail: didFail)
   lazy var artifacts = MessageArtifactStore(
@@ -177,20 +169,13 @@ final class ConversationStore {
   }
 
   lazy var approvals = ApprovalCardRegistry(
-    thread: thread, commands: commands, sync: sync, graph: graph,
+    thread: thread, commands: commands, graph: graph,
     featureSwitches: modelSelection?.models.featureSwitches,
-    persistedEventIDs: projection.persistedEventIDs, inputReceipts: projection.inputReceipts,
-    remoteDevices: modelSelection?.connectors.remoteDevices, didFail: didFail,
+    persistedEventIDs: projection.persistedEventIDs,
+    didFail: didFail,
     didContinue: { [weak self] in
       guard let self, !closed else { return }
       await refresh()
-    })
-  lazy var permissionActions = PermissionActionRegistry(
-    commands: commands, sync: sync, graph: graph, didFail: didFail,
-    didContinue: { [weak self] in
-      guard let self, !closed else { return }
-      await refresh()
-      didSend()
     })
   private let isVisible: @MainActor () -> Bool
   private let didMarkRead: @MainActor (AutomaticRead) -> Void
@@ -255,7 +240,7 @@ final class ConversationStore {
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
       repository: draftRepository, storage: draftStorage,
-      featureSwitches: modelSelection?.models.featureSwitches, didFail: didFail,
+      didFail: didFail,
       voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
@@ -472,8 +457,6 @@ final class ConversationStore {
     composer.close(discardingDraft: discardingDraft)
     attachmentViewer.close()
     artifacts.close()
-    connectorActions.close()
-    permissionActions.close()
     approvals.close()
   }
 
@@ -557,7 +540,7 @@ extension ConversationStore {
       && pending.isEmpty
       && modelSelection?.isBusy != true
       && !isLoading && !isSending && stopTask == nil && !isLoadingEarlier
-      && !isRecoveringFailure && !permissionActions.isBusy && !approvals.isBusy
+      && !isRecoveringFailure && !approvals.isBusy
       && history?.executionState.isActive != true
   }
 

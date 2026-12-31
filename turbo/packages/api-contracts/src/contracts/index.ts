@@ -1160,13 +1160,8 @@ export {
   type SlackChannel,
 } from "./slack-channels";
 export {
-  computerUseAuthorizationRequestsContract,
   computerUseHostSchema,
   computerUseHostsContract,
-  type ComputerUseAuthorizationRequestApplyResponse,
-  type ComputerUseAuthorizationRequestResponse,
-  type ComputerUseAuthorizationRequestsContract,
-  type ComputerUseAuthorizationSource,
   type ComputerUseHost,
   type ComputerUseHostListResponse,
   type ComputerUseHostsContract,
@@ -1366,12 +1361,6 @@ export {
   threadNodeContract,
   type NodeTunnelService,
 } from "./node-tunnel";
-export {
-  desktopShellAuthorizationContract,
-  desktopShellAuthorizationSchema,
-  type DesktopShellAuthorization,
-} from "./desktop-shell-authorization";
-
 export { androidPushRegistrationsContract } from "./android-push-registrations";
 export { androidNotificationsContract } from "./android-notifications";
 export { iosLiveActivitiesContract } from "./ios-live-activities";

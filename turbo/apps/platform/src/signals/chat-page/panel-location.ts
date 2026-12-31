@@ -1,50 +1,19 @@
-import { command, computed, state } from "ccstate";
+import { computed } from "ccstate";
 import { activeRoute$ } from "../active-route.ts";
-import { workspacePanelToggleEnabled$ } from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
-import { panelRouteParams$, panelSearchParams$, sideChatId } from "../route.ts";
+import {
+  panelRouter,
+  panelRouteParams$,
+  panelSearchParams$,
+  sideChatId,
+} from "../route.ts";
 
-// Register only parameters that replace an owner. A new file, mail selection
-// or device tab must leave its enclosing panel alive.
-export const panelOwnerKeys = {
-  start: [],
-  image: ["threadId", "groupId"],
-  chat: ["threadId"],
-  local: ["projectId"],
-  mail: ["threadId"],
-  mails: ["threadId"],
-  "mail-batch": ["threadId"],
-  browser: ["threadId"],
-  artifacts: ["threadId"],
-  artifact: ["threadId", "artifactId", "artifactSource"],
-  attachment: ["threadId", "attachmentId"],
-  computers: ["threadId"],
-  automations: ["threadId"],
-  queue: [],
-  agent: ["connectionId", "projectId"],
-  terminal: ["connectionId", "projectId"],
-  desktop: ["connectionId", "projectId"],
-  dashboard: ["connectionId", "projectId"],
-} as const;
-export function isPanel(id: string | null): id is keyof typeof panelOwnerKeys {
-  return id !== null && Object.hasOwn(panelOwnerKeys, id);
-}
+import { isPanel, type PanelType } from "../panel-routes.ts";
 
-interface PanelSession {
-  readonly key: string;
-  readonly signal: AbortSignal;
-  readonly selection: string;
-}
-
-const session$ = state<PanelSession | null>(null);
 export const panelSession$ = computed((get) => {
-  return get(session$);
+  return get(panelRouter.session$);
 });
-export const setPanelSession$ = command(
-  ({ set }, session: PanelSession | null) => {
-    set(session$, session);
-  },
-);
 
 export const panelCollapsed$ = computed((get) => {
   const params = get(panelRouteParams$);
@@ -56,10 +25,7 @@ export const panelCollapsed$ = computed((get) => {
 });
 
 export function panelParams(
-  fields: { type: keyof typeof panelOwnerKeys } & Record<
-    string,
-    string | undefined
-  >,
+  fields: { type: PanelType } & Record<string, string | undefined>,
 ) {
   const next = new URLSearchParams();
   for (const [key, value] of Object.entries(fields)) {
@@ -74,7 +40,7 @@ export function panelParams(
 export const panelGuideAvailable$ = computed((get) => {
   const route = get(activeRoute$);
   return (
-    get(workspacePanelToggleEnabled$) &&
+    get(workspaceModeEnabled$) &&
     (route === "home" || route === "project" || route === "chat")
   );
 });

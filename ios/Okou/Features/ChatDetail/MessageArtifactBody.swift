@@ -161,13 +161,16 @@ enum MessageArtifactBody {
     return result
   }
 
-  static func blocks(
-    _ content: AttributedString, resolve: (String) -> ChatArtifact?, galleryEnabled: Bool = false
-  ) -> [Block] {
+  // Collapsed work collects the original artifacts without formatting the reply.
+  static func blocks(_ content: AttributedString, resolve: (String) -> ChatArtifact?) -> [Block] {
     var captions: ArraySlice<Caption> = []
-    let content =
-      galleryEnabled
-      ? keepingInlineReferences(content, resolve: resolve, captions: &captions) : content
+    return blocks(content, resolve: resolve, captions: &captions)
+  }
+
+  private static func blocks(
+    _ content: AttributedString, resolve: (String) -> ChatArtifact?,
+    captions: inout ArraySlice<Caption>
+  ) -> [Block] {
     var blocks: [Block] = []
     var cursor = content.startIndex
     var previousImageEnd: AttributedString.Index?
@@ -200,7 +203,7 @@ enum MessageArtifactBody {
         previous.label += label
         blocks[blocks.count - 1] = .artifact(previous, destination: destination)
       } else {
-        let grid = galleryEnabled && resource.kind == .image && hint?.layout == .grid
+        let grid = resource.kind == .image && hint?.layout == .grid
         let item = Media(
           resource: resource, label: label, ratio: hint?.ratio, grid: grid, caption: caption?.text)
         blocks.append(.artifact(item, destination: target))
@@ -226,17 +229,17 @@ enum MessageArtifactBody {
     let resource: ChatArtifact
     let label: String
     let destination: URL?
-    var stack: [ChatArtifact]?
     var gallery: [Media]?
   }
 
   /// Deliver the visible prose and actionable results in the reply's reading order.
   static func forEachReplyPart(
     in content: AttributedString, resolve: (String) -> ChatArtifact?,
-    galleryEnabled: Bool = false,
     markdown: (AttributedString) -> Void, card: (Card) -> Void
   ) {
-    let blocks = blocks(content, resolve: resolve, galleryEnabled: galleryEnabled)
+    var captions: ArraySlice<Caption> = []
+    let content = keepingInlineReferences(content, resolve: resolve, captions: &captions)
+    let blocks = blocks(content, resolve: resolve, captions: &captions)
     var shown = Set<ChatArtifact.Source>()
     for block in blocks {
       if case .artifact(let item, _) = block { shown.insert(item.id) }
@@ -248,15 +251,12 @@ enum MessageArtifactBody {
       card(
         Card(
           resource: first.resource, label: first.label, destination: nil,
-          stack: !galleryEnabled && media.count > 1 ? media.map(\.resource) : nil,
-          gallery: galleryEnabled ? media : nil))
+          gallery: media))
       media.removeAll(keepingCapacity: true)
       seen.removeAll(keepingCapacity: true)
     }
     func result(_ item: Media, destination: URL?) {
-      if item.resource.kind == .image || (galleryEnabled && item.resource.kind == .video),
-        destination == nil
-      {
+      if item.resource.kind == .image || item.resource.kind == .video, destination == nil {
         if let first = media.first,
           first.grid != item.grid || (first.caption == nil) != (item.caption == nil)
         {
@@ -277,9 +277,7 @@ enum MessageArtifactBody {
         // A linked result follows its passage unless the reply already contains its picture.
         let links = links(fragment, resolve: resolve)
         for link in links where shown.insert(link.resource.id).inserted {
-          if galleryEnabled && (link.resource.kind == .image || link.resource.kind == .video) {
-            continue
-          }
+          if link.resource.kind == .image || link.resource.kind == .video { continue }
           result(Media(resource: link.resource, label: link.label), destination: nil)
         }
       case .artifact(let item, let destination):

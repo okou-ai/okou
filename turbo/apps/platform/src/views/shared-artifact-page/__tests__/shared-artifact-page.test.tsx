@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import { createHash } from "node:crypto";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import {
@@ -265,11 +267,8 @@ function serveOwnedArtifact(kind: "file" | "thread") {
     },
   );
   const catalog = { deleted: false };
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: catalog.deleted ? [] : [detail],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot(catalog.deleted ? [] : [detail]));
   });
   return catalog;
 }
@@ -496,7 +495,10 @@ test("anonymous-shared-artifact-page-003 offers sign-in only after the unavailab
   });
 });
 
-test("A signed-in shared-artifact reader favorites the catalog identity from the existing more menu", async () => {
+test("A read-only recipient can favorite a shared artifact without getting owner actions", async () => {
+  context.mocks.api(artifactReferencesContract.ownerArtifact, ({ respond }) => {
+    return respond(404, deletionMissing());
+  });
   context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
     return respond(200, {
       target: { kind: "file", id: FAVORITE_FILE_ID },
@@ -533,11 +535,14 @@ test("A signed-in shared-artifact reader favorites the catalog identity from the
     screen.findByText("Added to favorites"),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe(FAVORITE_PATH);
+  await expect(findNamedButton("Share")).resolves.toBeEnabled();
+  expect(queryButtonByName("Delete")).toBeUndefined();
   click(getButtonByName("More artifact actions"));
   menu = await screen.findByRole("menu");
   expect(
     getFavoriteMenuItem("Remove from favorites", menu),
   ).toBeInTheDocument();
+  expect(within(menu).queryByText("Delete")).toBeNull();
 });
 
 test.each([
@@ -1042,41 +1047,6 @@ test.each(deletionPages)(
     ).resolves.toBeInTheDocument();
   },
 );
-
-test("shared-artifact-deletion-008 withdraws Delete when an owner becomes a read-only recipient", async () => {
-  serveOwnedArtifact("file");
-  const denied = context.mocks.deferred<void>();
-  const pending = context.mocks.deferred<void>();
-  context.mocks.api(
-    artifactReferencesContract.ownerArtifact,
-    async ({ request, respond }) => {
-      if (request.headers.get("authorization") === "Bearer recipient") {
-        if (!pending.settled()) {
-          pending.resolve();
-        }
-        await denied.promise;
-        return respond(404, deletionMissing());
-      }
-      return respond(200, { artifactId: deletionCatalogId });
-    },
-  );
-  await setupPage({ context, path: deletionFilePath });
-  await expect(findNamedButton("Delete")).resolves.toBeEnabled();
-  const clerk = context.mocks.clerk();
-  act(() => {
-    clerk.user(
-      { id: "reader", fullName: "Reader" },
-      { id: "reader-session", token: "recipient" },
-    );
-    clerk.stateChanged();
-  });
-  await pending.promise;
-  denied.resolve();
-  await waitFor(() => {
-    expect(queryButtonByName("Delete")).toBeUndefined();
-  });
-  await expect(findNamedButton("Share")).resolves.toBeEnabled();
-});
 
 test.each([false, true])(
   "shared PPTX preview follows the fullBleedPresentationPreview switch enabled=%s",

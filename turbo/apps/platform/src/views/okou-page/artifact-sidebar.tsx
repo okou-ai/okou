@@ -15,7 +15,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
 
-import { useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   PanelHeader,
   Button,
@@ -45,7 +45,7 @@ import {
   type ArtifactTitleLink,
 } from "./artifact-display.ts";
 import type { ArtifactMarkdownSelection } from "../components/artifact-markdown-document.tsx";
-import { THREAD_PANEL_SPLIT_MEDIA_QUERY } from "../../signals/chat-page/chat-layout.ts";
+import { threadPanelSplitQuery$ } from "../../signals/chat-page/chat-layout.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -151,7 +151,7 @@ function useMarkdownArtifactSelection(
   selection: ArtifactMarkdownSelection | undefined,
   fullscreen: boolean,
 ): ArtifactMarkdownSelection | undefined {
-  const splitView = useMediaQuery(THREAD_PANEL_SPLIT_MEDIA_QUERY);
+  const splitView = useMediaQuery(useGet(threadPanelSplitQuery$));
   return splitView && !fullscreen ? selection : undefined;
 }
 
@@ -252,7 +252,6 @@ export function ArtifactSidebarContent({
         title={title}
         subtitle={subtitle}
         titleLink={titleLink}
-        image={kind === "image"}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
@@ -318,14 +317,12 @@ export function ArtifactSidebarContent({
 }
 
 export function PendingArtifactPanel({
-  image,
   attachmentId,
   onBack,
   onClose,
   fullscreenState,
   children,
 }: {
-  readonly image?: boolean;
   readonly attachmentId?: string;
   readonly onBack?: () => void;
   readonly onClose: () => void;
@@ -349,7 +346,6 @@ export function PendingArtifactPanel({
     >
       <ArtifactSidebarHeader
         title={title}
-        image={image}
         onBack={onBack}
         onClose={onClose}
         fullscreen={
@@ -395,7 +391,6 @@ function ArtifactSidebarHeader({
   title,
   subtitle,
   titleLink,
-  image,
   fullscreen,
   openWindow,
   onBack,
@@ -405,7 +400,6 @@ function ArtifactSidebarHeader({
   readonly title: string;
   readonly subtitle?: string;
   readonly titleLink?: ArtifactTitleLink | null;
-  readonly image?: boolean;
   readonly fullscreen: ReactNode;
   readonly openWindow: ReactNode;
   readonly onBack?: () => void;
@@ -434,7 +428,6 @@ function ArtifactSidebarHeader({
         openWindow={openWindow}
         close={
           <WorkspacePanelClose
-            image={image}
             onClick={onClose}
             aria-label={t(($) => {
               return $.artifacts.actions.closeArtifact;

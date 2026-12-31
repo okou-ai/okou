@@ -3,9 +3,11 @@ package ai.okou.android.auth
 import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
+import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
+import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.preferences.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.*
@@ -48,7 +50,9 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {
         enqueuePreferences()
-        it.updatePreferences(MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT))
+        it.memberPreferences.updatePreferences(
+            MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT),
+        )
         val request = server.requireRequest("POST", "/api/user-preferences")
         assertEquals("Bearer token", request.getHeader("Authorization"))
         assertEquals("Android", request.getHeader("X-Client-Type"))
@@ -58,7 +62,7 @@ class CanonicalWorkspaceSessionTest {
     @Test
     fun initializedCanonicalPreferencesNeedNoWrite() = sessionTest {
         enqueuePreferences(timezone = "America/Coyhaique")
-        assertEquals("America/Coyhaique", it.preferences().timezone)
+        assertEquals("America/Coyhaique", it.memberPreferences.preferences().timezone)
         assertEquals(1, server.requestCount)
         assertEquals("/api/user-preferences", server.requireRequest().path)
     }
@@ -74,7 +78,7 @@ class CanonicalWorkspaceSessionTest {
             )) {
             server.enqueue(response)
             enqueuePreferences()
-            owner().use { assertEquals("UTC", it.preferences().timezone) }
+            owner().use { assertEquals("UTC", it.memberPreferences.preferences().timezone) }
             server.requireRequest()
             val initialize = server.requireRequest("POST", "/api/user-preferences/initialize")
             val expected = """{"timezone":"Asia/Shanghai","locale":"zh-Hant"}"""
@@ -88,7 +92,9 @@ class CanonicalWorkspaceSessionTest {
         assertNull(timezone)
         server.enqueue(httpStatusResponse(409))
         enqueuePreferences(timezone = "America/Los_Angeles")
-        owner(timezone).use { assertEquals("America/Los_Angeles", it.preferences().timezone) }
+        owner(timezone).use {
+            assertEquals("America/Los_Angeles", it.memberPreferences.preferences().timezone)
+        }
         server.requireRequest()
         val initialize = server.requireRequest()
         assertEquals("/api/user-preferences/initialize", initialize.path)
@@ -119,6 +125,40 @@ class CanonicalWorkspaceSessionTest {
     }
 
     @Test
+    fun settingsPreferencesAndInstructionsShareTheWorkspaceTransportAndRetireTogether() =
+        sessionTest { session ->
+            server.enqueueJson(
+                """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
+                """{"enabled":["_debug"]}""",
+                preferencesBody(),
+                """{"orgId":"org-a","userId":"user-a","content":"Notes","updatedAt":"2026-11-14T00:00:00Z","version":"v1"}""",
+            )
+            val settings = session.settings
+            val preferences = session.memberPreferences
+            val instructions = session.personalInstructions
+            assertEquals("org-a", session.organization().id)
+            assertEquals(listOf("_debug"), settings.featureSwitches().enabled)
+            assertEquals("UTC", preferences.preferences().timezone)
+            assertEquals("Notes", instructions.personalInstructions().content)
+
+            val header = "X-Client-Session-Id"
+            val id = checkNotNull(server.requireRequest("GET", "/api/org").getHeader(header))
+            for (path in
+                listOf(
+                    "/api/feature-switches/enabled",
+                    "/api/user-preferences",
+                    "/api/instructions",
+                )) {
+                assertEquals(id, server.requireRequest("GET", path).getHeader(header))
+            }
+            session.close()
+            expectFailure<IllegalStateException> { settings.featureSwitches() }
+            expectFailure<IllegalStateException> { preferences.preferences() }
+            expectFailure<IllegalStateException> { instructions.personalInstructions() }
+            assertEquals(4, server.requestCount)
+        }
+
+    @Test
     fun listAndHistoryShareOneSessionWhilePreservingTheDisplayedReadBoundary() = sessionTest {
         val receipt = """{"lastReadAt":"$CHAT_DATE"}"""
         server.enqueueJson(receipt, receipt)
@@ -134,6 +174,59 @@ class CanonicalWorkspaceSessionTest {
             explicit.getHeader("X-Client-Request-Id"),
             displayed.getHeader("X-Client-Request-Id"),
         )
+    }
+
+    @Test
+    fun messageAndArtifactSearchShareTheSessionAndKeepTheFirstPage() = sessionTest { session ->
+        val thumbnail = "https://example.org/cover.png"
+        val message =
+            """{"chatThreadId":"$CHAT_PERSONAL","role":"user","content":"launch notes","createdAt":"$CHAT_DATE","seqId":23,"runId":null}"""
+        server.enqueueJson(
+            """{"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":$message,"matchedRanges":[{"start":0,"end":6}]}]}""",
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,"deletes":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]},"upserts":[{"threadId":null,"artifact":{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}}]}""",
+        )
+
+        val search = session.search
+        val hit = search.searchMessages("launch").single()
+        assertEquals(CHAT_PERSONAL, hit.threadId)
+        assertEquals(23L, hit.seqId)
+        session.artifacts.refreshDirectory("user-a", "org-a")
+        val page = search.searchArtifacts("launch")
+        assertEquals(
+            SearchArtifactHit("cover", "launch cover", ArtifactKind.Image, thumbnail),
+            page.hits.single(),
+        )
+        assertNull(page.nextCursor)
+
+        val messages = server.requireRequest("GET", "/api/chat/search?keyword=launch")
+        val catalog = server.requireRequest()
+        val url = checkNotNull(catalog.requestUrl)
+        assertEquals("/api/artifacts/sync", url.encodedPath)
+        assertEquals("favoritesSince=-1", url.query)
+        val sessionId = checkNotNull(messages.getHeader("X-Client-Session-Id"))
+        assertEquals(sessionId, catalog.getHeader("X-Client-Session-Id"))
+    }
+
+    @Test
+    fun replacingTheWorkspaceRetiresSearchAndProvidesANewRealtimeService() = runTest {
+        val (search, realtime) = owner().use { it.search to it.realtime }
+        owner(workspaceId = "org-b").use { replacement ->
+            server.enqueueJson(
+                """{"results":[]}""",
+                """{"userId":"user-a","orgId":"org-b","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}""",
+            )
+            expectFailure<IllegalStateException> { search.searchMessages("launch") }
+            expectFailure<IllegalStateException> { search.searchArtifacts("launch") }
+            val active = replacement.search
+            val updates = replacement.realtime
+            assertNotSame(realtime, updates)
+            assertTrue(active.searchMessages("launch").isEmpty())
+            replacement.artifacts.refreshDirectory("user-a", "org-b")
+            assertTrue(active.searchArtifacts("launch").hits.isEmpty())
+            assertSame(active, replacement.search)
+            assertSame(updates, replacement.realtime)
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test
@@ -194,6 +287,6 @@ class CanonicalWorkspaceSessionTest {
     fun incompleteInitializationNeverGrantsReadyPreferences() = sessionTest {
         enqueuePreferences(memoryInitialized = false)
         enqueuePreferences(memoryInitialized = false)
-        expectFailure<IllegalStateException> { it.preferences() }
+        expectFailure<IllegalStateException> { it.memberPreferences.preferences() }
     }
 }

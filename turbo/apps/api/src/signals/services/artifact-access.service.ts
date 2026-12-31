@@ -1,3 +1,5 @@
+import { artifactMutation } from "./artifact-mutation";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
 import {
   audienceRoleChanges,
   currentAudienceRole,
@@ -677,6 +679,11 @@ export const updateArtifactVisibility$ = command(
           ),
         )
         .returning({
+          artifactId: artifacts.id,
+          authorUserId: artifacts.authorUserId,
+          orgId: artifacts.orgId,
+          chatThreadId: artifacts.chatThreadId,
+          streamSeq: artifactMutation(),
           visibility: artifacts.visibility,
           role: currentAudienceRole(),
         });
@@ -689,6 +696,11 @@ export const updateArtifactVisibility$ = command(
               : "not_found",
         };
       }
+      await set(notifyArtifactCatalogChanged$, {
+        ...changed,
+        id: changed.artifactId,
+      });
+      signal.throwIfAborted();
       visibility = changed.visibility;
       role = changed.role;
       url = await set(

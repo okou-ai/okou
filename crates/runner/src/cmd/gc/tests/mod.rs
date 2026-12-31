@@ -19,9 +19,10 @@ enum SafetyGcPhase {
     AnalyzeVersions,
     ProtectedImageRefs,
     Images,
-    OrphanedLocks,
     Versions,
     OrphanedVersionServiceLocks,
+    StorageCache,
+    OrphanedLocks,
 }
 
 struct FakeGcOperations {
@@ -146,6 +147,7 @@ impl GcOperations for FakeGcOperations {
         _home: &HomePaths,
         _dry_run: bool,
     ) -> RunnerResult<GcReport> {
+        self.events.push(SafetyGcPhase::StorageCache);
         Ok(GcReport::default())
     }
 }
@@ -194,18 +196,35 @@ async fn gc_coordinator_preserves_safety_critical_phase_order() {
         .filter(|phase| {
             matches!(
                 phase,
-                SafetyGcPhase::OrphanedLocks
-                    | SafetyGcPhase::Versions
-                    | SafetyGcPhase::OrphanedVersionServiceLocks
+                SafetyGcPhase::Versions | SafetyGcPhase::OrphanedVersionServiceLocks
             )
         })
         .collect();
     assert_eq!(
         version_lock_chain,
         [
-            SafetyGcPhase::OrphanedLocks,
             SafetyGcPhase::Versions,
             SafetyGcPhase::OrphanedVersionServiceLocks,
+        ]
+    );
+
+    let lock_cleanup_chain: Vec<_> = operations
+        .events
+        .iter()
+        .copied()
+        .filter(|phase| {
+            matches!(
+                phase,
+                SafetyGcPhase::Images | SafetyGcPhase::StorageCache | SafetyGcPhase::OrphanedLocks
+            )
+        })
+        .collect();
+    assert_eq!(
+        lock_cleanup_chain,
+        [
+            SafetyGcPhase::Images,
+            SafetyGcPhase::StorageCache,
+            SafetyGcPhase::OrphanedLocks,
         ]
     );
 }

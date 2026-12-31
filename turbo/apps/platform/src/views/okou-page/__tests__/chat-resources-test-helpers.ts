@@ -110,11 +110,16 @@ export async function setupOverflowResources(
     locale: "en-US",
   });
   const catalog = Array.from({ length: count }, (_, index) => {
-    return artifactSummary(
-      `e0000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
-      "file",
-      `report-${index + 1}.pdf`,
-    );
+    return {
+      ...artifactSummary(
+        `e0000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
+        "file",
+        `report-${index + 1}.pdf`,
+      ),
+      createdAt: new Date(
+        Date.UTC(2026, 1, 1, 0, 0, count - index),
+      ).toISOString(),
+    };
   });
   mockArtifactConversation(context, {
     catalog,

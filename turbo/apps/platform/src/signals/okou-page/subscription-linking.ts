@@ -4,27 +4,27 @@ import { command, computed, type Command } from "ccstate";
 import { captureSubscriptionLinkingEvent } from "../../lib/posthog.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { thirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
+import {
+  openAntigravitySignIn$,
+  antigravitySignInEnabled$,
+} from "./settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "./settings/claude-code-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "./settings/codex-device-auth.ts";
 
 export type SubscriptionLinkingSource =
   "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page";
 
-/** Subscriptions every linking entry offers; Antigravity is a staff pilot. */
-export type LinkableSubscriptionProvider = Exclude<
-  PersonalSubscriptionProviderType,
-  "antigravity"
->;
+export const SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
+  ["codex-oauth-token", "claude-code-oauth-token"];
 
-/** Both subscriptions, in the order every entry lists them. */
-export const SUBSCRIPTION_PROVIDERS: readonly LinkableSubscriptionProvider[] = [
-  "codex-oauth-token",
-  "claude-code-oauth-token",
-];
-
-/** All personal subscriptions shown in composer model groups. */
 export const PERSONAL_SUBSCRIPTION_PROVIDERS: readonly PersonalSubscriptionProviderType[] =
   [...SUBSCRIPTION_PROVIDERS, "antigravity"];
+
+export const linkableSubscriptions$ = computed(async (get) => {
+  return (await get(antigravitySignInEnabled$))
+    ? PERSONAL_SUBSCRIPTION_PROVIDERS
+    : SUBSCRIPTION_PROVIDERS;
+});
 
 export const subscriptionLinkingEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[
@@ -51,10 +51,13 @@ export const connectSubscriptionLinkingProvider$ = command(
   async (
     { get, set },
     source: SubscriptionLinkingSource,
-    provider: LinkableSubscriptionProvider,
+    provider: PersonalSubscriptionProviderType,
     signal: AbortSignal,
   ) => {
-    if (!(await get(subscriptionLinkingEnabled$))) {
+    if (
+      !(await get(subscriptionLinkingEnabled$)) ||
+      !(await get(linkableSubscriptions$)).includes(provider)
+    ) {
       return;
     }
     signal.throwIfAborted();
@@ -62,6 +65,10 @@ export const connectSubscriptionLinkingProvider$ = command(
     const args = { mode: "connect" as const };
     if (provider === "codex-oauth-token") {
       await set(openCodexDeviceAuthDialogPersonal$, args, signal);
+      return;
+    }
+    if (provider === "antigravity") {
+      await set(openAntigravitySignIn$, args, signal);
       return;
     }
     await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
@@ -73,7 +80,7 @@ export const chooseModelSubscription$ = command(
   async (
     { set },
     setPickerOpen$: Command<void, [boolean]>,
-    provider: LinkableSubscriptionProvider,
+    provider: PersonalSubscriptionProviderType,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();

@@ -11,8 +11,7 @@ import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const siteId = "00000000-0000-4000-8000-000000000001";
 const deploymentId = "00000000-0000-4000-8000-000000000002";
-const brandImage =
-  "https://static.okou.io/web/okou-og-image-nov-427x224-ec83aece7b39.png";
+const brandImage = "https://www.okou.ai/og/okou-a37778bc6c62.png";
 const body = '<body><img src="cover.png">Public report</body>';
 const hostedHtml =
   "<!doctype html><html><head><title>Authored report</title>" +

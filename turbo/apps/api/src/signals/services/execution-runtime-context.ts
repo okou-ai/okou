@@ -80,11 +80,18 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       ...(facts.featureFlags.agentLiveProgress
         ? { OKOU_RUN_ACTIVITY: "1" }
         : {}),
-      ...(facts.workspaceMcpOnly ? { OKOU_WORKSPACE_MCP_ONLY: "1" } : {}),
-      ...(facts.driveMcpOnly ? { OKOU_GOOGLE_DRIVE_MCP_ONLY: "1" } : {}),
-      ...(facts.slidesMcpOnly ? { OKOU_GOOGLE_SLIDES_MCP_ONLY: "1" } : {}),
-      ...(facts.docsMcpOnly ? { OKOU_GOOGLE_DOCS_MCP_ONLY: "1" } : {}),
-      ...(facts.sheetsMcpOnly ? { OKOU_GOOGLE_SHEETS_MCP_ONLY: "1" } : {}),
+      ...(facts.workflowAsSkills ? { OKOU_WORKFLOW_AS_SKILLS: "1" } : {}),
+      ...(facts.workspaceMcpOnly
+        ? {
+            OKOU_WORKSPACE_MCP_ONLY: "1",
+            OKOU_GOOGLE_DRIVE_MCP_ONLY: "1",
+            OKOU_GOOGLE_SLIDES_MCP_ONLY: "1",
+            OKOU_GOOGLE_DOCS_MCP_ONLY: "1",
+            OKOU_GOOGLE_SHEETS_MCP_ONLY: "1",
+          }
+        : {}),
+      ...(facts.calendarMcpOnly ? { OKOU_GOOGLE_CALENDAR_MCP_ONLY: "1" } : {}),
+      ...(facts.contactsMcpOnly ? { OKOU_GOOGLE_CONTACTS_MCP_ONLY: "1" } : {}),
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)

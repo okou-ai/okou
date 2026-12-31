@@ -1,6 +1,6 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadArtifactsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -9,7 +9,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatThreadRoutes } from "../chat-threads";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createHostBddApi } from "./helpers/api-bdd-host";
@@ -31,9 +30,6 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const host = createHostBddApi(context);
 const callbacks = createWebhookCallbackApi(context);
-const catalogApi = setupApp({ context, routes: artifactCatalogRoutes })(
-  artifactCatalogContract,
-);
 const threadArtifactsApi = setupApp({ context, routes: chatThreadRoutes })(
   chatThreadArtifactsContract,
 );
@@ -227,20 +223,10 @@ test(
     );
     const [catalogAll, catalogForThread, legacyThreadArtifacts] =
       await Promise.all([
-        accept(
-          catalogApi.list({
-            headers: sessionHeaders,
-            query: {},
-          }),
-          [200],
-        ),
-        accept(
-          catalogApi.list({
-            headers: sessionHeaders,
-            query: { chatThreadId: run.threadId },
-          }),
-          [200],
-        ),
+        readPersonalArtifacts(context, sessionHeaders),
+        readPersonalArtifacts(context, sessionHeaders, {
+          chatThreadId: run.threadId,
+        }),
         accept(
           threadArtifactsApi.list({
             headers: sessionHeaders,
@@ -256,8 +242,8 @@ test(
       sourceUrl: completed.artifactUrl,
       aliasUrl: completed.aliasUrl,
     });
-    expect(catalogAll.body.artifacts).toContainEqual(expectedEntry);
-    expect(catalogForThread.body.artifacts).toContainEqual(expectedEntry);
+    expect(catalogAll.artifacts).toContainEqual(expectedEntry);
+    expect(catalogForThread.artifacts).toContainEqual(expectedEntry);
     expect(legacyThreadArtifacts.body).toStrictEqual({ runs: [] });
 
     const done = await callbacks.requestAgentComplete(

@@ -1,3 +1,5 @@
+import { artifactMutation, imageCover } from "./artifact-mutation";
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { artifacts } from "@okouai/db/schema/artifact";
@@ -191,6 +193,7 @@ const editableTarget$ = command(
         organizationRole: artifacts.organizationRole,
         publicRole: artifacts.publicRole,
         deletedAt: artifacts.deletedAt,
+        chatThreadId: artifacts.chatThreadId,
         sourceUrl: artifacts.sourceUrl,
         aliasUrl: artifacts.aliasUrl,
         entityId: artifacts.entityId,
@@ -469,10 +472,9 @@ export const commitArtifactContentEdit$ = command(
         .set({
           currentFileId: staged.id,
           updatedAt: nowDate(),
-          thumbnail:
-            target.file.contentType.startsWith("image/") && target.a.sourceUrl
-              ? { url: target.a.sourceUrl }
-              : null,
+          thumbnail: staged.contentType.startsWith("image/")
+            ? imageCover(staged.id, staged.filename)
+            : null,
         })
         .where(
           and(
@@ -481,7 +483,10 @@ export const commitArtifactContentEdit$ = command(
             sql`coalesce(${artifacts.currentFileId}, ${target.originalId}::uuid) = ${edit.baseRevision}::uuid`,
           ),
         )
-        .returning({ id: artifacts.id }),
+        .returning({
+          id: artifacts.id,
+          streamSeq: artifactMutation().as("stream_seq"),
+        }),
     );
     const completed = db.$with("completed_edit_file").as(
       db
@@ -500,6 +505,13 @@ export const commitArtifactContentEdit$ = command(
     signal.throwIfAborted();
     if (saved.rowCount) {
       publishVideoUpload(staged.id, staged.contentType, edit.sizeBytes);
+      await set(notifyArtifactCatalogChanged$, {
+        id: artifactId,
+        orgId: target.a.orgId,
+        authorUserId: target.a.userId,
+        chatThreadId: target.a.chatThreadId,
+      });
+      signal.throwIfAborted();
       return success;
     }
     const [receipt] = await db

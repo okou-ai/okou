@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import chalk from "chalk";
 
@@ -10,10 +13,9 @@ import { getOkouChatThreadId } from "../../lib/okou-env";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../connector/action-url";
 import { printCallbackTurnInstruction } from "../shared/action-link-instruction";
-import { getPlatformOrigin } from "../../lib/platform-url";
 
 interface JsonOption {
   readonly json?: boolean;
@@ -32,6 +34,7 @@ interface TransactionsOptions extends JsonOption {
 
 interface AccessRequestOptions {
   readonly reason: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string;
 }
 
@@ -81,6 +84,7 @@ async function runBankingRequest(
 
 const accessRequestCommand = new Command()
   .name("access-request")
+  .addOption(approvalOption("bank.access"))
   .description("Ask the current web chat user to grant banking access")
   .requiredOption("--reason <purpose>", "Why banking data is needed")
   .requiredOption(
@@ -104,11 +108,12 @@ const accessRequestCommand = new Command()
         throw new Error("--reason cannot exceed 500 characters");
       }
 
-      const origin = await getPlatformOrigin();
-      const actionUrl = new URL("/banking/access", origin);
-      actionUrl.searchParams.set("reason", reason);
-      const url = finalizeActionUrl(actionUrl, options.callbackPrompt);
-
+      const callback = resolveActionCallback(options.callbackPrompt);
+      const url = await requestChatAction(
+        { actionType: "bank.access", arguments: { reason } },
+        callback?.prompt,
+        options.approval,
+      );
       console.log("Banking access requires user approval:");
       console.log(url);
       printCallbackTurnInstruction();

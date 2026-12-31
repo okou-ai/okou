@@ -31,12 +31,12 @@
 		"000000000000000000000006" = {
 			"isa" = "PBXGroup";
 			"name" = "Products";
-			"children" = ("000000000000000000000005",);
+			"children" = ("000000000000000000000005","000000000000000000000052",);
 			"sourceTree" = "<group>";
 		};
 		"000000000000000000000007" = {
 			"isa" = "PBXGroup";
-			"children" = ("000000000000000000000002","000000000000000000000004","000000000000000000000006",);
+			"children" = ("000000000000000000000050","000000000000000000000002","000000000000000000000051","000000000000000000000004","000000000000000000000006",);
 			"sourceTree" = "<group>";
 		};
 		"000000000000000000000014" = {
@@ -138,7 +138,7 @@
 		"000000000000000000000033" = {
 			"isa" = "PBXFrameworksBuildPhase";
 			"buildActionMask" = 2147483647;
-			"files" = ("000000000000000000000028","000000000000000000000046","000000000000000000000029","00000000000000000000002A","000000000000000000000049","00000000000000000000004C",);
+			"files" = ("000000000000000000000053","000000000000000000000028","000000000000000000000046","000000000000000000000029","00000000000000000000002A","000000000000000000000049","00000000000000000000004C",);
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
 		"000000000000000000000034" = {
@@ -160,6 +160,9 @@
 				"PRODUCT_NAME" = "$(OKOU_PRODUCT_NAME)";
 				"OKOU_PRODUCT_NAME" = "Okou";
 				"INFOPLIST_FILE" = "Resources/Info.plist";
+				"SWIFT_OBJC_BRIDGING_HEADER" = "Okou/Launcher/Electron.h";
+				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)","$(OKOU_ELECTRON_FRAMEWORKS)",);
+				"OTHER_LDFLAGS" = ("$(inherited)","-framework","\"Electron Framework\"","-Wl,-exported_symbol,_okou_dispatch",);
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"MARKETING_VERSION" = "$(OKOU_VERSION)";
 				"OKOU_VERSION" = "0.49.72";
@@ -192,6 +195,9 @@
 				"PRODUCT_NAME" = "$(OKOU_PRODUCT_NAME)";
 				"OKOU_PRODUCT_NAME" = "Okou";
 				"INFOPLIST_FILE" = "Resources/Info.plist";
+				"SWIFT_OBJC_BRIDGING_HEADER" = "Okou/Launcher/Electron.h";
+				"FRAMEWORK_SEARCH_PATHS" = ("$(inherited)","$(OKOU_ELECTRON_FRAMEWORKS)",);
+				"OTHER_LDFLAGS" = ("$(inherited)","-framework","\"Electron Framework\"","-Wl,-exported_symbol,_okou_dispatch",);
 				"GENERATE_INFOPLIST_FILE" = "NO";
 				"MARKETING_VERSION" = "$(OKOU_VERSION)";
 				"OKOU_VERSION" = "0.49.72";
@@ -233,9 +239,128 @@
 			"buildConfigurationList" = "000000000000000000000040";
 			"buildPhases" = ("000000000000000000000032","000000000000000000000033","000000000000000000000034",);
 			"buildRules" = ();
-			"dependencies" = ();
-			"fileSystemSynchronizedGroups" = ("000000000000000000000002","000000000000000000000004",);
+			"dependencies" = ("000000000000000000000055",);
+			"fileSystemSynchronizedGroups" = ("000000000000000000000050","000000000000000000000051","000000000000000000000004",);
 			"packageProductDependencies" = ("00000000000000000000001E","000000000000000000000045","00000000000000000000001F","000000000000000000000020","000000000000000000000048","00000000000000000000004B",);
+		};
+		"000000000000000000000050" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"path" = "Okou/Launcher";
+			"sourceTree" = "<group>";
+		};
+		"000000000000000000000051" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"path" = "Okou/App/ChromeSetup/Artwork";
+			"sourceTree" = "<group>";
+		};
+		"000000000000000000000052" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "archive.ar";
+			"includeInIndex" = 0;
+			"path" = "libOkouNative.a";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"000000000000000000000053" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "000000000000000000000052";
+		};
+		"000000000000000000000054" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "000000000000000000000001";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "00000000000000000000005B";
+			"remoteInfo" = "OkouNative";
+		};
+		"000000000000000000000055" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "00000000000000000000005B";
+			"targetProxy" = "000000000000000000000054";
+		};
+		"000000000000000000000056" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ();
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"000000000000000000000057" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = ("000000000000000000000060","000000000000000000000061","000000000000000000000062","000000000000000000000063","000000000000000000000064","000000000000000000000065",);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"000000000000000000000058" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"MACOSX_DEPLOYMENT_TARGET" = "14.0";
+				"ARCHS" = "arm64";
+				"SWIFT_VERSION" = "6.0";
+				"DEFINES_MODULE" = "YES";
+				"EXECUTABLE_PREFIX" = "lib";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"SKIP_INSTALL" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-Onone";
+				"SWIFT_ACTIVE_COMPILATION_CONDITIONS" = "DEBUG";
+			};
+		};
+		"000000000000000000000059" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"MACOSX_DEPLOYMENT_TARGET" = "14.0";
+				"ARCHS" = "arm64";
+				"SWIFT_VERSION" = "6.0";
+				"DEFINES_MODULE" = "YES";
+				"EXECUTABLE_PREFIX" = "lib";
+				"PRODUCT_NAME" = "$(TARGET_NAME)";
+				"SKIP_INSTALL" = "YES";
+				"SWIFT_OPTIMIZATION_LEVEL" = "-O";
+			};
+		};
+		"00000000000000000000005A" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = ("000000000000000000000058","000000000000000000000059",);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"00000000000000000000005B" = {
+			"isa" = "PBXNativeTarget";
+			"name" = "OkouNative";
+			"productName" = "OkouNative";
+			"productReference" = "000000000000000000000052";
+			"productType" = "com.apple.product-type.library.static";
+			"buildConfigurationList" = "00000000000000000000005A";
+			"buildPhases" = ("000000000000000000000056","000000000000000000000057",);
+			"buildRules" = ();
+			"dependencies" = ();
+			"fileSystemSynchronizedGroups" = ("000000000000000000000002",);
+			"packageProductDependencies" = ("00000000000000000000001E","000000000000000000000045","00000000000000000000001F","000000000000000000000020","000000000000000000000048","00000000000000000000004B",);
+		};
+		"000000000000000000000060" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "00000000000000000000001E";
+		};
+		"000000000000000000000061" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "000000000000000000000045";
+		};
+		"000000000000000000000062" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "00000000000000000000001F";
+		};
+		"000000000000000000000063" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "000000000000000000000020";
+		};
+		"000000000000000000000064" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "000000000000000000000048";
+		};
+		"000000000000000000000065" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "00000000000000000000004B";
 		};
 		"000000000000000000000001" = {
 			"isa" = "PBXProject";
@@ -250,7 +375,7 @@
 			"productRefGroup" = "000000000000000000000006";
 			"projectDirPath" = "";
 			"projectRoot" = "";
-			"targets" = ("00000000000000000000000A",);
+			"targets" = ("00000000000000000000000A","00000000000000000000005B",);
 			"packageReferences" = ("000000000000000000000014","000000000000000000000015","000000000000000000000016","000000000000000000000047","00000000000000000000004A",);
 			"preferredProjectObjectVersion" = 77;
 		};

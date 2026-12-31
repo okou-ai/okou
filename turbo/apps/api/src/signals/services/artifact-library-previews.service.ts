@@ -81,6 +81,7 @@ export const resolveArtifactLibraryPreviews$ = command(
     { get, set },
     args: {
       readonly artifactIds: readonly string[];
+      readonly expected?: readonly { id: string; url: string }[];
       readonly orgId: string;
       readonly userId: string;
     },
@@ -129,7 +130,13 @@ export const resolveArtifactLibraryPreviews$ = command(
     // posters/screenshots need their short reference resolved from storage.
     const targets = await Promise.all(
       rows.map(async (row) => {
-        if (!row.thumbnail) {
+        if (
+          !row.thumbnail ||
+          (args.expected &&
+            !args.expected.some((item) => {
+              return item.id === row.id && item.url === row.thumbnail?.url;
+            }))
+        ) {
           return null;
         }
         const directFileId = row.currentFileId ?? directArtifactFileId(row);

@@ -1,6 +1,6 @@
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   serveGrantedPublication,
-  captureDownloadFailure,
   grantedPublicationMembers,
 } from "./hosted-download-grant-boundaries.ts";
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
@@ -318,24 +318,19 @@ test.each([
   "%s reports a failed publication without saving a partial file",
   async (_id, failure) => {
     const browser = context.mocks.browser.blobDownload();
-    const sentry = captureDownloadFailure(context);
+    const sentry = context.mocks.sentry();
+    initSentry();
     servePublication(context, failure);
     await downloadFromLink("/");
     await expect(
       screen.findByText("Download failed"),
     ).resolves.toBeInTheDocument();
     expect(browser.downloads).toStrictEqual([]);
-    expect(sentry.reports).toContainEqual(
-      expect.objectContaining({
-        type: "message",
-        message: "Hosted publication download failed",
-      }),
-    );
+    expect(sentry.reports).toMatchObject([{ type: "exception" }]);
   },
 );
 test("an unavailable publication reports failure without downloading its readable preview", async () => {
   const browser = context.mocks.browser.blobDownload();
-  captureDownloadFailure(context);
   servePublication(context, "missing");
   await downloadFromLink("/");
   await expect(
@@ -527,18 +522,41 @@ test.each(["revoked", "redeployed"] as const)(
   "does not save a partial or mixed ZIP when renewal sees %s content",
   async (slow) => {
     const browser = context.mocks.browser.blobDownload();
-    const sentry = captureDownloadFailure(context);
+    const sentry = context.mocks.sentry();
+    initSentry();
     serveGrantedPublication(context, { slow });
     await downloadFromLink("/");
     await expect(
       screen.findByText("Download failed"),
     ).resolves.toBeInTheDocument();
     expect(browser.downloads).toStrictEqual([]);
-    expect(sentry.reports).toContainEqual(
-      expect.objectContaining({
-        type: "message",
-        message: "Hosted publication download failed",
-      }),
-    );
+    expect(sentry.reports).toMatchObject([{ type: "exception" }]);
   },
 );
+
+test("Hosted download diagnostics omit member grants and paths", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const site = serveGrantedPublication(context, { single: true })();
+  const url = site.files[0]!.downloadUrl;
+  const options = sentry.initializations[0]?.options;
+  const breadcrumb = options?.beforeBreadcrumb?.(
+    { category: "fetch", data: { method: "GET", url, status_code: 403 } },
+    {},
+  );
+  expect(breadcrumb?.data?.url).toBe(
+    `${new URL(url).origin}/[hosted-download]`,
+  );
+  const event = await options?.beforeSend?.(
+    {
+      type: undefined,
+      exception: {
+        values: [{ type: "TypeError", value: `Failed to fetch ${url}` }],
+      },
+    },
+    {},
+  );
+  expect(event?.exception?.values?.[0]?.value).toBe(
+    "Hosted publication download failed",
+  );
+});

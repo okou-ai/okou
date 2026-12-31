@@ -11,10 +11,8 @@ import androidx.activity.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import java.io.*
@@ -246,108 +244,6 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private val authThreadId = "10000000-0000-7000-8000-000000000001"
-    private val authorizationId = "11111111-1111-4111-8111-111111111111"
-    private val browserToken = "vm0_browser_authorization_request_${"A".repeat(43)}"
-    private val authPath = "/api/browser/authorization-requests/$browserToken"
-
-    @Test
-    fun browserAppliesAndRetriesFailedContinuationWithSameIdempotentId() {
-        val approvals = AtomicInteger()
-        val approved = AtomicBoolean()
-        val attempts = AtomicInteger()
-        val continuation = FakeBrowserContinuation {
-            if (attempts.incrementAndGet() == 1) {
-                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-            }
-            FollowupDelivery.Sent
-        }
-        withAuthCard(
-            continuation = continuation,
-            respond = { request ->
-                when (request.path) {
-                    authPath -> browserRequest(authThreadId, approved.get())
-                    "$authPath/apply" -> {
-                        assertEquals("POST", request.method)
-                        assertEquals("{}", request.body.readUtf8())
-                        approvals.incrementAndGet()
-                        approved.set(true)
-                        """{"ok":true,"cloudBrowserEnabled":true}""".toJsonResponse()
-                    }
-                    else -> null
-                }
-            },
-        ) {
-            compose.openAuthorization()
-            compose.tapCardAction("Allow Cloud Browser", fromDialog = true)
-            compose.waitForCardText("Access allowed. Couldn’t send the follow-up.")
-            text("Continue").assertIsEnabled()
-            compose.tapCardAction("Continue", fromDialog = true)
-            compose.waitForCardText("Follow-up sent")
-            assertEquals(1, approvals.get())
-            val expected = listOf(authorizationId, authorizationId)
-            assertEquals(expected, continuation.sends.map { it.actionId })
-            val expectedList = listOf(authorizationId, authorizationId)
-            assertEquals(expectedList, continuation.sends.map { it.sortEventId })
-            assertTrue(
-                continuation.sends.all {
-                    it.threadId == authThreadId && it.prompt == "Continue the task"
-                },
-            )
-            assertAbsent("Allow Cloud Browser", "Continue")
-        }
-    }
-
-    @Test
-    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts(): Unit =
-        withAuthCard(
-            respond = { request ->
-                if (request.path == authPath) browserRequest(authThreadId, approved = true)
-                else null
-            },
-        ) { continuation ->
-            compose.waitForCardText("Cloud Browser access allowed")
-            compose.openAuthorization()
-            compose.waitForCardText("Continue")
-            compose.runOnIdle {
-                continuation.setReceipt(authThreadId, authorizationId, FollowupDelivery.Sent)
-            }
-            compose.waitForCardText("Follow-up sent")
-            assertAbsent("Continue")
-        }
-
-    private fun authTarget(token: String = browserToken, prompt: String? = "Continue the task") =
-        BrowserAuthorizationTarget(token, authThreadId, prompt)
-
-    private fun withAuthCard(
-        targets: List<BrowserAuthorizationTarget> = listOf(authTarget()),
-        continuation: FakeBrowserContinuation = FakeBrowserContinuation(),
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        respond: (RecordedRequest) -> MockResponse?,
-        block: (FakeBrowserContinuation) -> Unit,
-    ): Unit =
-        BrowserHttpFixture(respond).useForCard { fixture ->
-            val model =
-                BrowserAuthorizationModel(fixture.authorizations, continuation, {}, {}, scope)
-            scope.launch { invalidations.collect(model::onChatChanges) }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                        for (request in targets) {
-                            BrowserAuthorizationCard(request, model, Modifier.conversationFrame())
-                        }
-                    }
-                }
-            }
-            block(continuation)
-        }
-
-    private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
-        val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
-        return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
-            .toJsonResponse()
-    }
-
     private fun openDetails(readyText: String) {
         openCard()
         waitMatcher(
@@ -371,11 +267,5 @@ class BrowserUserActionCardTest {
         compose.waitUntil(5_000) {
             compose.onAllNodes(hasTestTag(sheetTag)).fetchSemanticsNodes().isEmpty()
         }
-    }
-
-    private fun ComposeTestRule.openAuthorization() {
-        val card = hasTestTag("conversation_browser_authorization") and hasClickAction()
-        waitUntilAtLeastOneExists(card and isEnabled(), 10_000)
-        onNode(card).performClick()
     }
 }

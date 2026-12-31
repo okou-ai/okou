@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Accès au navigateur cloud</string>
-    <string name="conversation_browser_description">Autorisez cette conversation à utiliser le navigateur cloud.</string>
-    <string name="conversation_browser_allow">Autoriser le navigateur cloud</string>
-    <string name="conversation_browser_read_failed">Impossible de vérifier cette demande d’accès.</string>
-    <string name="conversation_browser_approving">Vérification de l’accès au navigateur cloud…</string>
-    <string name="conversation_browser_allow_failed">Impossible d’autoriser l’accès au navigateur cloud.</string>
-    <string name="conversation_browser_allowed">Accès au navigateur cloud autorisé</string>
     <string name="conversation_browser_session_title">Navigateur cloud</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
     <string name="conversation_browser_session_authorization">Autorisation requise</string>

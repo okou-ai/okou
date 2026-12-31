@@ -196,12 +196,12 @@ class WorkspaceSearchProjectionTest {
                 workflowResults = SearchRead.Failed,
             )
         val saved = listOf("chat-7", "hidden", "archived", "missing", "chat-2")
-        val recent = search.chats(chats, saved, "New chat")
-        assertEquals(listOf("chat-7", "chat-2"), recent.rows.map { it.id })
+        val recent = recentSearchChats(chats, saved)
+        assertEquals(listOf("chat-7", "chat-2"), recent.map { it.id })
         val groups =
             search.groups(
                 confirmed,
-                recent,
+                SearchChatMatches(recent),
                 groupSearchMessages(chats, search.messageHits),
                 search.topMatches(),
             )
@@ -210,8 +210,8 @@ class WorkspaceSearchProjectionTest {
             SearchOutcome.Results,
             SearchStatus(search, confirmed, emptySet(), emptySet(), groups).outcome,
         )
-        val fallback = search.chats(chats, listOf("hidden", "missing"), "New chat")
-        assertEquals((1..8).map { "chat-$it" }, fallback.rows.map { it.id })
+        val fallback = recentSearchChats(chats, listOf("hidden", "missing"))
+        assertEquals((1..8).map { "chat-$it" }, fallback.map { it.id })
     }
 
     @Test
@@ -226,7 +226,7 @@ class WorkspaceSearchProjectionTest {
                 testConfirmedChat("last", "Renewal"),
             )
         val search = WorkspaceSearchProjection("new", WorkspaceSearchType.All)
-        val matches = search.chats(chats, emptyList(), "New chat")
+        val matches = search.titleMatches(chats, "New chat")
         assertEquals(listOf("archived", "untitled"), matches.rows.map { it.id })
 
         fun heading(list: ChatListUiState) =
@@ -301,7 +301,7 @@ class WorkspaceSearchProjectionTest {
         )
 
         val search = WorkspaceSearchProjection("launch", WorkspaceSearchType.All)
-        val matches = search.chats(filtered, emptyList(), "New chat")
+        val matches = search.titleMatches(filtered, "New chat")
         assertEquals(listOf(second), matches.rows)
         assertEquals(1, matches.total)
 

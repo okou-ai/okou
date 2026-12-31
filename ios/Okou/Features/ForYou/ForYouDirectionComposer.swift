@@ -17,10 +17,7 @@ final class ForYouDirection {
       lifecycleTasks: workspace.sessionLifecycleTasks)
     composer = ComposerDraftStore(
       target: .unassigned, commands: commands, graph: workspace.graph,
-      voiceStorage: .ephemeral(), allowsVoiceMessages: false,
-      featureSwitches: workspace.modelStore.featureSwitches,
       didFail: { [weak workspace] in workspace?.reportWorkspaceFailure($0) },
-      voiceCapture: workspace.makeVoiceCapture(for: .unassigned),
       lifecycleTasks: workspace.sessionLifecycleTasks)
     composer.setScenePhase(workspace.currentScenePhase)
     if let block = composer.editorBlocks.first { composer.requestEditorFocus(block.id) }

@@ -2,7 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
@@ -26,7 +25,6 @@ internal class ConnectorPermissionsController(
     private val wallClock: Clock,
     private val authorized: () -> Boolean,
     private val canLoad: () -> Boolean,
-    private val onPermissionsSaved: () -> Unit,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
     private val updateRecentService:
         (ConnectorTarget, (ServiceReadSnapshot) -> ServiceReadSnapshot) -> Unit,
@@ -56,7 +54,6 @@ internal class ConnectorPermissionsController(
                 val slug = mutableState.value.slug ?: return@CoalescedRead null
                 service.firewall.catalog(slug)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { catalog ->
                 if (catalogRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -120,7 +117,6 @@ internal class ConnectorPermissionsController(
                 permissionGrantsInvalidated = false
                 service.firewall.grants(slug)
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onSuccess = { grants ->
                 if (grantsRead.pending) return@CoalescedRead
                 val confirmedAt = snapshotClock.markNow()
@@ -233,7 +229,7 @@ internal class ConnectorPermissionsController(
         if (canLoad()) replace(keepScheduledRetry = true)
     }
 
-    fun invalidate(confirmedWrite: Boolean) {
+    fun invalidate() {
         // A member's grants can add personal tools to the catalog or remove them on reset.
         clearRecentPermissions()
         mutableState.update {
@@ -243,13 +239,8 @@ internal class ConnectorPermissionsController(
             )
         }
         permissionGrantsInvalidated = true
-        if (confirmedWrite) {
-            grantsRead.replaceAfterWrite()
-            catalogRead.replaceAfterWrite()
-        } else {
-            grantsRead.refresh()
-            catalogRead.refresh()
-        }
+        grantsRead.refresh()
+        catalogRead.refresh()
     }
 
     fun forgetGrants(target: ConnectorTarget) {
@@ -403,7 +394,6 @@ internal class ConnectorPermissionsController(
                         }
                     }
                     refreshCatalog = plan.replace
-                    onPermissionsSaved()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: ApiFailure) {

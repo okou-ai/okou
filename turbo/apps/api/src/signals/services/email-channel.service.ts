@@ -1,5 +1,13 @@
 import { wakeThreadInput$ } from "./runner-input.service";
-import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
+import {
+  enqueuedChatQueueWaitReason$,
+  pickEnqueuedChatThread$,
+} from "./chat-thread-queue-drain.service";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
+import {
+  deliverEmailChatReply$,
+  type EmailChatReply,
+} from "./internal-email-chat-run-callback.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -335,6 +343,23 @@ const completeEmailOnboarding$ = command(
   },
 );
 
+const pickEmailChat$ = command(
+  async ({ set }, reply: EmailChatReply, signal: AbortSignal) => {
+    const { orgId, chatThreadId, chatEventId } = reply;
+    await set(pickEnqueuedChatThread$, { orgId, chatThreadId }, signal);
+    signal.throwIfAborted();
+    const reason = await set(
+      enqueuedChatQueueWaitReason$,
+      { chatThreadId, eventId: chatEventId },
+      signal,
+    );
+    const waitNotice = chatQueueWaitNotice(reason, "markdown");
+    if (waitNotice) {
+      await set(deliverEmailChatReply$, { ...reply, waitNotice }, signal);
+    }
+  },
+);
+
 export const processEmailChannelMessage$ = command(
   async (
     { set },
@@ -423,10 +448,13 @@ export const processEmailChannelMessage$ = command(
       signal.throwIfAborted();
       requestIO().join(
         set(
-          pickEnqueuedChatThread$,
+          pickEmailChat$,
           {
             orgId: link.orgId,
+            userId: link.userId,
             chatThreadId: route.chatThreadId,
+            chatEventId: eventId,
+            target: { userLinkId: link.id, emailMessageId: message.id },
           },
           signal,
         ),

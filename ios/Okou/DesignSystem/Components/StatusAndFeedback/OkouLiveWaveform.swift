@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A live dictation waveform, as ChatGPT and Voice Memos draw one: a bar per level sample,
+/// A live recording waveform, as ChatGPT and Voice Memos draw one: a bar per level sample,
 /// the newest entering at the trailing edge while the strip glides toward the leading edge
 /// and fades out there. Slots before the first sample are dots on the baseline, so the
 /// strip has its full length from the first frame. The newest bar grows into its height

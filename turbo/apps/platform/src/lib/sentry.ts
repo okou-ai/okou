@@ -18,6 +18,15 @@ import {
 import { redactProofUrl } from "./redact-proof-url.ts";
 import { StorageUploadError } from "./storage-upload-error.ts";
 
+// Some browsers include the signed member URL in a failed fetch.
+function redactHostedDownloads(event: Sentry.Event) {
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value?.includes("/.okou/download/")) {
+      exception.value = "Hosted publication download failed";
+    }
+  }
+}
+
 function redactDiagnosticUrls<T>(
   data: Record<string, T>,
 ): Record<string, T | string> {
@@ -78,6 +87,9 @@ function createPlatformSentryOptions(): BrowserOptions {
     // fix cannot be verified against the build that produced the events.
     release: __OKOU_APP_VERSION__,
 
+    // Facebook and Instagram inject scripts under this scheme in their in-app browsers.
+    denyUrls: [/^iabjs:\/\//iu],
+
     // Client-side equivalents of the Sentry project's Custom Inbound Filters
     // (Business-only on the server). Keep Firefox's `NetworkError ...` outside
     // this list so annotated `fetch_failure` diagnostics still report.
@@ -129,6 +141,7 @@ function createPlatformSentryOptions(): BrowserOptions {
       if (lastException?.type === "AbortError" && !lastException.value) {
         return null;
       }
+      redactHostedDownloads(event);
       const error = hint.originalException;
       const failure = fetchFailureContext(error);
       if (failure) {

@@ -12,10 +12,8 @@ import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -23,7 +21,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -38,7 +35,6 @@ fun ArtifactDetailPane(
     actions: ArtifactPreviewActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val openingFullViewport = openingMode.isFullViewport
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -51,15 +47,8 @@ fun ArtifactDetailPane(
                 .collectAsStateWithLifecycle()
                 .value
         } else null
-    val previewRecovery = startupRecovery.takeIf {
-        selectedId != null && currentPreview?.hasReadResult != true
-    }
     val startupPreviewLoading =
-        if (
-            previewStartedDuringStartup &&
-                previewRecovery == null &&
-                currentPreview?.problem == null
-        ) {
+        if (previewStartedDuringStartup && currentPreview?.problem == null) {
             key(selectedId) {
                 val readStartedAt =
                     rememberRetainedPreviewReadStart(
@@ -85,7 +74,7 @@ fun ArtifactDetailPane(
     }
 
     if (selectedId != null) {
-        val openingFallback = model == null || saveLauncher == null || previewRecovery != null
+        val openingFallback = model == null || saveLauncher == null
         Column(
             modifier
                 .fillMaxSize()
@@ -112,7 +101,7 @@ fun ArtifactDetailPane(
                         else -> openingFilter.label()
                     },
                 )
-            if (model != null && saveLauncher != null && previewRecovery == null) {
+            if (model != null && saveLauncher != null) {
                 ArtifactSelectionPreview(
                     model,
                     page,
@@ -143,9 +132,7 @@ fun ArtifactDetailPane(
                     wideDetailInset = !openingFullViewport,
                     startupBackFocus = startupBackFocus,
                 )
-                if (previewRecovery != null) {
-                    if (!wide) Box(Modifier.padding(horizontal = 16.dp)) { previewRecovery() }
-                } else if (openingMode == ArtifactPreviewMode.Standard) {
+                if (openingMode == ArtifactPreviewMode.Standard) {
                     ArtifactPreview(
                         source = ViewerMediaSource.Artifact(preview = null, model = null),
                         position = rememberScrollState(),

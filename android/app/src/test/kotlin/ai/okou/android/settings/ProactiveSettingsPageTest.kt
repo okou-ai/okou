@@ -25,7 +25,7 @@ class ProactiveSettingsTestApplication : TestOkouApplication() {
         DefaultModelApiFixture(transport).apply { selectAutoElsewhere() }
         proactive = transport.installProactiveSettings()
         chatService = transport.service
-        proactivePreferencesService = transport.service.proactivePreferences
+        proactivePreferencesService = transport.service.settings.proactivePreferences
         initialPreferences = testPreferences().copy(timezone = "Asia/Shanghai")
         super.onCreate()
     }
@@ -159,9 +159,10 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     private fun openOverview() {
         waitDesc("Settings")
         compose.openChatListSettings()
-        waitExists(hasText(title))
+        compose.settingsRow("Default model")
         // Wait for Default model above Proactive services so its async catalog load settles first.
         waitExists(hasText("Default model") and hasClickAction())
+        compose.settingsRow(title)
     }
 
     private fun openProactive() {

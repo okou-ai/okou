@@ -241,6 +241,31 @@ test("sidebar-subscription-usage-021 An exhausted five-hour window names its tim
   expect(within(panel).getByText("Limit reached")).toBeInTheDocument();
   expect(within(panel).getByText("Resets in 4h 12m")).toBeInTheDocument();
 });
+test("Me and the desktop sidebar share one Codex reset confirmation", async () => {
+  context.mocks.data.personalModelProviders([
+    account(
+      "ChatGPT",
+      { weekly: quota(0, 168), fiveHour: null },
+      { subscriptionResetCredits: 2, subscriptionResetSupported: true },
+    ),
+  ]);
+  await setupPage({
+    context,
+    path: "/me",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  await expect(action(low)).resolves.toBeInTheDocument();
+  click(await action("Reset usage"));
+  await expect(
+    screen.findAllByText("Reset Codex usage?"),
+  ).resolves.toHaveLength(1);
+  const dialog = screen.getByRole("dialog", { name: "Reset Codex usage?" });
+  click(await action("Cancel", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole("heading", { name: "Me" })).toBeInTheDocument();
+});
 test("sidebar-subscription-usage-012 Reset keeps confirmation locked until the refreshed weekly percentage arrives", async () => {
   const refresh = context.mocks.deferred<void>(),
     pending = context.mocks.deferred<void>();
@@ -735,4 +760,31 @@ test("Exhausted overall Claude weekly quota clamps both 5-hour and model-scoped 
       name: "Claude Fable weekly limit remaining",
     }),
   ).toHaveAttribute("aria-valuenow", "0");
+});
+
+test("The single sidebar keeps the subscription ring beside the user and billing inside the account menu", async () => {
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      subscriptions: [
+        account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
+      ],
+    });
+  });
+  await setupPage({
+    context,
+    path: "/workflows?sb_type=devices",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+    auth: {
+      user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
+    },
+  });
+  const user = await action("Robin");
+  const footer = user.closest("footer");
+  expect(footer).toContainElement(await action(ordinary));
+  expect(footer).toHaveTextContent("Robin");
+  expect(footer).not.toHaveTextContent(/pro|credit/iu);
+  const { panel } = await preview(ordinary);
+  await expect(
+    within(panel).findByText("ChatGPT"),
+  ).resolves.toBeInTheDocument();
 });

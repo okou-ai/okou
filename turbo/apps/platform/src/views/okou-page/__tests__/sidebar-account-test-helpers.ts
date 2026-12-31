@@ -1,9 +1,11 @@
+import { expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 
 export function connectedPersonalCodexProvider(
   overrides: Partial<ModelProviderResponse> = {},
@@ -58,6 +60,16 @@ export async function openAccountMenu(): Promise<HTMLElement> {
   const accountButton = await findAccountMenuTrigger();
   click(accountButton);
   return screen.findByRole("menu");
+}
+
+// For you replaces the chat while keeping the workspace and its panel mounted.
+export async function openWorkspaceFeed(): Promise<string> {
+  click(await findFastControl("link", /^For you/));
+  const path = "/for-you";
+  await waitFor(() => {
+    expect(location.pathname).toBe(path);
+  });
+  return path;
 }
 
 export function setupAddAccountPage(context: TestContext): Promise<void> {

@@ -134,4 +134,15 @@
     <string name="workflow_subject_required">Gib einen Text für die Betreffsuche ein.</string>
     <string name="workflow_calendar_id_required">Gib eine Kalender-ID ein.</string>
     <string name="workspace_workflows">Workflows</string>
+    <string name="skill_catalog_refresh_failed">Das Skill-Verzeichnis konnte nicht aktualisiert werden. Geladene Skills werden angezeigt.</string>
+    <string name="skill_empty">Noch keine Skills</string>
+    <string name="skill_empty_scope">In diesem Bereich gibt es keine Skills</string>
+    <string name="skill_instructions_heading">Skill-Anweisungen</string>
+    <string name="skill_no_matches">Keine passenden Skills</string>
+    <string name="skill_scope_filter">Nach Skill-Bereich filtern</string>
+    <string name="skill_select">Wähle einen Skill, um seine Details zu sehen</string>
+    <string name="skill_shadowed">Ein privater Skill verwendet diesen Befehl.</string>
+    <string name="skill_unavailable">Skill nicht verfügbar</string>
+    <string name="skill_write_conflict">Dieser Skill wurde während des Speicherns geändert. Deine Änderungen bleiben erhalten.</string>
+    <string name="workspace_skills">Skills</string>
 </resources>

@@ -1,6 +1,8 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import {
+  panelRouter,
+  panelSearchParams$,
+  updatePanelSearchParams$,
+} from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -8,7 +10,6 @@ import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import { panelSession$ } from "./panel-location.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
 import { galleryCandidates } from "./image-gallery.ts";
 import type { ArtifactRef } from "./thread-panel.ts";
@@ -30,7 +31,7 @@ export const imageLocation$ = computed((get) => {
 export type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
-  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
+  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
     const { threadId, groupId, imageId } = location;
     const range = {
       dataKey: { kind: "chat-event", threadId },
@@ -42,11 +43,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const mediaGalleryEnabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.ChatMediaGallery
-    ];
-    signal.throwIfAborted();
-    const cached = galleryCandidates(rows, groupId, mediaGalleryEnabled);
+    const cached = galleryCandidates(rows, groupId);
     if (cached.candidates.has(imageId)) {
       return cached;
     }
@@ -57,7 +54,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return galleryCandidates(rowsAfterSync, groupId, mediaGalleryEnabled);
+    return galleryCandidates(rowsAfterSync, groupId);
   },
 );
 
@@ -113,8 +110,8 @@ export const readGallery$ = command(
   },
 );
 
-type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
-const gallery$ = state<Promise<Gallery> | null>(null);
+export type ImageGallery = Awaited<ReturnType<typeof readGallery$.write>>;
+const gallery$ = state<Promise<ImageGallery> | null>(null);
 export const imageGallery$ = computed((get) => {
   return get(gallery$);
 });
@@ -122,9 +119,8 @@ export const imageFullscreen$ = computed((get) => {
   return get(fullscreen$);
 });
 export function selectGalleryEntry(
-  images: Gallery | null | undefined,
+  images: ImageGallery | null | undefined,
   imageId: string,
-  showThumbnails: boolean,
 ) {
   const index =
     images?.findIndex(({ id }) => {
@@ -133,19 +129,17 @@ export function selectGalleryEntry(
   return {
     current: images?.[index]?.ref,
     thumbnails:
-      images && images.length > 1 && index >= 0 && showThumbnails
-        ? { images, index }
-        : undefined,
-    previous: images?.[index - 1]?.id,
-    next: index < 0 ? undefined : images?.[index + 1]?.id,
+      images && images.length > 1 && index >= 0 ? { images, index } : undefined,
+    previous: images?.[index - 1],
+    next: index < 0 ? undefined : images?.[index + 1],
   };
 }
 export type ImageGalleryThumbnails = NonNullable<
   ReturnType<typeof selectGalleryEntry>["thumbnails"]
 >;
 
-export const readImageOwner$ = command(({ get }) => {
-  return get(imageLocation$) ? get(panelSession$)?.signal : undefined;
+export const readImageOwner$ = command(({ get, set }) => {
+  return get(imageLocation$) ? set(panelRouter.readSignal$) : undefined;
 });
 export const selectGalleryImage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -157,7 +151,7 @@ export const selectGalleryImage$ = command(
     const location = get(imageLocation$);
     const ref =
       location && images
-        ? selectGalleryEntry(images, location.imageId, false).current
+        ? selectGalleryEntry(images, location.imageId).current
         : undefined;
     if (ref) {
       set(
@@ -203,6 +197,6 @@ export const navigateGallery$ = command(({ get, set }, imageId: string) => {
   if (imageId && imageId !== get(imageLocation$)?.imageId) {
     const next = new URLSearchParams(get(panelSearchParams$));
     next.set("pnl_imageId", imageId);
-    set(replacePanelParams$, next);
+    set(updatePanelSearchParams$, next);
   }
 });

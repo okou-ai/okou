@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">原重置结果尚未确认。</string>
+    <string name="recovery_reset_retry">核对原重置</string>
+    <string name="recovery_checking_reset">正在核对原请求…</string>
+    <string name="recovery_no_credit">上次重置时没有可用额度。</string>
+    <string name="recovery_account">模型账号</string>
+    <string name="recovery_reset_time">用量恢复时间</string>
+    <string name="recovery_reset_title">重置用量</string>
+</resources>

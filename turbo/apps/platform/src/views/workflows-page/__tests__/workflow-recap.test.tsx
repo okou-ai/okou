@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { workflowsDetailContract } from "@okouai/api-contracts/contracts/workflows";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
@@ -68,6 +69,31 @@ test("workflow-recap-001 links the workflow title and keeps connectors and outpu
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
   expect(screen.queryByLabelText("View diagram")).toBeNull();
+});
+
+test("A recap in chat opens the saved skill alongside the same messages", async () => {
+  const work = salesWorkflow(context, {
+    id: card.workflowId,
+    displayName: card.displayName,
+    name: card.name,
+  });
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  const path = completedMarkdownReply(context, formatWorkflowRecap(card));
+  await setupPage({
+    context,
+    path,
+    featureSwitches: {
+      [FeatureSwitchKey.WorkspaceMode]: true,
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    },
+  });
+  click(await screen.findByText(card.displayName));
+  const panel = screen.getByTestId("chat-thread-sidebar-pane");
+  await within(panel).findByRole("heading", { name: card.displayName });
+  expect(location.pathname).toBe(path);
+  expect(screen.getByText("Ask for approval")).toBeInTheDocument();
 });
 
 async function savedWorkflowConversation() {

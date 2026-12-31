@@ -1,6 +1,7 @@
+import { ConnectorConnectionError } from "../../signals/okou-page/settings/connector-accounts.ts";
 import { useGet, useSet, useLoadable, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, LoadErrorRow } from "@okouai/ui";
+import { Button, buttonVariants } from "@okouai/ui";
 import type { CustomConnectorSlug } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Link } from "../router/link.tsx";
@@ -8,10 +9,10 @@ import { AccountStatus } from "./components/settings/connector-account-manager-d
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { builtinPollingOAuthDeviceAuthSlug$ } from "../../signals/okou-page/settings/connectors.ts";
 import { connectCustomConnectorAuthorizationAndContinue$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, Reason, isAbortError } from "../../signals/utils.ts";
 import {
   connectDirectedConnector$,
-  continueConnectedConnector$,
+  directedParams$,
   directedConnectSlug$,
   directedCustomReconnect$,
   directedConnectCustomSlug$,
@@ -23,20 +24,21 @@ import {
   directedConnectCustomDialogKey$,
   setDirectedConnectCustomDialogKey$,
 } from "../../signals/connectors-page/directed-connect-slug.ts";
-import { pendingDirectedConnectorCallback$ } from "../../signals/connectors-page/directed-connector-callback.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { Check, Loader2 } from "lucide-react";
-import { DirectedActionError, DirectedCardShell } from "./directed-shared.tsx";
+import {
+  CONNECTOR_ICON_SIZE,
+  ConnectorFlowActions,
+  ConnectorFlowCard,
+} from "./connector-flow-card.tsx";
 import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { assistantName$ } from "../../signals/branding.ts";
 import { canConnectCustomDirectly } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
-  activeChatConnectorAction$,
+  directedCustomReconnectDialog$,
   type CustomReconnectConnectorSignals,
-} from "../../signals/chat-page/connector-action-block.ts";
+} from "../../signals/connectors-page/directed-custom-reconnect.ts";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import {
   CustomConnectorConnectDialog,
@@ -45,67 +47,56 @@ import {
 import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
 import { defaultCustomConnectorAccountOptions } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 
-function ConnectActions({
+type ConnectAttempt =
+  | { readonly state: "idle" | "loading" | "hasData" }
+  | { readonly state: "hasError"; readonly error: unknown };
+
+function useAttemptFailure(attempt: ConnectAttempt) {
+  const { t } = useTranslation();
+  if (attempt.state !== "hasError" || isAbortError(attempt.error)) {
+    return null;
+  }
+  return attempt.error instanceof ConnectorConnectionError
+    ? attempt.error.message
+    : t(($) => {
+        return $.connectors.connectDialog.errors.failed;
+      });
+}
+
+interface DirectedButtonProps {
+  readonly account?: ConnectorAccountConnection | null | undefined;
+  readonly isConnected: boolean;
+  readonly isConnecting: boolean;
+  readonly failed: boolean;
+  readonly onConnect: () => void;
+}
+
+function DirectedConnectButton({
   account,
   isConnected,
   isConnecting,
-  disabled,
+  failed,
   onConnect,
-}: {
-  account?: ConnectorAccountConnection | null;
-  isConnected: boolean;
-  isConnecting: boolean;
-  disabled: boolean;
-  onConnect: () => void;
-}) {
+}: DirectedButtonProps) {
   const { t } = useTranslation();
-  if (isConnected) {
-    return (
-      <>
-        <div className="inline-flex h-9 w-[100px] items-center justify-center gap-1.5 text-sm font-medium text-emerald-600">
-          <Check size={16} />
-          {t(($) => {
-            return $.connectors.card.connected;
-          })}
-        </div>
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          disabled={isConnecting || disabled}
-          onClick={onConnect}
-          className="h-auto gap-1.5 px-0 text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
-        >
-          {isConnecting && <Loader2 size={12} className="animate-spin" />}
-          {isConnecting
-            ? t(($) => {
-                return $.connectors.directed.reconnecting;
-              })
-            : t(($) => {
-                return $.connectors.actions.reconnect;
-              })}
-        </Button>
-      </>
-    );
-  }
+  const reconnect = isConnected || Boolean(account) || failed;
   return (
     <Button
       type="button"
-      disabled={isConnecting || disabled}
+      variant={isConnected && !failed ? "quiet" : "default"}
+      disabled={isConnecting}
       onClick={onConnect}
-      className="min-w-[100px] disabled:opacity-60"
     >
-      {isConnecting && <Loader2 size={14} className="animate-spin" />}
       {isConnecting
         ? t(($) => {
-            return account
+            return reconnect
               ? $.connectors.directed.reconnecting
               : $.connectors.actions.connecting;
           })
         : t(($) => {
             return account?.scopeMismatch
               ? $.connectors.card.reviewPermissions
-              : account
+              : reconnect
                 ? $.connectors.actions.reconnect
                 : $.connectors.actions.connect;
           })}
@@ -118,120 +109,112 @@ function DirectedConnectCardContent({
   icon,
   connectorLabel,
   connectorDescription,
-  assistantName,
-  isLoading,
   isConnected,
   isConnecting,
   canConnect,
   onConnect,
-  continuation,
-}: {
-  readonly account?: ConnectorAccountConnection | null;
+  attempt,
+}: Omit<DirectedButtonProps, "failed"> & {
+  readonly attempt: ConnectAttempt;
   readonly icon: ReactNode;
   readonly connectorLabel: string;
   readonly connectorDescription: string;
-  readonly assistantName: string;
-  readonly isLoading: boolean;
-  readonly isConnected: boolean;
-  readonly isConnecting: boolean;
   readonly canConnect: boolean;
-  readonly onConnect: () => void;
-  readonly continuation?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const action = useGet(directedParams$);
   const accountLabel = useConnectorAccountLabel();
+  const title =
+    account && !isConnected
+      ? connectorLabel
+      : t(
+          ($) => {
+            return isConnected && isConnecting
+              ? $.connectors.callback.connecting
+              : isConnected
+                ? $.connectors.directed.connected
+                : $.connectors.directed.connectDocumentTitle;
+          },
+          { connector: connectorLabel },
+        );
+  const description = account ? accountLabel(account) : connectorDescription;
+  const failure = useAttemptFailure(attempt);
+  const failed = failure !== null;
+  const connect = canConnect && (
+    <DirectedConnectButton
+      account={account}
+      isConnected={isConnected}
+      isConnecting={isConnecting}
+      failed={failed}
+      onConnect={onConnect}
+    />
+  );
+  const success = isConnected && !failed;
+  const unavailable = !canConnect && !isConnected;
+  const error = failed || unavailable;
   return (
-    <DirectedCardShell
-      icon={icon}
+    <ConnectorFlowCard
+      iconContent={icon}
+      status={
+        error
+          ? "error"
+          : isConnecting
+            ? "loading"
+            : success
+              ? "success"
+              : "idle"
+      }
       title={
-        isConnected
+        error
           ? t(
               ($) => {
-                return $.connectors.directed.connected;
+                return $.connectors.callback.failedTitle;
               },
               { connector: connectorLabel },
             )
-          : t(
-              ($) => {
-                return $.connectors.directed.needsConnector;
-              },
-              { assistantName, connector: connectorLabel },
-            )
+          : title
       }
-      description={connectorDescription}
-      isLoading={isLoading}
+      description={
+        failed
+          ? failure
+          : unavailable
+            ? t(($) => {
+                return $.connectors.connectDialog.unavailable.title;
+              })
+            : description
+      }
     >
-      <div className="flex flex-col items-center justify-center gap-2">
-        {account && (
-          <p className="text-sm font-medium">{accountLabel(account)}</p>
-        )}
-        {account && !isConnected && <AccountStatus account={account} />}
-        {continuation}
-        <ConnectActions
-          account={account}
-          isConnected={isConnected}
-          isConnecting={isConnecting}
-          disabled={!canConnect}
-          onConnect={onConnect}
-        />
-      </div>
-    </DirectedCardShell>
-  );
-}
-
-function DirectedConnectContinuation({
-  connected,
-  busy,
-  onContinue,
-}: {
-  readonly connected: boolean;
-  readonly busy: boolean;
-  readonly onContinue: () => void;
-}) {
-  const { t } = useTranslation();
-  const pending = useGet(pendingDirectedConnectorCallback$);
-  const target = useGet(directedConnectAccountTarget$);
-  if (!connected || !pending || target.kind !== "default") {
-    return null;
-  }
-  return (
-    <Button type="button" disabled={busy} onClick={onContinue}>
-      {t(($) => {
-        return $.chat.actions.continue;
-      })}
-    </Button>
+      {account && !isConnected && <AccountStatus account={account} />}
+      <ConnectorFlowActions
+        threadId={action?.threadId ?? null}
+        primary={!success && connect}
+        secondary={success && connect}
+      />
+    </ConnectorFlowCard>
   );
 }
 
 function DirectedConnectCard() {
   const connectorSlug = useGet(directedConnectSlug$);
-  const assistantName = useGet(assistantName$);
   const pollingDeviceAuthSlug = useGet(builtinPollingOAuthDeviceAuthSlug$);
   const [connectLoadable, connect] = useLoadableSet(connectDirectedConnector$);
-  const [continueLoadable, continueChat] = useLoadableSet(
-    continueConnectedConnector$,
-  );
   const signal = useGet(pageSignal$);
   const connector = useLoadable(directedConnector$);
   const connectModalKey = useGet(directedConnectModalKey$);
   const setDirectedConnectModalKey = useSet(setDirectedConnectModalKey$);
 
   if (!connectorSlug) {
-    return null;
+    return <DirectedConnectFallback />;
   }
 
   const isConnecting =
     pollingDeviceAuthSlug === connectorSlug ||
     connectLoadable.state === "loading";
   if (connector.state === "loading") {
-    return (
-      <DirectedCardShell icon={null} title="" description="" isLoading>
-        {null}
-      </DirectedCardShell>
-    );
+    return <DirectedConnectFallback loading />;
   }
   if (connector.state === "hasError" || !connector.data) {
-    return <DirectedConnectAccountsError connectorSlug={connectorSlug} />;
+    return <DirectedConnectFallback />;
   }
   const { item, accountOptions } = connector.data;
   const isConnected = item.connected;
@@ -245,35 +228,22 @@ function DirectedConnectCard() {
     <>
       <DirectedConnectCardContent
         account={item.connection}
-        icon={<ConnectorIcon icon={item.icon} size={20} />}
+        icon={
+          <ConnectorIcon
+            icon={item.icon}
+            size={CONNECTOR_ICON_SIZE}
+            loading="eager"
+          />
+        }
         connectorLabel={item.label}
         connectorDescription={item.description ?? ""}
-        assistantName={assistantName}
-        isLoading={false}
         isConnected={isConnected}
         isConnecting={isConnecting}
-        canConnect={canConnect && continueLoadable.state !== "loading"}
+        canConnect={canConnect}
         onConnect={() => {
           detach(connect(item, accountOptions, signal), Reason.DomCallback);
         }}
-        continuation={
-          <>
-            <DirectedActionError loadable={connectLoadable} />
-            <DirectedActionError loadable={continueLoadable} />
-            <DirectedConnectContinuation
-              connected={isConnected}
-              busy={isConnecting || continueLoadable.state === "loading"}
-              onContinue={() => {
-                if (item.connection) {
-                  detach(
-                    continueChat(connectorSlug, item.connection.id, signal),
-                    Reason.DomCallback,
-                  );
-                }
-              }}
-            />
-          </>
-        }
+        attempt={connectLoadable}
       />
       {connectModalOpen ? (
         <ConnectModal
@@ -289,30 +259,43 @@ function DirectedConnectCard() {
   );
 }
 
-function DirectedConnectAccountsError({
-  connectorSlug,
+function DirectedConnectFallback({
+  loading = false,
 }: {
-  readonly connectorSlug: string;
+  readonly loading?: boolean;
 }) {
   const { t } = useTranslation();
+  const action = useGet(directedParams$);
+  const connectorSlug = useGet(directedConnectSlug$);
   return (
-    <DirectedCardShell
-      icon={<ConnectorIcon icon={undefined} size={20} />}
-      title={connectorSlug}
-      description=""
-      isLoading={false}
-    >
-      <LoadErrorRow
-        message={t(($) => {
+    <ConnectorFlowCard
+      status={loading ? "loading" : "error"}
+      connectorSlug={connectorSlug}
+      title={t(($) => {
+        return loading
+          ? $.connectors.accounts.loading
+          : $.connectors.accounts.setupUnavailable;
+      })}
+      description={
+        !loading &&
+        t(($) => {
           return $.connectors.accounts.accountsUnavailable;
-        })}
+        })
+      }
+    >
+      <ConnectorFlowActions
+        threadId={action?.threadId ?? null}
+        primary={
+          !loading && (
+            <Link pathname="/connectors" className={buttonVariants()}>
+              {t(($) => {
+                return $.connectors.accounts.manage;
+              })}
+            </Link>
+          )
+        }
       />
-      <Link pathname="/connectors" className="text-sm underline">
-        {t(($) => {
-          return $.connectors.accounts.manage;
-        })}
-      </Link>
-    </DirectedCardShell>
+    </ConnectorFlowCard>
   );
 }
 
@@ -321,7 +304,6 @@ function CustomDirectedConnectCard({
 }: {
   readonly connectorSlug: CustomConnectorSlug;
 }) {
-  const assistantName = useGet(assistantName$);
   const status = useLoadable(directedCustomConnector$);
   const dialogKey = useGet(directedConnectCustomDialogKey$);
   const setDialogKey = useSet(setDirectedConnectCustomDialogKey$);
@@ -341,33 +323,33 @@ function CustomDirectedConnectCard({
     dialogKey.signal === signal &&
     dialogKey.connectionId === account?.id;
 
-  if (status.state !== "loading" && !connector) {
-    return <DirectedConnectAccountsError connectorSlug={connectorSlug} />;
+  if (status.state === "loading") {
+    return <DirectedConnectFallback loading />;
+  }
+  if (!connector) {
+    return <DirectedConnectFallback />;
   }
 
+  const isConnected = selection?.connected === true;
   return (
     <>
       <DirectedConnectCardContent
         icon={
-          connector ? (
-            <CustomConnectorIcon
-              id={connector.id}
-              iconDataUrl={connector.iconDataUrl}
-              displayName={connector.displayName}
-              size={20}
-            />
-          ) : null
+          <CustomConnectorIcon
+            id={connector.id}
+            iconDataUrl={connector.iconDataUrl}
+            displayName={connector.displayName}
+            size={CONNECTOR_ICON_SIZE}
+          />
         }
         account={account}
-        connectorLabel={connector?.displayName ?? connectorSlug}
-        connectorDescription={connector ? customConnectorTarget(connector) : ""}
-        assistantName={assistantName}
-        isLoading={status.state === "loading"}
-        isConnected={selection?.connected === true}
+        connectorLabel={connector.displayName}
+        connectorDescription={customConnectorTarget(connector)}
+        isConnected={isConnected}
         isConnecting={authorization.state === "loading"}
         canConnect={accountOptions !== null}
         onConnect={() => {
-          if (!connector || !accountOptions) {
+          if (!accountOptions) {
             return;
           }
           if (canConnectCustomDirectly(connector)) {
@@ -387,9 +369,9 @@ function CustomDirectedConnectCard({
           }
           setDialogKey({ connectorSlug, connectionId: account?.id }, signal);
         }}
+        attempt={authorization}
       />
-      <DirectedActionError loadable={authorization} />
-      {connector && accountOptions && dialogOpen ? (
+      {accountOptions && dialogOpen ? (
         <CustomConnectorConnectDialog
           connector={connector}
           accountMode={
@@ -410,67 +392,45 @@ function CustomDirectedReconnectCard({
 }: {
   readonly signals: CustomReconnectConnectorSignals;
 }) {
-  const { t } = useTranslation();
   const loadable = useLastLoadable(signals.status$);
   const status =
     loadable.state === "hasData" && loadable.data.kind === "ready"
       ? loadable.data
       : null;
   const [pending, activate] = useLoadableSet(signals.activate$);
-  const active = useGet(activeChatConnectorAction$);
+  const active = useGet(directedCustomReconnectDialog$);
   const signal = useGet(pageSignal$);
-  const accountLabel = useConnectorAccountLabel();
+  if (!status) {
+    return <DirectedConnectFallback loading={loadable.state === "loading"} />;
+  }
+  const isConnected = status.account.connectionStatus === "connected";
   return (
-    <DirectedCardShell
-      icon={
-        status && (
+    <>
+      <DirectedConnectCardContent
+        icon={
           <CustomConnectorIcon
             id={status.connector.id}
             iconDataUrl={status.connector.iconDataUrl}
             displayName={status.connector.displayName}
-            size={20}
+            size={CONNECTOR_ICON_SIZE}
           />
-        )
-      }
-      title={
-        status?.connector.displayName ??
-        t(($) => {
-          return $.connectors.actions.reconnect;
-        })
-      }
-      description={status ? accountLabel(status.account) : ""}
-      isLoading={loadable.state === "loading"}
-    >
-      {status ? (
-        <div className="flex flex-col items-center justify-center gap-2">
-          {status.account.connectionStatus !== "connected" && (
-            <AccountStatus account={status.account} />
-          )}
-          <ConnectActions
-            account={status.account}
-            isConnected={status.account.connectionStatus === "connected"}
-            isConnecting={pending.state === "loading"}
-            disabled={false}
-            onConnect={() => {
-              detach(activate(signal), Reason.DomCallback);
-            }}
-          />
-        </div>
-      ) : (
-        loadable.state !== "loading" && (
-          <LoadErrorRow
-            message={t(($) => {
-              return $.connectors.accounts.accountsUnavailable;
-            })}
-          />
-        )
-      )}
-      <DirectedActionError loadable={pending} />
+        }
+        connectorLabel={status.connector.displayName}
+        connectorDescription={customConnectorTarget(status.connector)}
+        account={status.account}
+        isConnected={isConnected}
+        isConnecting={pending.state === "loading"}
+        canConnect
+        onConnect={() => {
+          detach(activate(signal), Reason.DomCallback);
+        }}
+        attempt={pending}
+      />
       {active?.kind === "custom-reconnect" &&
         active.originalUrl === signals.originalUrl && (
           <CustomReconnectDialog action={active} />
         )}
-    </DirectedCardShell>
+    </>
   );
 }
 
@@ -487,7 +447,7 @@ export function DirectedConnectPage() {
     );
   }
   if (customConnectorSlug && accountTarget.kind !== "default") {
-    return <DirectedConnectAccountsError connectorSlug={customConnectorSlug} />;
+    return <DirectedConnectFallback />;
   }
   return customConnectorSlug ? (
     <CustomDirectedConnectCard connectorSlug={customConnectorSlug} />

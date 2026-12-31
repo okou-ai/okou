@@ -98,19 +98,6 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("android") ANDROID,
 }
 
-@Serializable
-data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
-    val `supportsTerminal`: Boolean? = null,
-    val `supportsAgent`: Boolean? = null,
-    val `supportsAgentCatalog`: Boolean? = null,
-    val `supportsBrowser`: Boolean? = null,
-    val `supportsRemoteDesktop`: Boolean? = null,
-    val `id`: String,
-    val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
-    val `displayName`: String,
-    val `lastSeenAt`: String?,
-)
-
 @Serializable(with = RemoteDeviceDirectoryDevicesItemSharingSerializer::class)
 sealed interface RemoteDeviceDirectoryDevicesItemSharing
 
@@ -272,6 +259,18 @@ data class RemoteDeviceDirectoryDevicesItemResourcePolicy(
 )
 
 @Serializable
+data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `supportsTerminal`: Boolean? = null,
+    val `supportsAgent`: Boolean? = null,
+    val `supportsBrowser`: Boolean? = null,
+    val `supportsRemoteDesktop`: Boolean? = null,
+    val `id`: String,
+    val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `displayName`: String,
+    val `lastSeenAt`: String?,
+)
+
+@Serializable
 data class RemoteDeviceDirectoryDevicesItem(
     val `id`: String,
     val `displayName`: String,
@@ -292,6 +291,67 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
     val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
+)
+
+@Serializable
+data class RemoteDeviceSyncPageUpsertsItem(
+    val `id`: String,
+    val `displayName`: String,
+    val `hostKind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `supportedCapabilities`: List<String>,
+    val `hasLocalAgentSession`: Boolean? = null,
+)
+
+@Serializable
+data class RemoteDeviceSyncPageLiveOwnedItemConnectionsItem(
+    val `supportsTerminal`: Boolean? = null,
+    val `supportsAgent`: Boolean? = null,
+    val `supportsBrowser`: Boolean? = null,
+    val `supportsRemoteDesktop`: Boolean? = null,
+    val `id`: String,
+    val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
+    val `lastSeenAt`: String?,
+)
+
+@Serializable
+data class RemoteDeviceSyncPageLiveOwnedItem(
+    val `id`: String,
+    val `accessAllowed`: Boolean,
+    val `accessExpiresAt`: String?,
+    val `connections`: List<RemoteDeviceSyncPageLiveOwnedItemConnectionsItem>,
+    val `accessDurations`: List<String>? = null,
+    val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
+    val `lastAccessedAt`: String? = null,
+    val `managed`: CanonicalTrue? = null,
+    val `ownerAccess`: Boolean? = null,
+    val `supportsResources`: Boolean? = null,
+    val `supportsTunnelV3`: Boolean? = null,
+    val `unifiedAccess`: Boolean? = null,
+    val `batchAccess`: Boolean? = null,
+    val `serviceSessions`: Boolean? = null,
+    val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
+    val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
+)
+
+@Serializable
+data class RemoteDeviceSyncPageLive(
+    val `owned`: List<RemoteDeviceSyncPageLiveOwnedItem>,
+    val `shared`: List<RemoteDeviceDirectoryDevicesItem>,
+)
+
+@Serializable
+data class RemoteDeviceSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<RemoteDeviceSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+    val `live`: RemoteDeviceSyncPageLive? = null,
 )
 
 @Serializable
@@ -420,25 +480,6 @@ object SetRemoteDeviceSharingRequestSerializer : KSerializer<SetRemoteDeviceShar
         }
     }
 }
-
-@Serializable
-enum class ApproveRemoteBatchRequestExpiresIn {
-    @SerialName("1h") VALUE_1H,
-    @SerialName("24h") VALUE_24H,
-    @SerialName("7d") VALUE_7D,
-    @SerialName("14d") VALUE_14D,
-    @SerialName("30d") VALUE_30D,
-    @SerialName("always") ALWAYS,
-}
-
-@Serializable
-data class ApproveRemoteBatchRequest(
-    val `actionId`: String,
-    val `threadId`: String,
-    val `items`: String,
-    val `callbackPrompt`: String,
-    val `expiresIn`: ApproveRemoteBatchRequestExpiresIn,
-)
 
 @Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
 sealed interface SetRemoteDeviceServiceAccessRequest
@@ -753,6 +794,7 @@ data class RegisterNodeHostRequest(
     val `appVersion`: String,
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>? = null,
+    val `hasLocalAgentSession`: Boolean? = null,
     val `permissions`: RegisterNodeHostRequestPermissions,
     val `irohTransport`: CanonicalOptional<RegisterNodeHostRequestIrohTransport?> =
         CanonicalOptional.Absent,
@@ -837,6 +879,7 @@ data class SyncNodeHostStateRequest(
     val `appVersion`: String,
     val `osVersion`: String,
     val `supportedCapabilities`: List<String>? = null,
+    val `hasLocalAgentSession`: Boolean? = null,
     val `permissions`: SyncNodeHostStateRequestPermissions,
     val `irohTransport`: CanonicalOptional<SyncNodeHostStateRequestIrohTransport?> =
         CanonicalOptional.Absent,
@@ -872,13 +915,6 @@ data class NodeHostRealtimeToken(
 @Serializable
 data class NodeHostV3AccessRequest(
     val `endpointId`: String,
-    val `catalog`: Boolean? = null,
-)
-
-@Serializable
-data class NodeHostV3AccessCatalog(
-    val `url`: String,
-    val `key`: String,
 )
 
 @Serializable
@@ -890,7 +926,6 @@ data class NodeHostV3AccessMembersItem(
 
 @Serializable
 data class NodeHostV3Access(
-    val `catalog`: NodeHostV3AccessCatalog? = null,
     val `control`: Long,
     val `network`: Long,
     val `endpointId`: String,

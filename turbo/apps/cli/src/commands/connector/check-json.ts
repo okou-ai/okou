@@ -307,11 +307,13 @@ async function unavailableCustomConnectorEvidence(
     accountSummary: evidence.accountSummary,
     memberStatus: evidence.memberStatus,
     allowedInChat: evidence.allowedInChat,
-    actions: connectorSearchActionLinks({
-      actions: checkConnectionActions(target, label, evidence),
-      origin: evidence.origin,
-      callbackPrompt: undefined,
-    }).map((link): CheckAction => {
+    actions: (
+      await connectorSearchActionLinks({
+        actions: checkConnectionActions(target, label, evidence),
+        origin: evidence.origin,
+        callbackPrompt: undefined,
+      })
+    ).map((link): CheckAction => {
       return link.command !== undefined
         ? { kind: "command", ...link }
         : { kind: "link", ...link };
@@ -404,11 +406,13 @@ export async function printConnectorCheckJson(
       : (definition?.displayName ?? target.customConnectorId);
   const connectionActions = checkConnectionActions(target, label, evidence);
   const actions: CheckAction[] = [
-    ...connectorSearchActionLinks({
-      actions: connectionActions,
-      origin,
-      callbackPrompt: undefined,
-    }).map((link): CheckAction => {
+    ...(
+      await connectorSearchActionLinks({
+        actions: connectionActions,
+        origin,
+        callbackPrompt: undefined,
+      })
+    ).map((link): CheckAction => {
       return link.command !== undefined
         ? { kind: "command", ...link }
         : { kind: "link", ...link };

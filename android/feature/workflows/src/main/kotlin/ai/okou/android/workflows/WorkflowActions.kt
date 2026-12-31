@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberSingleChoiceSharingDraft
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -129,7 +130,12 @@ internal fun WorkflowOwnerActions(
                 else Audience.Viewers
         }
     var sharing by remember(detail.id) { mutableStateOf(false) }
-    var deleting by remember(detail.id) { mutableStateOf(false) }
+    val deleteTarget = state.deleteTarget
+    var deleting by remember(deleteTarget) { mutableStateOf(false) }
+    fun showDeleteDialog(show: Boolean) {
+        state.issue?.failedDeletion?.let(model::dismissDeleteFailure)
+        deleting = show
+    }
     WorkflowOverflow(enabled, stringResource(R.string.workflow_actions, name)) { dismiss ->
         listOf(
             WorkspaceMenuItem(
@@ -140,11 +146,13 @@ internal fun WorkflowOwnerActions(
                 sharing = true
             },
             WorkspaceMenuItem(
-                stringResource(R.string.workflow_delete_workflow),
+                stringResource(
+                    workflowLabel(R.string.workflow_delete_workflow, R.string.skill_delete_skill),
+                ),
                 destructive = true,
             ) {
                 dismiss()
-                deleting = true
+                showDeleteDialog(true)
             },
         )
     }
@@ -185,22 +193,25 @@ internal fun WorkflowOwnerActions(
             }
             Text(
                 stringResource(
-                    if (shareForm.revoking) R.string.workflow_unshare_note
-                    else R.string.workflow_sharing_note,
+                    if (shareForm.revoking)
+                        workflowLabel(R.string.workflow_unshare_note, R.string.skill_unshare_note)
+                    else workflowLabel(R.string.workflow_sharing_note, R.string.skill_sharing_note),
                 ),
             )
             if (current == null && state.detailFailure != null)
                 WorkflowNotice(R.string.workflow_refresh_failed)
         }
     }
-    if (deleting)
+    if (deleting && deleteTarget != null)
         WorkflowChangeDialog(
             state,
-            stringResource(R.string.workflow_delete_workflow),
-            { deleting = false },
-            { model.deleteWorkflow(detail.id) },
+            stringResource(
+                workflowLabel(R.string.workflow_delete_workflow, R.string.skill_delete_skill),
+            ),
+            { showDeleteDialog(false) },
+            { model.deleteWorkflow(deleteTarget) },
             enabled = enabled,
         ) {
-            Text(stringResource(R.string.workflow_delete_impact, name))
+            Text(stringResource(R.string.workflow_delete_impact, deleteTarget.title))
         }
 }

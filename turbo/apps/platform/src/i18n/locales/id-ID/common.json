@@ -70,13 +70,20 @@
     "total": "Total token"
   },
   "appShell": {
-    "keepPanelOpen": "Biarkan panel terbuka saat beralih obrolan atau halaman",
+    "closeMainTab": "Tutup tab",
+    "homeTab": "Beranda",
+    "mainTabs": "Tab utama",
     "panelStart": {
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",
       "openChat": "Tahan {{modifier}} dan klik obrolan di bilah sisi untuk membukanya di sini.",
+      "sidebarDescription": "Klik perangkat atau artifact untuk melihatnya di sini.",
+      "sidebarOpenChat": "Untuk obrolan, tahan {{modifier}} sambil mengeklik.",
+      "sidebarTitle": "Buka dari bilah sisi",
       "title": "Buka di panel kanan"
     },
+    "panelTabClosed": "{{title}} ditutup",
+    "panelTabs": "Tab panel",
     "pwaNavigation": {
       "back": "Kembali",
       "backToChats": "Kembali ke obrolan",
@@ -85,6 +92,7 @@
       "me": "Saya",
       "navigation": "Navigasi utama"
     },
+    "reopenTab": "Buka kembali tab yang ditutup",
     "shortcutHelp": {
       "close": "Tutup pintasan keyboard",
       "description": "Pintasan yang tersedia di halaman ini",
@@ -100,8 +108,10 @@
         "collapseProject": "Ciutkan proyek",
         "expandProject": "Luaskan proyek",
         "newChat": "Chat baru",
+        "nextSidebarItem": "Pilih item berikutnya di bilah sisi",
         "nextThread": "Thread berikutnya",
         "openFirstThread": "Buka thread pertama",
+        "previousSidebarItem": "Pilih item sebelumnya di bilah sisi",
         "previousThread": "Thread sebelumnya",
         "renameChat": "Ganti nama chat",
         "scrollBottom": "Gulir ke bawah",
@@ -109,6 +119,10 @@
         "sendMessage": "Kirim pesan",
         "setIcon": "Atur ikon (Ctrl+Shift+1-9)",
         "showShortcuts": "Tampilkan pintasan",
+        "switchToNextPanel": "Panel berikutnya",
+        "switchToNextTab": "Tab berikutnya",
+        "switchToPreviousPanel": "Panel sebelumnya",
+        "switchToPreviousTab": "Tab sebelumnya",
         "togglePanel": "Tampilkan atau sembunyikan panel kanan",
         "togglePin": "Sematkan / lepas sematan chat",
         "toggleSidebar": "Alihkan sidebar"
@@ -139,6 +153,26 @@
       "resizeRecents": "Ubah tinggi obrolan terbaru",
       "searchWorkspace": "Cari ruang kerja",
       "showChatList": "Tampilkan daftar chat",
+      "workspace": {
+        "addConnector": "Tambahkan konektor",
+        "attention": "Perlu perhatian",
+        "createMenu": "Opsi pembuatan lainnya",
+        "earlier": "Sebelumnya",
+        "hide": "Sembunyikan bilah sisi",
+        "more": "Opsi lainnya untuk {{name}}",
+        "newConnector": "Konektor baru",
+        "newDevice": "Perangkat baru",
+        "newProject": "Proyek baru",
+        "open": "Tampilkan bilah sisi",
+        "openInNewTab": "Buka di tab baru",
+        "searchAgents": "Cari agen",
+        "searchChats": "Cari obrolan",
+        "searchConnectors": "Cari konektor",
+        "skills": "Keahlian",
+        "unavailable": "Tidak tersedia",
+        "unpaired": "Belum dipasangkan",
+        "updates": "Pembaruan"
+      },
       "workspaceSwitcher": {
         "create": "Buat ruang kerja",
         "creating": "Membuat…",
@@ -192,7 +226,6 @@
       "markdownExportFailed": "Ekspor gagal. Pilih format untuk mencoba lagi.",
       "more": "Aksi artefak lainnya",
       "nextImage": "Artefak gambar berikutnya",
-      "openInSidebar": "Buka di bilah sisi",
       "openNewWindow": "Buka di jendela baru",
       "openSplitView": "Buka dalam tampilan terbagi",
       "previousImage": "Artefak gambar sebelumnya",
@@ -290,14 +323,12 @@
     "favorites": {
       "add": "Tambahkan ke favorit",
       "added": "Ditambahkan ke favorit",
-      "continueBrowsing": "Muat lebih banyak untuk terus menelusuri favorit Anda.",
       "emptyDescription": "Simpan artefak ke favorit melalui menu opsi lainnya untuk menemukannya di sini.",
       "emptyTitle": "Belum ada favorit",
       "favorited": "Ditandai sebagai favorit",
       "remove": "Hapus dari favorit",
       "removed": "Dihapus dari favorit",
       "title": "Favorit",
-      "unavailable": "Artefak tidak tersedia",
       "view": "Lihat favorit"
     },
     "fileBadges": {
@@ -746,6 +777,41 @@
     },
     "homeLink": "Buka beranda {{brandName}}",
     "loading": "Memuat autentikasi",
+    "mcp": {
+      "agents": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan periksa apa yang sedang dikerjakan agen pemrograman di proyek toko saya.",
+        "tab": "Agen",
+        "target": "Agen jarak jauh",
+        "title": "Pantau agen dari jarak jauh"
+      },
+      "apps": {
+        "prompt": "Gunakan Okou untuk menghubungkan Vercel dan periksa apakah deployment produksi terakhir saya berhasil.",
+        "tab": "6.000+ aplikasi",
+        "target": "Aplikasi Anda",
+        "title": "Gunakan lebih dari 6.000 aplikasi"
+      },
+      "client": "klien MCP Anda",
+      "computer": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga proses yang paling banyak menggunakan CPU.",
+        "tab": "Komputer",
+        "target": "Mac mini",
+        "title": "Kendalikan komputer lain"
+      },
+      "examples": "Contoh tugas",
+      "files": {
+        "prompt": "Gunakan Okou untuk menghubungkan Mac mini saya dan tampilkan tiga tangkapan layar terbaru di desktopnya.",
+        "tab": "File",
+        "target": "File jarak jauh",
+        "title": "Cari file di komputer lain"
+      },
+      "leave": "Lanjutkan di web",
+      "leaveDescription": "Permintaan koneksi akan berakhir. Anda dapat menyiapkan Okou di web tanpa memberikan akses ke aplikasi.",
+      "leaveTitle": "Lanjutkan di web?",
+      "paste": "Tempel di {{client}} setelah memberi izin",
+      "service": "{{brandName}} MCP",
+      "stay": "Tetap di sini",
+      "web": "Lanjutkan di Okou versi web"
+    },
     "theme": {
       "darkEnabled": "Tema gelap diaktifkan",
       "lightEnabled": "Tema terang diaktifkan"
@@ -753,24 +819,8 @@
     "toggleTheme": "Beralih tema"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "Tidak dapat melanjutkan.",
-      "allow": "Izinkan",
-      "cardDescription": "Gunakan browser cloud untuk chat ini. Ini memutuskan Computer Use.",
-      "cardTitle": "Izinkan Okou menggunakan browser cloud?",
-      "description": "{{assistantName}} berbagi status login situs web antar-chat. Setiap chat memiliki jendela browser dan tab sendiri. Mengaktifkan browser akan memutus Computer Use untuk chat ini.",
-      "enable": "Aktifkan untuk thread ini",
-      "enabled": "Browser cloud diaktifkan",
-      "linkExpires": "Tautan kedaluwarsa pada {{date}}.",
-      "title": "Aktifkan browser cloud",
-      "unavailableDescription": "Tautan otorisasi browser cloud ini tidak valid, kedaluwarsa, atau tidak tersedia untuk ruang kerja ini.",
-      "unavailableTitle": "Tautan otorisasi tidak tersedia"
-    },
-    "callbackFailed": "Akses diaktifkan, tetapi percakapan tidak dapat dilanjutkan. Coba lagi.",
     "permission": {
-      "confirm": "Konfirmasi",
       "duration": "Durasi",
-      "durationLabel": "Durasi izin",
       "durationOptions": {
         "always": "Selalu",
         "oneHour": "1 jam",
@@ -778,13 +828,6 @@
         "twoHours": "2 jam"
       },
       "errors": {
-        "loadGrants": "Gagal memuat pemberian izin",
-        "loadMember": "Gagal memuat anggota ruang kerja.",
-        "loadMetadata": "Gagal memuat metadata izin",
-        "missingPermission": "Izin tidak ada di parameter URL",
-        "unknownAction": "Tindakan izin tidak dikenal: {{action}}",
-        "unknownConnector": "Konektor tidak dikenal: {{connector}}",
-        "unknownPermission": "Izin tidak dikenal: {{permission}}",
         "updateFailed": "Tidak dapat memperbarui izin"
       },
       "expiration": {
@@ -796,41 +839,11 @@
         "lessThanHour": "Kedaluwarsa dalam kurang dari 1 jam",
         "lessThanHourShort": "< 1 jam",
         "prefix": "Kedaluwarsa dalam "
-      },
-      "greeting": "Hai {{userName}}, Anda sedang memperbarui izin untuk {{targetName}}.",
-      "result": {
-        "alreadyAllowedDescription": "Pemberian izin konektor Anda sudah diizinkan",
-        "alreadyAllowedTitle": "Sudah diizinkan",
-        "alreadyDeniedDescription": "Pemberian izin konektor Anda sudah ditolak",
-        "alreadyDeniedTitle": "Sudah ditolak",
-        "deniedDescription": "Pemberian izin konektor Anda telah ditolak",
-        "deniedTitle": "Izin ditolak",
-        "updatedDescription": "Pemberian izin konektor Anda telah diperbarui",
-        "updatedTitle": "Izin diperbarui"
-      },
-      "saving": "Menyimpan...",
-      "userFallback": "di sana",
-      "wouldLike": "Ingin"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "Berikan semua {{count}} izin",
-      "allowed": "Izin diberikan",
-      "allowedCount": "{{allowed}} dari {{total}} izin diberikan",
-      "alreadyAllowed_other": "{{count}} sudah diizinkan",
-      "alwaysNote": "Izin ini tetap berlaku sampai Anda mengubah atau mencabutnya.",
-      "continued": "Percakapan telah dilanjutkan.",
-      "continuedShort": "Chat dilanjutkan",
-      "continueFailed": "Izin telah diberikan, tetapi percakapan tidak dapat dilanjutkan.",
       "details": "Lihat detail izin",
-      "dismissed": "Tidak ada izin yang diubah.",
-      "invalid": "Tautan izin ini tidak valid atau tidak tersedia.",
-      "loadFailed": "Tidak dapat memverifikasi semua izin yang diminta. Tidak ada izin yang dapat diubah.",
-      "loading": "Memuat izin",
-      "myOkouSharedScopeNote": "Berlaku untuk konektor ini di seluruh chat Anda dalam ruang kerja ini. Rekan tim memiliki izin sendiri.",
-      "notNow": "Tidak sekarang",
-      "pending_other": "{{count}} izin untuk disetujui",
-      "review": "Tinjau izin",
-      "title": "Berikan izin berikut"
+      "review": "Tinjau izin"
     }
   },
   "billing": {
@@ -1008,8 +1021,7 @@
         "sharedWorkflows": "Workflow tim & pemicu webhook",
         "supportPriority": "Dukungan prioritas",
         "teamCompliance": "SOC 2 Type II sedang berlangsung · Mematuhi GDPR dan CCPA/CPRA",
-        "templates": "Template siap pakai dan milik sendiri",
-        "voiceInput": "Suara: {{requests}} permintaan, {{minutes}} menit/hari"
+        "templates": "Template siap pakai dan milik sendiri"
       },
       "legacy": "Lama",
       "loadError": "Tidak dapat memuat status penagihan.",
@@ -1376,6 +1388,37 @@
       "wontDo": "Tidak akan saya lakukan",
       "wontDoRecorded": "Dicatat, Anda tidak akan melakukannya"
     },
+    "approval": {
+      "allow": "Izinkan",
+      "approved": "Disetujui",
+      "backToChat": "Kembali ke chat",
+      "cancelled": "Dibatalkan",
+      "changed": "Opsi berubah. Tinjau kembali.",
+      "checkStatus": "Periksa status",
+      "completed": "Selesai",
+      "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
+      "denied": "Ditolak",
+      "deny": "Tolak",
+      "details": "Detail",
+      "device": "perangkat ini",
+      "deviceBoth": "Kontrol dan akses jaringan di {{device}} diizinkan",
+      "deviceControl": "Kontrol atas {{device}} diizinkan",
+      "deviceNetwork": "Akses jaringan di {{device}} diizinkan",
+      "devicesAllowed": "Akses ke {{total}} perangkat diizinkan",
+      "devicesOffline": "Tidak ada akses yang diberikan · Luring",
+      "devicesPartial": "Akses ke {{granted}} dari {{total}} perangkat diizinkan · Sisanya luring",
+      "expired": "Kedaluwarsa",
+      "linkReview": "Tinjau di Link",
+      "loading": "Memuat…",
+      "notNow": "Nanti saja",
+      "queued": "Tugas dalam antrean",
+      "resetCredit": "Gunakan 1 kredit reset",
+      "review": "Tinjau",
+      "settings": "Buka pengaturan",
+      "title": "Permintaan persetujuan",
+      "unavailable": "Permintaan tidak tersedia.",
+      "uncertain": "Keputusan belum dikonfirmasi. Periksa status."
+    },
     "attachments": {
       "attach": "Lampirkan",
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
@@ -1457,6 +1500,7 @@
       },
       "lastRun": "Eksekusi terakhir",
       "loadFailed": "Tidak dapat memuat otomatisasi",
+      "manualStart": "Ada permintaan untuk menjalankan skill ini secara manual.",
       "match": "Cocokkan",
       "matchSummary": {
         "allInboundMessages": "Semua pesan masuk",
@@ -1490,6 +1534,7 @@
       "runsIn": "Eksekusi di {{timezone}}",
       "save": "Simpan otomatisasi",
       "schedule": "Jadwal",
+      "scheduledStart": "Skill ini mulai berjalan sesuai jadwal.",
       "starting": "Memulai...",
       "status": "Status",
       "title": "Otomatisasi",
@@ -1617,7 +1662,7 @@
       },
       "capabilities": "Apa yang bisa dilakukan Okou?",
       "create": {
-        "challengeTemplates": "Templat kompetisi",
+        "campaign": "Kampanye",
         "description": "Wujudkan ide Anda dalam karya yang siap dibagikan.",
         "documentFormats": "Dokumen · PDF · Spreadsheet",
         "title": "Buat"
@@ -1778,8 +1823,7 @@
         "unpin": "Lepas sematan"
       },
       "slashPanel": {
-        "hint": "Cari tindakan dan alur kerja…",
-        "useTemplate": "Gunakan templat {{title}}"
+        "hint": "Cari tindakan dan alur kerja…"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
       "thisChatOnly": "Hanya chat ini",
@@ -1790,6 +1834,9 @@
         "loading": "Memuat alur kerja...",
         "manage": "Kelola alur kerja",
         "newWorkflow": "Alur kerja baru",
+        "okouSkill": "Skill Okou",
+        "personalSkill": "Skill pribadi",
+        "projectSkill": "Keahlian proyek",
         "showMore": "Tampilkan {{total}} lagi",
         "title": "Alur kerja"
       }
@@ -1799,16 +1846,9 @@
       "downloadMacos": "Unduh untuk macOS",
       "unsupportedIntelMac": "Memerlukan Mac Apple silicon"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "Akun konektor",
-      "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
-      "continue": "Lanjutkan",
-      "customConnector": "Konektor khusus",
-      "loadFailed": "Akun konektor ini tidak dapat dimuat.",
-      "memberScope": "Semua chat Anda",
-      "reconnectRequired": "Perlu menghubungkan kembali. Proses berikutnya mungkin menggunakan cadangan yang ada.",
-      "unavailableDescription": "Akun ini tidak ada atau tidak tersedia untuk konektor ini.",
-      "unavailableTitle": "Akun tidak tersedia"
+    "connectorConfirmation": {
+      "description": "Periksa akun dan izin sebelum melanjutkan.",
+      "title": "Hubungkan akun"
     },
     "connectors": {
       "directory": {
@@ -1831,8 +1871,6 @@
       "cancelRequest": "Batalkan permintaan",
       "clear": "Hapus jawaban",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Saya menyetujui permintaan ini.",
-      "decisionDeclined": "Saya menolak permintaan ini.",
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
       "gmail": {
@@ -1873,8 +1911,6 @@
         "trashEmail": "Pindahkan email ke sampah"
       },
       "grantAnswered": "Permintaan dijawab",
-      "grantDetailsUnavailable": "Detail permintaan tidak tersedia",
-      "grantHistory": "Izin alat",
       "grantScope": "Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.",
       "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
@@ -1883,9 +1919,6 @@
       "multi": "Bisa pilih lebih dari satu",
       "nextQuestion": "Lanjut",
       "no": "Tidak",
-      "notifyApproval": "Beri tahu Okou saya menyetujui",
-      "notifyRefusal": "Beri tahu Okou saya menolak",
-      "notifyRefusalFailed": "Penolakan tersimpan, tetapi gagal dikirim ke chat.",
       "openConversation": "Buka percakapan",
       "previous": "Kembali",
       "savedApprovalNote": "Kedaluwarsa setelah 90 hari. Anda dapat mencabutnya di Google kapan saja.",
@@ -1939,8 +1972,8 @@
         "connectionLostTitle": "Jawaban terputus",
         "contextWindowTitle": "Chat ini terlalu panjang",
         "continue": "Lanjutkan",
-        "filesystemFullDescription": "Proses ini tidak dapat menyimpan lebih banyak file. Coba lagi untuk melanjutkan.",
-        "filesystemFullTitle": "Penyimpanan untuk proses ini habis",
+        "filesystemFullDescription": "File lain tidak dapat disimpan. Coba lagi.",
+        "filesystemFullTitle": "Ruang penyimpanan habis",
         "fiveHourReset": "Batas 5 jam direset {{time}}",
         "googleAccountVerificationDescription": "Buka Antigravity dengan akun Google yang sama, selesaikan verifikasi, lalu coba lagi.",
         "googleAccountVerificationTitle": "Akun Google perlu diverifikasi",
@@ -1948,25 +1981,25 @@
         "inputTooLargeTitle": "Pesan Anda terlalu besar",
         "interruptedDescription": "Tenang saja, percakapan kita masih ada. Cukup ketik “lanjut” dan kita bisa meneruskan obrolan tadi.",
         "interruptedTitle": "Terjadi sedikit kendala",
-        "invalidApiKeyTitle": "Login langganan Anda perlu diperbarui",
-        "invalidCredentialsTitle": "Koneksi model Anda perlu diperiksa",
+        "invalidApiKeyTitle": "Login lagi ke akun langganan Anda",
+        "invalidCredentialsTitle": "Periksa koneksi ke model",
         "newChat": "Chat baru",
-        "newChatDescription": "Mulai chat baru dan sertakan informasi penting yang ingin Anda bawa.",
+        "newChatDescription": "Sertakan info penting di chat baru.",
         "openClaude": "Buka Claude",
-        "outputLimitDescription": "Jawaban berhenti sebelum selesai. Pilih Lanjutkan untuk meneruskannya.",
-        "outputLimitTitle": "Jawaban mencapai batas panjang",
+        "outputLimitDescription": "Pilih “Lanjutkan” untuk meneruskan.",
+        "outputLimitTitle": "Batas panjang jawaban tercapai",
         "personalAccount": "Langganan pribadi {{account}}",
         "personalAccountDisconnected": "Langganan pribadi terputus",
         "providerBadRequestDescription": "Coba lagi atau beralih ke model lain untuk melanjutkan.",
-        "providerBadRequestTitle": "Penyedia model mengembalikan kesalahan",
-        "providerBalanceDescription": "Periksa penggunaan atau saldo kredit akun langganan Anda, lalu coba lagi.",
-        "providerBalanceTitle": "Akun langganan Anda memerlukan lebih banyak kredit",
-        "providerConnectionDescription": "Buka Setelan > Model untuk menghubungkan ulang atau memperbarui akun, lalu coba lagi.",
+        "providerBadRequestTitle": "Terjadi kesalahan di penyedia model",
+        "providerBalanceDescription": "Cek pemakaian atau saldo kredit langganan, lalu coba lagi.",
+        "providerBalanceTitle": "Kredit akun langganan tidak cukup",
+        "providerConnectionDescription": "Di Setelan > Model, hubungkan ulang atau perbarui akun, lalu coba lagi.",
         "providerQueueTimeoutTitle": "Model tidak mulai tepat waktu",
         "providerRateLimitedTitle": "Saat ini ada terlalu banyak permintaan model",
         "providerServerErrorTitle": "Penyedia model mengalami kesalahan sementara",
         "providerStreamTimeoutTitle": "Respons model kehabisan waktu",
-        "reconnectTitle": "Hubungkan kembali akun model Anda",
+        "reconnectTitle": "Hubungkan ulang akun model",
         "resetsAt": "Direset pada {{time}}",
         "resetUsageRemaining": "Reset · tersisa {{value}}",
         "safetyDescription": "Permintaan ini tidak lolos pemeriksaan keamanan model. Coba ubah kalimatnya atau pilih model lain.",
@@ -1980,7 +2013,7 @@
         "tryAgain": "Coba lagi",
         "unavailableDescription": "Pilih model lain yang dapat digunakan dengan akun penyedia Anda.",
         "unavailableTitle": "Model yang dipilih tidak tersedia",
-        "usageDescription": "Anda dapat melanjutkan saat batas penggunaan direset, atau ganti model sekarang.",
+        "usageDescription": "Tunggu hingga batas direset atau ganti model sekarang.",
         "usageFallbackTitle": "Batas penyedia model tercapai",
         "usageTitle": "Batas {{framework}} tercapai",
         "weeklyReset": "Batas mingguan direset {{time}}"
@@ -2012,15 +2045,14 @@
     },
     "forward": {
       "composerPlaceholder": "Tambahkan pesan",
-      "title": "Teruskan ke"
+      "title": "Chat baru"
     },
     "gmailAttachment": {
       "approve": "Izinkan sekali dan lanjutkan",
-      "closed": "Permintaan ini sudah ditutup.",
       "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
-      "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
-      "review": "Izin sekali pakai memungkinkan Okou mengunduh hanya lampiran ini dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya dalam obrolan ini, selama maksimal 24 jam.",
-      "submitted": "File telah dikirim untuk satu proses.",
+      "failed": "Belum dapat dipastikan apakah lampiran sudah terkirim. Periksa chat ini sebelum mencoba lagi.",
+      "review": "Izin ini berlaku satu kali. Okou hanya dapat mengunduh lampiran di atas dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya di chat ini, paling lama 24 jam.",
+      "submitted": "Lampiran terkirim untuk satu proses.",
       "title": "Lampiran Gmail",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
@@ -2028,7 +2060,6 @@
       "authorize": "Hubungkan dan pantau",
       "create": "Pantau kotak masuk ini",
       "created": "Pemantauan disiapkan",
-      "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
       "inbox": "Kotak masuk",
       "inboxAddress": "alamat kotak masuk ini",
       "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
@@ -2070,7 +2101,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
@@ -2080,7 +2110,6 @@
         "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
         "title": "Cermin tinsel"
       },
-      "title": "Studio Natal",
       "together": {
         "description": "Tulis di salju dan nyalakan pohon bersama teman.",
         "sample": "Buat taman salju untukku dan adikku. Saat kami berdua menahan tombol, nyalakan lampu rumah masa kecil kami.",
@@ -2218,14 +2247,6 @@
         "whatsTheMove": "Mau ngapain, {{userName}}?"
       }
     },
-    "integrationConnected": {
-      "bot": "Kirim pesan ke bot untuk mulai mengobrol.",
-      "direct": "Kirim pesan ke {{assistantName}} untuk mulai mengobrol.",
-      "email": "Kirim atau teruskan email ke {{assistantName}}.",
-      "github": "Sebut {{assistantName}} di issue atau pull request.",
-      "phone": "Kamu bisa menerima SMS dari {{assistantName}} dan langsung membalasnya.",
-      "team": "Sebut {{assistantName}} di kanal atau kirim pesan langsung."
-    },
     "mail": {
       "attachmentAccessAction": "Izinkan dan lanjutkan",
       "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
@@ -2295,7 +2316,7 @@
         "reason": "Konfirmasi pengiriman kedaluwarsa atau draf berubah.",
         "refreshed": "Email belum dikirim. Draf sudah dimuat ulang secara otomatis.",
         "refreshing": "Email belum dikirim. Draf sedang dimuat ulang…",
-        "retry": "Coba lagi"
+        "retry": "Muat ulang draf"
       },
       "gmailTimeout": "Gmail terlalu lama merespons.",
       "gmailTrash": "Pindahkan ke Sampah",
@@ -2360,7 +2381,7 @@
       "refreshDraft": "Muat ulang draf",
       "refreshStatus": "Perbarui status",
       "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
-      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
+      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa {{provider}} sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
         "bounced": "Dikembalikan",
@@ -2417,27 +2438,11 @@
       "allowFile": "Selalu izinkan untuk file ini",
       "allowRecipient": "Selalu izinkan untuk penerima ini",
       "allowTool": "Selalu izinkan alat ini",
-      "alreadyAllowed": "Sudah diizinkan",
-      "block": "Blokir",
-      "blocked": "Diblokir",
-      "cancelled": "Dibatalkan",
-      "checking": "Memeriksa status izin...",
       "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
-      "connectorTitle": "Izinkan Okou menggunakan {{connectorName}}?",
       "denied": "Ditolak",
       "deny": "Tolak",
-      "expired": "Kedaluwarsa",
-      "expiresInDays_one": "Kedaluwarsa dalam {{count}} hari",
-      "expiresInDays_other": "Kedaluwarsa dalam {{count}} hari",
-      "expiresInHours_one": "Kedaluwarsa dalam {{count}} jam",
-      "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
-      "loadFailed": "Tidak dapat memuat status izin",
-      "memberNotFound": "Anggota ruang kerja tidak tersedia.",
       "operationTitle": "Izinkan tindakan ini di {{connectorName}}?",
-      "otherEndpoints": "endpoint lainnya",
-      "toolTitle": "Izinkan alat MCP ini di {{connectorName}}?",
-      "unknown": "Izin tidak dikenal",
-      "updateFailed": "Tidak dapat memperbarui izin"
+      "toolTitle": "Izinkan alat MCP ini di {{connectorName}}?"
     },
     "presentationActions": {
       "animation": "Tambahkan animasi",
@@ -2613,26 +2618,8 @@
       "unreadOnly": "Belum dibaca"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Permintaan reset ini sudah diproses.",
-      "confirm_other": "{{count}} reset",
-      "confirmation": "Mereset penggunaan memerlukan satu kredit reset. Permintaan hanya dikirim saat Anda mengeklik tombol.",
-      "confirmUnknown": "— reset",
-      "credits_other": "Sisa reset: {{count}}",
-      "creditsUnknown": "Sisa reset: tidak diketahui",
-      "error": "Hasil reset tidak dapat dikonfirmasi.",
       "expiresAt": "Kredit kedaluwarsa: {{time}}",
-      "loadFailed": "Tidak dapat membaca penggunaan langganan.",
-      "loading": "Memuat langganan…",
-      "noCredit": "Tidak ada kredit reset yang tersedia.",
-      "nothingToReset": "Anda belum mencapai batas penggunaan apa pun. Belum ada yang perlu direset.",
-      "reconnect": "Hubungkan kembali langganan ini di Setelan > Model.",
-      "reset": "Penggunaan berhasil direset.",
-      "resetting": "Mereset…",
-      "title": "Reset penggunaan langganan",
-      "unavailable": "Langganan ini tidak tersedia di ruang kerja saat ini.",
-      "unknown": "Tidak diketahui",
-      "unsupported": "Penggunaan direset otomatis. Reset manual tidak tersedia."
+      "unknown": "Tidak diketahui"
     },
     "taskChips": {
       "colorPlay": "Permainan Warna",
@@ -2783,6 +2770,8 @@
       },
       "workflows": {
         "browse": "Jelajahi workflow",
+        "inboxSkillPrompt": "Urutkan email masuk di Gmail berdasarkan urgensi dan siapkan draf balasan untuk email yang perlu dijawab. Saya sendiri yang akan meninjau dan mengirim balasannya. Sebelum mengaktifkan otomatisasi, konfirmasikan email yang perlu disertakan dan aturan pengurutannya dengan saya.",
+        "invoicesSkillPrompt": "Saat saya memberi label faktur pada email di Gmail, simpan fakturnya ke Google Drive. Tanyakan apakah saya juga ingin mencatatnya di Google Sheets. Sebelum mengaktifkan otomatisasi, konfirmasikan label, folder tujuan, dan aturan penamaan file dengan saya.",
         "items": {
           "competitors": {
             "description": "Lacak perubahan harga, fitur, dan pesan pemasaran beserta tautan sumbernya.",
@@ -3228,22 +3217,12 @@
       "unmuted": "Notifikasi chat diaktifkan"
     },
     "voice": {
-      "cleanupFailed": "Teks ditambahkan, tetapi rekaman yang tersimpan tidak dapat dihapus.",
-      "createRecordingFailed": "Draf suara tidak dapat dibuat.",
-      "detectionFailed": "Deteksi ucapan tidak tersedia. Rekaman Anda tetap disimpan.",
       "discarding": "Menghapus draf suara...",
       "discardRecording": "Buang rekaman",
       "discardRecordingFailed": "Draf suara tidak dapat dibuang.",
       "finishRecordingFailed": "Perekaman tidak dapat diakhiri.",
       "input": "Input suara",
-      "inputLimitReached": "Batas input suara tercapai. Upgrade ke Pro atau Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedPro": "Batas input suara tercapai. Upgrade ke Team untuk batas yang lebih tinggi.",
-      "inputLimitReachedProMember": "Batas input suara tercapai. Minta admin ruang kerja untuk upgrade ke Team agar mendapatkan batas yang lebih tinggi.",
-      "inputLimitReachedReset": "Batas input suara tercapai. Tunggu hingga batas Anda direset.",
-      "insertVoiceRecording": "Lampirkan ke pesan Anda sebagai audio",
       "microphoneAccessDenied": "Akses mikrofon ditolak. Izinkan akses mikrofon dan coba lagi.",
-      "noSpeechDetected": "Tidak ada ucapan yang terdeteksi. Silakan rekam lagi.",
       "openingMicrophone": "Membuka mikrofon...",
       "recordingSaved": "Rekaman Anda telah disimpan.",
       "removeDraft": "Hapus draf suara",
@@ -3253,32 +3232,7 @@
       "starting": "Memulai input suara",
       "startRecordingFailed": "Perekaman tidak dapat dimulai.",
       "storageFailed": "Audio tidak dapat disimpan. Hanya audio yang sudah tersimpan di perangkat ini yang tersedia.",
-      "textOption": "Transkripsikan",
-      "timeLeft": "Sisa {{time}}",
-      "transcribeToText": "Ubah menjadi teks yang dapat diedit",
-      "transcribing": "Mentranskripsi",
-      "uploadingRecording": "Mengunggah rekaman…",
-      "voiceOption": "Lampirkan audio"
-    },
-    "walletAction": {
-      "approvalApproved": "Disetujui; menunggu untuk melanjutkan",
-      "approvalContinued": "Permintaan pembelian dilanjutkan",
-      "approvalStopped": "Penantian otomatis telah berakhir.",
-      "approvalWaiting": "Menunggu persetujuan pembelian",
-      "approveButton": "Tinjau",
-      "approveTitle": "Izinkan pembelian ini?",
-      "authorized": "Diizinkan",
-      "callbackFailed": "Sudah diizinkan. Pesan Anda tidak dapat dikirim.",
-      "callbackPrompt": "Otorisasi dompet Link selesai. Lanjutkan tugas sebelumnya.",
-      "checkFailed": "Tidak dapat memeriksa otorisasi.",
-      "connectButton": "Izinkan",
-      "connectTitle": "Izinkan Okou menggunakan dompet Link Anda?",
-      "continueButton": "Lanjutkan",
-      "continueTitle": "Lanjutkan di Link",
-      "expired": "Otorisasi kedaluwarsa",
-      "failed": "Otorisasi belum selesai",
-      "unavailable": "Otorisasi tidak tersedia",
-      "waiting": "Menunggu otorisasi"
+      "timeLeft": "Sisa {{time}}"
     },
     "websiteExamples": {
       "categories": {
@@ -3481,7 +3435,6 @@
           "title": "Sekilas manfaat produk"
         }
       },
-      "reset": "Lihat semua contoh",
       "search": "Cari contoh",
       "title": "Contoh situs web",
       "use": "Gunakan contoh ini"
@@ -3598,7 +3551,6 @@
       "apply": "Terapkan",
       "cancel": "Batal",
       "close": "Tutup",
-      "closeWindow": "Tutup jendela",
       "connect": "Hubungkan",
       "connecting": "Menghubungkan...",
       "create": "Buat",
@@ -3619,6 +3571,7 @@
     "authorizationWindow": {
       "blocked": "Jendela otorisasi tidak dapat dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.",
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "oauth": "OAuth",
       "open": "Buka {{connector}}",
       "source": {
         "agent": "Diminta oleh agen",
@@ -3630,13 +3583,12 @@
     },
     "callback": {
       "connected": "{{connector}} terhubung",
-      "connectedAs": "Terhubung sebagai {{username}}. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
-      "connectedDescription": "Akun Anda telah terhubung. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
+      "connectedAs": "Terhubung sebagai {{username}}.",
+      "connectedDescription": "Akun Anda sudah terhubung.",
       "connecting": "Menghubungkan {{connector}}…",
       "connectingDescription": "Harap tunggu saat kami menyelesaikan koneksi akun Anda.",
       "customConnectorLabel": "Konektor kustom",
       "documentTitle": "Hubungkan {{connector}}",
-      "errorDescription": "{{error}} Tutup jendela ini dan coba lagi.",
       "errorFallback": "Terjadi kesalahan saat menghubungkan.",
       "failed": "Koneksi gagal",
       "failedTitle": "Tidak dapat menghubungkan {{connector}}",
@@ -3654,8 +3606,7 @@
       "nativeErrorDescription": "{{error}} Kembali ke Okou untuk mencoba lagi.",
       "oauthConfirm": "Lanjutkan hanya jika Anda meminta koneksi ini untuk {{workspace}} sebagai {{user}}.",
       "oauthRecovery": "Tautan mungkin kedaluwarsa. Periksa akun dan ruang kerja yang Anda gunakan saat memulai.",
-      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi.",
-      "success": "Terhubung"
+      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi."
     },
     "card": {
       "connectAria": "Hubungkan {{connector}}",
@@ -3959,8 +3910,10 @@
     "directed": {
       "connectDocumentTitle": "Hubungkan {{connector}}",
       "connected": "{{connector}} terhubung",
-      "needsConnector": "{{assistantName}} membutuhkan {{connector}} untuk melanjutkan",
-      "reconnecting": "Menyambungkan ulang..."
+      "reconnecting": "Menyambungkan ulang...",
+      "requestCancelled": "Permintaan koneksi dibatalkan",
+      "requestCompleted": "Permintaan koneksi selesai",
+      "requestExpired": "Permintaan koneksi kedaluwarsa"
     },
     "expiration": {
       "inDays_one": "Kedaluwarsa dalam {{count}} hari",
@@ -4322,12 +4275,9 @@
       }
     },
     "redirect": {
-      "back": "Kembali ke {{brandName}}",
       "errorDescription": "Kembali ke {{brandName}} dan coba sambungkan lagi.",
-      "errorStatus": "Tidak dapat memulai koneksi",
       "errorTitle": "Tidak dapat membuka {{connector}}",
       "mobileWarning": "Aplikasi {{connector}} mungkin tidak mendukung tautan OAuth ini. Selesaikan koneksi ini di aplikasi web {{brandName}} di komputer.",
-      "preparing": "Menyiapkan koneksi aman",
       "redirectDescription": "Anda akan melanjutkan ke {{connector}} untuk mengizinkan {{brandName}}.",
       "redirectTitle": "Mengarahkan ke {{connector}}…"
     },
@@ -4930,19 +4880,12 @@
       "all": "Lihat semua",
       "explore": "Jelajahi fitur",
       "failed": "Belum disinkronkan",
-      "forget": "Lupakan komputer",
       "hide": "Sembunyikan fitur",
-      "instructions": "Jalankan perintah ini di komputer di atas dan tempel kunci publik yang dihasilkan.",
-      "invalid": "Periksa kunci publik dan coba lagi.",
-      "key": "Kunci publik komputer",
       "less": "Ciutkan",
-      "manage": "Kelola penyandingan",
       "noResults": "Tidak ada sesi yang cocok",
       "offline": "Offline",
-      "pair": "Pasangkan browser",
       "pending": "{{n}} perlu ditangani",
       "retry": "Coba lagi",
-      "revokeHelp": "Jalankan perintah ini di komputer untuk mencabut akses. Melupakan komputer hanya menghapus kunci di browser ini.",
       "search": "Cari sesi, komputer, folder, atau alat",
       "syncing": "Menyinkronkan…",
       "title": "Sesi agen",
@@ -5943,12 +5886,7 @@
     "alwaysAllowed": "Selalu diizinkan",
     "androidPhone": "Ponsel Android",
     "applyProfiles": "Terapkan pilihan",
-    "approval": "Akses perangkat jarak jauh",
-    "approvalTitle": "Izinkan Okou mengakses {{device}}?",
     "ask": "Selalu tanyakan",
-    "batchDevices_other": "Perangkat: {{count}}",
-    "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
-    "batchTitle": "Izinkan Okou mengakses perangkat Anda?",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",
@@ -5956,14 +5894,13 @@
     "chromeUnavailable": "Hubungkan profil Chrome di Okou Desktop dan coba lagi.",
     "confirmUpdate": "Perbarui sekarang",
     "connections": "Koneksi",
-    "continuationFailed": "Akses perangkat telah diberikan. Tugas tidak dapat dilanjutkan.",
-    "continueTask": "Lanjutkan tugas",
     "copyCommand": "Salin perintah",
     "dashboard": "Dasbor",
     "deleteDescription": "Perangkat ini dan semua koneksinya akan dihapus secara permanen.",
     "deleteDevice": "Hapus perangkat",
     "deleteTitle": "Hapus {{device}}?",
     "devicePermissions": "Izin perangkat",
+    "disk": "Disk",
     "empty": "Belum ada perangkat jarak jauh.",
     "extendAccess": "Perpanjang akses",
     "find": "Cari perangkat",
@@ -5971,10 +5908,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
+    "localAgents": "Agen lokal",
     "mac": "Mac",
+    "memory": "Memori",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
     "name": "Nama perangkat",
+    "newDesktop": "Desktop baru",
+    "noAgents": "Tidak ada agen lokal",
     "noConnections": "Tidak ada koneksi",
     "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
@@ -5991,7 +5932,6 @@
     "revoke": "Cabut akses",
     "save": "Simpan",
     "saveFailed": "Perubahan perangkat tidak dapat disimpan.",
-    "serviceControl": "Kontrol",
     "serviceLabels": {
       "desktop": "Desktop jarak jauh",
       "exec": "Jalankan perintah",
@@ -6005,14 +5945,21 @@
     "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "sharingScope": "Dibagikan kepada",
     "specificMembers": "Anggota tertentu",
+    "staleUsage": "Data lama",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
     "stopNetworkAccess": "Hentikan akses jaringan",
+    "systemUsage": "Penggunaan sistem",
     "taskHint": "Apa yang perlu saya lakukan di perangkat ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
+    "updateCount_other": "{{count}} pembaruan",
     "updateDesktopManually": "Di Mac ini, buka Okou dan pilih Okou → Check for Updates…",
+    "updateDevices": "Perbarui perangkat",
+    "updateLimit": "Pilih hingga {{limit}} perangkat sekaligus.",
     "updateNodeManually": "Jalankan okou-node update di perangkat ini. Jika perintah tidak tersedia, instal ulang versi terbaru.",
     "updateOffline": "Tunggu hingga perangkat ini online sebelum memperbarui.",
+    "updateSent_other": "Perintah pembaruan dikirim ke {{count}} perangkat",
+    "updatesUnconfirmed": "Pengiriman ke {{names}} belum dikonfirmasi. Periksa versi perangkat sebelum mencoba lagi.",
     "updateTitle": "Perbarui {{name}}?",
     "updateUnconfirmed": "Pembaruan belum dikonfirmasi. Periksa versi di perangkat.",
     "updateWarning": "Aplikasi akan dimulai ulang. Koneksi jarak jauh mungkin terputus sebentar.",
@@ -6263,12 +6210,10 @@
           "accountHint": "Izinkan akses dengan akun pribadi Google AI Pro atau Ultra Anda.",
           "address": "Alamat dari browser",
           "addressPlaceholder": "Tempel URL lengkap di sini",
-          "approve": "Izinkan akses di Google",
           "clipboardBlocked": "Akses papan klip diblokir. Tempel URL secara manual di kolom.",
           "connectedToast": "Akun Google AI terhubung",
           "connectTitle": "Hubungkan paket Gemini",
           "copyHint": "Setelah akses diizinkan, wajar jika localhost tidak dapat dibuka. Salin seluruh URL, termasuk semua teks setelah tanda tanya.",
-          "copyStep": "Salin URL lengkap dari kolom alamat",
           "example": "Contoh",
           "expired": "Login kedaluwarsa. Mulai lagi.",
           "failed": "Login Google gagal. Coba lagi.",
@@ -6278,20 +6223,16 @@
           "macShortcut": "Mac　⌘ L → ⌘ C",
           "notApproved": "Akses belum diizinkan. Buka lagi Google dan izinkan akses.",
           "openApproval": "Lanjutkan dengan Google",
-          "pasteStep": "Kembali ke Okou dan tempel URL",
           "pasteSubmit": "Tempel dan hubungkan Gemini",
           "phoneShortcut": "Di ponsel, ketuk kolom alamat → Pilih semua → Salin",
-          "preparing": "Menyiapkan login Google…",
           "privacy": "URL ini bersifat pribadi. Tempel hanya di sini.",
           "reconnectAction": "Masuk lagi",
           "reconnectHint": "Izinkan akses dengan akun Google yang sama seperti sebelumnya.",
           "reconnectTitle": "Hubungkan kembali Gemini",
           "reopen": "Buka lagi",
           "signIn": "Masuk dengan Google",
-          "signInStep": "Masuk ke Google di tab baru",
           "submit": "Hubungkan Gemini",
           "unreachable": "Situs ini tidak dapat dijangkau",
-          "usageNotice": "Uji coba internal untuk staf. Google dapat membatasi akun yang digunakan melalui klien pihak ketiga.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "URL ini untuk sesi masuk lain. Buka lagi Google dari jendela ini dan salin URL baru."
         },
@@ -6304,12 +6245,10 @@
           "expired": "Sesi koneksi Claude kedaluwarsa. Mulai lagi untuk mencoba ulang.",
           "instructions": "Pertama klik Buka halaman persetujuan Claude. Lalu setujui {{brandName}} di Claude dan salin kode otorisasi yang ditampilkan setelah persetujuan. Terakhir, tempel kode itu di sini dan klik Hubungkan.",
           "openApproval": "Buka halaman persetujuan Claude",
-          "preparing": "Menyiapkan...",
           "reconnectAction": "Hubungkan ulang Claude",
           "reconnectTitle": "Hubungkan ulang Claude",
           "signIn": "Masuk dengan Claude",
-          "submit": "Hubungkan",
-          "usageNotice": "Masuk dengan langganan Claude Anda untuk menggunakan model Claude dengan agen berbasis Claude Code."
+          "submit": "Hubungkan"
         },
         "codex": {
           "connectedToast": "ChatGPT terhubung",
@@ -6320,19 +6259,23 @@
           "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke OpenAI saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
           "invalidTokenFormat": "Codex menghasilkan format token masuk yang tidak dikenali {{brandName}}. Perbarui Codex lalu coba lagi.",
           "openApproval": "Buka halaman persetujuan",
-          "preparing": "Menyiapkan...",
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
+          "regionUnavailable": "Langganan ini tidak tersedia di wilayah Anda saat ini.",
           "signIn": "Masuk dengan ChatGPT"
         },
-        "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou."
+        "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
+        "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
+        "terminalStarting": "starting cloud sandbox",
+        "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {
         "accountFallback": "Akun {{number}}",
         "activeAccount": "Aktif",
         "antigravityGroup": "Paket Google AI Anda",
+        "antigravityPlans": "Pro atau Ultra",
         "autoCredits": "Memakai kredit Okou",
-        "autoDescription": "Hubungkan akun ChatGPT atau Claude Anda untuk menggunakan lebih banyak model.",
+        "autoDescription": "Hubungkan langganan Anda untuk menggunakan lebih banyak model.",
         "autoTitle": "Gunakan lebih banyak model",
         "claudeGroup": "Paket Claude Anda",
         "claudePlans": "Pro atau Max",
@@ -6440,10 +6383,16 @@
       }
     },
     "paidTools": {
-      "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
-      "descriptionWithNativeFallback": "Alat-alat ini menggunakan kredit bawaan secara otomatis saat diperlukan. Matikan salah satunya untuk berhenti menggunakan alat Okou; langganan yang didukung tetap dapat menggunakan alatnya sendiri.",
+      "catalogError": "Beberapa alat tidak dapat dimuat.",
+      "covers": "Mencakup {{platforms}}",
+      "description": "Okou otomatis menggunakan alat-alat ini saat tugas membutuhkannya. Alat ini memakai kredit Anda.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
-      "imageGenerationDescription": "Buat gambar dengan kredit Okou. Saat nonaktif, langganan yang didukung menggunakan alat gambarnya sendiri.",
+      "groups": {
+        "customers": "Pelanggan dan pasar",
+        "everyday": "Sehari-hari",
+        "growth": "Pemasaran dan pesaing",
+        "more": "Alat lainnya"
+      },
       "imageModel": {
         "flux": "Foto produk dan detail tekstur",
         "gptImage": "Tata letak rumit dan instruksi terperinci",
@@ -6461,19 +6410,23 @@
       "loadError": "Pengaturan alat tidak dapat dimuat.",
       "loading": "Memuat pengaturan alat…",
       "openSettings": "Buka pengaturan",
+      "retry": "Coba lagi",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {
           "description": "Buat gambar dengan model bawaan.",
-          "name": "Pembuatan gambar"
+          "name": "Pembuatan gambar",
+          "offDescription": "Langganan yang didukung tetap menggunakan alat gambarnya sendiri."
         },
         "web-search": {
           "description": "Temukan informasi terkini di web.",
-          "name": "Pencarian web"
+          "name": "Pencarian web",
+          "offDescription": "Langganan yang didukung tetap menggunakan pencarian webnya sendiri."
         }
-      }
+      },
+      "viewUsage": "Lihat penggunaan"
     },
     "preferences": {
       "appearance": {
@@ -6507,6 +6460,12 @@
           "title": "Model default"
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
+        "imagePreview": {
+          "description": "Pilih cara gambar dibuka saat Anda mengekliknya di pesan obrolan.",
+          "dialog": "Kotak dialog",
+          "sidebar": "Bilah sisi",
+          "title": "Pratinjau gambar"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6643,6 +6602,27 @@
       "save": "Simpan",
       "saveChanges": "Simpan perubahan",
       "saving": "Menyimpan..."
+    },
+    "shortcuts": {
+      "archive": "Arsipkan atau pulihkan obrolan",
+      "conflict": "Sudah digunakan oleh “{{action}}”. Coba pintasan lain.",
+      "description": "Pilih cara mengirim pesan. Pintasan khusus hanya berlaku di aplikasi untuk {{system}}.",
+      "invalid": "Pintasan ini dicadangkan atau tidak didukung. Coba kombinasi lain.",
+      "modified": "Diubah",
+      "navigation": "Navigasi",
+      "record": "Tekan pintasan baru",
+      "remove": "Hapus pintasan",
+      "rename": "Ganti nama obrolan atau proyek",
+      "reset": "Kembalikan {{action}} ke {{binding}}",
+      "resetAll": "Atur ulang semua",
+      "resetBody": "Pintasan default akan dipulihkan di semua perangkat {{system}} Anda.",
+      "resetTitle": "Atur ulang semua pintasan {{system}}?",
+      "search": "Cari pintasan",
+      "sidebar": "Cari di bilah sisi",
+      "title": "Keyboard",
+      "unassigned": "Belum diatur",
+      "unread": "Hanya tampilkan obrolan yang belum dibaca",
+      "web": "Pilih cara mengirim pesan. Instal Okou di komputer untuk menyesuaikan pintasan lainnya."
     },
     "wallet": {
       "actionError": "Tindakan tidak dapat diselesaikan. Periksa koneksi, izinkan pop-up, lalu coba lagi.",
@@ -7067,6 +7047,233 @@
     "retry": "Hubungkan lagi",
     "title": "Terminal",
     "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan."
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "Skill"
+        },
+        "rail": {
+          "workflows": "Skill"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "Skill tim & pemicu webhook"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "Edit otomatisasi ini."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "Skill lanjutan"
+          },
+          "summary": "Gunakan kembali atau otomatisasi tugas",
+          "triggers": {
+            "eventPrompt": "Bantu saya menyiapkan {{task}} menggunakan {{source}}. Alur: {{event}} → {{action}} → {{result}}. Tanyakan sumber, filter, dan tujuan hasil. Siapkan draf skill dan konfirmasi pengaturan sebelum mengaktifkannya."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "Cari tindakan dan skill…"
+        },
+        "workflows": {
+          "loading": "Memuat skill...",
+          "manage": "Kelola skill",
+          "newWorkflow": "Skill baru",
+          "title": "Skill"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "Skill"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "Skill"
+        },
+        "removeWorkflow": "Hapus template skill {{title}}"
+      },
+      "workflows": {
+        "named": "Skill {{title}}",
+        "open": "Buka skill {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "Anggota lain akan kehilangan akses. Skill mereka mungkin terhenti."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "Kembali ke skill"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "Kembali ke skill"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Alur riset web Tavily"
+            }
+          }
+        }
+      },
+      "description": "Klik kartu apa pun untuk memulai percakapan. Ini bisa menjadi tugas sesuai permintaan, skill berulang, atau subagen."
+    },
+    "settings": {
+      "export": {
+        "description": "Unduh chat, memori, instruksi, dan instruksi skill yang dapat diakses di {{assistantName}}.",
+        "scope": {
+          "filesExcluded": "Artefak, lampiran, dan file pendukung skill tidak disertakan.",
+          "workflowInstructions": "Instruksi skill yang dapat Anda akses"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "Jelajahi skill"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Jalankan skill ini saat acara Google Calendar dibatalkan.",
+          "addDescriptionCreated": "Jalankan skill ini saat acara Google Calendar baru dibuat.",
+          "addDescriptionUpdated": "Jalankan skill ini saat acara Google Calendar diperbarui."
+        },
+        "chat": {
+          "addDescription": "Jalankan skill ini saat eksekusi di utas chat yang dipantau selesai.",
+          "runFinishedDescription": "Jalankan saat eksekusi di salah satu utas chat Anda selesai."
+        },
+        "common": {
+          "chooseAutomation": "Pilih otomatisasi untuk memulai skill ini.",
+          "noAutomationsDescription": "Tambahkan otomatisasi untuk menjalankan skill ini sesuai jadwal atau ketika terjadi peristiwa tertentu."
+        },
+        "forms": {
+          "addDescription": "Jalankan skill ini saat Google Form yang dipilih menerima respons baru."
+        },
+        "github": {
+          "addWebhookDescription": "Jalankan skill ini saat event webhook GitHub yang cocok diterima.",
+          "addWorkflowDescription": "Jalankan skill ini saat eksekusi workflow GitHub Actions yang cocok selesai."
+        },
+        "gmail": {
+          "addLabelDescription": "Jalankan skill ini saat label Gmail bernama diterapkan.",
+          "addMessageDescription": "Jalankan skill ini saat pesan yang cocok masuk.",
+          "newMessageDescription": "Jalankan skill ini untuk email yang cocok."
+        },
+        "meet": {
+          "addDescription": "Jalankan skill ini saat Google Meet selesai membuat transkrip untuk rapat yang diselenggarakan oleh akun Google Meet yang terhubung."
+        },
+        "notion": {
+          "childPageDialogDescription": "Jalankan skill ini saat halaman anak langsung dibuat di bawah halaman Notion.",
+          "contentUpdatedDialogDescription": "Jalankan skill ini saat pembaruan konten halaman Notion selesai.",
+          "databaseItemDialogDescription": "Jalankan skill ini saat halaman ditambahkan ke basis data Notion."
+        },
+        "schedule": {
+          "addIntervalDescription": "Pilih seberapa sering skill ini harus dijalankan.",
+          "addOnceDescription": "Pilih tanggal dan waktu agar skill ini dijalankan sekali.",
+          "addScheduleDescription": "Pilih kapan skill ini harus dijalankan.",
+          "frequencyIntervalDescription": "Jalankan skill ini pada interval tetap.",
+          "frequencyOnceDescription": "Jalankan skill ini sekali pada tanggal dan waktu tertentu.",
+          "frequencyScheduleDescription": "Jalankan skill ini dari aturan waktu."
+        },
+        "webhook": {
+          "addDescription": "Buat endpoint bertanda tangan untuk skill ini.",
+          "createDescription": "Jalankan skill ini dari POST bertanda tangan.",
+          "upgrade": {
+            "benefitDescription": "Buat endpoint bertanda tangan yang memulai skill dari sistem eksternal.",
+            "benefitTitle": "Otomatisasi skill masuk yang aman"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "Hapus skill",
+        "workflow": "Skill",
+        "workflows": "Skill"
+      },
+      "detail": {
+        "access": {
+          "help": "Pilih siapa yang dapat menggunakan dan mengedit skill ini.",
+          "ownerHelp": "Hanya Anda yang dapat mengubah akses atau menghapus skill ini.",
+          "sharedHelp": "Hanya pemilik yang dapat mengubah akses atau menghapus skill ini."
+        },
+        "delete": {
+          "dangerDescription": "Hapus skill ini dan otomatisasinya. Tindakan ini tidak dapat dibatalkan.",
+          "description": "Ini adalah operasi berbahaya. Menghapus skill ini juga menghapus setiap otomatisasi yang terikat padanya, termasuk otomatisasi yang dibuat pengguna lain.",
+          "title": "Hapus skill"
+        },
+        "files": {
+          "aria": "Berkas skill",
+          "fileContent": "Konten berkas skill",
+          "instruction": "Instruksi skill",
+          "instructionPlaceholder": "Tulis instruksi skill...",
+          "uploadAria": "Unggah berkas skill"
+        },
+        "metadata": {
+          "aria": "Metadata skill",
+          "nameHelp": "Ditampilkan di daftar skill dan saat memilih skill.",
+          "namePlaceholder": "Nama skill",
+          "saved": "Skill disimpan",
+          "slugHelp": "Hanya huruf kecil, angka, dan - . Gunakan {{command}} di chat untuk menggunakan skill ini.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "Skill tidak ditemukan.",
+        "sectionNavigation": "Bagian detail skill",
+        "visibility": {
+          "confirmDescription": "Ini adalah operasi berbahaya. Saat skill ini bersifat pribadi, otomatisasi yang dibuat anggota lain di atasnya berhenti berjalan.",
+          "confirmTitle": "Jadikan skill ini privat?"
+        }
+      },
+      "editor": {
+        "footer": "Edit instruksi untuk skill ini.",
+        "placeholder": "Tulis instruksi untuk skill ini…"
+      },
+      "list": {
+        "directoryDescription": "Skill memberi tahu Okou cara mengerjakan suatu tugas. Jalankan saat dibutuhkan atau tambahkan otomatisasi untuk menentukan kapan tugas dijalankan.",
+        "empty": {
+          "all": "Jelaskan tugas di chat atau minta Okou menyimpan langkah yang berhasil sebagai skill."
+        },
+        "filter": "Filter skill",
+        "noResults": "Tidak ada skill yang cocok",
+        "noWorkflows": "Tidak ada skill",
+        "search": "Cari skill…",
+        "sort": {
+          "label": "Urutkan skill"
+        },
+        "title": "Skill"
+      },
+      "skillImport": {
+        "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Secara default, skill yang diimpor bersifat pribadi.",
+        "viewWorkflows": "Lihat skill"
+      },
+      "workspace": {
+        "copyDescription": "Buat skill pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
+        "copyExists": "Anda sudah memiliki skill pribadi dengan nama ini. Buka untuk melanjutkan.",
+        "descriptionHelp": "Beri tahu Okou kapan menggunakan skill ini."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "Saat pull request dibuka, jalankan skill untuk menyiapkan daftar periksa peninjauan."
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7625,6 +7832,7 @@
       },
       "filter": "Filter alur kerja",
       "filters": "Filter",
+      "importedSkillCopy": "Diimpor sebagai skill pribadi.",
       "noResults": "Tidak ada alur kerja yang cocok",
       "noWorkflows": "Tidak ada alur kerja",
       "open": "Buka {{title}}",
@@ -7632,6 +7840,7 @@
       "ownerLoading": "Memuat penulis…",
       "ownerUnavailable": "Penulis tidak tersedia",
       "search": "Cari alur kerja…",
+      "skillsIntroduction": "Alur kerja kini bernama skill. Instruksi dan otomatisasi Anda tetap sama. Jalankan skill kapan saja atau otomatisasikan berdasarkan jadwal atau peristiwa.",
       "sort": {
         "alphabetical": "Alfabetis",
         "created": "Terbaru dibuat",

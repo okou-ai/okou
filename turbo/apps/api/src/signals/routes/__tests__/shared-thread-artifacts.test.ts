@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
@@ -640,14 +641,11 @@ function deletedKeysFromS3(): readonly string[] {
 }
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
-  const listed = await accept(
-    catalog.list({
-      headers: signIn(member),
-      query: { kind: "shared-thread", chatThreadId: threadId },
-    }),
-    [200],
-  );
-  return listed.body.artifacts;
+  const listed = await readPersonalArtifacts(context, signIn(member), {
+    kind: "shared-thread",
+    chatThreadId: threadId,
+  });
+  return listed.artifacts;
 }
 
 async function shareAndRead(
@@ -771,6 +769,25 @@ describe("shared-thread-artifacts", () => {
       );
     },
   );
+
+  it("publishes local Agent mentions without computer or instance IDs", async () => {
+    const { member, sendVisibleMessage } = await setupProMember();
+    const mention = {
+      type: "local_agent",
+      connectionId: randomUUID(),
+      instanceId: randomUUID(),
+    } as const;
+    const msg = await sendVisibleMessage(member, "Review", undefined, [
+      mention,
+      { type: "feedback", quote: "Review", note: [mention] },
+    ]);
+    const messages = await shareAndRead(member, msg.threadId, [msg.eventId]);
+    expect(messages[0]?.content).toBe(
+      "@Agent\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Agent",
+    );
+    expect(JSON.stringify(messages)).not.toContain(mention.connectionId);
+    expect(JSON.stringify(messages)).not.toContain(mention.instanceId);
+  });
 
   it(
     "shared-thread-artifacts-026 keeps workspace paths literal without publishing the matching owned file",

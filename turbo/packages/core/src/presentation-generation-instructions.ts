@@ -72,8 +72,8 @@ export function presentationDeliveryInstructions(
   }
   if (options.outputFormat === "pptx") {
     return [
-      "- Author an editable native PPTX directly with the selected package; do not author HTML first or convert an HTML deck.",
-      "- Follow the package's PowerPoint export and verification workflow, then render and inspect its slide images before delivery.",
+      "- Author an editable native PPTX directly with the selected package, if any. Do not author HTML first or convert an HTML deck.",
+      "- If using a package, follow its PowerPoint export and verification workflow. Render and inspect the slide images before delivery.",
       "- Deliver the final .pptx with this integration's upload-file command. Do not host an HTML deck instead.",
       "- Return the exact URL printed by the file delivery command.",
     ];

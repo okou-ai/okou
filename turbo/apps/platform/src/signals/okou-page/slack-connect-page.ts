@@ -9,16 +9,14 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 
 export const setupSlackConnectPage$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(updatePage$, createElement(SlackConnectPage));
+    const status$ = set(initSlackConnectPage$, signal);
+    set(updatePage$, createElement(SlackConnectPage, { status$ }));
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
         return $.connectors.providerConnect.slack.connectTitle;
       }),
     );
-    await Promise.all([
-      set(hideAppSkeleton$, signal),
-      set(initSlackConnectPage$, signal),
-    ]);
+    await set(hideAppSkeleton$, signal);
   },
 );

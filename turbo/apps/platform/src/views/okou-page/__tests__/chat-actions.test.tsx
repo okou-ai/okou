@@ -1,0 +1,431 @@
+import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
+import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnector } from "./connector-page-test-helpers.ts";
+import { connectedConnectorResponse } from "./chat-capability-connector-test-helpers.ts";
+import { eventBodyPlan } from "../../../signals/chat-page/parse-body-blocks.ts";
+import {
+  chatActionsContract,
+  type ChatActionView,
+  type ChatActionDecision,
+} from "@okouai/api-contracts/contracts/chat-actions";
+import { screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import { setupPage } from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  completedConversation,
+  createChatCapabilityHelpers,
+  readyChat,
+  RUN_PATH,
+  RUN_THREAD_ID,
+} from "./chat-capability-test-helpers.ts";
+
+const context = testContext();
+const { installCapabilityChat } = createChatCapabilityHelpers(context);
+const id = "f0000000-0000-4000-a000-000000000801";
+const path = "/actions/" + id;
+const url = "https://app.okou.ai" + path;
+function request(): ChatActionView {
+  return {
+    actionId: id,
+    schemaVersion: 1,
+    threadId: RUN_THREAD_ID,
+    request: {
+      actionType: "connector.permission",
+      arguments: { items: [{ connectorSlug: "gmail", permission: "search" }] },
+    },
+    status: "pending",
+    continued: false,
+    expiresAt: "2031-02-01T12:00:00.000Z",
+    dialog: {
+      title: "Review access",
+      description: "Read messages",
+      reviewRequired: false,
+      details: ["gmail · search"],
+      actions: [{ id: "approve", durations: ["1h", "24h"] }, { id: "deny" }],
+    },
+  };
+}
+async function chat(text: string) {
+  installCapabilityChat({
+    events: completedConversation("Check these links.\n\n" + text),
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  await screen.findByText("Check these links.");
+}
+test("a duration selection changes only the label and the primary button submits it once", async () => {
+  const user = userEvent.setup();
+  const view = request();
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    return respond(200, {
+      ...view,
+      status: "approved",
+      continued: true,
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Review access");
+  await user.click(card.getByLabelText(/more/i));
+  await user.click(await screen.findByText(/24 hours/i));
+  expect(writes).toHaveLength(0);
+  await user.click(card.getByText(/24 hours/i));
+  await waitFor(() => {
+    return expect(writes).toStrictEqual([
+      { choice: "approve", duration: "24h" },
+    ]);
+  });
+  await card.findByText(/Task queued/);
+});
+test.each([409, 403] as const)(
+  "a %i re-reads the decision and preserves a denial without resubmitting",
+  async (status) => {
+    const user = userEvent.setup();
+    const view = request();
+    let writes = 0;
+    context.mocks.api(chatActionsContract.get, ({ respond }) => {
+      return respond(
+        200,
+        writes === 0
+          ? view
+          : {
+              ...view,
+              status: "denied",
+              continued: true,
+              dialog: { ...view.dialog, actions: [] },
+            },
+      );
+    });
+    context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+      writes++;
+      return status === 409
+        ? respond(409, {
+            error: { code: "CONFLICT", message: "Already decided" },
+          })
+        : respond(403, {
+            error: { code: "FORBIDDEN", message: "Access changed" },
+          });
+    });
+    await chat(url);
+    const card = within(await screen.findByTestId("chat-action-card"));
+    await user.click(await card.findByText(/Allow for 1 hour/i));
+    await card.findByText("Denied · Task queued");
+    await user.click(card.getByText("Details"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Denied · Task queued")).toBeInTheDocument();
+    expect(dialog.queryByText(/Allow|options changed|unconfirmed/i)).toBeNull();
+    expect(writes).toBe(1);
+  },
+);
+test("a retry from another copy of the approval replaces the failure on both cards", async () => {
+  const view = request();
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  let unavailable = true;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    if (unavailable) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
+      });
+    }
+    return respond(200, {
+      ...view,
+      status: "approved",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
+  const cards = await screen.findAllByTestId("chat-action-card");
+  expect(cards).toHaveLength(2);
+  await userEvent.click(await within(cards[0]).findByText("Allow for 1 hour"));
+  await within(cards[0]).findByText(
+    "Decision unconfirmed. Check the request status.",
+  );
+  unavailable = false;
+  await userEvent.click(within(cards[1]).getByText("Review"));
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.click(dialog.getByText("Allow for 1 hour"));
+  await within(cards[1]).findByText("Approved");
+  expect(within(cards[0]).getByText("Approved")).toBeInTheDocument();
+});
+test("a single-duration batch requires opening details on the standalone page", async () => {
+  const user = userEvent.setup();
+  const view = request();
+  view.dialog.reviewRequired = true;
+  view.dialog.actions = [{ id: "approve", durations: ["1h"] }, { id: "deny" }];
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    return respond(200, {
+      ...view,
+      status: "denied",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await setupPage({ context, path, host: "app.okou.ai" });
+  const card = within(await screen.findByTestId("chat-action-card"));
+  expect(card.queryByLabelText(/more/i)).toBeNull();
+  await user.click(await card.findByText("Review"));
+  const modal = within(await screen.findByRole("dialog"));
+  expect(modal.getByText("gmail · search")).toBeInTheDocument();
+  expect(writes).toHaveLength(0);
+  await user.click(modal.getByText("Deny"));
+  await card.findByText("Denied");
+  expect(writes).toStrictEqual([{ choice: "deny" }]);
+});
+test("historical, modified and foreign URLs stay ordinary links without action reads", async () => {
+  let reads = 0;
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    reads++;
+    return respond(200, request());
+  });
+  const member = btoa(
+    JSON.stringify({ v: 1, confirmation: "member" }),
+  ).replaceAll("=", "");
+  const links = [
+    "https://app.okou.ai/mail/drafts/" + id,
+    "https://app.okou.ai/mail/drafts/batch?ids=" + id,
+    "https://app.okou.ai/elicitation/" +
+      id +
+      "?payload=" +
+      member +
+      "&threadId=" +
+      RUN_THREAD_ID,
+    "https://app.okou.ai/browser/authorize/" + id,
+    "https://app.okou.ai/computer-use/shell/authorize/" + id,
+    "https://app.okou.ai/connectors/gmail/connect",
+    "https://app.okou.ai/connectors/accounts/" + id + "/member-approval",
+    "https://app.okou.ai/connectors/gmail/authorize",
+    "https://app.okou.ai/connectors/gmail/reconnect/" + id,
+    "https://app.okou.ai/connectors/permissions/batch?items=old",
+    "https://app.okou.ai/settings/slack?threadId=" +
+      RUN_THREAD_ID +
+      "&callbackPrompt=old",
+    "https://app.okou.ai/subscriptions/" + id + "/reset",
+    "https://app.okou.ai/banking/access",
+    "https://app.okou.ai/chats/" + RUN_THREAD_ID + "#gmail-trigger?trigger=old",
+    "https://checkout.stripe.com/c/pay/" + id,
+    "https://link.com/pay/" + id,
+    "https://app.okou.ai/connectors/permissions?permission=search",
+    "https://app.okou.ai/chats/" +
+      RUN_THREAD_ID +
+      "?remoteConnectionApproval=" +
+      id,
+    "https://app.okou.ai/chats/" +
+      RUN_THREAD_ID +
+      "#gmail-attachment?file=invoice.pdf",
+    "https://app.okou.ai/remote/permissions/batch?items=old",
+    "https://app.okou.ai.attacker.example" + path,
+    "https://other@app.okou.ai" + path,
+    "https://app.okou.ai:9000" + path,
+    "https://other-app.vm7.ai" + path,
+    "https://api.okou.ai" + path,
+    url + "?duration=always",
+    url + "#approve",
+    "https://app.okou.ai/connectors/oauth/confirm?attemptId=" + id,
+    "." + path,
+    url + ".",
+    "https://app.okou.ai/actions/" + id.toUpperCase(),
+    "https://app.okou.ai/actions/00000000-0000-0000-0000-000000000000",
+  ];
+  await chat(
+    links
+      .map((link, i) => {
+        return "[Original " + i + "](" + link + ")";
+      })
+      .join("\n\n"),
+  );
+  await screen.findByText("Original " + (links.length - 1));
+  for (const [index, href] of links.entries()) {
+    const anchor = screen.getByText("Original " + index).closest("a");
+    const target = anchor?.getAttribute("href");
+    expect(target).toBeTruthy();
+    expect(new URL(target ?? "", "https://app.okou.ai").href).toBe(
+      new URL(href, "https://app.okou.ai").href,
+    );
+  }
+  expect(screen.queryByTestId("chat-action-card")).toBeNull();
+  expect(reads).toBe(0);
+});
+
+test("a narrowed policy forces a new review before a second submission", async () => {
+  const user = userEvent.setup();
+  const view = request();
+  const writes: ChatActionDecision[] = [];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    if (writes.length === 1) {
+      view.dialog.actions = [
+        { id: "approve", durations: ["1h"] },
+        { id: "deny" },
+      ];
+      view.dialog.details = ["A one-hour limit now applies"];
+      view.dialog.reviewRequired = true;
+      return respond(409, {
+        error: { message: "Policy changed", code: "CONFLICT" },
+      });
+    }
+    return respond(200, {
+      ...view,
+      status: "approved",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await user.click(await card.findByLabelText(/more/i));
+  await user.click(await screen.findByText(/24 hours/i));
+  await user.click(card.getByText(/24 hours/i));
+  const modal = within(await screen.findByRole("dialog"));
+  await modal.findByText("A one-hour limit now applies");
+  expect(writes).toStrictEqual([{ choice: "approve", duration: "24h" }]);
+  expect(modal.queryByLabelText(/more/i)).toBeNull();
+  await user.click(modal.getByText(/1 hour/i));
+  await card.findByText("Approved");
+  expect(writes[1]).toStrictEqual({ choice: "approve", duration: "1h" });
+});
+
+function authorization(): ChatActionView {
+  const view = request();
+  return {
+    ...view,
+    request: {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    dialog: {
+      ...view.dialog,
+      actions: [],
+      details: [],
+      reviewRequired: true,
+      connectorTarget: { kind: "builtin", connectorSlug: "github" },
+    },
+  };
+}
+test("a standalone account hint survives with formatting and cannot choose the provider or complete an attempt", async () => {
+  const view = authorization();
+  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
+    return respond(200, {
+      connectors: [
+        connectedConnectorResponse({ slug: "github", authMethod: "oauth" }),
+      ],
+    });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(`[Choose **Drive** account second@example.test](${url})`);
+  const card = await screen.findByTestId("chat-action-card");
+  const label = screen.getByText("Drive", { selector: "strong" });
+  expect(label.closest("p")).toHaveTextContent(
+    "Choose Drive account second@example.test",
+  );
+  expect(label.closest("a")).toBeNull();
+  expect(
+    label.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const connect = await within(card).findByText("Connect", { selector: "a" });
+  expect(connect).toHaveAttribute("href", url);
+  expect(connect).toHaveAttribute("target", "_blank");
+  expect(card).toHaveTextContent("Connect account");
+  await waitFor(() => {
+    expect(card.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://api.okou.ai/api/connector-catalog/github/icon",
+    );
+  });
+  expect(card.querySelector("button")).toBeNull();
+});
+test("a bare action opens the verified custom connector and does not repeat its address", async () => {
+  const custom = customConnector();
+  const view = authorization();
+  view.dialog.connectorTarget = {
+    kind: "custom",
+    customConnectorId: custom.id,
+  };
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [custom] });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(path + ".");
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await expect(
+    card.findByLabelText(custom.displayName),
+  ).resolves.toBeInTheDocument();
+  expect(card.getByText("Connect", { selector: "a" })).toHaveAttribute(
+    "href",
+    path,
+  );
+  expect(screen.queryByText(path)).toBeNull();
+});
+test("missing branding uses a link glyph and never chooses a default connection", async () => {
+  const view = authorization();
+  view.dialog.connectorTarget = {
+    kind: "custom",
+    customConnectorId: crypto.randomUUID(),
+  };
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [customConnector()] });
+  });
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const card = await screen.findByTestId("chat-action-card");
+  await within(card).findByText("Connect account");
+  await waitFor(() => {
+    expect(card.querySelector("svg")).toBeInTheDocument();
+  });
+  expect(card.querySelector("img")).toBeNull();
+  expect(within(card).getByText("Connect", { selector: "a" })).toHaveAttribute(
+    "href",
+    url,
+  );
+});
+test("an expired request offers no path to confirmation", async () => {
+  const view = authorization();
+  view.status = "expired";
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Expired");
+  expect(card.queryByText("Connect", { selector: "a" })).toBeNull();
+});
+test("streaming action links require an unambiguous closing boundary", () => {
+  function plan(text: string) {
+    return eventBodyPlan(text, {
+      chatActionContext: { threadId: RUN_THREAD_ID, streaming: true },
+      requireUrlTerminator: true,
+    }).descriptors;
+  }
+  for (const text of [
+    url,
+    path,
+    url + ".",
+    "[Connect](" + url,
+    url + "?attemptId=" + id + " ",
+  ]) {
+    expect(plan(text)).toHaveLength(0);
+  }
+  expect(plan("[请使用第二个 Google 账号](" + path + ")")).toHaveLength(1);
+  expect(plan(path + " next")).toHaveLength(1);
+});

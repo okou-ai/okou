@@ -68,8 +68,6 @@ export const platformOkouWordmarkLightImg =
   "https://static.okou.io/public/okou-logo-wordmark-light-339c25e162eb.svg";
 export const platformOkouMarkDarkImg =
   "https://static.okou.io/public/okou-logo-mark-dark-fa1157132610.svg";
-export const platformOkouSymbolLightColorfulImg =
-  "https://static.okou.io/web/assets/okou/brand/2026-10-09-rudy-final/symbol-light-colorful.png";
 export const platformFeishuAppIconImg = platformStaticAssetUrl(
   "views/zero-page/assets/feishu/app-icon-okou-fefdc683bf5c.png",
 );

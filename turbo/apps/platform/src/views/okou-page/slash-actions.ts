@@ -36,7 +36,7 @@ import { useTranslation } from "react-i18next";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
-  CREATE_AUTOMATION_CHAT_PROMPT,
+  createAutomationChatPrompt,
   scheduledAutomationChatPrompt,
 } from "../../signals/chat-page/workflow-prompt-action.ts";
 import {
@@ -48,7 +48,10 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  featureSwitches$,
+  workflowAsSkills$,
+} from "../../signals/external/feature-switch.ts";
 import {
   findUserModel,
   userModels$,
@@ -292,6 +295,7 @@ function useScheduleSubmenu(
 ): SlashSubmenu {
   const { t } = useTranslation();
   const insertText = useSet(composer.editor.insertText$);
+  const asSkills = useGet(workflowAsSkills$);
   const write = (prompt: string) => {
     return () => {
       leave();
@@ -338,7 +342,7 @@ function useScheduleSubmenu(
         id: preset.id,
         Icon: preset.Icon,
         label: preset.label,
-        run: write(scheduledAutomationChatPrompt(preset.cadence)),
+        run: write(scheduledAutomationChatPrompt(preset.cadence, asSkills)),
       };
     }),
     footer: {
@@ -347,7 +351,7 @@ function useScheduleSubmenu(
       label: t(($) => {
         return $.chat.composer.slashActions.scheduleCustom;
       }),
-      run: write(CREATE_AUTOMATION_CHAT_PROMPT),
+      run: write(createAutomationChatPrompt(asSkills)),
     },
   };
 }
@@ -362,6 +366,7 @@ function useComposerActions(
   const insertText = useSet(composer.editor.insertText$);
   const actions = useModelActions(composer, leave);
   const schedule = useScheduleSubmenu(composer, leave);
+  const asSkills = useGet(workflowAsSkills$);
 
   return [
     ...actions,
@@ -380,7 +385,7 @@ function useComposerActions(
       submenu: schedule,
       run: () => {
         leave();
-        insertText(CREATE_AUTOMATION_CHAT_PROMPT);
+        insertText(createAutomationChatPrompt(asSkills));
       },
     },
   ];

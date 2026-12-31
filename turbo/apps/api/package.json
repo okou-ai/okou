@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.130.0",
+  "version": "3.145.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -38,7 +38,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1192.0",
     "@axiomhq/js": "^2.0.0",
     "@axiomhq/logging": "^0.1.6",
-    "@clerk/backend": "3.27.0",
+    "@clerk/backend": "^3.27.0",
     "@clerk/mcp-tools": "1.2.1",
     "@hono/node-server": "^2.1.6",
     "@modelcontextprotocol/client": "^2.3.0",
@@ -59,6 +59,7 @@
     "ably": "^2.28.0",
     "agentkeepalive": "^4.6.0",
     "archiver": "^8.0.0",
+    "aws4fetch": "^1.0.20",
     "ccstate": "^6.1.0",
     "cfb": "^1.2.2",
     "croner": "^9.1.0",
@@ -71,6 +72,7 @@
     "hash-wasm": "4.12.0",
     "hono": "^4.13.27",
     "html-to-text": "^10.0.1",
+    "image-size": "2.3.0",
     "jose": "^6.2.3",
     "marked": "17.0.5",
     "music-metadata": "^11.16.0",

@@ -9,7 +9,13 @@ const context = testContext();
 test("notification-navigation-001 revised Workflows notification opens the conversation named by the relative link", async () => {
   const destination = crypto.randomUUID();
   const message = "The shipment cleared customs";
+  const historyRequested = context.mocks.deferred<void>();
   mockChatLifecycle(context, {
+    afterInitialEventsList() {
+      if (!historyRequested.settled()) {
+        historyRequested.resolve();
+      }
+    },
     threadId: destination,
     chatEvents: [
       {
@@ -26,6 +32,8 @@ test("notification-navigation-001 revised Workflows notification opens the conve
     type: "NOTIFICATION_CLICK",
     url: "/chats/" + destination,
   });
+  // The route can change before the chat has requested its first page of history.
+  await historyRequested.promise;
   await expect(screen.findByText(message)).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/chats/" + destination);
 });

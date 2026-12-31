@@ -8,9 +8,15 @@ import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
  */
 export function chatQueueWaitNotice(
   reason: ChatQueueWaitReason,
+  format: "text" | "markdown" = "text",
 ): string | null {
   if (reason !== "org-full") {
     return null;
   }
-  return `All Okou Computers are busy. Your task is queued and will start automatically when one is available.\nView computers: ${new URL("/?pnl_type=queue", env("APP_URL")).href}`;
+  const message =
+    "All Okou Computers are busy. Your task is queued and will start automatically when one is available.";
+  const url = new URL("/?pnl_type=queue", env("APP_URL")).href;
+  return format === "markdown"
+    ? `${message}\n\n[View computers](${url})`
+    : `${message}\nView computers: ${url}`;
 }

@@ -977,80 +977,6 @@
         }
       }
     },
-    "Allow across your chats.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Für alle deine Chats zulassen." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permite el acceso en todos tus chats." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autoriser l’accès dans toutes vos conversations." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अपनी सभी चैट में पहुंच की अनुमति दें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan akses di semua chat Anda." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti l’accesso in tutte le tue chat." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "すべてのチャットでアクセスを許可します。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "모든 채팅에서 접근을 허용합니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permita o acesso em todos os seus chats." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "允许在你的所有聊天中使用。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "允許在你的所有聊天中使用。" }
-        }
-      }
-    },
-    "Continuation sent.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Fortsetzung gesendet." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Solicitud para continuar enviada." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Demande de reprise envoyée." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "जारी रखने का अनुरोध भेजा गया।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Permintaan untuk melanjutkan dikirim." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Richiesta di continuare inviata." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "続行リクエストを送信しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "계속 진행 요청을 보냈습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Solicitação para continuar enviada." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已发送继续请求。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已傳送繼續請求。" }
-        }
-      }
-    },
     "%lld images": {
       "localizations": {
         "de": {
@@ -1881,16 +1807,6 @@
         }
       }
     },
-    "View on Web": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 Web 中查看"
-          }
-        }
-      }
-    },
     "Unable to confirm the result. Check the request status.": {
       "localizations": {
         "zh-Hans": {
@@ -2039,16 +1955,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "已購點數將在 7 天內到期" }
-        }
-      }
-    },
-    "Purpose": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "访问用途"
-          }
         }
       }
     },
@@ -3405,47 +3311,6 @@
         }
       }
     },
-    "5-hour window": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "5-Stunden-Fenster" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "5-hour window" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Periodo de 5 horas" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Fenêtre de 5 heures" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "5 घंटे की अवधि" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Periode 5 jam" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Finestra di 5 ore" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "5時間枠" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "5시간 한도" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Janela de 5 horas" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "5 小时额度" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "5 小時額度" }
-        }
-      }
-    },
     "6-digit code": {
       "localizations": {
         "de": {
@@ -4399,125 +4264,6 @@
         }
       }
     },
-    "Allow microphone access in Settings to dictate.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Erlauben Sie in den Einstellungen den Zugriff auf das Mikrofon, um zu diktieren." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permite el acceso al micrófono en Ajustes para dictar." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisez l’accès au micro dans Réglages pour dicter." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "बोलकर लिखने के लिए सेटिंग्स में माइक्रोफ़ोन ऐक्सेस की अनुमति दें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izinkan akses mikrofon di Pengaturan untuk mendikte." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consenti l'accesso al microfono in Impostazioni per dettare." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力を使うには、設定でマイクへのアクセスを許可してください。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력을 사용하려면 설정에서 마이크 접근을 허용하세요." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permita o acesso ao microfone nos Ajustes para ditar." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请在“设置”中允许访问麦克风以使用语音输入。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "請在「設定」中允許取用麥克風以使用語音輸入。" }
-        }
-      }
-    },
-    "Allow permission": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung erteilen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Allow permission" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Conceder permiso" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Accorder l’autorisation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति दें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Berikan izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Concedi autorizzazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を許可" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 허용" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Conceder permissão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "授予权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "授予權限" }
-        }
-      }
-    },
-    "Allowed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Zugelassen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Allowed" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permitido" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisé" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति दी गई" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Diizinkan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consentito" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "許可済み" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "허용됨" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permitido" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已允许" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已允許" }
-        }
-      }
-    },
     "Allowed for this chat": {
       "localizations": {
         "de": {
@@ -4552,47 +4298,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "已在此聊天中允許" }
-        }
-      }
-    },
-    "Allowed · No expiration": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Zugelassen · Kein Ablauf" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Allowed · No expiration" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permitido · Sin caducidad" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisé · Sans expiration" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति है · कोई समय-सीमा नहीं" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Diizinkan · Tanpa batas waktu" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Consentito · Nessuna scadenza" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "許可済み · 無期限" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "허용됨 · 만료 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permitido · Sem expiração" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已允许 · 永不过期" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已允許 · 永不過期" }
         }
       }
     },
@@ -5811,43 +5516,6 @@
         }
       }
     },
-    "Cancel dictation": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diktat abbrechen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Cancelar dictado" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Annuler la dictée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "डिक्टेशन रद्द करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Batalkan dikte" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Annulla dettatura" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力をキャンセル" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력 취소" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Cancelar ditado" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "取消语音输入" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "取消語音輸入" }
-        }
-      }
-    },
     "Category": {
       "localizations": {
         "de": {
@@ -6342,47 +6010,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "正在檢查額度…" }
-        }
-      }
-    },
-    "Checking permission…": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung wird geprüft…" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Checking permission…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Comprobando permiso…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vérification de l’autorisation…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति जाँची जा रही है…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Memeriksa izin…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Verifica dell'autorizzazione…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を確認中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 확인 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Verificando permissão…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在检查权限…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在檢查權限…" }
         }
       }
     },
@@ -7105,47 +6732,6 @@
         }
       }
     },
-    "Confirm and continue": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Bestätigen und fortfahren" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Confirm and continue" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Confirmar y continuar" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Confirmer et continuer" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "पुष्टि करें और जारी रखें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Konfirmasi dan lanjutkan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Conferma e continua" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "確認して続行" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "확인하고 계속" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Confirmar e continuar" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "确认并继续" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "確認並繼續" }
-        }
-      }
-    },
     "Confirm connector settings before sending": {
       "localizations": {
         "de": {
@@ -7544,47 +7130,6 @@
         }
       }
     },
-    "Connected. Chat continued.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbunden. Der Chat wird fortgesetzt." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Connected. Chat continued." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Conectado. El chat ha continuado." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Connecté. La discussion a repris." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कनेक्ट हो गया। चैट जारी है।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Terhubung. Chat dilanjutkan." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Collegato. La chat è ripresa." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "接続しました。チャットを再開しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "연결되었습니다. 채팅을 이어서 진행합니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Conectado. A conversa continuou." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已连接，聊天已继续。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已連線，聊天已繼續。" }
-        }
-      }
-    },
     "Connecting…": {
       "extractionState": "manual",
       "localizations": {
@@ -7664,43 +7209,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "連線詳細資料" }
-        }
-      }
-    },
-    "Connection details unavailable": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbindungsdetails nicht verfügbar" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Detalles de la conexión no disponibles" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Détails de la connexion indisponibles" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कनेक्शन विवरण उपलब्ध नहीं है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Detail koneksi tidak tersedia" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Dettagli della connessione non disponibili" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "接続の詳細を利用できません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "연결 세부 정보를 사용할 수 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Detalhes da conexão indisponíveis" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "无法获取连接详情" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "無法取得連線詳細資料" }
         }
       }
     },
@@ -7934,47 +7442,6 @@
         }
       }
     },
-    "Continue chat": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Chat fortsetzen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Continue chat" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Continuar chat" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Poursuivre la discussion" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "चैट जारी रखें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Lanjutkan chat" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Continua chat" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "チャットを続ける" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "채팅 계속하기" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Continuar conversa" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "继续聊天" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "繼續聊天" }
-        }
-      }
-    },
     "Continue securely": {
       "localizations": {
         "de": {
@@ -8087,14 +7554,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "選擇一個工作區以繼續。" }
-        }
-      }
-    },
-    "Continuing chat…": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Continuing chat…" }
         }
       }
     },
@@ -8584,43 +8043,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "無法開始錄音。請再試一次。" }
-        }
-      }
-    },
-    "Couldn't transcribe the recording. Try again.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Die Aufnahme konnte nicht transkribiert werden. Versuchen Sie es erneut." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No se pudo transcribir la grabación. Inténtalo de nuevo." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Impossible de transcrire l’enregistrement. Réessayez." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "रिकॉर्डिंग ट्रांसक्राइब नहीं हो सकी। फिर कोशिश करें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak dapat mentranskripsi rekaman. Coba lagi." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Impossibile trascrivere la registrazione. Riprova." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "録音を文字起こしできませんでした。もう一度お試しください。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "녹음을 텍스트로 변환할 수 없습니다. 다시 시도하세요." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Não foi possível transcrever a gravação. Tente novamente." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "无法转写录音。请重试。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "無法轉寫錄音。請再試一次。" }
         }
       }
     },
@@ -9311,47 +8733,6 @@
         }
       }
     },
-    "Deny permission": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung verweigern" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Deny permission" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Denegar permiso" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Refuser l’autorisation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति अस्वीकार करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tolak izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Nega autorizzazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を拒否" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 거부" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Negar permissão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "拒绝权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "拒絕權限" }
-        }
-      }
-    },
     "Details": {
       "localizations": {
         "de": {
@@ -9497,80 +8878,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "圖表。用兩指縮放，或點兩下。" }
-        }
-      }
-    },
-    "Dictate a message": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Nachricht diktieren" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Dictar un mensaje" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Dicter un message" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "बोलकर संदेश लिखें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Diktekan pesan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Detta un messaggio" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "メッセージを音声入力" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "메시지 음성 입력" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ditar uma mensagem" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "语音输入消息" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "語音輸入訊息" }
-        }
-      }
-    },
-    "Dictation": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diktat" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Dictado" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Dictée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "डिक्टेशन" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Dikte" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Dettatura" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ditado" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "语音输入" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "語音輸入" }
         }
       }
     },
@@ -10971,6 +10278,43 @@
         }
       }
     },
+    "Favorited": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Als Favorit markiert" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "En favoritos" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Dans les favoris" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "पसंदीदा में जोड़ा गया" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Ditambahkan ke favorit" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nei preferiti" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "お気に入りに追加済み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "즐겨찾기에 추가됨" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Nos favoritos" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "已收藏" }
+        }
+      }
+    },
     "File": {
       "localizations": {
         "de": {
@@ -12139,43 +11483,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "收件匣" }
-        }
-      }
-    },
-    "Insert transcription": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Transkription einfügen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Insertar transcripción" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Insérer la transcription" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ट्रांसक्रिप्शन डालें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Sisipkan transkripsi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Inserisci trascrizione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "文字起こしを挿入" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "변환된 텍스트 삽입" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Inserir transcrição" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "插入转写文本" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "插入轉寫文字" }
         }
       }
     },
@@ -15240,47 +14547,6 @@
         }
       }
     },
-    "No expiration": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Kein Ablauf" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "No expiration" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Sin caducidad" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Sans expiration" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कोई समय-सीमा नहीं" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tanpa batas waktu" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Nessuna scadenza" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "無期限" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "만료 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Sem expiração" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "永不过期" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "永不過期" }
-        }
-      }
-    },
     "No longer available": {
       "localizations": {
         "de": {
@@ -15500,43 +14766,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "沒有結果" }
-        }
-      }
-    },
-    "No speech detected.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Keine Sprache erkannt." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No se ha detectado voz." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Aucune parole détectée." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कोई आवाज़ नहीं मिली।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak ada suara yang terdeteksi." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Nessuna voce rilevata." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声が検出されませんでした。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성이 감지되지 않았습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Nenhuma fala detectada." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "未检测到语音。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "未偵測到語音。" }
         }
       }
     },
@@ -16222,43 +15451,6 @@
         }
       }
     },
-    "Open details to check permission": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Details öffnen, um die Berechtigung zu prüfen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Abre los detalles para revisar el permiso" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Ouvrez les détails pour vérifier l’autorisation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति जाँचने के लिए विवरण खोलें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Buka detail untuk memeriksa izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Apri i dettagli per controllare l'autorizzazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "詳細を開いて権限を確認" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "세부 정보를 열어 권한 확인" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Abra os detalhes para verificar a permissão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "打开详情以检查权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "開啟詳細資料以檢查權限" }
-        }
-      }
-    },
     "Open details to retry": {
       "extractionState": "manual",
       "localizations": {
@@ -16859,47 +16051,6 @@
         }
       }
     },
-    "Other endpoints": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Andere Endpunkte" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Other endpoints" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Otros endpoints" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autres points de terminaison" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अन्य एंडपॉइंट" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Endpoint lainnya" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Altri endpoint" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "その他のエンドポイント" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "기타 엔드포인트" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Outros endpoints" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "其他接口" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "其他介面" }
-        }
-      }
-    },
     "Outlook": {
       "localizations": {
         "de": {
@@ -17015,170 +16166,6 @@
         }
       }
     },
-    "Permission": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Permission" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permiso" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Autorizzazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permissão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "权限" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "權限" }
-        }
-      }
-    },
-    "Permission request": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigungsanfrage" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Permission request" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Solicitud de permiso" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Demande d’autorisation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति अनुरोध" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Permintaan izin" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Richiesta di autorizzazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限のリクエスト" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 요청" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Solicitação de permissão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "权限请求" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "權限請求" }
-        }
-      }
-    },
-    "Permission request unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigungsanfrage nicht verfügbar" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Permission request unavailable" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Solicitud de permiso no disponible" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Demande d’autorisation indisponible" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति अनुरोध उपलब्ध नहीं है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Permintaan izin tidak tersedia" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Richiesta di autorizzazione non disponibile" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限のリクエストを利用できません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 요청을 사용할 수 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Solicitação de permissão indisponível" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "权限请求不可用" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "權限請求無法使用" }
-        }
-      }
-    },
-    "Permission saved · Continuation needed": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung gespeichert · Fortsetzung erforderlich" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Permission saved · Continuation needed" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permiso guardado · Continuación pendiente" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisation enregistrée · Reprise nécessaire" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति सेव हुई · जारी रखना ज़रूरी है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin disimpan · Perlu dilanjutkan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Autorizzazione salvata · Ripresa necessaria" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を保存しました · 続行が必要です" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 저장됨 · 계속 진행 필요" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permissão salva · É preciso continuar" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "权限已保存 · 需要继续运行" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "權限已儲存 · 需要繼續執行" }
-        }
-      }
-    },
     "Permission saved. Continue the chat.": {
       "extractionState": "manual",
       "localizations": {
@@ -17217,47 +16204,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "權限已儲存。請繼續聊天。" }
-        }
-      }
-    },
-    "Permission unavailable": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung nicht verfügbar" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Permission unavailable" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Permiso no disponible" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisation indisponible" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति उपलब्ध नहीं है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin tidak tersedia" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Autorizzazione non disponibile" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を利用できません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한을 사용할 수 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Permissão indisponível" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "权限不可用" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "權限無法使用" }
         }
       }
     },
@@ -17932,47 +16878,6 @@
         }
       }
     },
-    "Previous permission expired": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Vorherige Berechtigung abgelaufen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Previous permission expired" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "El permiso anterior ha caducado" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Autorisation précédente expirée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "पिछली अनुमति की अवधि खत्म हो गई" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin sebelumnya kedaluwarsa" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Autorizzazione precedente scaduta" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "以前の権限は期限切れです" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이전 권한이 만료됨" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "A permissão anterior expirou" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "之前的权限已过期" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "先前的權限已過期" }
-        }
-      }
-    },
     "Privacy Policy": {
       "localizations": {
         "de": {
@@ -18426,43 +17331,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "重新連線此帳號" }
-        }
-      }
-    },
-    "Reconnect this exact account to continue.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbinden Sie genau dieses Konto erneut, um fortzufahren." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Vuelve a conectar esta misma cuenta para continuar." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Reconnectez exactement ce compte pour continuer." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "जारी रखने के लिए यही खाता फिर से कनेक्ट करें।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Hubungkan kembali akun yang sama ini untuk melanjutkan." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Riconnetti esattamente questo account per continuare." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "続行するには、同じアカウントを再接続してください。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "계속하려면 동일한 계정을 다시 연결하세요." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Reconecte exatamente esta conta para continuar." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请重新连接同一账号以继续。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "請重新連線同一個帳號以繼續。" }
         }
       }
     },
@@ -19079,43 +17947,6 @@
         }
       }
     },
-    "Request expired": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Anfrage abgelaufen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Solicitud caducada" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Demande expirée" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुरोध की अवधि समाप्त" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Permintaan kedaluwarsa" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Richiesta scaduta" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "リクエストの有効期限が切れました" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "요청이 만료됨" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Solicitação expirada" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "请求已过期" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "請求已過期" }
-        }
-      }
-    },
     "Requested by %@": {
       "extractionState": "manual",
       "localizations": {
@@ -19658,47 +18489,6 @@
         }
       }
     },
-    "Retry continuation": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Fortsetzung erneut versuchen" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Retry continuation" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Reintentar continuación" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Réessayer la reprise" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "जारी रखने की फिर कोशिश करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Coba lanjutkan lagi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Riprova ripresa" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "続行を再試行" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "계속 진행 다시 시도" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Tentar continuar novamente" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "重试继续运行" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "重試繼續執行" }
-        }
-      }
-    },
     "Retry download": {
       "localizations": {
         "de": {
@@ -19770,47 +18560,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "重試草稿同步" }
-        }
-      }
-    },
-    "Retry loading": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Erneut laden" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Retry loading" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Reintentar carga" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Réessayer le chargement" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "फिर से लोड करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Coba muat lagi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Riprova caricamento" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "再読み込み" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "다시 불러오기" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Tentar carregar novamente" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "重新加载" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "重新載入" }
         }
       }
     },
@@ -20000,43 +18749,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "返回「連接器」選擇可用的服務。" }
-        }
-      }
-    },
-    "Review connection": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbindung prüfen" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Revisar conexión" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vérifier la connexion" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कनेक्शन की समीक्षा करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tinjau koneksi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Controlla connessione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "接続を確認" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "연결 검토" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Revisar conexão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "检查连接" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "檢查連線" }
         }
       }
     },
@@ -20531,47 +19243,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "正在儲存模型設定…" }
-        }
-      }
-    },
-    "Saving permission…": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Berechtigung wird gespeichert…" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Saving permission…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Guardando permiso…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Enregistrement de l’autorisation…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "अनुमति सेव हो रही है…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Menyimpan izin…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Salvataggio autorizzazione…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "権限を保存中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "권한 저장 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Salvando permissão…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在保存权限…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在儲存權限…" }
         }
       }
     },
@@ -23077,47 +21748,6 @@
         }
       }
     },
-    "The chat will continue after confirmation.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Der Chat wird nach der Bestätigung fortgesetzt." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "The chat will continue after confirmation." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "El chat continuará tras la confirmación." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "La discussion reprendra après confirmation." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "पुष्टि के बाद चैट जारी रहेगी।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Chat akan dilanjutkan setelah konfirmasi." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "La chat continuerà dopo la conferma." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "確認後にチャットが続行されます。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "확인 후 채팅이 계속됩니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "A conversa continuará após a confirmação." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "确认后聊天将继续。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "確認後聊天將繼續。" }
-        }
-      }
-    },
     "The mail provider rejected this email. Check the recipients.": {
       "localizations": {
         "de": {
@@ -23433,47 +22063,6 @@
         }
       }
     },
-    "This action no longer matches an available connector in this chat.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diese Aktion passt zu keiner verfügbaren Integration in diesem Chat mehr." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "This action no longer matches an available connector in this chat." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Esta acción ya no corresponde a ningún conector disponible en este chat." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Cette action ne correspond plus à aucun connecteur disponible dans cette discussion." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "यह कार्रवाई अब इस चैट में उपलब्ध किसी कनेक्टर से मेल नहीं खाती।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tindakan ini tidak lagi cocok dengan konektor yang tersedia di chat ini." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Questa azione non corrisponde più a un connettore disponibile in questa chat." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "この操作は、このチャットで利用可能なコネクターと一致しなくなりました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 작업은 더 이상 이 채팅에서 사용 가능한 커넥터와 일치하지 않습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Esta ação não corresponde mais a um conector disponível nesta conversa." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "此操作已不再对应此聊天中可用的连接器。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "此操作已不再對應此聊天中可用的連接器。" }
-        }
-      }
-    },
     "This build no longer supports the current API. Install the latest Okou build to continue.": {
       "localizations": {
         "de": {
@@ -23778,47 +22367,6 @@
         }
       }
     },
-    "This permission is no longer available.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Diese Berechtigung ist nicht mehr verfügbar." }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "This permission is no longer available." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Este permiso ya no está disponible." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Cette autorisation n’est plus disponible." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "यह अनुमति अब उपलब्ध नहीं है।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Izin ini sudah tidak tersedia." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Questa autorizzazione non è più disponibile." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "この権限は利用できなくなりました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 권한은 더 이상 사용할 수 없습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Esta permissão não está mais disponível." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "此权限已不可用。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "此權限已無法使用。" }
-        }
-      }
-    },
     "This uses one subscription reset credit. It cannot be undone.": {
       "extractionState": "manual",
       "localizations": {
@@ -24050,43 +22598,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "總積分" }
-        }
-      }
-    },
-    "Transcribing…": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Wird transkribiert…" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Transcribiendo…" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Transcription…" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ट्रांसक्राइब हो रहा है…" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Mentranskripsi…" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Trascrizione…" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "文字起こし中…" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "텍스트로 변환 중…" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Transcrevendo…" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "正在转写…" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "正在轉寫…" }
         }
       }
     },
@@ -24473,43 +22984,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "無法開啟聊天" }
-        }
-      }
-    },
-    "Unable to open connection": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Verbindung kann nicht geöffnet werden" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "No se pudo abrir la conexión" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Impossible d’ouvrir la connexion" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "कनेक्शन खुल नहीं सका" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Tidak dapat membuka koneksi" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Impossibile aprire la connessione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "接続を開けません" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "연결을 열 수 없음" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Não foi possível abrir a conexão" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "无法打开连接" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "無法開啟連線" }
         }
       }
     },
@@ -25934,43 +24408,6 @@
         }
       }
     },
-    "Voice input isn't included in this workspace's plan.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Die Spracheingabe ist im Tarif dieses Arbeitsbereichs nicht enthalten." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "La entrada de voz no está incluida en el plan de este espacio de trabajo." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "La saisie vocale n’est pas incluse dans le forfait de cet espace de travail." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "वॉइस इनपुट इस वर्कस्पेस के प्लान में शामिल नहीं है।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Input suara tidak termasuk dalam paket ruang kerja ini." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "L'input vocale non è incluso nel piano di quest'area di lavoro." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "このワークスペースのプランには音声入力が含まれていません。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "이 워크스페이스의 요금제에는 음성 입력이 포함되어 있지 않습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "A entrada de voz não está incluída no plano deste espaço de trabalho." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "此工作区的套餐不包含语音输入。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "此工作區的方案不包含語音輸入。" }
-        }
-      }
-    },
     "Wait for the current run to finish, then allow.": {
       "localizations": {
         "de": {
@@ -26083,47 +24520,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "正在等待授權…" }
-        }
-      }
-    },
-    "Waiting for your confirmation": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Wartet auf Ihre Bestätigung" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Waiting for your confirmation" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Esperando tu confirmación" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "En attente de votre confirmation" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "आपकी पुष्टि का इंतज़ार है" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Menunggu konfirmasi Anda" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "In attesa della tua conferma" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "確認を待っています" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "확인 대기 중" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Aguardando sua confirmação" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "等待你确认" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "等待你確認" }
         }
       }
     },
@@ -26488,47 +24884,6 @@
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "साप्ताहिक सीमा" }
-        }
-      }
-    },
-    "Weekly window": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Wochenfenster" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Weekly window" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Periodo semanal" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Fenêtre hebdomadaire" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "साप्ताहिक अवधि" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Periode mingguan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Finestra settimanale" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "週間枠" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "주간 한도" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Janela semanal" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "每周额度" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "每週額度" }
         }
       }
     },
@@ -27195,80 +25550,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "昨天" }
-        }
-      }
-    },
-    "Your voice input limit has been reached.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Du hast dein Limit für die Spracheingabe erreicht." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Has alcanzado el límite de entrada de voz." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vous avez atteint la limite de saisie vocale." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "आप वॉइस इनपुट की सीमा तक पहुँच गए हैं।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Anda telah mencapai batas input suara." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Hai raggiunto il limite per l’input vocale." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "音声入力の上限に達しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "음성 입력 한도에 도달했습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Você atingiu o limite de entrada de voz." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已达到语音输入上限。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已達到語音輸入上限。" }
-        }
-      }
-    },
-    "You've reached today's voice input limit.": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Sie haben das heutige Limit für die Spracheingabe erreicht." }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Has alcanzado el límite de entrada de voz de hoy." }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Vous avez atteint la limite de saisie vocale du jour." }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "आप आज की वॉइस इनपुट सीमा तक पहुँच गए हैं।" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Anda telah mencapai batas input suara hari ini." }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Hai raggiunto il limite di input vocale di oggi." }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "本日の音声入力の上限に達しました。" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "오늘의 음성 입력 한도에 도달했습니다." }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Você atingiu o limite de entrada de voz de hoje." }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "你已达到今日的语音输入上限。" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "你已達到今日的語音輸入上限。" }
         }
       }
     },

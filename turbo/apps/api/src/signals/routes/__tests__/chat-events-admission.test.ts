@@ -1,3 +1,5 @@
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -993,9 +995,24 @@ describe("CHAT-02: Okou Mail link delivery", () => {
         },
       ]);
       const reviewUrl = linked.body.mailDraftUrl;
-      expect(reviewUrl).toBe(
-        `https://app.okou.ai/mail/drafts/${linked.body.mailDraftId}`,
+      const url = new URL(reviewUrl);
+      expect(url.origin).toBe("https://app.okou.ai");
+      expect(url.pathname).toMatch(/^\/actions\/[0-9a-f-]+$/);
+      expect(url.search).toBe("");
+      const actions = setupApp({ context, routes: chatActionsRoutes })(
+        chatActionsContract,
       );
+      const review = await accept(
+        actions.get({
+          headers: signIn(actor),
+          params: { actionId: url.pathname.slice("/actions/".length) },
+        }),
+        [200],
+      );
+      expect(review.body.request).toStrictEqual({
+        actionType: "email.review",
+        arguments: { draftId: linked.body.mailDraftId },
+      });
 
       const eventsBeforeReply = await fixture.chat.listThreadEvents(
         actor,

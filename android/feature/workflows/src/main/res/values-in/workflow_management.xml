@@ -24,4 +24,9 @@
     <string name="workflow_replace">Ganti</string>
     <string name="workflow_shared_editable">Dibagikan ke ruang kerja · Bisa mengedit</string>
     <string name="workflow_edit_unavailable">Pengeditan tidak tersedia. Perubahan Anda tetap tersimpan.</string>
+    <string name="skill_delete_file_note">Hapus “%1$s” secara permanen dari skill ini?</string>
+    <string name="skill_delete_skill">Hapus skill</string>
+    <string name="skill_files_missing">Sebagian file gagal dimuat. Buka kembali skill sebelum mengedit.</string>
+    <string name="skill_sharing_note">Pemirsa dapat menggunakan skill. Editor juga dapat mengubah petunjuk dan file.</string>
+    <string name="skill_unshare_note">Anggota lain akan kehilangan akses ke skill ini.</string>
 </resources>

@@ -29,8 +29,7 @@ final class ConnectorAuthorizationTests: XCTestCase {
     let github = ChatBuiltinConnector(
       slug: "github", label: "GitHub", description: "", authMethods: [method], connectNotice: nil)
     let status = ChatConnectorStatus(
-      target: .builtin("github"), builtin: github, custom: nil, account: nil,
-      memberAccessAllowed: true)
+      target: .builtin("github"), builtin: github, custom: nil, account: nil)
     let proof = ChatConnectorProof()
     let receipt = try await service.start(
       status: status, method: method, values: [:], options: [:], proof: proof)

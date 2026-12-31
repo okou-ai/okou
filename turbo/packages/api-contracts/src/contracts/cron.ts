@@ -865,3 +865,18 @@ export const cronProcessGmailSendQueueContract = c.router({
       "Send a paced batch of queued Gmail drafts per account (fire-and-forget)",
   },
 });
+
+export const cronChatActionReceiptsContract = c.router({
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/chat-action-receipts",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ completed: number() }),
+      401: apiErrorSchema,
+      500: object({ error: string() }),
+    },
+    summary:
+      "Reconcile explicitly opened channel connections against durable member links",
+  },
+});

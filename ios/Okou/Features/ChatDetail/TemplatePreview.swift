@@ -9,7 +9,6 @@ struct TemplatePreview: View {
   let template: ChatTemplate
   /// The draft's reference to this template, when it is the one the message follows.
   let chosen: MessageJSON?
-  let allowsThemes: Bool
   let use: (String?) -> Void
   let changeTheme: (String?) -> Void
   let change: () -> Void
@@ -23,7 +22,7 @@ struct TemplatePreview: View {
   @State private var visiblePages: Set<Int> = []
 
   private var isInMessage: Bool { chosen != nil && !isUsed }
-  private var themes: [ChatTemplate.Theme] { allowsThemes ? template.themes : [] }
+  private var themes: [ChatTemplate.Theme] { template.themes }
   private var defaultTheme: ChatTemplate.Theme? { template.themes.first }
   private var theme: ChatTemplate.Theme? {
     if let chosen { return template.selectedTheme(for: chosen) ?? defaultTheme }

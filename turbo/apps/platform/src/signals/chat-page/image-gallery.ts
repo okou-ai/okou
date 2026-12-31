@@ -36,7 +36,6 @@ export function galleryImageId(url: string) {
 export function galleryCandidates(
   rows: readonly ChatEventRow[],
   groupId: string,
-  mediaGalleryEnabled: boolean,
 ) {
   const groups = groupSemanticChatEvents(
     semanticChatEventsFromChatEvents(rows.map(chatEventFromRow)),
@@ -88,7 +87,7 @@ export function galleryCandidates(
       }
       // Inline galleries can also contain explicit Markdown images without
       // file extensions. A plain link or linked thumbnail is not an image.
-      const src = mediaGalleryEnabled && mediaImageUrl(node);
+      const src = mediaImageUrl(node);
       if (src) {
         add({
           ...previewAttachmentFromUrl(src),

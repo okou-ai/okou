@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { http, HttpResponse } from "msw";
@@ -95,14 +96,8 @@ async function uploadPrivate(
     }),
     [200],
   );
-  const catalog = await accept(
-    api(actor)(artifactCatalogContract).list({
-      headers,
-      query: { limit: 100 },
-    }),
-    [200],
-  );
-  const artifact = catalog.body.artifacts.find((row) => {
+  const catalog = await readPersonalArtifacts(context, headers);
+  const artifact = catalog.artifacts.find((row) => {
     return row.title === filename;
   });
   if (!artifact) {
@@ -347,14 +342,15 @@ describe("artifact favorites page batching", () => {
     await ownerRun.cancelRun();
     const generatedAtMs = now();
 
-    const catalog = await accept(
-      api(ownerRun.actor)(artifactCatalogContract).list({
-        headers,
-        query: { kind: "image", limit: 20 },
-      }),
-      [200],
+    mocks.clerk.session(
+      ownerRun.actor.userId,
+      ownerRun.actor.orgId,
+      ownerRun.actor.orgRole,
     );
-    const generatedImage = catalog.body.artifacts.find((entry) => {
+    const catalog = await readPersonalArtifacts(context, headers, {
+      kind: "image",
+    });
+    const generatedImage = catalog.artifacts.find((entry) => {
       return entry.kind === "image";
     });
     expect(generatedImage).toBeDefined();

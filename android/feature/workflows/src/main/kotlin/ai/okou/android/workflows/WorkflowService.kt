@@ -90,7 +90,7 @@ internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     )
 
 internal interface WorkflowOperations : ComposerWorkflowService {
-    suspend fun deleteWorkflow(id: String)
+    suspend fun deleteWorkflow(id: String, beforeWrite: () -> Unit)
 
     suspend fun deleteAutomation(id: String)
 
@@ -154,8 +154,11 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
             }
             .workflowIds
 
-    override suspend fun deleteWorkflow(id: String) =
-        transport.writeNoContent(service) { deleteWorkflow(it, id) }
+    override suspend fun deleteWorkflow(id: String, beforeWrite: () -> Unit) =
+        transport.writeNoContent(service) {
+            beforeWrite()
+            deleteWorkflow(it, id)
+        }
 
     override suspend fun deleteAutomation(id: String) =
         transport.writeNoContent(service) { deleteWorkflowAutomation(it, id) }

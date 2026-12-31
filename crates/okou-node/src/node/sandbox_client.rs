@@ -4,15 +4,14 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use iroh::EndpointId;
-use iroh::endpoint::{ConnectError, ConnectingError, ConnectionError};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     frame::write_json,
     iroh::{
-        TUNNEL_V3_ALPN,
         endpoint::{
             IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
+            dial_endpoint,
         },
         identity::IrohIdentity,
         stream::serve_local,
@@ -57,38 +56,13 @@ pub(super) async fn dial_v3(
         .await
         .map_err(|_| "endpoint_setup")?;
         let endpoint = GuestEndpoint(endpoint);
-        let conn = tokio::time::timeout(
-            Duration::from_secs(15),
-            endpoint.0.connect(addr, TUNNEL_V3_ALPN),
-        )
-        .await
-        .map_err(|_| "dial_timeout")?
-        .map_err(|error| match error {
-            ConnectError::Connecting {
-                source: ConnectingError::HandshakeFailure { .. },
-                ..
-            } => "handshake_failed",
-            ConnectError::Connecting {
-                source:
-                    ConnectingError::ConnectionError {
-                        source: ConnectionError::TimedOut,
-                        ..
-                    },
-                ..
-            }
-            | ConnectError::Connection {
-                source: ConnectionError::TimedOut,
-                ..
-            } => "dial_timeout",
-            ConnectError::Connect { .. } => "connect_start",
-            _ => "connection_failed",
-        })?;
+        let conn = dial_endpoint(&endpoint.0, addr).await?;
         let dir = tempfile::tempdir().map_err(|_| "stream_socket")?;
         let path = dir.path().join("streams.sock");
         let listener = UnixListener::bind(&path).map_err(|_| "stream_socket")?;
         Ok::<_, &'static str>((endpoint, conn, dir, path, listener))
     };
-    let (endpoint, conn, _dir, path, listener) = tokio::select! {
+    let (endpoint, conn, dir, path, listener) = tokio::select! {
         _ = shutdown.cancelled() => return Ok(()),
         _ = control.read_u8() => return Ok(()),
         result = setup => match result {
@@ -122,6 +96,7 @@ pub(super) async fn dial_v3(
         _ = serve_local(&conn, listener, cancellations) => (),
     }
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
+    drop(dir);
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.0.close()).await;
     Ok(())
 }

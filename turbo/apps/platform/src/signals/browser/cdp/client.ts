@@ -174,15 +174,18 @@ interface Message {
 }
 
 function createWire(connection: Connection) {
-  function close(
-    fault = new CdpFault("connection", "The connection is closed."),
-  ): void {
+  function close(reason?: CdpFault): void {
     if (connection.failure) {
       return;
     }
+    const fault =
+      reason ?? new CdpFault("connection", "The connection is closed.");
+    // Local shutdown cancels opening and reads. Writes may have taken effect.
+    const readError =
+      reason ?? new DOMException("The viewer was closed.", "AbortError");
     connection.failure = fault;
     if (!connection.opening.settled()) {
-      connection.opening.reject(fault);
+      connection.opening.reject(readError);
     }
     for (const entry of connection.pending.values()) {
       entry.unwatch?.();
@@ -194,7 +197,7 @@ function createWire(connection: Connection) {
         ) {
           entry.resolve(fault);
         } else {
-          entry.reject(fault);
+          entry.reject(entry.readOnly ? readError : fault);
         }
       }
     }

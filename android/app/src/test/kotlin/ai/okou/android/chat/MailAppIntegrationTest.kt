@@ -31,15 +31,19 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
         waitNode(matcher).also { node(matcher).assertIsDisplayed() }
 
     @Test
-    fun markdownPromotesStandaloneDraftAndBatchCardsWhileKeepingInlineAndListLinksClickable() =
-        withMailFixture {
+    fun verifiedDraftAndBatchCardsOpenNativeReviewsAndKeepOrdinaryInlineLinksClickable() =
+        withMailFixture { fixture ->
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(2)
             text("Read the inline draft here.").performFirstLinkClick()
-            assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
-            clickBackAndExpect { tag("mail-review-panel").assertDoesNotExist() }
             text("In a list").performFirstLinkClick()
+            assertEquals(
+                listOf("https://example.org/draft", "https://example.org/list"),
+                fixture.externalLinks,
+            )
+            tag("mail-review-panel").assertDoesNotExist()
+            compose.onAllNodes(mailCard)[0].performClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
             clickBackAndExpect { tag("mail-review-panel").assertDoesNotExist() }
             openBatch()

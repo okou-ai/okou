@@ -847,13 +847,13 @@ impl HttpClient {
         Ok(())
     }
 
-    /// Passive discovery is best effort and cannot delay or fail a Run.
-    pub(crate) async fn passive_whisper(self, route: api_contracts::Route) -> Option<String> {
-        self.fetch_passive_whisper(route).await.ok().flatten()
+    /// Inner Voice lookups are best effort and cannot fail a Run.
+    pub(crate) async fn whisper(self, route: api_contracts::Route) -> Option<String> {
+        self.fetch_whisper(route).await.ok().flatten()
     }
 
-    /// One bounded request to the Okou API. Only the API contacts the selector.
-    async fn fetch_passive_whisper(
+    /// One bounded request to the Okou API.
+    async fn fetch_whisper(
         &self,
         route: api_contracts::Route,
     ) -> Result<Option<String>, AgentError> {

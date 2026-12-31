@@ -548,6 +548,21 @@ test("browser-user-action-page-036 changing a multiple selection drops the unava
   ]);
 });
 
+test("pasting a whole verification code sends one value with its leading zero", async () => {
+  const request = browserRequest([
+    { ...code, control: { ...code.control, minLength: 6, maxLength: 6 } },
+  ]);
+  await request.open();
+  const input = await screen.findByLabelText(code.label);
+  expect(input).toHaveAttribute("autocomplete", "one-time-code");
+  const user = userEvent.setup();
+  await user.click(input);
+  await user.paste("012034");
+  await expect(submit(request)).resolves.toStrictEqual([
+    { key: code.key, value: "012034" },
+  ]);
+});
+
 test("browser-user-action-page-039 returning through history opens a fresh password and verification form", async () => {
   const request = browserRequest([password, code]);
   await request.open();

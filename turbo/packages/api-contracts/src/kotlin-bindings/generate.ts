@@ -68,8 +68,6 @@ import { kotlinFixtureJson } from "./fixtures";
 
 export const generatedKotlinArtifactsRelativeDirectory =
   "android/core/api-artifacts/src/main/kotlin/ai/okou/android/api/generated/artifacts";
-export const generatedKotlinBankingRelativeDirectory =
-  "android/core/api-banking/src/main/kotlin/ai/okou/android/api/generated/banking";
 export const generatedKotlinBrowserRelativeDirectory =
   "android/core/api-browser/src/main/kotlin/ai/okou/android/api/generated/browser";
 export const generatedKotlinCommonRelativeDirectory =
@@ -114,14 +112,6 @@ export const kotlinDomainModules: readonly KotlinDomainModuleConfig[] = [
     modelsFile: "ArtifactsModels.kt",
     apiFile: "ArtifactsApi.kt",
     interfaceName: "ArtifactsApi",
-  },
-  {
-    domain: "banking",
-    directory: generatedKotlinBankingRelativeDirectory,
-    packageName: `${defaultKotlinPackage}.banking`,
-    modelsFile: "BankingModels.kt",
-    apiFile: "BankingApi.kt",
-    interfaceName: "BankingApi",
   },
   {
     domain: "browser",

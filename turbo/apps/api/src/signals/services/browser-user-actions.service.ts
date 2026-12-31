@@ -19,6 +19,7 @@ import { browserOwnerProfiles } from "@okouai/db/schema/browser-owner";
 import { browserChatSessions } from "@okouai/db/schema/browser-chat-session";
 import {
   browserUserActionFieldSupportsTarget,
+  browserUserActionGroupSupportsTarget,
   parseBrowserUserActionPayload,
   type BrowserUserActionCallbackIds,
   type BrowserUserActionInputField,
@@ -54,7 +55,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishBrowserUserActionChangedSafely$ } from "../external/realtime";
 import {
   deleteS3Objects,
-  downloadS3BufferWithMaxBytes,
+  downloadS3BufferWithMaxBytes$,
   generatePresignedPutUrl,
 } from "../external/s3";
 import { safeSync, settle, settleIncludingAbort } from "../utils";
@@ -344,6 +345,7 @@ function publicRequest(
   payload: BrowserUserActionPayload,
   controls?: readonly BrowserUseControlInspection[],
 ): BrowserUserActionResponse {
+  let offset = 0;
   return {
     requestToken,
     state: row.status,
@@ -354,7 +356,24 @@ function publicRequest(
     title: payload.title,
     reason: payload.reason,
     siteOrigin: payload.target.siteOrigin,
-    fields: payload.target.fields.map((field, index) => {
+    fields: payload.target.fields.map((field) => {
+      const start = offset;
+      offset += "targets" in field ? field.targets.length : 1;
+      const control =
+        "targets" in field
+          ? {
+              tagName: "INPUT",
+              inputType: "text",
+              minLength: field.targets.length,
+              maxLength: field.targets.length,
+              siteRequired: controls?.slice(start, offset).some((item) => {
+                return item.siteRequired;
+              }),
+            }
+          : {
+              ...field.fingerprint,
+              ...publicObservedControl(controls?.[start]),
+            };
       return {
         key: field.key,
         label: field.label,
@@ -363,10 +382,8 @@ function publicRequest(
           : { description: field.description }),
         fieldKind: field.fieldKind,
         required: field.required,
-        control: browserUserActionDisplayFieldSchema.shape.control.parse({
-          ...field.fingerprint,
-          ...publicObservedControl(controls?.[index]),
-        }),
+        control:
+          browserUserActionDisplayFieldSchema.shape.control.parse(control),
       };
     }),
   };
@@ -697,11 +714,15 @@ interface CreateBrowserUserActionArgs {
   readonly input: BrowserUserActionCreateRequest;
 }
 
+type ValidatedBrowserInput = Omit<BrowserUseUserActionValidation, "fields"> & {
+  readonly fields: readonly BrowserUserActionInputField[];
+};
+
 interface PreparedBrowserUserAction {
   readonly chatThreadId: string;
   readonly providerSessionId: string;
   readonly window: BrowserWindowContext;
-  readonly validation: BrowserUseUserActionValidation;
+  readonly validation: ValidatedBrowserInput;
 }
 
 const VALIDATION_ERROR_MESSAGES: Readonly<
@@ -723,8 +744,13 @@ const VALIDATION_ERROR_MESSAGES: Readonly<
 
 function browserCreationValidationMessage(
   error: BrowserUseUserActionValidationError,
+  nodes: readonly { fieldPosition: number; continuesField: boolean }[],
 ): string {
-  const field = error.fieldPosition ? `--field ${error.fieldPosition}: ` : "";
+  const node = error.fieldPosition ? nodes[error.fieldPosition - 1] : undefined;
+  const field = node ? `--field ${node.fieldPosition}: ` : "";
+  if (node?.continuesField && error.code === "unsupported_control") {
+    return `${field}use writable inputs from one form in document order`;
+  }
   return VALIDATION_ERROR_MESSAGES[error.code](field);
 }
 
@@ -765,10 +791,10 @@ function browserCreationControlType(
     : "input control";
 }
 
-function requestedBrowserFieldsError(
+function validateBrowserFields(
   input: BrowserUserActionCreateRequest,
   validation: BrowserUseUserActionValidation,
-): BrowserUserActionServiceError | null {
+): ServiceResult<ValidatedBrowserInput> {
   if (
     input.fields.length !== 1 &&
     input.fields.some((field) => {
@@ -780,33 +806,57 @@ function requestedBrowserFieldsError(
       "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
     );
   }
-  const mismatchedPosition = input.fields.findIndex((field, index) => {
-    const target = validation.fields[index];
-    return (
+  const fields: BrowserUserActionInputField[] = [];
+  let offset = 0;
+  for (const [index, field] of input.fields.entries()) {
+    const { key, label, description, required } = field;
+    const metadata = { key, label, description, required };
+    if ("backendNodeIds" in field) {
+      const targets = validation.fields.slice(
+        offset,
+        offset + field.backendNodeIds.length,
+      );
+      if (
+        targets.length !== field.backendNodeIds.length ||
+        targets.some((target) => {
+          return !browserUserActionGroupSupportsTarget(
+            field.fieldKind,
+            target.fingerprint,
+          );
+        })
+      ) {
+        return conflict(
+          `--field ${index + 1}: use compatible single-character inputs for ${field.fieldKind}`,
+          "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
+        );
+      }
+      fields.push({ ...metadata, fieldKind: field.fieldKind, targets });
+      offset += targets.length;
+      continue;
+    }
+    const target = validation.fields[offset++];
+    if (
       !target ||
       !browserUserActionFieldSupportsTarget(field.fieldKind, target.fingerprint)
-    );
-  });
-  if (
-    validation.fields.length !== input.fields.length ||
-    mismatchedPosition !== -1
-  ) {
-    const position = mismatchedPosition === -1 ? 0 : mismatchedPosition + 1;
-    const field = input.fields[mismatchedPosition];
-    const target = validation.fields[mismatchedPosition];
-    const compatibleKinds = target
-      ? browserUserActionFieldKindSchema.options.filter((kind) => {
-          return browserUserActionFieldSupportsTarget(kind, target.fingerprint);
-        })
-      : [];
-    return conflict(
-      position > 0 && field && target
-        ? `--field ${position}: fieldKind '${field.fieldKind}' does not match the observed ${browserCreationControlType(target.fingerprint)}; use ${compatibleKinds.join(" or ")}`
-        : "The requested Browser fields do not match the observed controls",
-      "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
-    );
+    ) {
+      const compatibleKinds = target
+        ? browserUserActionFieldKindSchema.options.filter((kind) => {
+            return browserUserActionFieldSupportsTarget(
+              kind,
+              target.fingerprint,
+            );
+          })
+        : [];
+      return conflict(
+        target
+          ? `--field ${index + 1}: fieldKind '${field.fieldKind}' does not match the observed ${browserCreationControlType(target.fingerprint)}; use ${compatibleKinds.join(" or ")}`
+          : "The requested Browser fields do not match the observed controls",
+        "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
+      );
+    }
+    fields.push({ ...metadata, fieldKind: field.fieldKind, ...target });
   }
-  return null;
+  return { kind: "ok", value: { ...validation, fields } };
 }
 
 async function validateLiveBrowserActionTargets(
@@ -816,7 +866,7 @@ async function validateLiveBrowserActionTargets(
   },
   input: BrowserUserActionCreateRequest,
   signal: AbortSignal,
-): Promise<ServiceResult<BrowserUseUserActionValidation>> {
+): Promise<ServiceResult<ValidatedBrowserInput>> {
   const providerResult = await settle(
     getBrowserUseSession(live.providerSessionId, signal),
   );
@@ -833,15 +883,24 @@ async function validateLiveBrowserActionTargets(
       "BROWSER_USER_ACTION_BROWSER_NOT_LIVE",
     );
   }
+  const nodes = input.fields.flatMap((field, index) => {
+    const ids =
+      "backendNodeIds" in field ? field.backendNodeIds : [field.backendNodeId];
+    return ids.map((backendNodeId, slot) => {
+      return {
+        backendNodeId,
+        fieldPosition: index + 1,
+        continuesField: slot > 0,
+      };
+    });
+  });
   const validationResult = await settle(
     validateBrowserUseUserAction(
       providerResult.value.cdpUrl,
       {
         pageTargetId: input.pageTargetId,
         primaryWindowId: live.window.primaryWindowId,
-        backendNodeIds: input.fields.map((field) => {
-          return field.backendNodeId;
-        }),
+        nodes,
       },
       signal,
     ),
@@ -850,16 +909,12 @@ async function validateLiveBrowserActionTargets(
   if (!validationResult.ok) {
     return validationResult.error instanceof BrowserUseUserActionValidationError
       ? conflict(
-          browserCreationValidationMessage(validationResult.error),
+          browserCreationValidationMessage(validationResult.error, nodes),
           `BROWSER_USER_ACTION_${validationResult.error.code.toUpperCase()}`,
         )
       : providerFailure(validationResult.error);
   }
-  const fieldsError = requestedBrowserFieldsError(
-    input,
-    validationResult.value,
-  );
-  return fieldsError ?? { kind: "ok", value: validationResult.value };
+  return validateBrowserFields(input, validationResult.value);
 }
 
 const prepareBrowserUserAction$ = command(
@@ -963,7 +1018,7 @@ const prepareBrowserUserAction$ = command(
 
 function buildBrowserUserActionPayload(
   input: BrowserUserActionCreateRequest,
-  validation: BrowserUseUserActionValidation,
+  validation: ValidatedBrowserInput,
   callbackIds: BrowserUserActionCallbackIds,
   window: BrowserWindowContext,
 ): BrowserUserActionPayload {
@@ -979,26 +1034,7 @@ function buildBrowserUserActionPayload(
       documentLoaderId: validation.documentLoaderId,
       siteOrigin: validation.siteOrigin,
       pageUrlHash: hash(validation.pageUrl),
-      fields: input.fields.map((field, index) => {
-        const target = validation.fields[index];
-        if (!target) {
-          throw new Error("Missing validated Browser field");
-        }
-        return {
-          key: field.key,
-          label: field.label,
-          ...(field.description === undefined
-            ? {}
-            : { description: field.description }),
-          fieldKind: field.fieldKind,
-          required: field.required,
-          backendNodeId: target.backendNodeId,
-          ...(target.radioMemberNodeIds
-            ? { radioMemberNodeIds: target.radioMemberNodeIds }
-            : {}),
-          fingerprint: target.fingerprint,
-        };
-      }),
+      fields: validation.fields,
     },
   };
 }
@@ -1351,7 +1387,7 @@ function validSubmittedFiles(
 
 const materializeBrowserFileChoice$ = command(
   async (
-    { get },
+    { set },
     row: RequestRow,
     entry: Extract<SubmittedBrowserValue, { files: unknown }>,
     signal: AbortSignal,
@@ -1365,13 +1401,14 @@ const materializeBrowserFileChoice$ = command(
       contentBase64: string;
     }[] = [];
     for (const [index, file] of entry.files.entries()) {
-      const buffer = await get(
-        downloadS3BufferWithMaxBytes(
-          env("R2_USER_STORAGES_BUCKET_NAME"),
-          temporaryFileKey(row, index),
-          BROWSER_USER_ACTION_MAX_FILE_BYTES,
-          signal,
-        ),
+      const buffer = await set(
+        downloadS3BufferWithMaxBytes$,
+        {
+          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          key: temporaryFileKey(row, index),
+          maxBytes: BROWSER_USER_ACTION_MAX_FILE_BYTES,
+        },
+        signal,
       );
       signal.throwIfAborted();
       if (buffer.length !== file.size) {
@@ -1435,17 +1472,26 @@ function submittedValues(
       return [entry.key, entry];
     }),
   );
-  if (
-    input.values.some((entry) => {
-      const field = allowed.get(entry.key);
-      return !field || !submittedValueMatchesField(field, entry);
-    })
-  ) {
-    return failure(
-      400,
-      "BROWSER_USER_ACTION_INVALID_VALUES",
-      "Submitted values do not match the requested fields",
-    );
+  for (const entry of input.values) {
+    const field = allowed.get(entry.key);
+    if (!field || !submittedValueMatchesField(field, entry)) {
+      return failure(
+        400,
+        "BROWSER_USER_ACTION_INVALID_VALUES",
+        "Submitted values do not match the requested fields",
+      );
+    }
+    if (
+      "targets" in field &&
+      "value" in entry &&
+      entry.value !== "" &&
+      Array.from(entry.value).length !== field.targets.length
+    ) {
+      return conflict(
+        `Enter exactly ${field.targets.length} characters for this field.`,
+        "BROWSER_USER_ACTION_INVALID_VALUE",
+      );
+    }
   }
   if (
     payload.target.fields.some((field) => {
@@ -1510,17 +1556,6 @@ type BrowserInputInspection =
       readonly controls: readonly BrowserUseControlInspection[];
     };
 
-function exactTargetFieldBase(field: BrowserUserActionInputField) {
-  return {
-    backendNodeId: field.backendNodeId,
-    fingerprint: field.fingerprint,
-    ...(field.radioMemberNodeIds
-      ? { radioMemberNodeIds: field.radioMemberNodeIds }
-      : {}),
-    required: field.required,
-  };
-}
-
 async function inspectPendingBrowserUserAction(
   row: RequestRow,
   payload: BrowserUserActionPayload,
@@ -1545,7 +1580,9 @@ async function inspectPendingBrowserUserAction(
       provider.value.cdpUrl,
       {
         ...exactInputTarget(payload),
-        fields: payload.target.fields.map(exactTargetFieldBase),
+        fields: payload.target.fields.flatMap((field) => {
+          return browserApplyFields(field);
+        }),
       },
       signal,
       attemptId,
@@ -1634,34 +1671,47 @@ export const preflightBrowserUserAction$ = command(
   },
 );
 
-function browserApplyField(
+function browserApplyFields(
   field: BrowserUserActionInputField,
-  entry: SubmittedBrowserValue | undefined,
+  entry?: SubmittedBrowserValue,
   fileContents?: BrowserUseUserActionExactTarget["fields"][number]["fileChoice"],
-): BrowserUseUserActionExactTarget["fields"][number] {
-  const base = exactTargetFieldBase(field);
+): BrowserUseUserActionExactTarget["fields"] {
+  if ("targets" in field) {
+    const characters =
+      entry && "value" in entry ? Array.from(entry.value) : undefined;
+    return field.targets.map((target, index) => {
+      return {
+        ...target,
+        required: field.required,
+        continuesField: index > 0,
+        value: characters?.[index],
+      };
+    });
+  }
+  const { backendNodeId, fingerprint, radioMemberNodeIds, required } = field;
+  const base = { backendNodeId, fingerprint, radioMemberNodeIds, required };
   if (!entry) {
-    return base;
+    return [base];
   }
   if ("observedValue" in entry) {
-    return { ...base, rangeChoice: entry };
+    return [{ ...base, rangeChoice: entry }];
   }
   if ("observedColor" in entry) {
-    return { ...base, colorChoice: entry };
+    return [{ ...base, colorChoice: entry }];
   }
   if ("value" in entry) {
-    return { ...base, value: entry.value };
+    return [{ ...base, value: entry.value }];
   }
   if ("checked" in entry) {
-    return { ...base, checkbox: entry };
+    return [{ ...base, checkbox: entry }];
   }
   if ("files" in entry) {
-    return fileContents ? { ...base, fileChoice: fileContents } : base;
+    return [fileContents ? { ...base, fileChoice: fileContents } : base];
   }
   if ("memberIndex" in entry) {
-    return { ...base, radioChoice: entry };
+    return [{ ...base, radioChoice: entry }];
   }
-  return { ...base, selection: entry };
+  return [{ ...base, selection: entry }];
 }
 
 const applyClaimedBrowserUserAction$ = command(
@@ -1733,8 +1783,8 @@ const applyClaimedBrowserUserAction$ = command(
         provider.value.cdpUrl,
         {
           ...exactInputTarget(payload),
-          fields: payload.target.fields.map((field) => {
-            return browserApplyField(
+          fields: payload.target.fields.flatMap((field) => {
+            return browserApplyFields(
               field,
               submission.values.get(field.key),
               submission.fileContents,

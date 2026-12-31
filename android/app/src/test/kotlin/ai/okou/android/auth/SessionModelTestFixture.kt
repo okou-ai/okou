@@ -31,102 +31,48 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
         val identity: WorkspaceIdentity,
         val tokens: WorkspaceTokenProvider,
         override val composer: ChatComposerService,
-        val realtime: ai.okou.android.TestRealtimeService = ai.okou.android.TestRealtimeService(),
+        override val realtime: TestRealtimeService = TestRealtimeService(),
         chats: TestChatBackend = TestChatService(),
-    ) :
-        WorkspaceSession,
-        AssistantRecoveryService by ai.okou.android.TestAssistantRecoveryService(),
-        ai.okou.android.chat.RealtimeService by realtime,
-        ai.okou.android.chat.WorkspaceSearchService by ai.okou.android.EmptyWorkspaceSearchService {
+    ) : WorkspaceSession {
         var closed = false
         private val canonical =
-            CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
+            CanonicalWorkspaceSession(
+                identity,
+                offlineWorkspaceTokens,
+                ::testImageContext,
+                TEST_APP_VERSION,
+            )
+        override val search: WorkspaceSearchService = EmptyWorkspaceSearchService
         override val chatList: ChatListService = chats
         override val conversation: RunControlService = chats
         override val historyWarming: ChatHistoryWarmingService = chats
         override val artifacts = canonical.artifacts
-        override var remoteDevices: RemoteDeviceActionService? = null
         override var remoteDeviceDirectory: RemoteDeviceDirectoryService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
         override var connectors: ai.okou.android.connectors.ConnectorService? = null
         override var forYou: ai.okou.android.foryou.ForYouService? = null
-        override var proactivePreferences: ai.okou.android.settings.ProactivePreferencesService? =
-            null
         override var mailDrafts: ai.okou.android.chat.MailDraftService? = null
 
         fun enableMailDrafts() {
             mailDrafts = canonical.mailDrafts
         }
 
-        var readUsagePack: suspend () -> UsagePackCreditsResponse = canonical::usagePackCredits
-
-        override suspend fun usagePackCredits() = readUsagePack()
-
-        override suspend fun orgMembers() = canonical.orgMembers()
-
-        override suspend fun subscriptionTokenUsage(
-            range: ModelUsageRange,
-            timezone: String,
-        ) = canonical.subscriptionTokenUsage(range, timezone)
-
-        override suspend fun usageRecord(
-            range: ModelUsageRange,
-            timezone: String,
-            page: Int,
-            pageSize: Int,
-        ) = canonical.usageRecord(range, timezone, page, pageSize)
-
-        override suspend fun usageMembers(
-            range: ModelUsageRange,
-            timezone: String,
-        ) = canonical.usageMembers(range, timezone)
-
-        var readFeatureSwitches: suspend () -> EnabledFeatureSwitches = canonical::featureSwitches
-
-        override suspend fun featureSwitches() = readFeatureSwitches()
-
-        override suspend fun labFeatureSwitches() = canonical.labFeatureSwitches()
-
-        override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-            canonical.updateFeatureSwitches(switches)
-
-        override suspend fun resetFeatureSwitches() = canonical.resetFeatureSwitches()
-
-        override suspend fun updateDefaultModelPreference(
-            update: DefaultModelPreferenceUpdate,
-        ) = canonical.updateDefaultModelPreference(update)
-
-        override val modelAccountService
-            get() = canonical.modelAccountService
-
-        override suspend fun activateModelAccount(accountId: String) =
-            canonical.activateModelAccount(accountId)
-
-        override suspend fun emailSubscription() = canonical.emailSubscription()
-
-        override suspend fun updateEmailSubscription(subscribed: Boolean) =
-            canonical.updateEmailSubscription(subscribed)
-
         var verifyOrganization = suspend { testOrganization(identity.workspaceId) }
         var loadPreferences = suspend { testPreferences() }
-        var readInstructions: suspend () -> PersonalInstructions = {
-            error("Instructions are not enabled in this fixture")
-        }
         var update: suspend () -> Unit = {}
 
         override suspend fun organization() = verifyOrganization()
 
-        override suspend fun preferences() = loadPreferences()
+        override var settings: WorkspaceSettingsService =
+            TestWorkspaceSettingsService(canonical.settings)
+        override val personalInstructions = TestPersonalInstructionsService()
+        override val memberPreferences =
+            object : MemberPreferencesService {
+                override suspend fun preferences() = loadPreferences()
 
-        override suspend fun personalInstructions(): PersonalInstructions = readInstructions()
-
-        override suspend fun updatePersonalInstructions(
-            content: String,
-            ifVersion: String,
-        ): PersonalInstructions = error("Instructions are not enabled in this fixture")
-
-        override suspend fun updatePreferences(update: MemberPreferencesUpdate) =
-            preferences().also { this.update() }
+                override suspend fun updatePreferences(update: MemberPreferencesUpdate) =
+                    preferences().also { this@Resource.update() }
+            }
 
         override fun close() {
             closed = true
@@ -165,7 +111,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
             val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
             try {
                 val cacheDirectory = temporary.newFolder()
-                ChatCacheStore(context, cacheDirectory, dispatcher).useCache { cache ->
+                testChatCacheStore(cacheDirectory, dispatcher).useCache { cache ->
                     val directory = journalDirectory ?: temporary.newFolder()
                     val journal = ComposerJournalStore(context, directory, dispatcher)
                     try {

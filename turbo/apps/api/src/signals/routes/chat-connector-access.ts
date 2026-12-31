@@ -12,7 +12,6 @@ import type { RouteEntry } from "../route-entry";
 
 import {
   connectorAccountPolicies,
-  grantMemberConnectorAccount$,
   updateConnectorAccountPolicy$,
 } from "../services/chat-connector-access.service";
 
@@ -41,32 +40,6 @@ const readPoliciesHandler$ = command(
     const body = await get(policies$);
     signal.throwIfAborted();
     return { status: 200 as const, body };
-  },
-);
-
-const approveAccountHandler$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "no-store");
-    const route = chatConnectorAccessContract.approveAccount;
-    const body = await get(bodyResultOf(route));
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const owner = get(owner$);
-    const result = await set(
-      grantMemberConnectorAccount$,
-      { ...owner, target: body.data.target },
-      get(pathParamsOf(route)).connectionId,
-      body.data.expiresIn ?? "1h",
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result) {
-      await set(publishConnectorAccountAccessChangedSafely$, owner);
-      signal.throwIfAborted();
-    }
-    return result ? { status: 200 as const, body: result } : missing;
   },
 );
 
@@ -158,13 +131,6 @@ const retiredAccessWrite$ = command(({ set }) => {
 });
 
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
-  {
-    route: chatConnectorAccessContract.approveAccount,
-    handler: authRoute(
-      { ...ownerAuth, reverify: "accountAccess" },
-      approveAccountHandler$,
-    ),
-  },
   {
     route: chatConnectorAccessContract.accountPolicies,
     handler: authRoute(ownerAuth, readPoliciesHandler$),

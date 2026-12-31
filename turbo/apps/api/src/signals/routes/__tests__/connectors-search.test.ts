@@ -74,34 +74,51 @@ describe("GET /api/connectors/search", () => {
     [
       "Drive",
       "google-workspace-drive-mcp",
-      FeatureSwitchKey.GoogleDriveOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
     [
       "Slides",
       "google-workspace-slides-mcp",
-      FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
     [
       "Docs",
       "google-workspace-docs-mcp",
-      FeatureSwitchKey.GoogleDocsOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
     [
       "Sheets",
       "google-workspace-sheets-mcp",
-      FeatureSwitchKey.GoogleSheetsOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
-  ])(
-    "exposes the independent Google %s connection only to the opted-in member",
-    async (name, slug, key) => {
+    [
+      "Calendar",
+      "google-workspace-calendar-mcp",
+      FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+      "calendarMcpOnly",
+    ],
+    [
+      "Contacts",
+      "google-workspace-people-mcp",
+      FeatureSwitchKey.GoogleContactsOAuthRemediation,
+      "contactsMcpOnly",
+    ],
+  ] as const)(
+    "exposes the Google %s connection only to the opted-in member",
+    async (name, slug, rollout, flag) => {
       const member = newMember();
       const other = { ...newMember(), orgId: member.orgId };
       await updateFeatureSwitchesForUser(context, member, {
         [FeatureSwitchKey.GoogleOAuthRemediation]: false,
-        [key]: true,
+        [rollout]: true,
       });
       await updateFeatureSwitchesForUser(context, other, {
         [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [rollout]: false,
       });
       const results = await search(member, name);
       expect(results).toContainEqual(
@@ -125,28 +142,22 @@ describe("GET /api/connectors/search", () => {
         [200],
       );
       expect(first.body).toMatchObject({
-        [name.toLowerCase() + "McpOnly"]: true,
+        ...(flag
+          ? { [flag]: true }
+          : {
+              driveMcpOnly: true,
+              slidesMcpOnly: true,
+              docsMcpOnly: true,
+              sheetsMcpOnly: true,
+            }),
         total: matches.length,
         connectors: [{ slug }],
       });
       expect(first.body).not.toHaveProperty("gmailMcpOnly");
-      const google = await search(member, "google");
-      for (const sibling of ["drive", "slides", "docs", "sheets"]) {
-        if (sibling === name.toLowerCase()) {
-          continue;
-        }
-        expect(first.body).not.toHaveProperty(sibling + "McpOnly");
-        expect(
-          authMethodsOf(google, "google-workspace-" + sibling + "-mcp"),
-        ).toBeUndefined();
-      }
-      expect(
-        authMethodsOf(await search(member, "gmail"), "google-gmail-mcp"),
-      ).toBeUndefined();
-      expect(
-        authMethodsOf(await search(other, "gmail"), "google-gmail-mcp"),
-      ).toStrictEqual(["oauth"]);
+      const disabled = await search(other, name);
+      expect(authMethodsOf(disabled, slug)).toBeUndefined();
       if (name !== "Slides") {
+        expect(authMethodsOf(disabled, keyword)).toStrictEqual(["oauth"]);
         expect(results).toContainEqual(
           expect.objectContaining({
             slug: keyword,
@@ -154,10 +165,6 @@ describe("GET /api/connectors/search", () => {
           }),
         );
       }
-      expect(authMethodsOf(await search(other, name), slug)).toBeUndefined();
-      expect(
-        authMethodsOf(await search(other, "drive"), "google-drive"),
-      ).toStrictEqual(["oauth"]);
     },
   );
 

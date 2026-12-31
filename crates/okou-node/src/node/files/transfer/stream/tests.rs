@@ -1,9 +1,16 @@
 use super::*;
-use crate::node::files::transfer::{Plan, Stamp};
+use crate::node::files::{
+    Error,
+    native::{Destination, FileAttributes, LocalFile},
+    transfer::{Plan, Stamp},
+};
 use futures_util::FutureExt;
 use serde_json::json;
-use std::fs;
-use std::time::{Duration, UNIX_EPOCH};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, UNIX_EPOCH},
+};
 use tokio::io::{AsyncWriteExt, duplex};
 
 const ATTRIBUTES: FileAttributes = FileAttributes {
@@ -21,45 +28,46 @@ async fn stage(path: &Path) -> Upload {
 }
 
 #[tokio::test]
-async fn payload_without_sender_confirmation_never_publishes() {
+async fn large_file_chunks_require_an_exact_final_tail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("file");
-    fs::write(&path, b"old").unwrap();
-    for (payload, finish) in [
-        (b"n".as_slice(), None),
-        (b"new", None),
-        (b"new", Some(json!({"commit": null}))),
+    let part = zstd::bulk::compress(&vec![0; CHUNK], 1).unwrap();
+    let short = zstd::bulk::compress(&[7; 4095], 1).unwrap();
+    let tail = zstd::bulk::compress(&[7; 4096], 1).unwrap();
+    for (length, bytes, valid) in [
+        (0, &[][..], false),
+        (4097, &[][..], false),
+        (4, &b"bad!"[..], false),
+        (short.len(), short.as_slice(), false),
+        (4096, &b"truncated"[..], false),
+        (tail.len(), tail.as_slice(), true),
     ] {
-        let (mut peer, io) = duplex(1024);
-        peer.write_all(payload).await.unwrap();
-        if let Some(finish) = finish {
-            frame::write_json(&mut peer, &finish).await.unwrap();
+        fs::write(&path, b"old").unwrap();
+        let (mut peer, mut io) = duplex(4096);
+        for _ in 0..8 {
+            peer.write_u32(part.len() as u32).await.unwrap();
+            peer.write_all(&part).await.unwrap();
         }
+        peer.write_u32(length as u32).await.unwrap();
+        peer.write_all(bytes).await.unwrap();
         peer.shutdown().await.unwrap();
-        assert!(
-            receive(io, stage(&path).await, 3, ATTRIBUTES)
-                .await
-                .is_err()
-        );
-        assert_eq!(fs::read(&path).unwrap(), b"old");
+
+        let size = block::MAX_BYTES + 4096;
+        let mut upload = stage(&path).await;
+        let result = read_data(&mut io, &mut upload, size).await;
+        if valid {
+            result.unwrap();
+            upload.finish(Some(ATTRIBUTES)).await.unwrap();
+            let data = fs::read(&path).unwrap();
+            assert_eq!(data.len() as u64, size);
+            assert_eq!(&data[block::MAX_BYTES as usize..], &[7; 4096]);
+        } else {
+            assert!(result.is_err());
+            drop(upload);
+            assert_eq!(fs::read(&path).unwrap(), b"old");
+        }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
-}
-
-#[tokio::test]
-async fn cancelling_a_stalled_transfer_only_discards_its_own_stage() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("file");
-    let other = stage(&path).await;
-    let (_peer, io) = duplex(1);
-    assert!(
-        receive(io, stage(&path).await, 1, ATTRIBUTES)
-            .now_or_never()
-            .is_none()
-    );
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    other.finish(None).await.unwrap();
-    assert_eq!(fs::read(path).unwrap(), b"");
 }
 
 #[tokio::test]
@@ -78,214 +86,11 @@ async fn download_cannot_move_to_a_new_parent_while_waiting_for_the_offer() {
 }
 
 #[tokio::test]
-async fn competing_create_or_replacement_survives_commit() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("file");
-    for content in [b"created".as_slice(), b"changed again"] {
-        let pending = stage(&path).await;
-        fs::write(&path, content).unwrap();
-        let (mut peer, io) = duplex(1024);
-        peer.write_all(b"new").await.unwrap();
-        frame::write_json(&mut peer, &"commit").await.unwrap();
-        assert!(receive(io, pending, 3, ATTRIBUTES).await.is_err());
-        let reply: Value = frame::read_json(&mut peer).await.unwrap();
-        assert!(reply.pointer("/failed/code").is_some_and(Value::is_string));
-        assert_eq!(fs::read(&path).unwrap(), content);
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-}
-
-#[tokio::test]
-async fn replaced_source_aborts_even_after_the_original_bytes_were_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source");
-    fs::write(&path, b"original").unwrap();
-    let source = LocalFile::open(&path).await.unwrap();
-    let (mut peer, io) = duplex(1);
-    let change = async {
-        assert_eq!(peer.read_u8().await.unwrap(), b'o');
-        fs::rename(&path, dir.path().join("before")).unwrap();
-        fs::write(&path, b"modified").unwrap();
-        peer.read_exact(&mut [0; 7]).await.unwrap();
-        assert_eq!(
-            frame::read_json::<String>(&mut peer).await.unwrap(),
-            "sourceChanged"
-        );
-    };
-    let (result, ()) = tokio::join!(send(io, source, &path, false), change);
-    assert!(matches!(result, Err(TransferError::Rejected(_))));
-}
-
-#[tokio::test]
-async fn comparison_requires_a_boolean_and_a_stable_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source");
-    let data = vec![7; 4097];
-    fs::write(&path, &data).unwrap();
-    for reply in [json!("true"), json!(true)] {
-        let source = LocalFile::open(&path).await.unwrap();
-        let (mut peer, io) = duplex(256);
-        let compare = async {
-            let mut hash = [0; 32];
-            peer.read_exact(&mut hash).await.unwrap();
-            assert_eq!(hash, <[u8; 32]>::from(Sha256::digest(&data)));
-            if reply.is_boolean() {
-                fs::rename(&path, dir.path().join("old")).unwrap();
-                fs::write(&path, b"replacement").unwrap();
-            }
-            frame::write_json(&mut peer, &reply).await.unwrap();
-            if reply.is_boolean() {
-                assert_eq!(
-                    frame::read_json::<String>(&mut peer).await.unwrap(),
-                    "sourceChanged"
-                );
-            }
-        };
-        let (result, ()) = tokio::join!(send(io, source, &path, true), compare);
-        if reply.is_boolean() {
-            assert!(matches!(result, Err(TransferError::Rejected(_))));
-        } else {
-            assert!(matches!(result, Err(TransferError::Io(_))));
-        }
-    }
-}
-
-#[tokio::test]
-async fn comparison_cannot_skip_a_download_if_the_sender_detects_a_change() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source");
-    let target = dir.path().join("target");
-    let data = vec![7; 4097];
-    fs::write(&path, &data).unwrap();
-    fs::write(&target, &data).unwrap();
-    let source = LocalFile::open(&path).await.unwrap();
-    let dest = Destination::inspect(target.clone()).await.unwrap();
-    let (io, mut peer) = duplex(256);
-    let download = async {
-        // Hold the digest in transit until the source has been replaced.
-        let mut hash = [0; 32];
-        peer.read_exact(&mut hash).await.unwrap();
-        fs::rename(&path, dir.path().join("old")).unwrap();
-        fs::write(&path, vec![8; data.len()]).unwrap();
-        let (read, write) = tokio::io::split(peer);
-        let stream = tokio::io::join(hash.as_slice().chain(read), write);
-        receive_checked(stream, dest, None, data.len() as u64, ATTRIBUTES).await
-    };
-    let (sent, received) = tokio::join!(send(io, source, &path, true), download);
-    assert!(matches!(sent, Err(TransferError::Rejected(_))));
-    assert!(
-        matches!(received, Err(TransferError::Rejected(error)) if error.contains("Source changed"))
-    );
-    assert_eq!(fs::read(target).unwrap(), data);
-}
-
-#[tokio::test]
-async fn comparison_requires_confirmation_after_a_fragmented_digest() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("target");
-    let data = vec![3; 4097];
-    fs::write(&path, &data).unwrap();
-    let hash = Sha256::digest(&data);
-    for reply in [
-        None,
-        Some(json!({"unchanged": null})),
-        Some(json!("committed")),
-        Some(json!("unchanged")),
-    ] {
-        let dest = Destination::inspect(path.clone()).await.unwrap();
-        // Force the receiver to assemble the digest one byte at a time.
-        let (mut peer, io) = duplex(1);
-        let confirmed = reply == Some(json!("unchanged"));
-        let respond = async {
-            peer.write_all(&hash).await.unwrap();
-            assert!(frame::read_json::<bool>(&mut peer).await.unwrap());
-            if let Some(reply) = reply {
-                frame::write_json(&mut peer, &reply).await.unwrap();
-            }
-            peer.shutdown().await.unwrap();
-        };
-        let (result, ()) = tokio::join!(
-            receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
-            respond
-        );
-        if confirmed {
-            assert!(matches!(result, Ok(Outcome::Skipped)));
-        } else {
-            assert!(result.is_err());
-        }
-        assert_eq!(fs::read(&path).unwrap(), data);
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-}
-
-#[tokio::test]
-async fn comparison_stops_reading_the_source_when_the_peer_is_gone() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source");
-    fs::File::create(&path)
-        .unwrap()
-        .set_len(8 * 1024 * 1024)
-        .unwrap();
-    let source = LocalFile::open(&path).await.unwrap();
-    // A duplicate descriptor shares the read offset with the sender.
-    let mut monitor = source.file.try_clone().await.unwrap();
-    let (io, peer) = duplex(256);
-    drop(peer);
-    assert!(send(io, source, &path, true).await.is_err());
-    assert_eq!(monitor.stream_position().await.unwrap(), 0);
-}
-
-#[tokio::test]
-async fn comparison_stops_on_cancellation_during_or_after_the_digest() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("destination");
-    let size = 8 * 1024 * 1024;
-    fs::File::create(&path).unwrap().set_len(size).unwrap();
-    for len in [31, 32] {
-        let dest = Destination::inspect(path.clone()).await.unwrap();
-        let (mut peer, io) = duplex(256);
-        peer.write_all(&vec![0; len]).await.unwrap();
-        peer.shutdown().await.unwrap();
-        assert!(
-            receive_checked(io, dest, None, size, ATTRIBUTES)
-                .await
-                .is_err()
-        );
-        // Even a complete digest still requires a payload or a match confirmation.
-        assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-}
-
-#[tokio::test]
-async fn comparison_rejects_a_replaced_destination_before_replying() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("destination");
-    let data = vec![3; 4097];
-    fs::write(&path, &data).unwrap();
-    let dest = Destination::inspect(path.clone()).await.unwrap();
-    // Even an identical replacement is no longer the file we inspected.
-    fs::write(dir.path().join("new"), &data).unwrap();
-    fs::rename(dir.path().join("new"), &path).unwrap();
-    let (mut peer, io) = duplex(256);
-    peer.write_all(&Sha256::digest(&data)).await.unwrap();
-    let observe = async move { peer.read(&mut [0]).await.unwrap() };
-    let (result, received) = tokio::join!(
-        receive_checked(io, dest, None, data.len() as u64, ATTRIBUTES),
-        observe,
-    );
-    assert!(matches!(result, Err(TransferError::Rejected(_))));
-    assert_eq!(received, 0);
-    assert_eq!(fs::read(&path).unwrap(), data);
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-}
-
-#[tokio::test]
 async fn receiver_failure_unblocks_a_flow_controlled_sender() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source");
-    fs::write(&path, b"contents").unwrap();
-    for consumed in [1, 8] {
+    for (size, consumed) in [(8, 1), (8, 8), (block::MAX_BYTES + 1, 5)] {
+        fs::File::create(&path).unwrap().set_len(size).unwrap();
         let source = LocalFile::open(&path).await.unwrap();
         let (mut peer, io) = duplex(1);
         let reject = async {
@@ -297,11 +102,15 @@ async fn receiver_failure_unblocks_a_flow_controlled_sender() {
             .await
             .unwrap();
         };
-        let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(send(io, source, &path, false), reject)
-        })
-        .await
-        .unwrap();
+        let (reader, mut writer) = tokio::io::split(io);
+        let send = commit(reader, async {
+            copy(source.file, size, &mut writer).await?;
+            Ok(writer)
+        });
+        let (result, ()) =
+            tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(send, reject) })
+                .await
+                .unwrap();
         assert!(
             matches!(result, Err(TransferError::Rejected(error)) if error.contains("insufficient_space"))
         );
@@ -420,8 +229,13 @@ async fn a_partial_commit_cannot_be_acknowledged_as_successful() {
         assert_eq!(peer.read_u32().await.unwrap(), 8);
         frame::write_json(&mut peer, &"committed").await.unwrap();
     };
+    let (reader, mut writer) = tokio::io::split(io);
+    let send = commit(reader, async {
+        copy(source.file, 4, &mut writer).await?;
+        Ok(writer)
+    });
     let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(send(io, source, &path, false), respond)
+        tokio::join!(send, respond)
     })
     .await
     .unwrap();
@@ -455,7 +269,12 @@ async fn missing_or_malformed_receipt_after_commit_is_an_unknown_outcome() {
                 frame::write_json(&mut peer, &reply).await.unwrap();
             }
         };
-        let (result, ()) = tokio::join!(send(io, source, &path, false), respond);
+        let (reader, mut writer) = tokio::io::split(io);
+        let send = commit(reader, async {
+            copy(source.file, 4, &mut writer).await?;
+            Ok(writer)
+        });
+        let (result, ()) = tokio::join!(send, respond);
         assert!(
             matches!(result, Err(TransferError::UnknownOutcome)),
             "{result:?}"

@@ -23,6 +23,7 @@ import {
 } from "./artifact-storage.service";
 import {
   allocatePrivateArtifact$,
+  artifactFileReference,
   completePrivateArtifact$,
   type PrivateArtifactRecord,
   privateArtifactRecord$,
@@ -141,6 +142,24 @@ function videoRevision(file: PreviewFile | undefined) {
   return file?.contentType?.startsWith("video/") ? file.revisionId : undefined;
 }
 
+// The catalog may identify the image itself by its share URL or immutable file
+// reference. Only a separate cover belongs in previewImageUrl.
+function separateCoverUrl(
+  row: Pick<
+    typeof artifacts.$inferSelect,
+    "sourceUrl" | "thumbnail" | "currentFileId"
+  >,
+  fileId: string,
+) {
+  const url = row.thumbnail?.url;
+  if (!url || url === row.sourceUrl) {
+    return null;
+  }
+  return artifactFileReference(url)?.id === (row.currentFileId ?? fileId)
+    ? null
+    : url;
+}
+
 /** Match the thumbnail to the bytes, keeping the caller's stable file ID as the key. */
 export const uploadedArtifactPreviewImageUrls$ = command(
   async (
@@ -213,11 +232,7 @@ export const uploadedArtifactPreviewImageUrls$ = command(
       if (revision && (row.currentFileId ?? fileId) !== revision) {
         continue;
       }
-      const thumbnailUrl = row.thumbnail?.url ?? null;
-      result.set(
-        fileId,
-        thumbnailUrl && thumbnailUrl !== row.sourceUrl ? thumbnailUrl : null,
-      );
+      result.set(fileId, separateCoverUrl(row, fileId));
     }
     // Ordinary uploads have no catalog publication. Batch-load only missing
     // video derivatives, keeping non-video resolution on the original query.

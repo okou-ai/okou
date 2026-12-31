@@ -1,3 +1,4 @@
+import { connectorDisplayName } from "./connector-display-name.ts";
 import {
   connectorSlugSchema,
   type ConnectorSlug,
@@ -48,7 +49,7 @@ export const setupConnectorRedirectingPage$ = command(
     );
     const searchParams = get(searchParams$);
     const connectorLabel =
-      searchParams.get("label")?.trim() || connectorSlug || "connector";
+      searchParams.get("label")?.trim() || connectorDisplayName(connectorSlug);
     const status: ConnectorRedirectingStatus =
       searchParams.get("status") === "error" ? "error" : "redirecting";
     const connectorIcon = connectorIconFromSearchParams(searchParams);

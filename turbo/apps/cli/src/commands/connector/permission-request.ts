@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { Command, Option } from "commander";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -7,7 +9,6 @@ import {
 } from "./computer-use-guidance";
 import {
   currentPermissionCallbackThread,
-  finalizePermissionActionUrl,
   permissionActionUrl,
 } from "./permission-action-url";
 import {
@@ -123,13 +124,13 @@ async function outputPermissionRequestMessage(
   label: string,
   permission: string,
   callbackPrompt: string | undefined,
+  approval?: ApprovalPresentation,
 ): Promise<void> {
-  const actionUrl = await permissionActionUrl("single");
-  actionUrl.searchParams.set("connectorSlug", connectorSlug);
-  actionUrl.searchParams.set("permission", permission);
-  actionUrl.searchParams.set("action", "allow");
-  const url = finalizePermissionActionUrl(actionUrl, callbackPrompt);
-
+  const url = await permissionActionUrl(
+    [{ connectorSlug, permission }],
+    callbackPrompt,
+    approval,
+  );
   printSensitivePermissionGuidance(connectorSlug, permission);
   console.log(
     `You can allow ${permissionDescription(permission)} for your connector access: [Manage ${label} permissions](${url})`,
@@ -181,6 +182,7 @@ export const permissionRequestCommand = addAwsDiagnosticOptions(
     "Request 1–20 builtin HTTP permissions from a strict JSON array",
   )
   .addOption(callbackPromptOption)
+  .addOption(approvalOption("connector.permission"))
   .addHelpText(
     "after",
     `
@@ -200,13 +202,11 @@ The CLI rechecks every item, skips already allowed grants and returns one batch 
 The user chooses the grant duration on the confirmation page.
 
 After approval, Web Chat posts --callback-prompt as the next user message.
-Write one short line in the user's language and voice asking to resume the task.
-Avoid assistant status updates, internal instructions and secrets.
-Example: --callback-prompt "Please run the three tests and summarize the results."
+It describes the next step in the user's language and voice. It is visible in chat history.
+Example: --approval '{"title":"Check the failed build"}' --callback-prompt "Please run the three tests and summarize the results."
 
-Use one approval link per turn. Batch related permissions with --batch-file
-or request separate actions in successive turns.
-Return the URL verbatim with all query parameters and end the turn.
+A batch produces one link and one decision. Separate requests have independent decisions.
+The exact URL, including query parameters, renders the review in chat.
 Accounts and authorization resolve from your workspace execution context.
 Switching accounts never resets permissions.
 
@@ -229,6 +229,7 @@ Browser input requests and Computer Use access have separate approval flows.
           awsTarget?: string;
           awsQueryParam?: string[];
           awsHeaderPresent?: string[];
+          approval?: ApprovalPresentation;
           callbackPrompt?: string;
         },
         command: Command,
@@ -257,6 +258,7 @@ Browser input requests and Computer Use access have separate approval flows.
           const batch = await resolvePermissionRequestBatch({
             batchFile: opts.batchFile,
             callbackPrompt: opts.callbackPrompt,
+            approval: opts.approval,
           });
           for (const summary of batch.summaries) console.log(summary);
           if (batch.hasAws) printAwsPermissionDiagnosticGuidance();
@@ -335,6 +337,7 @@ Browser input requests and Computer Use access have separate approval flows.
           result.label,
           opts.permission,
           opts.callbackPrompt,
+          opts.approval,
         );
       },
     ),

@@ -95,7 +95,13 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                 val recovery =
                     if (includeRecovery) {
                         owners.testModel {
-                            AssistantRecoveryModel(api.service, history, controls, { true }, {})
+                            AssistantRecoveryModel(
+                                api.service.settings,
+                                history,
+                                controls,
+                                { true },
+                                {},
+                            )
                         }
                     } else null
                 val composer = owners.testModel {
@@ -160,7 +166,7 @@ internal abstract class WorkspaceReturnFocusFixture : ActivityComposeFixture() {
                             models = models,
                             host =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _, _, openChat ->
+                                    settingsContent = { destination, _, _, _, openChat ->
                                         val openChatScope = rememberCoroutineScope()
                                         Column {
                                             Text(

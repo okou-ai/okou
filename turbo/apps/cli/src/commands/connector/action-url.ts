@@ -1,27 +1,15 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 
 export const CALLBACK_PROMPT_PLACEHOLDER =
   "SOMETHING_AGENT_WANT_TO_BE_CALLBACK";
 
 export const CALLBACK_PROMPT_MAX_LENGTH = 200;
-export const CALLBACK_PROMPT_GUIDANCE = `Keep callback prompts concise and within ${CALLBACK_PROMPT_MAX_LENGTH} characters to avoid long URLs that are difficult to recognize. Do not include secrets.`;
+export const CALLBACK_PROMPT_GUIDANCE = `Web Chat uses the callback as the next user message. It describes the next step in the user's language and voice, up to ${CALLBACK_PROMPT_MAX_LENGTH} characters. It is visible in chat history.`;
 
 export function connectorActionCallbackAvailable(): boolean {
   return Boolean(getOkouChatThreadId()?.trim());
-}
-
-function serializeCallbackActionUrl(
-  actionUrl: URL,
-  threadId: string,
-  callbackPrompt: string,
-): string {
-  const finalizedUrl = new URL(actionUrl.toString());
-  finalizedUrl.searchParams.delete("threadId");
-  finalizedUrl.searchParams.delete("callbackPrompt");
-  finalizedUrl.searchParams.append("callbackPrompt", callbackPrompt);
-  // End in the UUID so chat autolinking preserves prompt punctuation.
-  finalizedUrl.searchParams.append("threadId", threadId);
-  return finalizedUrl.toString();
 }
 
 export function resolveActionCallback(
@@ -36,7 +24,7 @@ export function resolveActionCallback(
       callbackPrompt.trim() === "<next step>")
   ) {
     throw new Error(
-      "Web Chat actions require --callback-prompt. Describe the task and the next step after approval without including secrets.",
+      "Web Chat actions require --callback-prompt. The next user message describes what to do after approval and is visible in chat history.",
     );
   }
   if (callbackPrompt === undefined) {
@@ -49,7 +37,7 @@ export function resolveActionCallback(
   }
   if ([...normalizedPrompt].length > CALLBACK_PROMPT_MAX_LENGTH) {
     throw new Error(
-      `--callback-prompt is too long. ${CALLBACK_PROMPT_GUIDANCE}`,
+      `--callback-prompt is too long. Keep the next step concise and within ${CALLBACK_PROMPT_MAX_LENGTH} characters. Do not include secrets.`,
     );
   }
 
@@ -61,39 +49,37 @@ export function resolveActionCallback(
   return { threadId, prompt: normalizedPrompt };
 }
 
-export function finalizeActionUrl(
-  actionUrl: URL,
-  callbackPrompt: string | undefined,
-  resolveThreadId = getOkouChatThreadId,
-): string {
-  const callback = resolveActionCallback(callbackPrompt, resolveThreadId);
-  return callback
-    ? serializeCallbackActionUrl(actionUrl, callback.threadId, callback.prompt)
-    : actionUrl.toString();
-}
-
-/** Discovery can list many accounts. Only emit a Chat card after the agent
- * chooses one connector and supplies the next user message. */
+/** A diagnostic never mints requests for an unselected list of connectors. */
 export function connectorSetupAction(
+  _origin: string,
+  selector: string,
+  _connectionId?: string,
+): { command: string; url?: undefined } | { command?: undefined; url: string } {
+  const callback = connectorActionCallbackAvailable()
+    ? ` --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`
+    : "";
+  return { command: `okou connector search ${selector} --limit 1${callback}` };
+}
+export async function connectorSetupLink(
   origin: string,
   selector: string,
   connectionId?: string,
   callbackPrompt?: string,
+  approval?: ApprovalPresentation,
 ) {
-  if (connectorActionCallbackAvailable() && callbackPrompt === undefined) {
-    return {
-      command: `okou connector search ${selector} --limit 1 --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`,
-    };
-  }
-  const path = connectionId ? `reconnect/${connectionId}` : "connect";
-  return {
-    url: finalizeActionUrl(
-      new URL(`/connectors/${selector}/${path}`, origin),
-      callbackPrompt,
-    ),
-  };
+  if (connectorActionCallbackAvailable() && callbackPrompt === undefined)
+    return connectorSetupAction(origin, selector, connectionId);
+  const callback = resolveActionCallback(callbackPrompt);
+  const url = await requestChatAction(
+    {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: selector, connectionId },
+    },
+    callback?.prompt,
+    approval,
+  );
+  return { url };
 }
-
 export function printConnectorSetup(
   label: string,
   action: ReturnType<typeof connectorSetupAction>,

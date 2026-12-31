@@ -51,11 +51,6 @@
     <string name="settings_account_reconnect">다시 연결해야 함</string>
     <string name="settings_timezone">시간대</string>
     <string name="access_duration_hour">1시간</string>
-    <string name="access_duration_day">24시간</string>
-    <string name="access_duration_week">7일</string>
-    <string name="access_duration_month">30일</string>
-    <string name="access_duration_always">항상</string>
-    <string name="access_allow">허용</string>
     <string name="access_deny">거부</string>
     <string name="okou_action_edit">편집</string>
     <string name="okou_label_password">비밀번호</string>
@@ -159,4 +154,5 @@
     <string name="chat_manage">채팅 관리</string>
     <string name="chat_sync_failed">채팅을 업데이트할 수 없음</string>
     <string name="composer_first_send_rejected">메시지를 보내지 못했습니다. 초안이 유지됩니다.</string>
+    <string name="chat_search_skill_match">스킬</string>
 </resources>

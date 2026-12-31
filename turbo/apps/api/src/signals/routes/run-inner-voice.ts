@@ -6,6 +6,7 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import { createConnectorWhisper } from "../services/connector-whisper.service";
+import { createSubscriptionUsageWhisper } from "../services/runner-subscription-usage.service";
 import { createSuggestionWhisper } from "../services/suggestion-whisper.service";
 
 const sandbox$ = computed((get) => {
@@ -16,7 +17,10 @@ const sandbox$ = computed((get) => {
   return auth;
 });
 const connectorPrompt$ = createConnectorWhisper(sandbox$);
-const suggestionPrompt$ = createSuggestionWhisper(sandbox$);
+const readOnlyPrompts = Object.freeze({
+  suggestions: createSuggestionWhisper(sandbox$),
+  subscriptionUsage: createSubscriptionUsageWhisper(sandbox$),
+});
 
 function innerVoiceRoute(
   source: keyof typeof runInnerVoiceContract,
@@ -33,7 +37,7 @@ function innerVoiceRoute(
     const prompt =
       source === "connectors"
         ? await set(connectorPrompt$, signal)
-        : await get(suggestionPrompt$);
+        : await get(readOnlyPrompts[source]);
     signal.throwIfAborted();
     return { status: 200 as const, body: { prompt } };
   });
@@ -49,4 +53,5 @@ function innerVoiceRoute(
 export const runInnerVoiceRoutes: readonly RouteEntry[] = [
   innerVoiceRoute("connectors"),
   innerVoiceRoute("suggestions"),
+  innerVoiceRoute("subscriptionUsage"),
 ];

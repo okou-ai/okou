@@ -28,6 +28,7 @@ export const SLACK_BOT_SCOPES: readonly string[] = [
   "im:history",
   "im:read",
   "im:write",
+  "mpim:history",
   "commands",
   "users:read",
   "users:read.email",

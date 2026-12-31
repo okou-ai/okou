@@ -2,17 +2,18 @@ import type {
   NodeTunnelSession,
   NodeTunnelStream,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { animationFrame } from "signal-timers";
 import type { ITheme } from "ghostty-web";
 import type { TerminalInput } from "@okouai/core/node-tunnel/terminal";
+import { terminalTheme$ } from "./terminal-themes.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import {
   remoteDeviceDirectory$,
   terminalDevice,
 } from "./remote-device-directory.ts";
 import { createResourceMonitor } from "./node-resources.ts";
-import { reverify$ } from "./reverification.ts";
+import { reverifyWithPrompt$ } from "./reverification.ts";
 import {
   detach,
   onRef,
@@ -23,16 +24,6 @@ import {
 
 export const standaloneResources = createResourceMonitor("standalone");
 
-export const revealSession$ = onRef(
-  command((_context, button: HTMLButtonElement, signal: AbortSignal) => {
-    const reveal = () => {
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-    };
-    reveal();
-    window.addEventListener("resize", reveal, { signal });
-  }),
-);
-
 interface TerminalLink {
   url: URL;
   x: number;
@@ -40,6 +31,7 @@ interface TerminalLink {
 }
 
 interface TerminalSurface {
+  readTheme: () => Required<ITheme>;
   element: HTMLDivElement;
   showLink: (link: TerminalLink | null) => void;
 }
@@ -67,18 +59,20 @@ function createTerminalLinks() {
   };
 }
 
-export function createTerminalStream(
-  target: "agent" | "terminal",
-  location: "standalone" | "sidebar",
-  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
-  resetView$: Command<void, [StreamPhase]>,
-) {
-  const reset$ = resetSignal();
-  const resetStream$ = resetSignal();
+function createTerminalElement(host: HTMLDivElement | null) {
+  const element = document.createElement("div");
+  // FitAddon subtracts padding before fitting whole rows. Keep a gap even
+  // when the grid would otherwise fill the height exactly.
+  element.className =
+    "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+  host?.append(element);
+  return element;
+}
+
+function createTerminalHost(surface$: State<HTMLDivElement | null>) {
   // A stream owns its screen. React can mount the host before or after the
   // first snapshot, and can replace it without restarting the connection.
   const host$ = state<HTMLDivElement | null>(null);
-  const surface$ = state<HTMLDivElement | null>(null);
   const { link$, setLink$, dismissLink$ } = createTerminalLinks();
   const mount$ = onRef(
     command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
@@ -100,17 +94,39 @@ export function createTerminalStream(
     }),
   );
 
+  return {
+    mount$,
+    host$: computed((get) => {
+      return get(host$);
+    }),
+    link$,
+    setLink$,
+    dismissLink$,
+  };
+}
+
+export function createTerminalStream(
+  target: "agent" | "terminal",
+  location: "standalone" | "sidebar",
+  run$: Command<Promise<void>, [TerminalStream, AbortSignal]>,
+  resetView$: Command<void, [StreamPhase]>,
+) {
+  const reset$ = resetSignal();
+  const resetStream$ = resetSignal();
+  const surface$ = state<HTMLDivElement | null>(null);
+  const { mount$, host$, link$, setLink$, dismissLink$ } =
+    createTerminalHost(surface$);
   const connect$ = command(
-    async ({ get, set }, connectionId: string, parent: AbortSignal) => {
+    async (
+      { get, set },
+      connectionId: string,
+      passive: boolean,
+      parent: AbortSignal,
+    ) => {
       parent.throwIfAborted();
       const signal = set(reset$, parent);
-      const element = document.createElement("div");
-      // FitAddon subtracts padding before fitting whole rows. Keep a gap even
-      // when the grid would otherwise fill the height exactly.
-      element.className =
-        "relative flex size-full py-[8px] [&>canvas]:m-auto [&>canvas]:flex-none";
+      const element = createTerminalElement(get(host$));
       set(surface$, element);
-      get(host$)?.append(element);
       set(resetView$, "connecting");
       signal.addEventListener(
         "abort",
@@ -134,7 +150,11 @@ export function createTerminalStream(
             return;
           }
         }
-        const verified = await set(reverify$, signal);
+        const verified = await set(
+          reverifyWithPrompt$,
+          passive ? "silent" : null,
+          signal,
+        );
         signal.throwIfAborted();
         if (!verified) {
           phase = "denied";
@@ -161,6 +181,9 @@ export function createTerminalStream(
         owner.addEventListener("abort", close, { once: true });
         const surface: TerminalSurface = {
           element,
+          readTheme() {
+            return get(terminalTheme$);
+          },
           showLink(link) {
             set(setLink$, link);
           },
@@ -194,9 +217,11 @@ export function createTerminalStream(
     opened$: computed((get) => {
       return get(surface$) !== null;
     }),
-    open$: command(({ set }, id: string, signal: AbortSignal) => {
-      detach(set(connect$, id, signal), Reason.Daemon);
-    }),
+    open$: command(
+      ({ set }, id: string, signal: AbortSignal, passive?: boolean) => {
+        detach(set(connect$, id, !!passive, signal), Reason.Daemon);
+      },
+    ),
     close$: command(({ get, set }) => {
       if (get(surface$)) {
         set(reset$);
@@ -270,48 +295,6 @@ export async function loadTerminalRuntime() {
 // Shell snapshots share their runtime across redraws.
 export const terminalRuntime$ = computed(loadTerminalRuntime);
 
-// Ghostty's iTerm2 Solarized palettes share the accent colors.
-const solarized = {
-  black: "#073642",
-  red: "#dc322f",
-  green: "#859900",
-  yellow: "#b58900",
-  blue: "#268bd2",
-  magenta: "#d33682",
-  cyan: "#2aa198",
-  brightRed: "#cb4b16",
-  brightGreen: "#586e75",
-  brightYellow: "#657b83",
-  brightBlue: "#839496",
-  brightMagenta: "#6c71c4",
-  brightCyan: "#93a1a1",
-  brightWhite: "#fdf6e3",
-} satisfies ITheme;
-
-const solarizedLight = {
-  ...solarized,
-  white: "#bbb5a2",
-  brightBlack: "#002b36",
-  foreground: "#657b83",
-  background: "#fdf6e3",
-  cursor: "#657b83",
-  cursorAccent: "#eee8d5",
-  selectionForeground: "#586e75",
-  selectionBackground: "#eee8d5",
-} satisfies ITheme;
-
-const solarizedDark = {
-  ...solarized,
-  white: "#eee8d5",
-  brightBlack: "#335e69",
-  foreground: "#839496",
-  background: "#002b36",
-  cursor: "#839496",
-  cursorAccent: "#073642",
-  selectionForeground: "#93a1a1",
-  selectionBackground: "#073642",
-} satisfies ITheme;
-
 // A reattached vt100 screen can retain the printed rows but lose the OSC 8
 // destination. Only offer a link for the user's own full-width selection.
 function selectedTerminalUrl(text: string, cols: number) {
@@ -340,7 +323,7 @@ function mountScreen(
     FitAddon,
     ghostty,
   }: Awaited<ReturnType<typeof loadTerminalRuntime>>,
-  { element, showLink }: TerminalSurface,
+  { element, showLink, readTheme }: TerminalSurface,
   send: (request: TerminalInput) => void,
   {
     controlledId,
@@ -351,12 +334,7 @@ function mountScreen(
   },
   signal: AbortSignal,
 ) {
-  // Ghostty resolves cell colors when it opens. Keep the canvas and its
-  // whole-cell fitting margins on the same palette for the screen lifetime.
-  const theme =
-    document.documentElement.dataset.theme === "dark"
-      ? solarizedDark
-      : solarizedLight;
+  const theme = readTheme();
   element.style.backgroundColor = theme.background;
   const term = new Terminal({
     ghostty,
@@ -390,6 +368,19 @@ function mountScreen(
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(element);
+  // Repaint the live buffer and the whole-cell fitting margins together.
+  // A hidden panel can keep its screen while its host is detached.
+  window.addEventListener(
+    "okou-theme-change",
+    () => {
+      const next = readTheme();
+      if (term.options.theme !== next) {
+        term.options.theme = next;
+        element.style.backgroundColor = next.background;
+      }
+    },
+    { signal },
+  );
   element.addEventListener(
     "click",
     (event) => {
@@ -472,7 +463,9 @@ export function createScreen(
   let screen: ReturnType<typeof mountScreen> | undefined;
   const active = () => {
     return (
-      !signal.aborted && element.isConnected && !element.closest("[hidden]")
+      !signal.aborted &&
+      element.isConnected &&
+      !element.closest("[hidden], [inert]")
     );
   };
   function resize(focus = false) {

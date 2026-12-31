@@ -121,6 +121,51 @@ function matchedLocations(result) {
   return prompts;
 }
 
+test("Keyboard shortcut review catches new chords and listeners outside tests", (t) => {
+  const repository = createRepository(t);
+  const base = repository.commit(platformReviews(["keyboard-shortcuts"]));
+  const head = repository.commit({
+    "turbo/apps/platform/src/signals/keys.ts": [
+      '"mod+shift+[": { run: previous },',
+      "const next = 'mod+shift+]';",
+      "const icon = `ctrl+shift+${index + 1}`;",
+      'doc.addEventListener("keydown", onKey);',
+      "window.addEventListener(",
+      '  "keydown",',
+      "  onKey,",
+      ");",
+      'matchShortcut("f2", event);',
+      'action: "newChat",',
+      "event.metaKey && openInNewTab();",
+      'document.addEventListener("click", onClick);',
+      'if (event.metaKey && event.key === "k") search();',
+      "window.onkeydown = handleKey;",
+    ].join("\n"),
+    "turbo/apps/platform/src/views/help.tsx": [
+      '{ key: "mod+shift+]", labelId: "nextPanel" },',
+      '{ key: "nextThread", labelId: "nextThread" },',
+      "<button onKeyDown={handleArrowKeys} />",
+    ].join("\n"),
+    "turbo/apps/platform/src/__tests__/keys.ts": 'const key = "mod+k";',
+    "turbo/apps/platform/src/keys.test.ts": 'const key = "mod+k";',
+    "turbo/packages/api-contracts/src/validators/keyboard-shortcuts.ts":
+      'nextPanel: "mod+shift+]",',
+  });
+  assert.deepEqual(matchedLocations(repository.run(base, head)), {
+    "keyboard-shortcuts.md": [
+      "keys.ts:1",
+      "keys.ts:2",
+      "keys.ts:3",
+      "keys.ts:4",
+      "keys.ts:6",
+      "keys.ts:9",
+      "keys.ts:13",
+      "keys.ts:14",
+      "help.tsx:1",
+    ],
+  });
+});
+
 test("Popup review finds focus changes and local hosts without flagging ordinary triggers or tests", (t) => {
   const repository = createRepository(t);
   const base = repository.commit(platformReviews(["popup-interactions"]));

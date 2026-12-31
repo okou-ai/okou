@@ -1,6 +1,10 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import {
   artifactCatalogContract,
-  type ArtifactCatalogListQuery,
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
@@ -16,13 +20,13 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import {
   click,
-  fill,
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   getCatalogMain,
@@ -36,7 +40,6 @@ const context = testContext();
 beforeEach(mockArtifactCatalogViewport);
 const FIRST_ID = "a0000000-0000-4000-a000-000000000001";
 const SECOND_ID = "a0000000-0000-4000-a000-000000000002";
-const THIRD_ID = "a0000000-0000-4000-a000-000000000003";
 const SHARED_THREAD_ID = "b0000000-0000-4000-a000-000000000001";
 
 function setupLibraryPage(path = "/artifacts") {
@@ -133,25 +136,16 @@ function textDetail(id: string, title: string): ArtifactDetail {
 }
 
 test("The Library defaults to the All category in grid view and supports a sortable list without opening a preview", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({
-      limit: 60,
-      direction: "desc",
-    });
-    return respond(200, {
-      artifacts: [
-        artifact({ title: "legacy-plan.txt" }),
-        artifact({
-          id: SECOND_ID,
-          kind: "image",
-          title: "launch-image.png",
-          createdAt: "2026-02-01T00:00:00Z",
-          updatedAt: "2026-11-21T12:00:00Z",
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({ title: "legacy-plan.txt" }),
+    artifact({
+      id: SECOND_ID,
+      kind: "image",
+      title: "launch-image.png",
+      createdAt: "2026-02-01T00:00:00Z",
+      updatedAt: "2026-11-21T12:00:00Z",
+    }),
+  ]);
 
   await setupPage({ context, path: "/artifacts" });
 
@@ -251,12 +245,7 @@ test("The Library defaults to the All category in grid view and supports a sorta
 });
 
 test("The view chooser keeps exactly one checked choice through clicks and arrow keys", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "View selection.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [artifact({ title: "View selection.txt" })]);
   await setupLibraryPage();
   await expect(
     findArtifactAction("View selection.txt"),
@@ -291,370 +280,57 @@ test("The view chooser keeps exactly one checked choice through clicks and arrow
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
-test("Search debounces to the latest keyword and finds matches outside the loaded page", async () => {
-  const searchQueries: ArtifactCatalogListQuery[] = [];
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.keyword) {
-      searchQueries.push(query);
-      return respond(200, {
-        artifacts: [
-          artifact({ id: SECOND_ID, title: "Archived launch plan.txt" }),
-        ],
-        nextCursor: null,
-      });
-    }
-    return respond(200, {
-      artifacts: [artifact({ title: "Recently created notes.txt" })],
-      nextCursor: "not-yet-loaded-page",
-    });
-  });
-
+test("Local search finds off-page titles and clears immediately", async () => {
+  const first = artifact({ title: "Current.txt" });
+  const last = artifact({ id: SECOND_ID, title: "Archived launch.txt" });
+  serveArtifactDirectory(context, acrossPages(first, last));
   await setupLibraryPage();
-
-  await expect(
-    findArtifactAction("Recently created notes.txt"),
-  ).resolves.toBeInTheDocument();
+  await findArtifactAction(first.title);
+  expect(screen.queryByText(last.title)).toBeNull();
   const search = screen.getByRole("searchbox", { name: "Search artifacts" });
-  for (const value of ["l", "la", "lau", "laun", "launch"]) {
-    fireEvent.change(search, { target: { value } });
-    expect(search).toHaveValue(value);
-  }
+  fireEvent.change(search, { target: { value: " LAUNCH " } });
+  await findArtifactAction(last.title);
+  expect(screen.queryByText(first.title)).toBeNull();
+  fireEvent.change(search, { target: { value: "  " } });
+  await findArtifactAction(first.title);
+  expect(screen.queryByText(last.title)).toBeNull();
+});
 
-  await expect(
-    findArtifactAction("Archived launch plan.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(searchQueries).toStrictEqual([
-    {
-      limit: 60,
-      keyword: "launch",
-      direction: "desc",
-    },
+test("Created order reverses filtered rows and survives the switch to list view", async () => {
+  serveArtifactDirectory(context, [
+    artifact({ title: "Launch A", kind: "image" }),
+    artifact({
+      id: SECOND_ID,
+      title: "Launch B",
+      kind: "image",
+      createdAt: "2026-03-01T00:00:00Z",
+    }),
   ]);
-  expect(queryParams().get("q")).toBe("launch");
-  expect(
-    screen.queryByText("Recently created notes.txt"),
-  ).not.toBeInTheDocument();
-  expect(queryButtonByName("Load more", getCatalogViewport())).toBeUndefined();
-});
-
-test("Clearing search cancels an unsettled keyword rather than reviving it later", async () => {
-  const keywords: string[] = [];
-  let unfiltered = 0;
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    if (query.keyword) {
-      keywords.push(query.keyword);
-      return respond(200, {
-        artifacts: [artifact({ title: "Confirmed search result.txt" })],
-        nextCursor: null,
+  await setupLibraryPage("/artifacts?tab=image&q=launch");
+  await findArtifactAction("Launch A");
+  const titles = () => {
+    return within(getCatalogMain())
+      .getAllByRole("article")
+      .map((card) => {
+        return card.getAttribute("aria-label");
       });
-    }
-    unfiltered += 1;
-    return respond(200, {
-      artifacts: [
-        artifact({
-          title: unfiltered === 1 ? "Initial notes.txt" : "Restored notes.txt",
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
-
-  await setupLibraryPage();
-
-  await expect(
-    findArtifactAction("Initial notes.txt"),
-  ).resolves.toBeInTheDocument();
-  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
-  fireEvent.change(search, { target: { value: "discarded" } });
-  click(getButtonByName("Clear search", getCatalogMain()));
-  // The clear button leaves with the query; focus stays in the field.
-  expect(search).toHaveFocus();
-
-  await expect(
-    findArtifactAction("Restored notes.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(search).toHaveValue("");
-  expect(queryParams().has("q")).toBeFalsy();
-  await fill(search, "confirmed");
-
-  await expect(
-    findArtifactAction("Confirmed search result.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(keywords).toStrictEqual(["confirmed"]);
-});
-
-test("Whitespace-only search and clearing it omit the keyword from the production request", async () => {
-  let title = "Initial unfiltered notes.txt";
-  context.mocks.api(
-    artifactCatalogContract.list,
-    ({ query, request, respond }) => {
-      expect(query).toStrictEqual({
-        limit: 60,
-        kind: "file",
-        direction: "asc",
-      });
-      expect(new URL(request.url).searchParams.has("keyword")).toBeFalsy();
-      return respond(200, {
-        artifacts: [artifact({ title })],
-        nextCursor: null,
-      });
-    },
-  );
-
-  await setupLibraryPage("/artifacts?tab=file&direction=asc");
-
-  await expect(
-    findArtifactAction("Initial unfiltered notes.txt"),
-  ).resolves.toBeInTheDocument();
-  const search = screen.getByRole("searchbox", { name: "Search artifacts" });
-  title = "Whitespace unfiltered notes.txt";
-  await fill(search, "   ");
-
-  await expect(
-    findArtifactAction("Whitespace unfiltered notes.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(search).toHaveValue("   ");
-  title = "Cleared unfiltered notes.txt";
-  click(getButtonByName("Clear search", getCatalogMain()));
-  expect(search).toHaveFocus();
-
-  await expect(
-    findArtifactAction("Cleared unfiltered notes.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(search).toHaveValue("");
-  expect(queryParams().has("q")).toBeFalsy();
-});
-
-test("The Created toolbar control changes the server direction without losing the keyword", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query.keyword).toBe("launch");
-    expect(query.kind).toBeUndefined();
-    return respond(200, {
-      artifacts: [artifact({ title: `launch-${query.direction}.txt` })],
-      nextCursor: null,
-    });
-  });
-
-  await setupLibraryPage("/artifacts?q=launch");
-
-  await expect(
-    findArtifactAction("launch-desc.txt"),
-  ).resolves.toBeInTheDocument();
-  await showList();
-  for (const direction of ["asc", "desc"] as const) {
-    click(getCreatedSortButton());
-
-    await expect(
-      findArtifactAction(`launch-${direction}.txt`),
-    ).resolves.toBeInTheDocument();
-    expect(getSortHeading("Created").closest("th")).toHaveAttribute(
-      "aria-sort",
-      direction === "asc" ? "ascending" : "descending",
-    );
-    expect(queryParams().get("direction")).toBe(direction);
-    expect(queryParams().get("q")).toBe("launch");
-  }
-});
-
-test("The Created toolbar control retains direction, kind and keyword across grid and list views", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query.kind).toBe("image");
-    expect(query.keyword).toBe("launch");
-    return respond(200, {
-      artifacts: [
-        artifact({ kind: "image", title: `created-${query.direction}.png` }),
-      ],
-      nextCursor: null,
-    });
-  });
-
-  await setupLibraryPage("/artifacts?tab=image&q=launch&direction=asc");
-
-  await expect(
-    findArtifactAction("created-asc.png"),
-  ).resolves.toBeInTheDocument();
-  await showList();
-  const compactSort = getButtonByName(
-    "Created Sort descending",
-    getCatalogMain(),
-  );
-  expect(compactSort).toHaveAccessibleName("Created Sort descending");
-  compactSort.focus();
-  const user = userEvent.setup();
-  await user.keyboard("{Enter}");
-
-  await expect(
-    findArtifactAction("created-desc.png"),
-  ).resolves.toBeInTheDocument();
-  expect(getSortHeading("Created").closest("th")).toHaveAttribute(
-    "aria-sort",
-    "descending",
-  );
-  click(getRadioByName("Grid view", getCatalogMain()));
+  };
   await waitFor(() => {
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(titles()).toStrictEqual(["Launch B", "Launch A"]);
   });
-  getCreatedSortButton().focus();
-  await user.keyboard(" ");
-
-  await expect(
-    findArtifactAction("created-asc.png"),
-  ).resolves.toBeInTheDocument();
+  click(getCreatedSortButton());
+  await waitFor(() => {
+    expect(titles()).toStrictEqual(["Launch A", "Launch B"]);
+  });
   await showList();
-  expect(getSortHeading("Created").closest("th")).toHaveAttribute(
-    "aria-sort",
-    "ascending",
-  );
-  expect(queryParams().get("tab")).toBe("image");
-  expect(queryParams().get("q")).toBe("launch");
   expect(queryParams().get("direction")).toBe("asc");
+  expect(queryParams().get("q")).toBe("launch");
+  expect(queryParams().get("tab")).toBe("image");
 });
-
-test.each(["category", "direction", "search"] as const)(
-  "Changing %s resets the cursor and cancels an old page while retaining the other filters",
-  async (change) => {
-    const pagingStarted = context.mocks.deferred<void>();
-    const pagingCancelled = context.mocks.deferred<void>();
-    const releaseOldPage = context.mocks.deferred<void>();
-    const oldPageFinished = context.mocks.deferred<void>();
-    const initialQuery = {
-      limit: 60,
-      kind: "file",
-      keyword: "launch",
-      direction: "desc",
-    } satisfies ArtifactCatalogListQuery;
-    const changedQuery: ArtifactCatalogListQuery = {
-      limit: 60,
-      ...(change === "category" ? { category: "image" } : { kind: "file" }),
-      direction: change === "direction" ? "asc" : "desc",
-      keyword: change === "search" ? "roadmap" : "launch",
-    };
-    const matchesChangedQuery = (query: ArtifactCatalogListQuery) => {
-      return (
-        query.kind === changedQuery.kind &&
-        query.category === changedQuery.category &&
-        query.keyword === changedQuery.keyword &&
-        query.direction === changedQuery.direction
-      );
-    };
-    context.mocks.api(
-      artifactCatalogContract.list,
-      async ({ query, request, respond }) => {
-        let expectedQuery: ArtifactCatalogListQuery = matchesChangedQuery(query)
-          ? changedQuery
-          : initialQuery;
-        if (query.cursor === "old-page") {
-          expectedQuery = { ...initialQuery, cursor: "old-page" };
-        } else if (query.cursor === "current-page") {
-          expectedQuery = { ...changedQuery, cursor: "current-page" };
-        }
-        expect(query).toStrictEqual(expectedQuery);
-        if (query.cursor === "old-page") {
-          request.signal.addEventListener(
-            "abort",
-            () => {
-              pagingCancelled.resolve();
-            },
-            { once: true },
-          );
-          pagingStarted.resolve();
-          await releaseOldPage.promise;
-          oldPageFinished.resolve();
-          return respond(200, {
-            artifacts: [
-              artifact({ id: THIRD_ID, title: "Discarded old page.txt" }),
-            ],
-            nextCursor: null,
-          });
-        }
-        if (query.cursor === "current-page") {
-          return respond(200, {
-            artifacts: [
-              artifact({
-                id: THIRD_ID,
-                kind: change === "category" ? "image" : "file",
-                title: "Current next page.txt",
-              }),
-            ],
-            nextCursor: null,
-          });
-        }
-        if (matchesChangedQuery(query)) {
-          return respond(200, {
-            artifacts: [
-              artifact({
-                id: SECOND_ID,
-                kind: change === "category" ? "image" : "file",
-                title: "Current filtered result.txt",
-              }),
-            ],
-            nextCursor: "current-page",
-          });
-        }
-        return respond(200, {
-          artifacts: [artifact({ title: "Initial filtered result.txt" })],
-          nextCursor: "old-page",
-        });
-      },
-    );
-
-    await setupLibraryPage("/artifacts?tab=file&q=launch&direction=desc");
-
-    await expect(
-      findArtifactAction("Initial filtered result.txt"),
-    ).resolves.toBeInTheDocument();
-    await showList();
-    click(getButtonByName("Load more", getCatalogViewport()));
-    await pagingStarted.promise;
-
-    if (change === "category") {
-      click(getCategoryTab("Images"));
-    } else if (change === "direction") {
-      click(getCreatedSortButton());
-    } else {
-      await fill(
-        screen.getByRole("searchbox", { name: "Search artifacts" }),
-        "roadmap",
-      );
-    }
-
-    await expect(
-      findArtifactAction("Current filtered result.txt"),
-    ).resolves.toBeInTheDocument();
-    await pagingCancelled.promise;
-    releaseOldPage.resolve();
-    await oldPageFinished.promise;
-    expect(
-      screen.queryByText("Initial filtered result.txt"),
-    ).not.toBeInTheDocument();
-
-    click(getButtonByName("Load more", getCatalogViewport()));
-
-    await expect(
-      findArtifactAction("Current next page.txt"),
-    ).resolves.toBeInTheDocument();
-    expect(
-      getButtonByName(
-        "Preview Current filtered result.txt",
-        getCatalogViewport(),
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Discarded old page.txt"),
-    ).not.toBeInTheDocument();
-    expect(queryParams().get("tab")).toBe(changedQuery.kind ?? null);
-    expect(queryParams().get("category")).toBe(changedQuery.category ?? null);
-    expect(queryParams().get("q")).toBe(changedQuery.keyword);
-    expect(queryParams().get("direction")).toBe(changedQuery.direction);
-  },
-);
-
 test("Cards open with Enter and Space, switch previews, and return focus without changing the Library query or scroll", async () => {
   const first = textDetail(FIRST_ID, "launch-plan.txt");
   const second = textDetail(SECOND_ID, "launch-checklist.txt");
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [first, second], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [first, second]);
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     return respond(200, params.artifactId === FIRST_ID ? first : second);
   });
@@ -757,15 +433,7 @@ test("Cards open with Enter and Space, switch previews, and return focus without
 
 test("A routed preview closes back to its original Library query", async () => {
   const detail = textDetail(FIRST_ID, "release-notes.txt");
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({
-      limit: 60,
-      kind: "file",
-      keyword: "release",
-      direction: "asc",
-    });
-    return respond(200, { artifacts: [detail], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [detail]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, detail);
   });
@@ -819,138 +487,14 @@ test("A routed preview closes back to its original Library query", async () => {
   });
 });
 
-test.each(["search", "category", "direction"] as const)(
-  "Closing a routed preview after changing %s keeps the current query and does not reopen it",
-  async (change) => {
-    const detail = textDetail(FIRST_ID, "launch-routed.txt");
-    const initialQuery = {
-      limit: 60,
-      kind: "file",
-      keyword: "launch",
-      direction: "asc",
-    } satisfies ArtifactCatalogListQuery;
-    const changedQuery: ArtifactCatalogListQuery = {
-      limit: 60,
-      ...(change === "category" ? { category: "image" } : { kind: "file" }),
-      keyword: change === "search" ? "roadmap" : "launch",
-      direction: change === "direction" ? "desc" : "asc",
-    };
-    context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-      const matchesChangedQuery =
-        query.kind === changedQuery.kind &&
-        query.category === changedQuery.category &&
-        query.keyword === changedQuery.keyword &&
-        query.direction === changedQuery.direction;
-      let expectedQuery: ArtifactCatalogListQuery = matchesChangedQuery
-        ? changedQuery
-        : initialQuery;
-      if (query.keyword === "verification") {
-        expectedQuery = { ...changedQuery, keyword: "verification" };
-      }
-      expect(query).toStrictEqual(expectedQuery);
-      if (query.keyword === "verification") {
-        return respond(200, {
-          artifacts: [
-            artifact({
-              id: THIRD_ID,
-              kind: change === "category" ? "image" : "file",
-              title: "verification-result.txt",
-            }),
-          ],
-          nextCursor: null,
-        });
-      }
-      if (matchesChangedQuery) {
-        return respond(200, {
-          artifacts: [
-            artifact({
-              id: SECOND_ID,
-              kind: change === "category" ? "image" : "file",
-              title: "launch roadmap filtered result.txt",
-            }),
-          ],
-          nextCursor: null,
-        });
-      }
-      return respond(200, { artifacts: [detail], nextCursor: null });
-    });
-    context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
-      expect(params.artifactId).toBe(FIRST_ID);
-      return respond(200, detail);
-    });
-    context.mocks.http.get(
-      "https://artifacts.example.com/launch-routed.txt",
-      () => {
-        return HttpResponse.text("Routed launch preview");
-      },
-    );
-
-    await setupLibraryPage(
-      `/artifacts?tab=file&q=launch&direction=asc&pnl_type=artifact&pnl_artifactId=${FIRST_ID}`,
-    );
-
-    await expect(
-      screen.findByText("Routed launch preview"),
-    ).resolves.toBeInTheDocument();
-    await showList();
-    if (change === "search") {
-      await fill(
-        screen.getByRole("searchbox", { name: "Search artifacts" }),
-        "roadmap",
-      );
-    } else if (change === "category") {
-      click(getCategoryTab("Images"));
-    } else {
-      click(getCreatedSortButton());
-    }
-
-    await expect(
-      findArtifactAction("launch roadmap filtered result.txt"),
-    ).resolves.toBeInTheDocument();
-    const preview = screen.getByTestId("artifact-sidebar");
-    click(getButtonByName("Close artifact", preview));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-      expect(queryParams().has("pnl_artifactId")).toBeFalsy();
-    });
-    expect(queryParams().get("tab")).toBe(changedQuery.kind ?? null);
-    expect(queryParams().get("category")).toBe(changedQuery.category ?? null);
-    expect(queryParams().get("q")).toBe(changedQuery.keyword);
-    expect(queryParams().get("direction")).toBe(changedQuery.direction);
-    expect(
-      getButtonByName(
-        "Preview launch roadmap filtered result.txt",
-        getCatalogViewport(),
-      ),
-    ).toBeInTheDocument();
-    await fill(
-      screen.getByRole("searchbox", { name: "Search artifacts" }),
-      "verification",
-    );
-
-    await expect(
-      findArtifactAction("verification-result.txt"),
-    ).resolves.toBeInTheDocument();
-    expect(screen.queryByTestId("artifact-sidebar")).not.toBeInTheDocument();
-    expect(queryParams().has("pnl_artifactId")).toBeFalsy();
-    expect(queryParams().get("q")).toBe("verification");
-  },
-);
-
 test("Shared chats remain native external links to their shared-thread identity", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        artifact({
-          kind: "shared-thread",
-          title: "Weekly launch review",
-          sharedThreadId: SHARED_THREAD_ID,
-        }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifact({
+      kind: "shared-thread",
+      title: "Weekly launch review",
+      sharedThreadId: SHARED_THREAD_ID,
+    }),
+  ]);
 
   await setupLibraryPage();
 
@@ -967,15 +511,10 @@ test("Shared chats remain native external links to their shared-thread identity"
 
 test("A row's Delete opens from its catalog summary and restores focus even when preview details are unavailable", async () => {
   const summary = artifact({ id: FIRST_ID, title: "launch-plan.txt" });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        summary,
-        artifact({ id: SECOND_ID, title: "another-plan.txt" }),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    summary,
+    artifact({ id: SECOND_ID, title: "another-plan.txt" }),
+  ]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Preview unavailable" },
@@ -1027,12 +566,7 @@ test("A row's Delete opens from its catalog summary and restores focus even when
 });
 
 test("A denied row deletion keeps the artifact and lets the user cancel", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [artifact({ title: "restricted-plan.txt" })],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [artifact({ title: "restricted-plan.txt" })]);
   context.mocks.api(artifactCatalogContract.delete, ({ params, respond }) => {
     expect(params.artifactId).toBe(FIRST_ID);
     return respond(403, {
@@ -1077,11 +611,11 @@ test("A late deletion leaves the preview restored by browser Back open", async (
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const deleted = context.mocks.deferred<void>();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: deleted.settled() ? [first] : [first, second],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot(deleted.settled() ? [first] : [first, second]),
+    );
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     return respond(200, params.artifactId === FIRST_ID ? first : second);
@@ -1149,11 +683,8 @@ test("Row deletion retries in its own confirmation and keeps another artifact's 
   const releaseFailure = context.mocks.deferred<void>();
   let removed = false;
   let unavailable = true;
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: removed ? [keep] : [keep, remove],
-      nextCursor: null,
-    });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot(removed ? [keep] : [keep, remove]));
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     return respond(200, params.artifactId === FIRST_ID ? keep : remove);
@@ -1243,103 +774,91 @@ test.each([false, true])(
   "Realtime invalidation preserves a row confirmation (DELETE pending: %s)",
   async (deletePending) => {
     const keep = artifact({ title: "keep-this.txt" });
+    const renamed = { ...keep, title: "renamed.txt" };
     const remove = artifact({ id: SECOND_ID, title: "remove-on-confirm.txt" });
     const deleting = context.mocks.deferred<void>();
     const releaseDelete = context.mocks.deferred<void>();
     const refreshStarted = context.mocks.deferred<void>();
     const releaseRefresh = context.mocks.deferred<void>();
     let refreshing = false;
-    let removed = false;
-    context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+    let files = [keep, remove];
+    context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
       if (refreshing) {
         if (!refreshStarted.settled()) {
           refreshStarted.resolve();
         }
         await releaseRefresh.promise;
       }
-      return respond(200, {
-        artifacts: removed ? [keep] : [keep, remove],
-        nextCursor: null,
-      });
+      return respond(200, artifactSnapshot(files));
     });
     context.mocks.api(
       artifactCatalogContract.delete,
       async ({ params, respond }) => {
-        expect(params.artifactId).toBe(SECOND_ID);
+        expect(params.artifactId).toBe(remove.id);
         deleting.resolve();
         await releaseDelete.promise;
-        removed = true;
+        files = [renamed];
         return respond(200, { deleted: true });
       },
     );
 
     await setupLibraryPage();
-
-    await expect(
-      findArtifactAction("remove-on-confirm.txt"),
-    ).resolves.toBeInTheDocument();
+    await expect(findArtifactAction(remove.title)).resolves.toBeInTheDocument();
     await waitFor(() => {
       expect(
         context.mocks.ably.hasSubscription("artifact:changed"),
       ).toBeTruthy();
     });
-    click(
-      getButtonByName("More artifact actions", rowFor("remove-on-confirm.txt")),
-    );
+    click(getButtonByName("More artifact actions", rowFor(remove.title)));
     const menu = await screen.findByRole("menu");
-    expect(getDeleteMenuItem(menu)).not.toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    click(getDeleteMenuItem(menu));
-    const dialog = await screen.findByRole("dialog", {
-      name: "Delete remove-on-confirm.txt?",
-    });
-    if (deletePending) {
-      click(getButtonByName("Delete", dialog));
+    const item = getDeleteMenuItem(menu);
+    expect(item).not.toHaveAttribute("aria-disabled", "true");
+    click(item);
+
+    const confirmation = { name: `Delete ${remove.title}?` };
+    const getAction = (label: string) => {
+      return getButtonByName(label, screen.getByRole("dialog", confirmation));
+    };
+    const submitDelete = async () => {
+      click(getAction("Delete"));
       await deleting.promise;
+      await waitFor(() => {
+        expect(getAction("Deleting…")).toBeDisabled();
+      });
+    };
+    await screen.findByRole("dialog", confirmation);
+    expect(getAction("Delete")).toBeEnabled();
+    if (deletePending) {
+      await submitDelete();
     }
-    await waitFor(() => {
-      expect(
-        getButtonByName(deletePending ? "Deleting…" : "Delete", dialog),
-      ).toHaveProperty("disabled", deletePending);
-    });
 
     refreshing = true;
     await act(() => {
-      context.mocks.ably.trigger("artifact:changed", { artifactId: FIRST_ID });
+      context.mocks.ably.trigger("artifact:changed", { artifactId: keep.id });
     });
     await refreshStarted.promise;
-    await waitFor(() => {
-      expect(getCatalogViewport()).toHaveAttribute("aria-busy", "true");
-    });
-    const pendingDialog = screen.getByRole("dialog", {
-      name: "Delete remove-on-confirm.txt?",
-    });
-    expect(pendingDialog).toBeInTheDocument();
+    expect(getCatalogViewport()).not.toHaveAttribute("aria-busy", "true");
     expect(
-      getButtonByName(deletePending ? "Deleting…" : "Delete", pendingDialog),
+      within(getCatalogViewport()).getByText(keep.title),
     ).toBeInTheDocument();
+    const label = deletePending ? "Deleting…" : "Delete";
+    expect(getAction(label)).toHaveProperty("disabled", deletePending);
+    files = [renamed, remove];
     releaseRefresh.resolve();
 
-    await expect(
-      within(getCatalogViewport()).findByText("remove-on-confirm.txt"),
-    ).resolves.toBeInTheDocument();
-    const retainedDialog = screen.getByRole("dialog", {
-      name: "Delete remove-on-confirm.txt?",
-    });
-    const retainedAction = getButtonByName(
-      deletePending ? "Deleting…" : "Delete",
-      retainedDialog,
-    );
-    expect(retainedAction).toHaveProperty("disabled", deletePending);
-    if (!deletePending) {
-      click(retainedAction);
-      await deleting.promise;
-    }
+    // The target title is already visible before the refresh is applied.
     await waitFor(() => {
-      expect(getButtonByName("Deleting…", retainedDialog)).toBeDisabled();
+      expect(
+        within(getCatalogViewport()).getByText(renamed.title),
+      ).toBeInTheDocument();
     });
+    expect(
+      within(getCatalogViewport()).getByText(remove.title),
+    ).toBeInTheDocument();
+    expect(getAction(label)).toHaveProperty("disabled", deletePending);
+    if (!deletePending) {
+      await submitDelete();
+    }
     refreshing = false;
     releaseDelete.resolve();
 
@@ -1348,68 +867,17 @@ test.each([false, true])(
     ).resolves.toBeInTheDocument();
     await waitFor(() => {
       expect(
-        screen.queryByRole("dialog", {
-          name: "Delete remove-on-confirm.txt?",
-        }),
+        screen.queryByRole("dialog", confirmation),
       ).not.toBeInTheDocument();
+      expect(screen.queryByText(remove.title)).not.toBeInTheDocument();
       expect(
-        screen.queryByText("remove-on-confirm.txt"),
-      ).not.toBeInTheDocument();
+        getButtonByName(`Preview ${renamed.title}`, getCatalogViewport()),
+      ).toBeEnabled();
     });
-    expect(
-      getButtonByName("Preview keep-this.txt", getCatalogViewport()),
-    ).toBeInTheDocument();
   },
 );
 
-test("Loading, list failure, and retry retain the Library controls", async () => {
-  const release = context.mocks.deferred<void>();
-  let unavailable = true;
-  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
-    if (unavailable) {
-      await release.promise;
-      unavailable = false;
-      return respond(503, {
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Catalog unavailable",
-        },
-      });
-    }
-    return respond(200, {
-      artifacts: [artifact({ title: "Recovered launch plan.txt" })],
-      nextCursor: null,
-    });
-  });
-
-  await setupLibraryPage();
-
-  await expect(
-    screen.findByRole("status", { name: "Loading artifacts" }),
-  ).resolves.toBeInTheDocument();
-  expect(
-    screen.getByRole("searchbox", { name: "Search artifacts" }),
-  ).toBeEnabled();
-  expect(getCategoryTab("All")).toHaveAttribute("aria-selected", "true");
-  release.resolve();
-
-  const error = await screen.findByRole("alert");
-  expect(
-    within(error).getByText("Couldn't load artifacts."),
-  ).toBeInTheDocument();
-  click(getButtonByName("Try again", error));
-
-  await expect(
-    findArtifactAction("Recovered launch plan.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
-
 test("An empty unfiltered Library explains where artifacts will appear", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
-
   await setupLibraryPage();
 
   await expect(
@@ -1425,23 +893,9 @@ test("An empty unfiltered Library explains where artifacts will appear", async (
 });
 
 test("Clearing an empty keyword and category intersection restores All without resetting the chosen order", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    expect(query).toStrictEqual({
-      limit: 60,
-      ...(query.keyword === "missing"
-        ? { category: "video", keyword: "missing" }
-        : {}),
-      direction: "asc",
-    });
-    if (query.keyword === "missing") {
-      return respond(200, { artifacts: [], nextCursor: null });
-    }
-    return respond(200, {
-      artifacts: [artifact({ title: "Available launch plan.txt" })],
-      nextCursor: null,
-    });
-  });
-
+  serveArtifactDirectory(context, [
+    artifact({ title: "Available launch plan.txt" }),
+  ]);
   await setupLibraryPage("/artifacts?category=video&q=missing&direction=asc");
 
   await expect(
@@ -1463,75 +917,6 @@ test("Clearing an empty keyword and category intersection restores All without r
   expect(queryParams().get("direction")).toBe("asc");
 });
 
-test("Load more preserves earlier rows and retries a failed next page with the complete query", async () => {
-  const pageStarted = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let failNextPage = true;
-  context.mocks.api(
-    artifactCatalogContract.list,
-    async ({ query, respond }) => {
-      expect(query).toStrictEqual({
-        limit: 60,
-        kind: "file",
-        keyword: "launch",
-        direction: "asc",
-        ...(query.cursor ? { cursor: "next-launch-page" } : {}),
-      });
-      if (query.cursor) {
-        if (failNextPage) {
-          pageStarted.resolve();
-          await release.promise;
-          failNextPage = false;
-          return respond(503, {
-            error: {
-              code: "INTERNAL_SERVER_ERROR",
-              message: "Next page unavailable",
-            },
-          });
-        }
-        return respond(200, {
-          artifacts: [
-            artifact({ id: SECOND_ID, title: "launch-second-page.txt" }),
-          ],
-          nextCursor: null,
-        });
-      }
-      return respond(200, {
-        artifacts: [artifact({ title: "launch-first-page.txt" })],
-        nextCursor: "next-launch-page",
-      });
-    },
-  );
-
-  await setupLibraryPage("/artifacts?tab=file&q=launch&direction=asc");
-
-  await expect(
-    findArtifactAction("launch-first-page.txt"),
-  ).resolves.toBeInTheDocument();
-  click(getButtonByName("Load more", getCatalogViewport()));
-  await pageStarted.promise;
-  await waitFor(() => {
-    expect(getButtonByName("Load more", getCatalogViewport())).toBeDisabled();
-  });
-  expect(
-    getButtonByName("Preview launch-first-page.txt", getCatalogViewport()),
-  ).toBeInTheDocument();
-  release.resolve();
-
-  await waitFor(() => {
-    expect(getButtonByName("Try again", getCatalogViewport())).toBeEnabled();
-  });
-  click(getButtonByName("Try again", getCatalogViewport()));
-
-  await expect(
-    findArtifactAction("launch-second-page.txt"),
-  ).resolves.toBeInTheDocument();
-  expect(
-    getButtonByName("Preview launch-first-page.txt", getCatalogViewport()),
-  ).toBeInTheDocument();
-  expect(queryButtonByName("Load more", getCatalogViewport())).toBeUndefined();
-});
-
 test.each(["grid", "list"] as const)(
   "The %s mounts newly visible actions on scroll and keeps each artifact reachable",
   async (view) => {
@@ -1539,11 +924,10 @@ test.each(["grid", "list"] as const)(
       return artifact({
         id: `a0000000-0000-4000-a000-00000000010${i}`,
         title: `Artifact ${i}.txt`,
+        createdAt: new Date(Date.UTC(2026, 0, 10 - i)).toISOString(),
       });
     });
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts, nextCursor: null });
-    });
+    serveArtifactDirectory(context, artifacts);
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore();
     let viewportHeight = 200;
     const measure = HTMLElement.prototype.getBoundingClientRect;
@@ -1599,17 +983,16 @@ test.each(["grid", "list"] as const)(
 
 test("Arrow keys follow the grid's rows and columns, stay vertical in the list, and leave modifier arrows to the browser", async () => {
   const titles = ["North.txt", "East.txt", "South.txt", "West.txt"];
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: titles.map((title, index) => {
-        return artifact({
-          id: `a0000000-0000-4000-a000-00000000010${index}`,
-          title,
-        });
-      }),
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    titles.map((title, index) => {
+      return artifact({
+        id: `a0000000-0000-4000-a000-00000000010${index}`,
+        title,
+        createdAt: new Date(Date.UTC(2026, 0, 10 - index)).toISOString(),
+      });
+    }),
+  );
   // happy-dom has no layout: lay the cards out as a two-column grid.
   vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore();
   const measure = HTMLElement.prototype.getBoundingClientRect;
@@ -1673,9 +1056,7 @@ test("Arrow keys follow the grid's rows and columns, stay vertical in the list, 
 
 test("Escape closes the preview from the results pane and returns focus to its card, while the search field keeps its own Escape", async () => {
   const first = textDetail(FIRST_ID, "launch-plan.txt");
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [first], nextCursor: null });
-  });
+  serveArtifactDirectory(context, [first]);
   context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
     return respond(200, first);
   });

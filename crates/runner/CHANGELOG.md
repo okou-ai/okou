@@ -1,5 +1,176 @@
 # Changelog
 
+## [0.288.45](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.44...runner-rs-v0.288.45) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.44](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.43...runner-rs-v0.288.44) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.43](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.42...runner-rs-v0.288.43) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.42](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.41...runner-rs-v0.288.42) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.41](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.40...runner-rs-v0.288.41) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.40](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.39...runner-rs-v0.288.40) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.39](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.38...runner-rs-v0.288.39) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.38](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.37...runner-rs-v0.288.38) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.37](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.36...runner-rs-v0.288.37) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.36](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.35...runner-rs-v0.288.36) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** preserve claude code turns across session backup pruning ([#61511](https://github.com/okou-ai/okou/issues/61511)) ([30c8436](https://github.com/okou-ai/okou/commit/30c843685177903b4dde70cdbea8da4c6f4dbc99))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.35](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.34...runner-rs-v0.288.35) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.34](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.33...runner-rs-v0.288.34) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.33](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.32...runner-rs-v0.288.33) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.32](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.31...runner-rs-v0.288.32) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.31](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.30...runner-rs-v0.288.31) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.30](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.29...runner-rs-v0.288.30) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.29](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.28...runner-rs-v0.288.29) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.28](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.27...runner-rs-v0.288.28) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.27](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.26...runner-rs-v0.288.27) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.26](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.25...runner-rs-v0.288.26) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.25](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.24...runner-rs-v0.288.25) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.24](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.23...runner-rs-v0.288.24) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.23](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.22...runner-rs-v0.288.23) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.21...runner-rs-v0.288.22) (2026-12-30)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.288.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.20...runner-rs-v0.288.21) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
+
+### Performance Improvements
+
+* **mitm-addon:** reuse unchanged sandboxes and cache builtin resolution on registry reloads ([#61318](https://github.com/okou-ai/okou/issues/61318)) ([8ebf645](https://github.com/okou-ai/okou/commit/8ebf645d442658ec32891f919846431ee5780d83))
+* **runner:** queue ordinary guest telemetry rpc batches asynchronously ([#61320](https://github.com/okou-ai/okou/issues/61320)) ([a9112b6](https://github.com/okou-ai/okou/commit/a9112b6b02ed6f432fd5db59d72ef4b1c8259c7d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.288.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.288.19...runner-rs-v0.288.20) (2026-12-30)
 
 

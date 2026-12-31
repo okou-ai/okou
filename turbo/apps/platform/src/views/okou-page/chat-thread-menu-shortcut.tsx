@@ -5,6 +5,9 @@ export function ChatThreadMenuShortcut({
 }: {
   readonly shortcut: string;
 }) {
+  if (!shortcut) {
+    return null;
+  }
   return (
     <kbd
       aria-hidden="true"

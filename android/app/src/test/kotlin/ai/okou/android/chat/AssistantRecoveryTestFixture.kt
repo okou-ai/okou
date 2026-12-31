@@ -91,8 +91,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
             { Dispatchers.resetMain() },
         ) {
             val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-            val cache =
-                ChatCacheStore(context, temporary.newFolder(), dispatcher).also { cacheRef = it }
+            val cache = testChatCacheStore(temporary.newFolder(), dispatcher).also { cacheRef = it }
             val journal =
                 ComposerJournalStore(context, directory, dispatcher).also { journalRef = it }
             val api = sharedApi ?: ChatListApiFixture().also { ownedApi = it }
@@ -151,7 +150,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                     }
             val recovery =
                 AssistantRecoveryModel(
-                        api.service,
+                        api.service.settings,
                         activeHistory,
                         controls,
                         auth::get,

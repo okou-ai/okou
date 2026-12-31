@@ -32,7 +32,7 @@ public struct DesktopSessionSnapshot: Sendable, Equatable {
   }
 }
 
-/// Clerk stays in the App target; Core consumes values and the authentication boundary.
+/// OkouNative owns Clerk. Core consumes session values through this boundary.
 @MainActor
 public protocol DesktopSessionSource: Sendable {
   var snapshot: DesktopSessionSnapshot { get }

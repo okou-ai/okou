@@ -1,3 +1,4 @@
+import { artifactMutation } from "./artifact-mutation";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import type { ArtifactCatalogDeleteRouteResponse } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -112,6 +113,7 @@ export const deleteArtifact$ = command(
       .set({ deletedAt, updatedAt: deletedAt })
       .where(ownership)
       .returning({
+        streamSeq: artifactMutation(),
         id: artifacts.id,
         chatThreadId: artifacts.chatThreadId,
       });

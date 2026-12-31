@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -40,6 +41,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
 
     private fun render(
         includeExternalEditor: Boolean = false,
+        onRetry: () -> Unit = {},
         onSignOut: () -> Unit = {},
     ) {
         val input = testInputModeManager({ mode })
@@ -57,7 +59,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
                 val entry: @Composable () -> Unit = {
                     SessionEntryScreen(
                         state,
-                        retry = {},
+                        retry = onRetry,
                         chooseWorkspace = {
                             state = SessionUiState(2, SessionStage.LoadingWorkspace, working = true)
                         },
@@ -273,5 +275,24 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         assertEquals(TextRange(2, 7), editor.selectionRange())
         onIdle { mode = InputMode.Keyboard }
         signOut.assertIsNotFocused()
+    }
+
+    @Test
+    fun unavailableEntryScreenOffersTryAgainAboveSignOutAndInvokesRetry() {
+        var retries = 0
+        state =
+            SessionUiState(
+                generation = 1,
+                stage = SessionStage.Unavailable,
+                entryReadFailed = true,
+                retrying = true,
+            )
+        render(onRetry = { retries++ })
+        val retry = text("Try again").assertIsDisplayed()
+        val signOut = text("Sign out").assertIsDisplayed()
+        text("Trying again automatically. Check your connection.").assertIsDisplayed()
+        assertTrue(retry.bounds().bottom <= signOut.bounds().top)
+        retry.performClick()
+        onIdle { assertEquals(1, retries) }
     }
 }

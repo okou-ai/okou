@@ -232,7 +232,7 @@ test(
     ).toStrictEqual([expectedFile, expectedFile]);
 
     const chat = createChatFilesBddApi(context);
-    const catalog = await chat.listArtifactCatalog(owner);
+    const catalog = await chat.listPersonalArtifacts(owner);
     const files = catalog.artifacts.filter((artifact) => {
       return (
         artifact.kind === "file" && artifact.sourceUrl === expectedFile.url

@@ -66,6 +66,10 @@ async fn demand_contention_preserves_entries_and_a_later_request_can_reclaim() {
     assert_eq!(outcome.available_after, Some(1));
     assert!(outcome.removed_allocated_bytes > 0);
     assert!(!f.image("home", &committed).exists());
+    assert!(
+        !f.cache.entry_lock_path(&f.key("home")).exists(),
+        "pressure eviction must retire the entry lock"
+    );
     f.cache.drain_pressure_reclamation().await;
 }
 

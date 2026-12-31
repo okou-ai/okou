@@ -1,6 +1,6 @@
 {
   "name": "@okouai/api-contracts",
-  "version": "3.125.0",
+  "version": "3.138.2",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -58,6 +58,7 @@
     "@types/node": "^24.3.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "eslint": "^9.34.0",
+    "msw": "^2.13.2",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "7.0.2001",
     "tsx": "^4.23.15",

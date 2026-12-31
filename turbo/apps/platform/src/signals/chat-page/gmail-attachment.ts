@@ -1,8 +1,5 @@
 import { webFilesContract } from "@okouai/api-contracts/client/web-files";
-import {
-  gmailAttachmentInputId,
-  type GmailAttachmentRequest,
-} from "@okouai/api-contracts/validators/gmail-attachments";
+import type { GmailAttachmentRequest } from "@okouai/api-contracts/validators/gmail-attachments";
 import { command, computed, state } from "ccstate";
 import {
   connectBuiltinConnectorOAuthAuthCode$,
@@ -11,25 +8,18 @@ import {
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
-import type { CardInputReceipts } from "./action-callback.ts";
-import { createCardSignalsRegistry } from "./card-signal-map.ts";
 
 export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
   readonly threadId: string;
   readonly sourceEventId: string;
 }
 
-type Status = "ready" | "submitted" | "closed" | "cancelled";
+type Status = "ready" | "submitted" | "cancelled";
 
 function createGmailAttachmentRequest(
   { threadId, sourceEventId, originalUrl }: GmailAttachmentDescriptor,
-  receipts$: CardInputReceipts,
   connectors: ThreadConnectorSignals,
 ) {
-  const id = gmailAttachmentInputId(threadId, sourceEventId);
-  const receipt$ = computed((get) => {
-    return get(receipts$).get(id);
-  });
   const params = { threadId, sourceEventId };
   const gmail = connectors.target({ kind: "builtin", connectorSlug: "gmail" });
   const oauth$ = computed(async (get) => {
@@ -50,9 +40,6 @@ function createGmailAttachmentRequest(
   });
   // Check account metadata only. OAuth and transfers require a click.
   const access$ = computed(async (get) => {
-    if (get(receipt$)) {
-      return { kind: "submitted" } as const;
-    }
     get(reload$);
     get(gmail.reload$);
     const response = await accept(
@@ -98,7 +85,6 @@ function createGmailAttachmentRequest(
   );
 
   return {
-    receipt$,
     access$,
     oauth$,
     submit$,
@@ -106,20 +92,15 @@ function createGmailAttachmentRequest(
   };
 }
 
-function createGmailAttachmentSignals(
+export function createGmailAttachmentSignals(
   descriptor: GmailAttachmentDescriptor,
-  receipts$: CardInputReceipts,
   connectors: ThreadConnectorSignals,
 ) {
   const { sender, filenames } = descriptor;
-  const { receipt$, access$, oauth$, submit$, refreshAccess$ } =
-    createGmailAttachmentRequest(descriptor, receipts$, connectors);
+  const { access$, oauth$, submit$, refreshAccess$ } =
+    createGmailAttachmentRequest(descriptor, connectors);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
-    const receipt = get(receipt$);
-    if (receipt) {
-      return receipt === "sent" ? "submitted" : "closed";
-    }
     return get(localStatus$);
   });
 
@@ -140,7 +121,7 @@ function createGmailAttachmentSignals(
       if (check !== get(access$)) {
         return "cancelled";
       }
-      if (access.kind === "submitted" || get(receipt$)) {
+      if (access.kind === "submitted") {
         return "submitted";
       }
       if (access.kind === "unavailable") {
@@ -163,7 +144,7 @@ function createGmailAttachmentSignals(
       if (check !== get(access$)) {
         return "cancelled";
       }
-      if (!oauth || get(receipt$)) {
+      if (!oauth) {
         return "unavailable";
       }
       const result = await set(
@@ -185,9 +166,6 @@ function createGmailAttachmentSignals(
         return "cancelled";
       }
       result.attemptSignal.throwIfAborted();
-      if (get(receipt$)) {
-        return "submitted";
-      }
       const resumed = await set(
         submit$,
         result.connectionId,
@@ -229,20 +207,3 @@ function createGmailAttachmentSignals(
 export type GmailAttachmentSignals = ReturnType<
   typeof createGmailAttachmentSignals
 >;
-
-export function createGmailAttachmentRegistry(
-  receipts$: CardInputReceipts,
-  connectors: ThreadConnectorSignals,
-) {
-  return createCardSignalsRegistry<
-    GmailAttachmentDescriptor,
-    GmailAttachmentSignals
-  >(
-    (descriptor) => {
-      return descriptor.sourceEventId + "/" + descriptor.originalUrl;
-    },
-    (descriptor) => {
-      return createGmailAttachmentSignals(descriptor, receipts$, connectors);
-    },
-  );
-}

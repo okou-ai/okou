@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">Hasil reset awal belum dikonfirmasi.</string>
+    <string name="recovery_reset_retry">Periksa reset awal</string>
+    <string name="recovery_checking_reset">Memeriksa permintaan awal…</string>
+    <string name="recovery_no_credit">Tidak ada kredit tersedia saat reset sebelumnya.</string>
+    <string name="recovery_account">Akun model</string>
+    <string name="recovery_reset_time">Waktu reset penggunaan</string>
+    <string name="recovery_reset_title">Reset penggunaan</string>
+</resources>

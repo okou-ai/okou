@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
@@ -460,11 +461,10 @@ describe("sandbox hosted previews", () => {
     const catalog = setupApp({ context, routes: artifactCatalogRoutes })(
       artifactCatalogContract,
     );
-    const listed = await accept(
-      catalog.list({ headers: signIn(owner), query: { kind: "hosted-site" } }),
-      [200],
-    );
-    const artifactId = listed.body.artifacts[0]?.id;
+    const listed = await readPersonalArtifacts(context, signIn(owner), {
+      kind: "hosted-site",
+    });
+    const artifactId = listed.artifacts[0]?.id;
     if (!artifactId) {
       throw new Error("Expected published hosted-site artifact");
     }

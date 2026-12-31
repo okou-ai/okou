@@ -372,6 +372,59 @@ test(
       },
     );
     await t.test(
+      "select transparent radios only through their own hit area with a visible label",
+      async () => {
+        await page.route("https://shop.test/delivery", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<style>input { opacity: 0; width: 40px; height: 40px }</style>
+              <form>
+                <input type="radio" name="delivery" id="pickup" checked>
+                <label for="pickup">Pickup</label>
+                <input type="radio" name="delivery" id="ship">
+                <label for="ship"><span>Ship</span></label>
+                <input type="radio" name="delivery" aria-label="Unlabeled">
+                <input type="radio" name="delivery" id="hidden">
+                <label for="hidden" style="opacity:0">Hidden</label>
+                <label><input type="radio" name="delivery" style="pointer-events:none">Pass through</label>
+                <label><input type="radio" name="delivery" disabled>Disabled</label>
+                <label><input type="checkbox">Insurance</label>
+                <label>Note<textarea></textarea></label>
+              </form>
+              <script>
+                document.onclick = e => document.title += e.target.id + "!";
+                document.querySelector("textarea").onblur = () => {
+                  document.querySelector("label[for=ship]").hidden = true;
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/delivery");
+        snapshot = await cli("snapshot", "-i");
+        await cli("check", ref("Ship"));
+        await cli("check", ref("Ship"));
+        assert.equal(await page.getByLabel("Ship").isChecked(), true);
+        assert.equal(await page.getByLabel("Pickup").isChecked(), false);
+        await cli("click", ref("Pickup"));
+        for (const name of [
+          "Unlabeled",
+          "Hidden",
+          "Pass through",
+          "Disabled",
+          "Insurance",
+        ])
+          await assert.rejects(cli("check", ref(name)));
+        await cli("type", ref("Note"), "Leave at door");
+        await assert.rejects(cli("check", ref("Ship")), /Click blocked/);
+        assert.equal(
+          await page.getByText("Ship", { exact: true }).isVisible(),
+          false,
+        );
+        assert.equal(await page.getByLabel("Pickup").isChecked(), true);
+        assert.equal(await page.title(), "ship!pickup!");
+      },
+    );
+    await t.test(
       "use the file chooser opened by one click among identical inputs",
       async () => {
         await page.route("https://shop.test/receipts", (route) =>
@@ -650,6 +703,59 @@ test(
       },
     );
     await t.test(
+      "continue a form after the user chooses a recovery method",
+      async () => {
+        await page.route("https://shop.test/recovery", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<form>
+              <label><input type="radio" name="method" value="password" checked>Password</label>
+              <label><input type="radio" name="method" value="id">Account ID</label>
+              <label>Email<input name="email" type="email"></label>
+              <button>Send</button>
+            </form>
+            <output></output>
+            <script>
+              document.onsubmit = e => {
+                e.preventDefault();
+                document.querySelector("output").textContent +=
+                  Array.from(new FormData(e.target).values()).join("|");
+              };
+            </script>`,
+          }),
+        );
+        await page.bringToFront();
+        await page.goto("https://shop.test/recovery");
+        await page.getByLabel("Account ID").check();
+        await draft.bringToFront();
+        snapshot = await cli("snapshot", "-i");
+        assert.equal(await cli("is", "checked", ref("Account ID")), "true");
+        await cli("fill", ref("Email"), "reader@example.test");
+        await cli("click", ref("Send"));
+        assert.equal(
+          await page.locator("output").textContent(),
+          "id|reader@example.test",
+        );
+      },
+    );
+    await t.test(
+      "keep the user's receipt choice while filling the rest of the form",
+      async () => {
+        await page.bringToFront();
+        await page.goto("https://shop.test/checkout");
+        await page.getByLabel("Receipt").check();
+        await draft.bringToFront();
+        snapshot = await cli("snapshot", "-i");
+        await assert.rejects(cli("uncheck", ref("Receipt")), /Click blocked/);
+        await cli("fill", ref("Bill"), "25");
+        await cli("click", ref("Save"));
+        assert.equal(
+          await page.locator("output").textContent(),
+          "25|1|x|true|1|0|0|true",
+        );
+      },
+    );
+    await t.test(
       "do not submit after a user edit or a blur that replaces the button",
       async () => {
         await page.route("https://shop.test/review", (route) =>
@@ -684,6 +790,145 @@ test(
         await assert.rejects(cli("click", ref("Save")));
         assert.equal(await page.getByLabel("City").inputValue(), "User draft");
         assert.equal(await page.title(), "User draft");
+      },
+    );
+    await t.test(
+      "choose a search result without blurring its combobox",
+      async (t) => {
+        const name = "United States of America";
+        await page.route("https://shop.test/countries*", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<label>Country<input role="combobox" aria-controls="countries"
+            aria-expanded="false" aria-activedescendant="us"></label>
+            <div hidden id="popup">
+              <div role="listbox" id="countries" style="width:0;height:0;overflow:hidden">
+                <div role="option" aria-label="${name}" id="us">US</div>
+              </div>
+              <div id="rows"><div title="${name}"><span>${name}</span></div></div>
+            </div>
+            <form id="form"></form>
+            <button>Continue</button><output></output>
+            <span>${name}</span>
+            <script>
+              const field = document.querySelector("input");
+              const output = document.querySelector("output");
+              const popup = document.querySelector("#popup");
+              const rows = document.querySelector("#rows");
+              if (location.search === "?plain") {
+                rows.remove();
+                document.querySelector("#countries").removeAttribute("style");
+              }
+              if (location.search === "?arrow") field.removeAttribute("aria-activedescendant");
+              if (location.search === "?form") field.setAttribute("form", "form");
+              field.oninput = () => { popup.hidden = false; field.ariaExpanded = "true"; };
+              field.onblur = () => { popup.hidden = true; field.ariaExpanded = "false"; };
+              function select(event) {
+                if (popup.hidden || !event.isTrusted) return;
+                output.textContent += event.type + "|";
+                if (location.search !== "?cancel") field.value = "${name}";
+                field.ariaExpanded = "false";
+                popup.hidden = true;
+              }
+              popup.onmousedown = e => e.preventDefault();
+              popup.onclick = select;
+              field.onkeydown = e => {
+                if (e.isTrusted && e.which === 40) field.setAttribute("aria-activedescendant", "us");
+                if (e.which === 13 && field.hasAttribute("aria-activedescendant")) select(e);
+              };
+              document.querySelector("button").onclick = () => output.textContent += field.value;
+            </script>`,
+          }),
+        );
+        const search = async (query = "", text = "United States") => {
+          await page.goto("https://shop.test/countries" + query);
+          snapshot = await cli("snapshot", "-i");
+          await cli("fill", ref("Country"), text);
+          snapshot = await cli("snapshot", "-i");
+          return ref(name);
+        };
+        const result = page.locator("output");
+        await t.test(
+          "click a rendered row by reference or exact text",
+          async () => {
+            await cli("click", await search());
+            await cli("click", ref("Continue"));
+            assert.equal(await result.textContent(), "click|" + name);
+
+            await cli("click", await search("?plain"));
+            assert.equal(await page.getByRole("combobox").inputValue(), name);
+
+            await search();
+            await cli("find", "text", name, "click", "--exact");
+            assert.equal(await page.getByRole("combobox").inputValue(), name);
+          },
+        );
+
+        await t.test(
+          "use trusted keys after refreshing the snapshot",
+          async () => {
+            await search("?arrow");
+            await cli("press", "ArrowDown");
+            await cli("press", "Enter");
+            await cli("click", ref("Continue"));
+            assert.equal(await result.textContent(), "keydown|" + name);
+          },
+        );
+
+        await t.test(
+          "reject ambiguous rows and never retry a cancelled selection",
+          async () => {
+            const option = await search();
+            await page
+              .locator("#rows")
+              .evaluate((rows) => rows.append(rows.firstChild.cloneNode(true)));
+            await assert.rejects(cli("click", option));
+            assert.equal(
+              await page.getByRole("combobox").inputValue(),
+              "United States",
+            );
+
+            await assert.rejects(
+              cli("click", await search("?cancel", name)),
+              /unconfirmed/,
+            );
+            assert.equal(await result.textContent(), "click|");
+          },
+        );
+
+        await t.test(
+          "refuse disabled options and implicit form submissions",
+          async () => {
+            await search();
+            await page
+              .locator("#us")
+              .evaluate((el) => (el.ariaDisabled = "true"));
+            await assert.rejects(cli("press", "Enter"));
+            assert.equal(await result.textContent(), "");
+            await search("?form");
+            await assert.rejects(cli("press", "Enter"));
+            assert.equal(await result.textContent(), "");
+          },
+        );
+
+        await t.test(
+          "preserve a foreground caret that moved after fill",
+          async (t) => {
+            await page.bringToFront();
+            t.after(() => draft.bringToFront());
+            await search();
+            await cli("press", "Enter");
+            assert.equal(await result.textContent(), "keydown|");
+            await search();
+            await page.getByRole("button").focus();
+            await assert.rejects(cli("press", "Enter"));
+            assert.equal(await result.textContent(), "");
+            assert.equal(
+              await page.evaluate(() => document.activeElement.tagName),
+              "BUTTON",
+            );
+          },
+        );
       },
     );
     await t.test(

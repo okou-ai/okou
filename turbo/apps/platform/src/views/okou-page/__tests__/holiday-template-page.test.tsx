@@ -1,8 +1,6 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import {
@@ -22,45 +20,35 @@ import {
 
 const context = testContext();
 
-async function start(enabled: boolean, templatePages = false, newYear = false) {
+async function start() {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.HolidayTemplates]: enabled,
-      [FeatureSwitchKey.NewYear]: newYear,
-      [FeatureSwitchKey.PresentationTemplatePage]: templatePages,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: templatePages,
-    },
   });
   return screen.findByRole("region", { name: "Create" });
 }
 
-test("Create still opens the regular Website shelf with holiday templates off", async () => {
-  const card = await start(false);
-  expect(queryAction("button", "Christmas Studio")).toBeNull();
-  expect(queryAction("button", "New Year Studio")).toBeNull();
-  expect(queryAction("button", "Holiday Studio")).toBeNull();
-  click(await findAction("button", "Website", card));
-  await findAction("button", "Use template Blueprint Grid");
-});
+async function openChristmas() {
+  click(await findAction("button", "Holiday Studio"));
+  click(await findAction("radio", "Christmas"));
+}
 
 test("the studio shows its featured sites and opens a single card editor without catalog websites", async () => {
   const catalog = buildBuiltinTemplatesResponse();
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, { ...catalog, websites: [] });
   });
-  const card = await start(true);
+  const card = await start();
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Include the office hours.");
-  expect(queryAction("button", "Christmas Studio", card)).toBeNull();
-  const entry = await findAction("button", "Christmas Studio");
+  expect(queryAction("button", "Holiday Studio", card)).toBeNull();
+  const entry = await findAction("button", "Holiday Studio");
   expect(
     entry.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   click(entry);
-  const page = await screen.findByRole("region", { name: "Christmas Studio" });
-  expect(within(page).queryByRole("radiogroup")).toBeNull();
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
+  click(await findAction("radio", "Christmas", page));
   expect(
     queryAction("button", "Make a card · A Team Bouquet", page),
   ).toBeNull();
@@ -113,10 +101,10 @@ test("the studio shows its featured sites and opens a single card editor without
 });
 
 test("Customize with Okou uses only the active card's cover and preserves the existing draft", async () => {
-  await start(true);
+  await start();
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Use green paper.");
-  click(await findAction("button", "Christmas Studio"));
+  await openChristmas();
   click(await findAction("button", "Make a card · Sweater weather"));
   const dialog = await screen.findByRole("dialog");
   const frame = within(dialog).getByTitle("Sweater weather");
@@ -164,9 +152,9 @@ test("Studio plays visible website rows as the page scrolls and pauses them behi
     );
   };
   const media = context.mocks.browser.matchMedia(reduced);
-  await start(true);
-  click(await findAction("button", "Christmas Studio"));
-  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await start();
+  await openChristmas();
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const tree = await findAction("button", "Starlit tree", page);
   const snow = await findAction("button", "Snow together", page);
   const first = tree.querySelector("video")!;
@@ -215,9 +203,9 @@ test("Studio plays visible website rows as the page scrolls and pauses them behi
 });
 
 test("a gesture-enabled site keeps its own preview and request after filtering", async () => {
-  await start(true);
-  click(await findAction("button", "Christmas Studio"));
-  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await start();
+  await openChristmas();
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   await fill(
     await within(page).findByLabelText("Search templates"),
     "fireworks",
@@ -240,7 +228,9 @@ test("a gesture-enabled site keeps its own preview and request after filtering",
 
 function serveHolidayWebsite() {
   const catalog = buildBuiltinTemplatesResponse();
-  const [site] = catalog.websites;
+  const site = catalog.websites.find((item) => {
+    return item.slug === "blueprint-grid";
+  })!;
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
     return respond(200, {
       ...catalog,
@@ -259,12 +249,12 @@ function serveHolidayWebsite() {
   return site;
 }
 
-test("holiday websites can be searched, previewed and applied without changing the ordinary shelf", async () => {
+test("holiday websites can be searched, previewed and applied without changing the regular examples", async () => {
   const site = serveHolidayWebsite();
-  await start(true);
+  await start();
   const editor = await screen.findByLabelText("Message");
-  click(await findAction("button", "Christmas Studio"));
-  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await openChristmas();
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const search = await within(page).findByLabelText("Search templates");
   expect(queryAction("button", site.title, page)).toBeNull();
   await fill(search, "missing");
@@ -283,14 +273,14 @@ test("holiday websites can be searched, previewed and applied without changing t
   });
   click(await findAction("button", "All capabilities", page));
   click(await findAction("button", "Website"));
-  await findAction("button", "Use template " + site.title);
+  await findAction("button", "Use template Court and lesson booking");
 });
 
 test("the holiday page stays separate from the full Website examples page", async () => {
   serveHolidayWebsite();
-  await start(true, true);
-  click(await findAction("button", "Christmas Studio"));
-  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  await start();
+  await openChristmas();
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   await fill(await within(page).findByLabelText("Search templates"), "dinner");
   click(await findAction("button", "Use template Dinner invitation", page));
   const dialog = await screen.findByRole("dialog");
@@ -309,10 +299,10 @@ test("the holiday page stays separate from the full Website examples page", asyn
 });
 
 test("each website keeps its own request and adds the selected reference to the existing draft", async () => {
-  await start(true);
+  await start();
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "For the team.");
-  click(await findAction("button", "Christmas Studio"));
+  await openChristmas();
   click(await findAction("button", "Christmas photo booth"));
   const dialog = await screen.findByRole("dialog");
   const preview = within(dialog).getByTitle("Christmas photo booth");
@@ -351,13 +341,11 @@ test("each website keeps its own request and adds the selected reference to the 
   expect(editor).toHaveTextContent("booth/index.html");
 });
 
-test("New Year alone opens its sites and cards with no season selector or Christmas catalog", async () => {
+test("the New Year gallery opens its sites and matching card designs", async () => {
   serveHolidayWebsite();
-  await start(false, false, true);
-  expect(queryAction("button", "Christmas Studio")).toBeNull();
-  click(await findAction("button", "New Year Studio"));
-  const page = await screen.findByRole("region", { name: "New Year Studio" });
-  expect(within(page).queryByRole("radiogroup")).toBeNull();
+  await start();
+  click(await findAction("button", "Holiday Studio"));
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const siteButtons = [
     await findAction("button", "Golden Fortune 2027", page),
     await findAction("button", "Wish fireworks", page),
@@ -401,9 +389,7 @@ test("New Year alone opens its sites and cards with no season selector or Christ
 });
 
 test("one Holiday Studio defaults to New Year and switches sites, cards and search together", async () => {
-  await start(true, false, true);
-  expect(queryAction("button", "Christmas Studio")).toBeNull();
-  expect(queryAction("button", "New Year Studio")).toBeNull();
+  await start();
   click(await findAction("button", "Holiday Studio"));
   const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const group = within(page).getByRole("radiogroup", {
@@ -438,7 +424,7 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
 });
 
 test("shared fireworks keep separate requests per season until Holiday Studio reopens", async () => {
-  await start(true, false, true);
+  await start();
   async function openStudio() {
     click(await findAction("button", "Holiday Studio"));
     return screen.findByRole("region", { name: "Holiday Studio" });
@@ -479,9 +465,9 @@ test("shared fireworks keep separate requests per season until Holiday Studio re
 });
 
 test("the New Year gallery lists each design once and opens its matching editor", async () => {
-  await start(false, false, true);
-  click(await findAction("button", "New Year Studio"));
-  const page = await screen.findByRole("region", { name: "New Year Studio" });
+  await start();
+  click(await findAction("button", "Holiday Studio"));
+  const page = await screen.findByRole("region", { name: "Holiday Studio" });
   const gallery = within(page).getByRole("region", { name: "Make a card" });
   const cards = queryAllByRoleFast("button", gallery);
   expect(cards[0]).toHaveAccessibleName("Make a card · Fortune cookie");
@@ -554,9 +540,9 @@ test("A retired holiday card cannot change the replacement card or its saved pro
     saves.push(draftPlainText(body.draftUserMessage));
     return respond(204);
   });
-  await start(true);
+  await start();
   const editor = await screen.findByLabelText("Message");
-  click(await findAction("button", "Christmas Studio"));
+  await openChristmas();
 
   const original = await openCard("Sweater weather");
   click(await findAction("button", "Close", original.dialog));
@@ -579,18 +565,12 @@ test("A retired holiday card cannot change the replacement card or its saved pro
 test("A retained holiday gallery can customize a card after returning to the same chat through history", async () => {
   const threadId = "a5790000-0000-4000-8000-000000000012";
   mockChatLifecycle(context, { threadId, chatEvents: [] });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   await setupPage({
     context,
     path: "/chats/" + threadId,
-    featureSwitches: {
-      [FeatureSwitchKey.HolidayTemplates]: true,
-      [FeatureSwitchKey.NewYear]: false,
-    },
   });
-  click(await findAction("button", "Christmas Studio"));
+  await openChristmas();
   const card = await openCard("Winter wishes");
   // Changing the fragment reloads the route while retaining its chat.
   window.history.pushState(
@@ -634,7 +614,7 @@ function recordAnimations() {
 
 test("the Holiday Studio goose walks for a visitor and the entry still opens at once", async () => {
   const playStates = recordAnimations();
-  await start(true, false, true);
+  await start();
   const entry = await findAction("button", "Holiday Studio");
   fireEvent.pointerEnter(entry, { pointerType: "mouse" });
   expect(playStates(entry)).toContain("running");
@@ -650,7 +630,7 @@ test("the Holiday Studio entry stays still with reduced motion and still opens",
     );
   });
   const playStates = recordAnimations();
-  await start(true, false, true);
+  await start();
   const entry = await findAction("button", "Holiday Studio");
   fireEvent.pointerEnter(entry, { pointerType: "mouse" });
   expect(playStates(entry)).toHaveLength(0);

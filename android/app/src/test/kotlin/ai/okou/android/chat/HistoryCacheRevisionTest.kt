@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryPhase.Failed
@@ -10,13 +9,8 @@ import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
 import ai.okou.android.chat.TestHistoryService as Service
 import android.database.SQLException
-import androidx.sqlite.*
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.*
-import java.util.concurrent.*
-import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -92,7 +86,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun openingADeniedChatDuringWarmingEvictionCannotRedisplayItsCachedHistory() =
         driverSessionTest { driver, lease, svc, model ->
-            lease.save(history(1..2))
+            lease.save(testHistory(1..2))
             val other = checkpoint(CHAT_IN_PROJECT)
             lease.save(other)
             val baselines = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
@@ -274,54 +268,22 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         }
 
     @Test
-    fun aNewSnapshotCanAdvancePastTheRefreshThatSupersededItsBatch() = runTest {
-        val lease = openLease()
-        lease.save(history(37..37), 100)
-        val batch = lease.baseline()
-        lease.save(history(37..38), 200)
-        val snapshot = lease.beginRecoveryRequest(batch, startsSnapshot = true)
-        val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
-        val latest = history(36..39)
-        lease.saveWarmed(latest.copy(replaced = true), 300, page)
-        assertEquals(latest, lease.cp())
-    }
-
-    @Test
     fun aNewerCatchUpWithNoChangesProtectsThePositionFromAnOlderDenial() =
         sessionTest { lease, _, model ->
             val original = checkpoint()
             val anchor = lease.saveWithAnchor(original)
             val earlier = lease.baseline()
-            lease.appendSingle(emptyList(), 2345)
+            lease.appendWarmedHistories(
+                lease.historyBaselines(listOf(CHAT_PERSONAL)),
+                mapOf(CHAT_PERSONAL to emptyList()),
+                2345,
+            ) {
+                null
+            }
             model.denyWarmRead(earlier)
             assertEquals(anchor, model.anchor())
             assertEquals(original, lease.cp())
         }
-
-    @Test
-    fun aFailedPositionRewriteCannotRestoreADeletedChatsPositionAfterReopening() = runTest {
-        val dir = temporary.newFolder()
-        val pos = ConversationAnchor("old", 15f)
-        val staging = dir.resolve("reading-${identity.workspaceStorageKey()}.json.new")
-        withLeaseAndCloseStore(cache(dir)) { lease ->
-            lease.save(checkpoint())
-            lease.saveReadingAnchor(CHAT_PERSONAL, pos)
-            lease.saveReadingAnchor(CHAT_IN_PROJECT, pos)
-            assertTrue(staging.mkdir())
-            lease.deleteHistory(CHAT_PERSONAL)
-        }
-        assertTrue(staging.delete())
-
-        withLeaseAndCloseStore(cache(dir)) { next ->
-            assertNull(next.loadReadingAnchor(CHAT_PERSONAL))
-            assertEquals(pos, next.loadReadingAnchor(CHAT_IN_PROJECT))
-            next.save(checkpoint(), 2345)
-        }
-        val restored = openLease(cache(dir))
-        assertNull(restored.loadReadingAnchor(CHAT_PERSONAL))
-        assertEquals(pos, restored.loadReadingAnchor(CHAT_IN_PROJECT))
-        assertEquals(checkpoint(), restored.cp())
-    }
 
     @Test
     fun failedWarmDeletionCannotRestoreDeniedRowsBeforeFreshAccess() = runTest {
@@ -335,14 +297,8 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val base = lease.baseline()
             expectFailure<SQLException> { model.denyWarmRead(base) }
         }
-        suspend fun sessionAndCloseStore(
-            store: ChatCacheStore,
-            block: suspend (ChatCacheStore.Lease, HistoryModel) -> Unit,
-        ) = store.useCache {
-            withHistoryModel(svc, openLease(store)) { model, lease -> block(lease, model) }
-        }
-        sessionAndCloseStore(cache(driver, dir)) { lease, model ->
-            val anchor = lease.saveWithAnchor(history(1..2))
+        withHistoryModel(svc, chatCacheStoreWithDriver(dir, driver.sqlite)) { model, lease ->
+            val anchor = lease.saveWithAnchor(testHistory(1..2))
             completeOnExit(resume) {
                 assertEquals(anchor, model.anchor())
                 driver.beforeDelete = {
@@ -369,14 +325,16 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 assertSqlDenial(lease, model)
             }
         }
-        sessionAndCloseStore(cache(dir)) { next, offline ->
+        withHistoryModel(svc, testChatCacheStore(dir)) { offline, next ->
             svc.failOffline()
             offline.assertOpenFailsEmpty()
             assertNull(next.baseline().cursor)
             svc.rowsRead = read
             offline.refreshPhase()
         }
-        assertEquals(checkpoint().cursor, openLease(cache(dir)).cp()?.cursor)
+        testChatCacheStore(dir).useCache { store ->
+            store.open(identity) { true }.use { assertEquals(checkpoint().cursor, it.cp()?.cursor) }
+        }
     }
 
     @Test
@@ -398,167 +356,48 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
-    fun aFreshPageConfirmsAccessWithoutReplacingANewerPrefixAtTheSameCursor() = runTest {
-        val root = temporary.newFolder()
-        val initial = history(37..37)
-        val restored = history(36..37)
-        withLeaseAndCloseStore(cache(root)) { lease ->
-            lease.save(initial, 100)
-            val snapshot = lease.beginRecoveryRequest(lease.baseline(), startsSnapshot = true)
-            lease.save(restored.copy(replaced = true), 200)
-            val earlier = lease.baseline()
-            val page = lease.beginRecoveryRequest(snapshot, startsSnapshot = false)
-            lease.saveWarmed(initial.copy(replaced = true), 300, page)
-            lease.deleteHistory(CHAT_PERSONAL, earlier.request)
+    fun refreshKeepsAnOlderAnchorWhenAnotherWriterReplacesHistoryAtTheSameCursor() =
+        sessionTest { lease, service, model ->
+            // The first message and last read boundary are on different pages. Usage advances
+            // the cursor without moving the read boundary.
+            val middle = testHistory(2..129).rows
+            val anchor = ConversationAnchor(middle.first().id, 28f)
+            val tail = row("usage", 131, type = "usage.recorded", payload = "null")
+            fun snapshot(version: String): Checkpoint {
+                val end = row("$version-end", 130, type = "run.completed", payload = "null")
+                val rows = listOf(row("$version-start", 1)) + middle + end + tail
+                return Checkpoint(CHAT_PERSONAL, rows, tail.cursor())
+            }
+
+            lease.save(snapshot("old"))
+            lease.saveReadingAnchor(CHAT_PERSONAL, anchor)
+            val refresh = SuspendGate()
+            service.rowsRead = { _, cursor ->
+                refresh.hold()
+                emptyHistoryPage(cursor)
+            }
+            completeOnExit(refresh.release) {
+                model.open(thread())
+                refresh.started.await()
+                val cached = model.st()
+                assertEquals(ChatListSource.Cache, cached.source)
+                assertEquals(anchor, model.anchor())
+                assertEquals(listOf("old-start", anchor.eventId), cached.ids().take(2))
+                assertEquals("old-end", cached.cachedConfirmation?.readBoundary?.eventId)
+
+                lease.save(snapshot("new").copy(replaced = true), 2345)
+                refresh.release.complete(Unit)
+                val ready = model.awaitPhase(Ready)
+                assertEquals(listOf("new-start", anchor.eventId), ready.ids().take(2))
+                assertEquals("new-end", ready.confirmation?.readBoundary?.eventId)
+                assertEquals(anchor, model.anchor())
+            }
         }
-        assertEquals(restored, openLease(cache(root)).cp())
-    }
-
-    @Test
-    fun overlappingWarmWritesCannotJoinDifferentEventsAtTheSameSequence() = runTest {
-        val lease = openLease()
-        val earlier = lease.historyBaselines(listOf(CHAT_PERSONAL))
-        val later = lease.historyBaselines(listOf(CHAT_PERSONAL))
-        val stored = history(37..38)
-        lease.appendSingle(stored.rows, 100, baselines = earlier)
-        lease.appendSingle(
-            listOf(stored.rows.first(), row("different", 38), row("reply", 39)),
-            200,
-            baselines = later,
-        )
-        assertEquals(stored, lease.cp())
-    }
-
-    @Test
-    fun aColdWarmBatchCanContinueFromANewlySavedEmptySnapshot() = runTest {
-        val lease = openLease()
-        val earlier = lease.baseline()
-        val later = lease.historyBaselines(listOf(CHAT_PERSONAL))
-        lease.saveWarmed(Checkpoint(CHAT_PERSONAL, emptyList(), emptyCursor, true), 100, earlier)
-        val first = checkpoint()
-        lease.appendSingle(first.rows, 200, baselines = later)
-        assertEquals(first, lease.cp())
-    }
-
-    @Test
-    fun corruptReadersDrainAndRecoverTheSameDatabaseOnce() = driverLeaseTest { driver, lease ->
-        val data = history(1..2)
-        lease.save(data)
-        val bothReading = CountDownLatch(2)
-        driver.beforePayload = {
-            bothReading.countDown()
-            check(bothReading.await(5, TimeUnit.SECONDS))
-            throw SQLException("Error code: 11, message: corrupt database")
-        }
-        val epoch = lease.databaseEpoch
-        val readers = List(2) { async { lease.cachedHistory() } }
-        readers.forEachIndexed { index, reader -> assertNull("reader $index", reader.await()) }
-        assertEquals(epoch + 1, lease.databaseEpoch)
-        driver.beforePayload = {}
-        lease.save(data, 2345)
-        assertEquals(data, lease.cp())
-    }
-
-    @Test
-    fun switchingWorkspacesWhileReadingHistoryRejectsTheOldSnapshot() = runTest {
-        val driver = HistoryDriver()
-        val store = cache(driver)
-        val old = openLease(store)
-        old.saveChecked(history(1..2))
-        val barrier = RequestBarrier()
-        driver.beforePayload = barrier::hold
-        val reader = async { runCatching { old.cachedHistory() } }
-        val replacement = barrier.run {
-            barrier.await()
-            store.open(identity.copy(workspaceId = "other")) { true }
-        }
-        replacement.use { current ->
-            assertTrue(reader.await().exceptionOrNull() is CancellationException)
-            driver.beforePayload = {}
-            assertNull(current.cp())
-            val fresh = history(1..3)
-            current.saveChecked(fresh)
-            old.close()
-            assertEquals(fresh, current.cp())
-        }
-    }
-
-    @Test
-    fun deleteAndRecreateAtTheSameCursorReloadsTheNewPrefix() = driverLeaseTest { driver, lease ->
-        val original = history(2..2)
-        val oldReceipt = lease.saveChecked(original)
-        lease.deleteHistory(CHAT_PERSONAL)
-        val recreated = history(1..2)
-        lease.save(recreated, 2345)
-
-        driver.resetCounts()
-        assertNull(lease.save(original, 3456, oldReceipt))
-        assertEquals(original.cursor, recreated.cursor)
-        assertEquals(recreated.rows, checkNotNull(lease.cp()).rows)
-        assertEquals(ReadWork(1, 2), driver.reads())
-    }
-
-    @Test
-    fun failedReplacementRollsBackAndPreservesTheCommittedReceipt() =
-        driverLeaseTest { driver, lease ->
-            val original = history(2..2)
-            val receipt = lease.saveChecked(original)
-            driver.insertFailure.set(SQLException("Error code: 13, message: database is full"))
-            assertTrue(
-                runCatching { lease.save(history(1..2).copy(replaced = true), 2345) }.isFailure,
-            )
-            assertNull(driver.insertFailure.get())
-
-            val stored = checkNotNull(lease.cachedHistory())
-            driver.resetCounts()
-            assertEquals(original.rows, lease.saveChecked(original, 1234, receipt).checkpoint.rows)
-            assertEquals(original.rows, stored.checkpoint.rows)
-            assertEquals(1234L, stored.confirmedAt)
-            assertEquals(noReads, driver.reads())
-        }
-
-    @Test
-    fun corruptWriteRetriesAndInvalidatesEarlierReceiptsAtTheSameCursor() =
-        driverLeaseTest { driver, lease ->
-            val original = history(2..2)
-            val receipt = lease.saveChecked(original)
-            val rebuilt = history(1..2).copy(replaced = true)
-            // SQLITE_CORRUPT_INDEX uses SQLITE_CORRUPT as its primary result code.
-            driver.insertFailure.set(SQLException("Error code: 779, message: malformed index"))
-
-            assertNotNull(lease.save(rebuilt, 2345))
-            assertNull(lease.save(original, 2345, receipt))
-            val readback = checkNotNull(lease.cachedHistory())
-            assertEquals(original.cursor, readback.checkpoint.cursor)
-            assertEquals(rebuilt.rows, readback.checkpoint.rows)
-            assertEquals(2345L, readback.confirmedAt)
-        }
-
-    @Test
-    fun aNewLeaseRequiresDiskRowsForThePreviousLeasesReceipt() = runTest {
-        val driver = HistoryDriver()
-        val store = cache(driver)
-        val original = history(1..2)
-        val receipt = openLease(store).use { it.saveChecked(original) }
-        openLease(store).use { lease ->
-            driver.resetCounts()
-            assertNull(lease.save(original, 2345, receipt))
-            assertEquals(original.rows, checkNotNull(lease.cp()).rows)
-            assertEquals(ReadWork(1, 2), driver.reads())
-        }
-    }
 }
 
 internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture() {
-    protected val noReads = ReadWork(0, 0)
+    protected val noReads = HistoryReads(0, 0)
     protected val emptyCursor = HistoryCursor()
-
-    protected fun openLease(store: ChatCacheStore = cache()) = store.open(identity) { true }
-
-    protected suspend fun withLeaseAndCloseStore(
-        store: ChatCacheStore,
-        block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) = store.useCache { openLease(store).use { block(it) } }
 
     protected fun sessionTest(
         service: Service = Service(),
@@ -576,16 +415,10 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
             suspend TestScope.(HistoryDriver, ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
         val driver = HistoryDriver()
-        withHistoryModel(service, openLease(cache(driver))) { model, lease ->
+        val store = chatCacheStoreWithDriver(temporary.newFolder(), driver.sqlite)
+        withHistoryModel(service, store) { model, lease ->
             block(driver, lease, service, model)
         }
-    }
-
-    protected fun driverLeaseTest(
-        block: suspend TestScope.(HistoryDriver, ChatCacheStore.Lease) -> Unit,
-    ) = runTest {
-        val driver = HistoryDriver()
-        openLease(cache(driver)).use { block(driver, it) }
     }
 
     protected fun <T> CoroutineScope.asyncNow(block: suspend CoroutineScope.() -> T) =
@@ -594,10 +427,6 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected fun HistoryModel.st() = uiState.value
 
     protected suspend fun HistoryModel.anchor() = restoreReadingAnchor(CHAT_PERSONAL)
-
-    protected suspend fun HistoryModel.awaitPhase(phase: HistoryPhase) = uiState.first {
-        it.phase == phase
-    }
 
     protected suspend fun HistoryModel.openPhase(
         id: String = CHAT_PERSONAL,
@@ -626,17 +455,8 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun ChatCacheStore.Lease.baseline(id: String = CHAT_PERSONAL) =
         warmBaselineFor(id)
 
-    protected suspend fun ChatCacheStore.Lease.save(
-        cp: Checkpoint,
-        at: Long = 1234,
-        base: CachedHistory? = null,
-    ) = saveHistory(cp, at, base)
-
-    protected suspend fun ChatCacheStore.Lease.saveChecked(
-        cp: Checkpoint,
-        at: Long = 1234,
-        base: CachedHistory? = null,
-    ) = checkNotNull(saveHistory(cp, at, base))
+    protected suspend fun ChatCacheStore.Lease.save(cp: Checkpoint, at: Long = 1234) =
+        saveHistory(cp, at)
 
     protected suspend fun ChatCacheStore.Lease.saveWithAnchor(cp: Checkpoint) =
         anchorOf(cp).also {
@@ -651,20 +471,6 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         selected: () -> String? = { null },
     ) = saveWarmedHistory(cp, at, base ?: baseline(cp.threadId), selected)
 
-    protected suspend fun ChatCacheStore.Lease.appendSingle(
-        rows: List<HistoryEvent>,
-        at: Long,
-        thread: String = CHAT_PERSONAL,
-        baselines: Map<String, HistoryWarmBaseline>? = null,
-        selected: () -> String? = { null },
-    ) =
-        appendWarmedHistories(
-            baselines ?: historyBaselines(listOf(thread)),
-            mapOf(thread to rows),
-            at,
-            selected,
-        )
-
     protected fun HistoryEvent.cursor() = HistoryCursor(id, seqId)
 
     protected fun ConversationUiState.ids() = transcript!!.messages.map { it.id }
@@ -673,78 +479,5 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
     protected fun Service.failOffline() {
         rowsRead = { _, _ -> throw IOException("offline") }
-    }
-
-    protected fun cache(driver: SQLiteDriver, root: File = temporary.newFolder()) =
-        chatCacheStoreWithDriver(root, driver).also { stores += it }
-
-    protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): Checkpoint {
-        val rows = range.map { testHistoryEvent("$thread-$it", it.toLong(), thread) }
-        return Checkpoint(thread, rows, rows.last().cursor())
-    }
-
-    protected data class ReadWork(val queries: Int, val rows: Int)
-
-    /** Observes executed payload pages while keeping Room and SQLite reads/writes real. */
-    protected class HistoryDriver : SQLiteDriver {
-        private val native = BundledSQLiteDriver()
-        private val queries = AtomicInteger()
-        private val rows = AtomicInteger()
-        val scopeQueries = AtomicInteger()
-        @Volatile var beforePayload: () -> Unit = {}
-        @Volatile var beforeDelete: () -> Unit = {}
-        @Volatile var beforeInsert: () -> Unit = {}
-        val failRead = AtomicBoolean()
-        val insertFailure = AtomicReference<Exception?>()
-
-        fun resetCounts() {
-            scopeQueries.set(0)
-            queries.set(0)
-            rows.set(0)
-        }
-
-        fun reads() = ReadWork(queries.get(), rows.get())
-
-        override fun open(fileName: String): SQLiteConnection {
-            val connection = native.open(fileName)
-            return object : SQLiteConnection by connection {
-                override fun prepare(sql: String): SQLiteStatement {
-                    val statement = connection.prepare(sql)
-                    val payloadPage = sql.startsWith("SELECT") && "FROM history_events " in sql
-                    val historyInsert = sql.startsWith("INSERT") && "history_events" in sql
-                    return object : SQLiteStatement by statement {
-                        private var firstStep = true
-
-                        override fun step(): Boolean {
-                            if (firstStep) {
-                                firstStep = false
-                                if (sql.startsWith("DELETE FROM history_scopes ")) beforeDelete()
-                                if (sql.startsWith("SELECT") && "FROM history_scopes " in sql)
-                                    scopeQueries.incrementAndGet()
-                                if (payloadPage) {
-                                    beforePayload()
-                                    queries.incrementAndGet()
-                                    if (failRead.compareAndSet(true, false))
-                                        throw IOException("history read failure fixture")
-                                }
-                                if (historyInsert) {
-                                    beforeInsert()
-                                    val error = insertFailure.getAndSet(null)
-                                    if (error != null) throw error
-                                }
-                            }
-                            return statement.step().also {
-                                if (payloadPage && it) rows.incrementAndGet()
-                            }
-                        }
-
-                        override fun reset() {
-                            statement.reset()
-                            firstStep = true
-                        }
-                    }
-                }
-            }
-        }
     }
 }

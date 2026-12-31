@@ -1,12 +1,13 @@
 import { read as readCompoundFile } from "cfb";
 import { decodeXML, escapeUTF8 } from "entities";
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync } from "fflate";
 import {
   googleWorkspaceConversion,
   type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
 import { safeSync } from "../utils";
 import { prepareGoogleDocsFonts } from "./google-docs-import.service";
+import { packOfficeImport } from "./google-office-archive";
 
 const MAX_CELL_CHARACTERS = 50_000;
 const MAX_CELLS = 20_000_000;
@@ -174,13 +175,11 @@ function textWorkbook(rows: readonly (readonly string[])[]): Buffer {
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>',
     "xl/worksheets/sheet1.xml": `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheet}</sheetData></worksheet>`,
   };
-  return Buffer.from(
-    zipSync(
-      Object.fromEntries(
-        Object.entries(entries).map(([name, xml]) => {
-          return [name, strToU8(xml)];
-        }),
-      ),
+  return packOfficeImport(
+    Object.fromEntries(
+      Object.entries(entries).map(([name, xml]) => {
+        return [name, strToU8(xml)];
+      }),
     ),
   );
 }

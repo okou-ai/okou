@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   customConnectorByIdContract,
   customConnectorsContract,
@@ -100,18 +101,25 @@ test("removes an uploaded icon and persists the default avatar", async () => {
   ).not.toBeInTheDocument();
 });
 
-test("shows the uploaded icon at its existing size on the connect URL", async () => {
+test("shows the uploaded icon in the connector tile before authorization", async () => {
   const connector = customConnector({
     displayName: "Linked API",
     slug: "_icon-api",
     iconDataUrl,
   });
   mockCustomConnectorStory(context, [{ connector }]);
-  await setupPage({ context, path: `/connectors/${connector.slug}/connect` });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: mockReview(context, {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: connector.slug },
+    }),
+  });
   const icon = await screen.findByRole("img", { name: "Linked API" });
   expect(icon).toHaveAttribute("src", iconDataUrl);
-  expect(icon).toHaveAttribute("width", "20");
-  expect(icon).toHaveAttribute("height", "20");
+  expect(icon).toHaveAttribute("width", "38");
+  expect(icon).toHaveAttribute("height", "38");
 });
 
 test("rejects a too-small image while preserving the saved icon", async () => {

@@ -1,3 +1,8 @@
+import {
+  issuedActions,
+  actionPath,
+  stubChatActions,
+} from "../../../../test/fixtures/chat-actions";
 /**
  * Tests for `okou workflow automation` commands
  * (add / update / list / show / rm / enable / disable).
@@ -18,6 +23,8 @@ import { server } from "../../../../mocks/server";
 import { workflowCommand } from "../../index";
 import { automationCommand } from "../index";
 import chalk from "chalk";
+
+stubChatActions();
 
 const WORKFLOW_ID = "22222222-2222-4222-8222-222222222222";
 const AUTOMATION_ID = "33333333-3333-4333-8333-333333333333";
@@ -615,14 +622,17 @@ describe("okou workflow automation commands", () => {
         ]);
         expect(requests).toStrictEqual([{ mailbox, eventConfig }]);
         const output = mockConsoleLog.mock.calls.flat().join("\n");
-        const params = new URLSearchParams({
-          workflowId: WORKFLOW_ID,
-          config: JSON.stringify(eventConfig),
-          mailbox,
-        });
         expect(output).toContain(
-          `[Review Gmail trigger](/chats/${THREAD_ID}#gmail-trigger?${params.toString()})`,
+          "[Review Gmail trigger](http://localhost:3000" + actionPath + ")",
         );
+        expect(issuedActions).toMatchObject([
+          {
+            request: {
+              actionType: "gmail.trigger",
+              arguments: { workflowId: WORKFLOW_ID, mailbox, eventConfig },
+            },
+          },
+        ]);
         expect(output).not.toContain("Automation added");
         expect(output).toContain("Do not run add again");
       },
@@ -655,9 +665,7 @@ describe("okou workflow automation commands", () => {
         "gmail-new-message",
       ]);
       const output = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(output).toContain(
-        `/chats/${THREAD_ID}#gmail-trigger?workflowId=${WORKFLOW_ID}`,
-      );
+      expect(output).toContain(actionPath);
       expect(output).not.toContain("mailbox=");
       expect(output).not.toContain("Automation added");
     });
@@ -1575,7 +1583,7 @@ describe("okou workflow automation commands", () => {
       expect(helpOutput).toContain("google-meet-transcript-generated");
       expect(helpOutput).toContain("--form-url <url>");
       expect(helpOutput).toContain(
-        "okou workflow trigger add triage google-forms-response-submitted",
+        "okou workflow automation add triage google-forms-response-submitted",
       );
       expect(helpOutput).toContain(
         "okou workflow automation add meeting-notes google-meet-transcript-generated",

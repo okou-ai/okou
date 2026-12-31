@@ -8,7 +8,7 @@ import org.junit.Test
 class FollowupStatusCopyTest {
     @Test
     fun followupStatusCopyMapsAllStatesAndOptionalFailureResource() {
-        val failedRes = R.string.conversation_action_access_followup_failed
+        val failedRes = R.string.chat_connector_followup_failed
         assertNull(followupStatusCopy(FollowupState.Idle, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Sending, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Failed))

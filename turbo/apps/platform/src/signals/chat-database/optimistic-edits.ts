@@ -51,12 +51,20 @@ export function createOptimisticEdits<T extends { readonly id: string }>(
   const reconcile$ = command(({ get, set }) => {
     set(edits$, get(pending$));
   });
+  const discard$ = command(({ set }, id: string) => {
+    set(edits$, (edits) => {
+      return edits.filter((edit) => {
+        return edit.id !== id;
+      });
+    });
+  });
   return {
     edits$: computed((get) => {
       return get(edits$);
     }),
     pending$,
     append$,
+    discard$,
     confirm$,
     reconcile$,
   };

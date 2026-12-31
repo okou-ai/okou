@@ -151,19 +151,25 @@ function terminalSet(
   };
 }
 
+export interface DeviceAuthFailure {
+  readonly message: string;
+  readonly code?: "CODEX_UNSUPPORTED_REGION";
+}
+
 export const failDeviceSession$ = command(
   async (
     { set },
     session: DeviceSession,
-    message: string,
+    failure: DeviceAuthFailure,
     signal: AbortSignal,
   ) => {
+    const { message, code } = failure;
     await set(writeDb$)
       .update(sessions)
       .set(terminalSet(session.provider, "error", message))
       .where(and(sessionWhere(session), active()));
     signal.throwIfAborted();
-    return { status: "error", message } as const;
+    return { status: "error", message, code } as const;
   },
 );
 

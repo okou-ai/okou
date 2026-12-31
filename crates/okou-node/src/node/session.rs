@@ -14,7 +14,7 @@ use tokio::time::{Instant, timeout};
 use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
-use crate::node::context::{NodeContext, NodeKind};
+use crate::node::context::{NodeContext, NodeKind, SandboxStop};
 use crate::node::frame::{
     Control, Limits, OpenPayload, StreamAuthorization, read_json, write_json,
 };
@@ -159,9 +159,16 @@ pub async fn run_iroh(
         path: path_info.transport_path.to_string(),
     };
     let session_token = ctx.session_token();
-    let (code, reason) = tokio::select! {
+    let close = tokio::select! {
         _ = session_token.cancelled() => (403, ctx.cancel_reason().to_string()),
         reason = serve_session(ctx.clone(), kind, endpoint, conn.clone()) => (0, reason),
+    };
+    // Host failure cancels both the session and its publisher. Either can win.
+    let (code, reason) = match (ctx.sandbox_stop(), close.1.as_str()) {
+        (Some(SandboxStop::HostFailure), "shutdown" | "publication_withdrawn") => {
+            (0, "link closed".into())
+        }
+        _ => close,
     };
     conn.close(iroh::endpoint::VarInt::from_u32(code), reason.as_bytes());
     reason
@@ -340,10 +347,7 @@ async fn serve_session(
             super::files::FEATURES
                 .iter()
                 .copied()
-                .filter(|&feature| {
-                    !matches!(feature, "transfer" | "tree")
-                        || super::files::supports_transfer(ctx.kind)
-                })
+                .filter(|&feature| feature != "tree" || super::files::supports_transfer(ctx.kind))
                 .map(String::from)
                 .collect()
         } else {

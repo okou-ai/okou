@@ -33,7 +33,7 @@ class NativeInstructionsTest {
             val fixture = autoClose(InstructionsApiFixture())
             val drafts = PersonalInstructionsDraftStore(app, directory)
             onCleanup { runBlocking { drafts.close() } }
-            replace(app::instructionsService, fixture.service)
+            replace(app::instructionsService, fixture.service.personalInstructions)
             replace(app::instructionsStore, drafts)
             authentication.state.value = testAuthenticationState()
             lateinit var model: PersonalInstructionsModel

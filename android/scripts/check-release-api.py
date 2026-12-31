@@ -22,7 +22,6 @@ BANKING_SERVICE = "ai.okou.android.api.generated.banking.BankingApi"
 SERVICES = (
     "ai.okou.android.api.generated.CanonicalApi",
     "ai.okou.android.api.generated.artifacts.ArtifactsApi",
-    BANKING_SERVICE,
     "ai.okou.android.api.generated.browser.BrowserApi",
     "ai.okou.android.api.generated.connectors.ConnectorsApi",
     "ai.okou.android.api.generated.mail.MailApi",
@@ -31,8 +30,6 @@ SERVICES = (
     "ai.okou.android.api.generated.settings.SettingsApi",
     "ai.okou.android.api.generated.workflows.WorkflowsApi",
 )
-
-PLAY_SERVICES = tuple(service for service in SERVICES if service != BANKING_SERVICE)
 
 
 def route_label(method, http_annotations):
@@ -107,8 +104,8 @@ def dex_apk_target(package):
 def main(apk, mapping, services=None, *, channel="apk"):
     if channel not in ("apk", "play"):
         raise ValueError(f"Unsupported Android release channel: {channel}")
-    expected_services = services if services is not None else (PLAY_SERVICES if channel == "play" else SERVICES)
-    forbidden = (BANKING_SERVICE,) if channel == "play" and services is None else ()
+    expected_services = services if services is not None else SERVICES
+    forbidden = (BANKING_SERVICE,) if services is None else ()
 
     names = {}
     prefixes = tuple(f"{service} -> " for service in (*expected_services, *forbidden)) + (
@@ -125,7 +122,7 @@ def main(apk, mapping, services=None, *, channel="apk"):
     leaked = [service for service in forbidden if service in names]
     if leaked:
         raise ValueError(
-            "Unexpected Play-excluded Retrofit service in Play mapping: " + ", ".join(leaked)
+            "Unexpected retired Retrofit service in mapping: " + ", ".join(leaked)
         )
     missing = [service for service in expected_services if service not in names]
     if missing:

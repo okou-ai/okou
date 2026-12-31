@@ -41,6 +41,7 @@ Building something:
 | Building a button or a select                             | [Neutral button and select variants](#neutral-button-and-select-variants)                                                                                                       |
 | Making something clickable, or choosing its cursor        | [Cursor](#cursor), [Semantic elements and Base UI composition](#semantic-elements-and-base-ui-composition)                                                                      |
 | Building a dialog, sheet or scrolling body                | [Icon controls and dialog bodies](#icon-controls-and-dialog-bodies), [Dialog viewport ownership](#dialog-viewport-ownership)                                                    |
+| Adding a workspace sidebar row or action                  | [Workspace sidebar](#workspace-sidebar)                                                                                                                                         |
 | Building a card inside the chat transcript                | [Chat transcript cards](#chat-transcript-cards)                                                                                                                                 |
 | Adding an overlay, fullscreen panel or action bar         | [Floating layers and portal ownership](#floating-layers-and-portal-ownership)                                                                                                   |
 | Building the composer, or a surface that stands in for it | [The composer card surface](#the-composer-card-surface)                                                                                                                         |
@@ -783,6 +784,12 @@ Keep keyboard navigation, selection, focus and dismissal with the owning
 control. Use form submission for forms and Tiptap or ProseMirror hooks for
 editor input. Scope shortcuts to their intended context.
 
+Register app-wide commands by action in `setupGlobalShortcut`. Declare editable
+defaults in `installedShortcutDefaults` and include them in Keyboard settings.
+Use `fixedShortcuts` or `numberedShortcutModifiers` for reserved actions and
+keep the preferences validator aware of their bindings. Resolve help and hints
+from the same definitions. Keep control-local keys with the control.
+
 Preserve modifier-key navigation and native link behavior. Cancel an event
 only where the action is owned. Explain changes to `preventDefault`,
 `stopPropagation`, explicit blur or focus restoration in code or the PR.
@@ -974,6 +981,60 @@ rendered box, including the clickable area, in a browser.
   Remove local glyph sizing, stroke, ink and opacity overrides. For a new
   size, update the shared control and this table together.
 
+### Workspace sidebar
+
+Use the [sidebar surface](../../turbo/apps/platform/src/views/okou-page/sidebar-surface.ts)
+for horizontal alignment, just as the transcript shares its response column.
+Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
+
+- On desktop the sidebar and the conversation are two sheets on
+  `bg-workspace-ground`. One 8px step separates each sheet from the window, the
+  sheets from each other, the list from the account footer and the list's edge
+  from its rows. Change `--sidebar-inset` in `WORKSPACE_SIDEBAR_CLASS` with the
+  outer margins, never one side alone. Draw the list's outline on a
+  pseudo-element so its hairline adds nothing to that step. The Mac app clips its
+  own window, so there the conversation stays edge to edge and only the list is a
+  sheet.
+- The section owns the inset on each side: 8px in the sheet, 12px elsewhere.
+  Align row fills, the search field and the outside edges of the toolbar
+  controls to it.
+- A row with a leading icon reserves 32px. Center the glyph 16px into the row
+  and start the label at 32px. Give a 24px avatar or thumbnail 4px on each side
+  in the same space. Plain thread titles keep their text inset when no icon is
+  present.
+- Use [SidebarList and SidebarSection](../../turbo/apps/platform/src/views/okou-page/sidebar-list.tsx)
+  for chat navigation. Leave 4px between adjacent rows, including between an
+  expanded heading and its first row. Use SidebarRow for links. The virtual
+  list already reserves 36px per 32px row, so keep the gap out of its contents.
+- Share the search icon slot, text inset and shortcut alignment between the
+  dialog trigger and the directory input. A focus ring must leave the text in place.
+- Align the collapse control and first switch on the icon column where the
+  window controls allow. Keep the last action against the right inset.
+- The selected switch is a folder tab cut from the sheet it opens: same fill,
+  same outline, no line between them. Slide that one tab as the labels expand
+  and collapse, on the capability tray's curve. Over the first switch it
+  continues the sheet's left edge, so the sheet drops that corner. Skills has no
+  switch, so no tab is drawn.
+  Keep the selected button's 32px icon slot even when the label needs an
+  ellipsis. End the label 8px plus the switch's own lead from the tab's edge, so
+  it clears that edge by as much as the icon clears the other. Derive it from
+  the lead rather than a fixed padding, because the lead tightens with the gaps.
+  Use the quiet button's hover and press states for the other switches.
+- After a switch the new list fades in from the side the tab moved to. The
+  search row stays in place. A link, a reopened sidebar and reduced motion show
+  the list without movement.
+- On desktop, use the toolbar **content** width. Halve the gaps between the
+  switches below 292px and close them below 272px, so the open tab keeps its
+  whole English label at the default width. Below `@3xs` keep the filter visible
+  and use the header creation menu for devices and connectors. Mobile
+  directories keep separate 44px actions next to the search input.
+- Anchor the account footer to the bottom of the sidebar during loading,
+  empty and error states as well as when the list fills its scroll area.
+
+Verify every section at the minimum sidebar width and on either side of
+each container breakpoint. Compare icon centers, text starts and shortcut
+positions, including when the search control changes roles.
+
 ### Icon controls and dialog bodies
 
 `IconButton` from `@okouai/ui` owns a neutral 36px square control, the shared
@@ -1085,18 +1146,12 @@ which the App stylesheet declares at `:root`.
 The base `ChatCard` border keeps a whole pixel rather than the shared `border`
 hairline. A fractional border visibly repaints when card contents resolve, so a
 card would flicker at its edge as an image or an iframe lands; a whole pixel
-does not. Its color uses `border-border/70`, the same neutral stroke used by the
-transcript's mail-draft shell. That shell keeps the shared half-pixel width, so
-the stable `ChatCard` edge remains slightly heavier.
-
-The chat-card radius token resolves to 16px, one step below the 20px page-card
-radius. Mail-draft cards use the same token and a 16px horizontal inset; their
-vertical spacing stays with their own layout. Selected and disabled states may
-still tint or attenuate the neutral stroke.
+does not. Its color uses `border-border/70`. The chat-card radius token resolves
+to 16px, one step below the 20px page-card radius.
 
 A card that asks for an answer uses `ChatActionCard` and `ChatActionCardBody`
 from `chat-action-card.tsx`: permission, tool, Google, connector, account,
-device, browser, wallet, bank and plan requests. The frame has 16px on every
+device, browser, wallet, bank, email and plan requests. The frame has 16px on every
 side of a 40px header, with a 36px action row below it until the card is 640px
 wide. Every state fits the same two lines, so the cards share one height at a
 given width and an answer never moves the transcript:
@@ -1132,12 +1187,11 @@ compact horizontal frames at 640px. The browser input card retains its own
 520px breakpoint and reserved heights. At a fixed width, loading and settled
 states must keep the same mounted outer frame.
 
-Keep the component boundary with the behavior. Mail-draft cards own loading,
-error, reconnect, deleted and selected states, and actionable drafts retain a
-native `button`; connector actions have a separate state and confirmation flow.
-Reuse the shared geometry and stroke rule for these shells, and use `ChatCard`
-where its stable edge and shadow fit. `ChatActionCard` shares a frame, not
-behavior: each card still owns its states and commands.
+Mount the approval frame before the request type is known. Keep it through
+any second read, including single and batch email reviews. The skeleton and
+resolved content use the same icon, summary and action slots. A full-card
+mail button fills the frame and inherits its radius. It owns hover, focus
+and activation. The outer card owns the border, fill and shadow throughout.
 
 `cn()` merges the base with the caller's `className`, so a conflicting base
 utility is dropped rather than outranked and no layer ordering is involved. The
@@ -1479,7 +1533,7 @@ Choose the existing layout that owns the page structure. Route setup selects
 | `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization and browser sessions | Selected by the router's `standalone` layout |
 | `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer               | The onboarding page's outer layout           |
 | `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                     | The connection page's outer layout           |
-| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card         | Content inside `StandaloneLayout`            |
+| `ConnectorFlowCard`                               | Connector icons, status, and return actions on setup and result pages                       | Uses `PageShell` inside `StandaloneLayout`   |
 | `DetailPageShell`                                 | A detail page's flex and scroll container                                                   | Content inside an existing workspace layout  |
 | `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                         | Content inside an existing workspace layout  |
 
@@ -1492,6 +1546,11 @@ divider. Compose [Panel](../../turbo/packages/ui/src/components/ui/panel.tsx)
 from `@okouai/ui` inside that slot. Use `FullscreenPanel` when the same content
 can expand in place. It already renders `Panel` and preserves the mounted view.
 
+- `--panel-header-height` in the shared stylesheet is the one height for
+  headers that sit side by side: 56px, or 48px where the workspace sheet lines
+  up with the Mac title bar. `PanelHeader` and the chat header read it. Change
+  it on the sheet rather than setting a height on one pane, and derive a
+  toolbar's side inset from it when its buttons need equal space on each side.
 - Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
   `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
   first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.
@@ -1680,6 +1739,10 @@ midpoint of the canvas fill and the ground, declared once at `:root` so it
 follows both through every variant. The ground spends the one clearly visible
 step between the rail and the sheet; the recessed canvas is deliberately half
 of it, so the list separates from the content without joining the rail.
+
+The workspace sidebar is not such a surface. Its list is a second sheet on the
+ground and takes the canvas fill itself, as
+[Workspace sidebar](#workspace-sidebar) describes.
 
 Consumers spell `before:bg-[length:100%_100%]` beside the two background
 utilities. `background-size: 100% 100%` and the initial `auto auto` size a

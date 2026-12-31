@@ -381,7 +381,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = desc("unavailable.txt")
-        attachment.awaitStateDescription(label(ComposerR.string.chat_attachment_failed))
+        attachment.awaitStateDescription(label(ComposerR.string.chat_attachment_unavailable))
         return attachment
     }
 }

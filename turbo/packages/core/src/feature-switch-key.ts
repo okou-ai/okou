@@ -4,33 +4,30 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  DeveloperOnboarding = "developerOnboarding",
+  WorkflowAsSkills = "workflowAsSkills",
   UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
-  KeepPanelOnNavigation = "keepPanelOnNavigation",
-  WorkspacePanelToggle = "workspacePanelToggle",
+  WorkspaceMode = "workspaceMode",
+  CustomShortcuts = "customShortcuts",
   ThreadRecents = "threadRecents",
-  SmoothMailDraftExpansion = "smoothMailDraftExpansion",
-  ComposerVoiceOnly = "composerVoiceOnly",
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  ConnectorLocalSync = "connectorLocalSync",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
+  ArtifactMentionRanking = "artifactMentionRanking",
+  QwenImage35 = "qwenImage35",
+  ApprovalPresentation = "approvalPresentation",
   ImageModelGuidance = "imageModelGuidance",
-  ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
-  HolidayTemplates = "holidayTemplates",
-  NewYear = "newyear",
-  ComposerWebsiteCategories = "composerWebsiteCategories",
   DesktopWebChat = "desktopWebChat",
   DesktopComputers = "desktopComputers",
-  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
-  AppStoreConnect = "appStoreConnect",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
+  ConnectorApiProxy = "connectorApiProxy",
   DocuSignConnector = "docusignConnector",
   GooglePostmasterConnector = "googlePostmasterConnector",
   PayPalConnector = "payPalConnector",
@@ -42,16 +39,14 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
-  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
-  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
-  GoogleDocsOAuthRemediation = "_googleDocsOAuthRemediation",
-  GoogleSheetsOAuthRemediation = "_googleSheetsOAuthRemediation",
-  ZoomConnector = "zoomConnector",
+  GoogleCalendarOAuthRemediation = "_googleCalendarOAuthRemediation",
+  GoogleContactsOAuthRemediation = "_googleContactsOAuthRemediation",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
+  TeamsFileConnector = "_teamsFileConnector",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
-  GeminiAntigravity = "_geminiAntigravity",
+  GeminiAntigravity = "geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   HideChatReplyAvatar = "hideChatReplyAvatar",
@@ -59,13 +54,10 @@ export enum FeatureSwitchKey {
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  PresentationTemplatePage = "presentationTemplatePage",
-  PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
-  ChatMediaGallery = "chatMediaGallery",
-  ImagePanelThumbnails = "imagePanelThumbnails",
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
@@ -74,25 +66,17 @@ export enum FeatureSwitchKey {
   IosComposerTemplates = "iosComposerTemplates",
 }
 
-// Use the same rollout for a service's OAuth entry point and its agent policy.
-// Graduate one service at a time by removing its cases from this mapping.
+// Keep the new OAuth entry point and agent policy on the same rollout as
+// the corresponding legacy connection until the service joins the shared one.
 export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
   switch (source) {
-    case "google-drive":
-    case "google-workspace-drive-mcp": {
-      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
+    case "google-calendar":
+    case "google-workspace-calendar-mcp": {
+      return FeatureSwitchKey.GoogleCalendarOAuthRemediation;
     }
-    case "google-slides":
-    case "google-workspace-slides-mcp": {
-      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
-    }
-    case "google-docs":
-    case "google-workspace-docs-mcp": {
-      return FeatureSwitchKey.GoogleDocsOAuthRemediation;
-    }
-    case "google-sheets":
-    case "google-workspace-sheets-mcp": {
-      return FeatureSwitchKey.GoogleSheetsOAuthRemediation;
+    case "google-contacts":
+    case "google-workspace-people-mcp": {
+      return FeatureSwitchKey.GoogleContactsOAuthRemediation;
     }
     default: {
       return FeatureSwitchKey.GoogleOAuthRemediation;

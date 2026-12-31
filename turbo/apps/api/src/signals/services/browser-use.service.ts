@@ -1973,15 +1973,21 @@ function safeControlInspection(
   return { ...base, ...extra };
 }
 
+// A successful per-node readback alone cannot detect a reversed group.
+const browserUseFieldOrder = `const follows = (previous, control) =>
+  previous.getRootNode() === document && previous.form === control.form &&
+  (previous.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;`;
+
 function browserUseControlInspectionFunction(): string {
-  return `function (...otherControls) {
+  return `function (continuations, ...otherControls) {
     const controls = [this, ...otherControls];
+    ${browserUseFieldOrder}
     const supportedInputTypes = new Set([
       "text", "password", "email", "tel", "url", "search", "number", "range", "color",
       "date", "time", "datetime-local", "month", "week", "checkbox", "radio", "file"
     ]);
     const dateTimeTypes = new Set(["date", "time", "datetime-local", "month", "week"]);
-    return controls.map((control) => {
+    return controls.map((control, index) => {
       const input = control instanceof HTMLInputElement;
       const textarea = control instanceof HTMLTextAreaElement;
       const select = control instanceof HTMLSelectElement;
@@ -1989,8 +1995,8 @@ function browserUseControlInspectionFunction(): string {
       const boundedOptions = !select || (options.length > 0 && options.length <= ${BROWSER_USER_ACTION_MAX_OPTIONS} &&
         options.every((option) => option.label.length <= ${BROWSER_USER_ACTION_MAX_OPTION_LABEL_LENGTH} &&
           option.value.length <= ${BROWSER_USER_ACTION_MAX_OPTION_VALUE_LENGTH}));
-      const supported =
-        textarea || select || (input && supportedInputTypes.has(control.type));
+      const supported = (textarea || select || (input && supportedInputTypes.has(control.type))) &&
+        (!continuations[index] || follows(controls[index - 1], control));
       const mainDocument = control.ownerDocument === document && control.getRootNode() === document;
       const textual = supported && (textarea || !["number", "range", "color", "date", "time", "datetime-local", "month", "week", "checkbox", "radio", "file"].includes(control.type));
       const range = input && control.type === "range";
@@ -2084,6 +2090,7 @@ async function inspectBrowserUseControls(
   socket: BrowserUseCdpSocket,
   sessionId: string,
   objectIds: readonly string[],
+  continuations: readonly boolean[],
   signal: AbortSignal,
 ): Promise<readonly BrowserUseControlInspection[]> {
   const [firstObjectId, ...otherObjectIds] = objectIds;
@@ -2094,9 +2101,12 @@ async function inspectBrowserUseControls(
     {
       objectId: firstObjectId,
       functionDeclaration: browserUseControlInspectionFunction(),
-      arguments: otherObjectIds.map((objectId) => {
-        return { objectId };
-      }),
+      arguments: [
+        { value: continuations },
+        ...otherObjectIds.map((objectId) => {
+          return { objectId };
+        }),
+      ],
       sessionId,
     },
     signal,
@@ -2446,10 +2456,15 @@ function isSupportedControlTag(
   return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
 }
 
+interface BrowserUseInputNode {
+  readonly backendNodeId: number;
+  readonly continuesField?: boolean;
+}
+
 async function resolveAndInspectControls(
   socket: BrowserUseCdpSocket,
   sessionId: string,
-  backendNodeIds: readonly number[],
+  nodes: readonly BrowserUseInputNode[],
   signal: AbortSignal,
 ): Promise<
   | { readonly ok: false; readonly missingPosition: number }
@@ -2460,7 +2475,7 @@ async function resolveAndInspectControls(
     }
 > {
   const objectIds: string[] = [];
-  for (const [index, backendNodeId] of backendNodeIds.entries()) {
+  for (const [index, { backendNodeId }] of nodes.entries()) {
     const objectId = await socket.resolveNode(
       { sessionId, backendNodeId },
       signal,
@@ -2474,18 +2489,23 @@ async function resolveAndInspectControls(
     socket,
     sessionId,
     objectIds,
+    nodes.map((node) => {
+      return node.continuesField === true;
+    }),
     signal,
   );
   return { ok: true, objectIds, inspections };
 }
 
+interface BrowserUseCreationTarget {
+  readonly pageTargetId: string;
+  readonly primaryWindowId: number;
+  readonly nodes: readonly BrowserUseInputNode[];
+}
+
 async function validateBrowserUseUserActionOnSocket(
   socket: BrowserUseCdpSocket,
-  target: {
-    readonly pageTargetId: string;
-    readonly primaryWindowId: number;
-    readonly backendNodeIds: readonly number[];
-  },
+  target: BrowserUseCreationTarget,
   signal: AbortSignal,
 ): Promise<BrowserUseUserActionValidation> {
   const opened = await openBrowserUsePage(socket, target, signal);
@@ -2495,7 +2515,7 @@ async function validateBrowserUseUserActionOnSocket(
   const resolved = await resolveAndInspectControls(
     socket,
     opened.page.sessionId,
-    target.backendNodeIds,
+    target.nodes,
     signal,
   );
   if (!resolved.ok) {
@@ -2519,7 +2539,7 @@ async function validateBrowserUseUserActionOnSocket(
   }
   const fields: BrowserUseUserActionTarget[] = [];
   const allIdentities: number[] = [];
-  for (const [index, backendNodeId] of target.backendNodeIds.entries()) {
+  for (const [index, { backendNodeId }] of target.nodes.entries()) {
     const objectId = objectIds[index];
     const inspection = inspections[index];
     if (
@@ -2579,11 +2599,7 @@ async function validateBrowserUseUserActionOnSocket(
  */
 export async function validateBrowserUseUserAction(
   cdpUrl: string,
-  target: {
-    readonly pageTargetId: string;
-    readonly primaryWindowId: number;
-    readonly backendNodeIds: readonly number[];
-  },
+  target: BrowserUseCreationTarget,
   signal: AbortSignal,
 ): Promise<BrowserUseUserActionValidation> {
   return await withBrowserUseDeadlineSocket(
@@ -2599,8 +2615,7 @@ export async function validateBrowserUseUserAction(
   );
 }
 
-export interface BrowserUseUserActionApplyField {
-  readonly backendNodeId: number;
+export interface BrowserUseUserActionApplyField extends BrowserUseInputNode {
   readonly fingerprint: BrowserUseUserActionFingerprint;
   readonly radioMemberNodeIds?: readonly number[];
   readonly required?: boolean;
@@ -2660,6 +2675,7 @@ function isMissingBrowserUseNode(error: unknown): boolean {
 
 interface ResolvedBrowserUseUserActionField extends Pick<
   BrowserUseUserActionApplyField,
+  | "continuesField"
   | "required"
   | "value"
   | "rangeChoice"
@@ -2771,9 +2787,7 @@ async function resolveBrowserUseApplyFields(
   const loaded = await resolveAndInspectControls(
     socket,
     sessionId,
-    fields.map((field) => {
-      return field.backendNodeId;
-    }),
+    fields,
     signal,
   );
   if (!loaded.ok) {
@@ -3012,9 +3026,13 @@ async function validateBrowserUseApplyValues(
 }
 
 function browserUseControlMatcherSource(): string {
-  return `const matches = (control, spec, final) => {
+  return `${browserUseFieldOrder}
+          const matches = (index, final) => {
+            const control = controls[index];
+            const spec = specs[index];
             if (!control.isConnected || control.ownerDocument !== document ||
                 control.getRootNode() !== document || control.matches(":disabled")) return false;
+            if (spec.continuesField && !follows(controls[index - 1], control)) return false;
             if (spec.kind === "radio") {
               if (!(control instanceof HTMLInputElement) || control.type !== "radio" ||
                   control.getRootNode() !== document || control.name !== spec.name ||
@@ -3107,14 +3125,18 @@ function browserUseControlWriterFunction(): string {
           }
           if (memberOffset !== rest.length) return false;
           ${browserUseControlMatcherSource()}
-          if (firstSpec.verifyOnly === true) {
-            return controls.every((control, index) => matches(control, specs[index], true));
-          }
-          if (!controls.every((control, index) => matches(control, specs[index], false))) return false;
+          const matchesAll = (final) => controls.every((_, index) => matches(index, final));
+          if (firstSpec.verifyOnly === true) return matchesAll(true);
+          if (!matchesAll(false)) return false;
+          let fieldStart = 0;
           for (let index = 0; index < controls.length; index += 1) {
             const control = controls[index];
             const spec = specs[index];
-            if (!matches(control, spec, false)) return false;
+            // A preceding input or change handler can replace any slot in this field.
+            if (!spec.continuesField) fieldStart = index;
+            for (let slot = fieldStart; slot === fieldStart || specs[slot]?.continuesField; slot += 1) {
+              if (!matches(slot, false)) return false;
+            }
             if (spec.kind === "radio") {
               if (spec.index === null || spec.index === spec.selectedIndex) continue;
               const target = spec.members[spec.index < 0 ? spec.selectedIndex : spec.index];
@@ -3146,7 +3168,7 @@ function browserUseControlWriterFunction(): string {
             control.dispatchEvent(new Event("input", { bubbles: true }));
             control.dispatchEvent(new Event("change", { bubbles: true }));
           }
-          return controls.every((control, index) => matches(control, specs[index], true));
+          return matchesAll(true);
         }`;
 }
 
@@ -3231,6 +3253,7 @@ async function writeBrowserUseControlFields(
             }
           : {
               kind: "scalar",
+              continuesField: field.continuesField,
               tagName: field.inspection.tagName,
               inputType: field.inspection.inputType,
               required: field.inspection.siteRequired,
@@ -3328,6 +3351,7 @@ async function resolveBrowserUseFileControl(
     socket,
     page.sessionId,
     [objectId],
+    [],
     signal,
   );
   if (

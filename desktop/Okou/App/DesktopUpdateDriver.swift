@@ -60,7 +60,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     standard.show(request, reply: reply)
   }
   func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
-    DesktopTelemetry.hangs?.setUpdatePhase(.checking)
     sessionInProgress = true
     if unattended {
       model.upgradePhase = .checking
@@ -72,7 +71,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
     reply: @escaping (SPUUserUpdateChoice) -> Void
   ) {
-    DesktopTelemetry.hangs?.setUpdatePhase(.offered)
     sessionInProgress = true
     offeredVersion = appcastItem.versionString
     informationOnly = appcastItem.isInformationOnlyUpdate
@@ -130,7 +128,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdateNotFoundWithError(_ error: Error) async {
-    DesktopTelemetry.hangs?.setUpdatePhase(.finished)
     if unattended {
       model.upgradePhase = .failed(
         "No supported update is available. Retry or download the latest Okou.")
@@ -149,7 +146,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showUpdaterError(_ error: Error) async {
-    DesktopTelemetry.hangs?.setUpdatePhase(.failed)
     if unattended {
       model.upgradePhase = .failed(Self.failureMessage(error))
     } else {
@@ -157,7 +153,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showDownloadInitiated(cancellation: @escaping () -> Void) {
-    DesktopTelemetry.hangs?.setUpdatePhase(.downloading)
     expectedBytes = 0
     receivedBytes = 0
     if unattended {
@@ -187,7 +182,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
       expectedBytes > 0 ? min(1, Double(receivedBytes) / Double(expectedBytes)) : nil)
   }
   func showDownloadDidStartExtractingUpdate() {
-    DesktopTelemetry.hangs?.setUpdatePhase(.extracting)
     if unattended {
       model.upgradePhase = .extracting(nil)
     } else {
@@ -202,7 +196,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     }
   }
   func showReadyToInstallAndRelaunch() async -> SPUUserUpdateChoice {
-    DesktopTelemetry.hangs?.setUpdatePhase(.ready)
     if unattended {
       guard let offeredVersion, model.compatibility.permitsUpdate(offeredVersion) else {
         model.upgradePhase = .failed(
@@ -218,7 +211,6 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
     withApplicationTerminated terminated: Bool,
     retryTerminatingApplication: @escaping () -> Void
   ) {
-    DesktopTelemetry.hangs?.setUpdatePhase(.installing)
     if unattended {
       model.upgradePhase = .installing
     } else {
@@ -229,11 +221,9 @@ final class DesktopUpdateDriver: NSObject, SPUUserDriver {
   }
   func showUpdateInstalledAndRelaunched(_ relaunched: Bool) async {
     model.availableUpdateVersion = nil
-    DesktopTelemetry.hangs?.setUpdatePhase(.finished)
     if !unattended { await standard.showUpdateInstalledAndRelaunched(relaunched) }
   }
   func finishCycle(failed: Bool) {
-    DesktopTelemetry.hangs?.setUpdatePhase(.idle)
     if failed && stoppedForRemoteInstall {
       Task { await model.startHostIfSupported() }
     }

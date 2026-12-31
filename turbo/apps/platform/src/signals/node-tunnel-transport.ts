@@ -109,7 +109,6 @@ export class ControlRefused extends NodeTunnelError {
 }
 
 async function acquireControlV3(params: {
-  readonly expectedEndpoint?: string;
   readonly chromeProfiles?: boolean;
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
   readonly connectionId: string;
@@ -120,10 +119,7 @@ async function acquireControlV3(params: {
 }): Promise<NodeTunnelSession> {
   const { api, connectionId, started, owner, existing, pureBrowserDialer } =
     params;
-  using loopback =
-    existing || params.expectedEndpoint
-      ? undefined
-      : await probeLoopback(owner);
+  using loopback = existing ? undefined : await probeLoopback(owner);
   const v3Response = await accept(
     api.connectV3({
       body: {
@@ -146,12 +142,6 @@ async function acquireControlV3(params: {
   owner.throwIfAborted();
   if (v3Response.status !== 200) {
     throw new ControlRefused(v3Response);
-  }
-  if (
-    params.expectedEndpoint &&
-    params.expectedEndpoint !== v3Response.body.target.endpointId
-  ) {
-    throw new Error("Agent host changed");
   }
   if (existing) {
     const { ticket, target } = v3Response.body;
@@ -245,41 +235,30 @@ function createControlAcquisition(dedicated: boolean) {
   });
 }
 function createControlAttempt(dedicated: boolean) {
-  return command(
-    async (
-      { get },
-      connection: string | { id: string; endpoint: string },
-      signal: AbortSignal,
-    ) => {
-      const connectionId =
-        typeof connection === "string" ? connection : connection.id;
-      const expectedEndpoint =
-        typeof connection === "string" ? undefined : connection.endpoint;
-      const started = monotonicNow();
-      signal.throwIfAborted();
-      const api = get(apiClient$)(nodeTunnelContract);
-      const pureBrowserDialer = get(pureBrowserIrohDialer$);
+  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
+    const started = monotonicNow();
+    signal.throwIfAborted();
+    const api = get(apiClient$)(nodeTunnelContract);
+    const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
-      const pool = dedicated ? createControlPool(now) : get(controlPool$);
-      const result = await pool.tryAcquire(
-        connectionId,
-        signal,
-        async (owner, existing) => {
-          return await acquireControlV3({
-            api,
-            connectionId,
-            started,
-            owner,
-            existing,
-            pureBrowserDialer,
-            expectedEndpoint,
-          });
-        },
-      );
-      signal.throwIfAborted();
-      return result;
-    },
-  );
+    const pool = dedicated ? createControlPool(now) : get(controlPool$);
+    const result = await pool.tryAcquire(
+      connectionId,
+      signal,
+      async (owner, existing) => {
+        return await acquireControlV3({
+          api,
+          connectionId,
+          started,
+          owner,
+          existing,
+          pureBrowserDialer,
+        });
+      },
+    );
+    signal.throwIfAborted();
+    return result;
+  });
 }
 export const acquireControl$ = createControlAcquisition(false);
 export const tryAcquireControl$ = createControlAttempt(false);

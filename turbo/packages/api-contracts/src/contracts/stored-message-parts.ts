@@ -23,6 +23,7 @@ const notePartTypes = {
   chat_thread: true,
   project: true,
   remote_device: true,
+  local_agent: true,
   template: true,
   workspace_file: true,
   workspace_skill: true,

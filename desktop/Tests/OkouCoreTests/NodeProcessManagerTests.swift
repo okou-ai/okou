@@ -510,7 +510,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
   }
 
-  func testAgentCapabilityNeedsBothHelpersAndAReadyNode() async throws {
+  func testHelperInstallationDoesNotAdvertiseAgentSupport() async throws {
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -529,7 +529,13 @@ final class NodeProcessManagerTests: XCTestCase {
       XCTAssertFalse(pending.contains("node.agent.v1"))
       _ = await manager.start()
       let ready = await manager.supportedCapabilities()
-      XCTAssertEqual(ready.contains("node.agent.v1"), name == "herdr-core")
+      XCTAssertFalse(ready.contains("node.agent.v1"))
+      XCTAssertFalse(ready.contains("node.agent.catalog.v1"))
+      let node = try XCTUnwrap(recorder.processes.first)
+      node.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
+      await waitUntil { await manager.hasLocalAgentSession }
+      node.output(#"{"type":"agentPresence","hasLocalAgentSession":false}"#)
+      await waitUntil { await !manager.hasLocalAgentSession }
       await manager.stop()
     }
   }

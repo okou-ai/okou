@@ -14,6 +14,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface RemoteDevicesApi {
@@ -29,6 +30,13 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
         @Body body: ComputerStreamRequest,
     ): Response<ComputerStreamGrant>
+
+    @GET("/api/remote-devices/sync")
+    suspend fun `syncRemoteDevices`(
+        @Header("Authorization") token: String,
+        @Query("since") `querySince`: Long? = null,
+        @Query("live") `queryLive`: String? = null,
+    ): Response<RemoteDeviceSyncPage>
 
     @GET("/api/remote-devices/directory")
     suspend fun `remoteDeviceDirectory`(
@@ -65,12 +73,6 @@ interface RemoteDevicesApi {
         @Header("Authorization") token: String,
         @Path("deviceId") `pathDeviceId`: String,
         @Body body: SetRemoteDeviceSharingRequest,
-    ): Response<Unit>
-
-    @POST("/api/remote-devices/batch-approval")
-    suspend fun `approveRemoteBatch`(
-        @Header("Authorization") token: String,
-        @Body body: ApproveRemoteBatchRequest,
     ): Response<Unit>
 
     @PUT("/api/remote-devices/{deviceId}/service-access")

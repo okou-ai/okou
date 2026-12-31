@@ -43,7 +43,6 @@ class ArtifactCatalogKeyedObservationTest {
     private val pDenied = ArtifactProblem.Denied
     private val pMissing = ArtifactProblem.Missing
     private val fDenied = ArtifactCatalogFailure.Denied
-    private val fMissing = ArtifactCatalogFailure.Missing
     private val fUnavail = ArtifactCatalogFailure.ChatUnavailable
 
     private fun LatchGate.awaitEntered() =
@@ -66,7 +65,6 @@ class ArtifactCatalogKeyedObservationTest {
         val model: ArtifactCatalogModel,
         val owners: ArtifactCatalogOwners,
         val unavailable: MutableStateFlow<Set<String>>,
-        val catalogRequests: CopyOnWriteArrayList<String>,
         val detailRequests: CopyOnWriteArrayList<String>,
     ) {
         inline fun runStep(action: () -> Unit) {
@@ -112,24 +110,8 @@ class ArtifactCatalogKeyedObservationTest {
                 it.page != null && it.reading == null && (!clear || it.failedRead == null)
             }
 
-        suspend fun awaitFailure(
-            query: Query,
-            failure: ArtifactCatalogFailure,
-            settled: Boolean = false,
-        ) {
-            val _ =
-                model.observeCatalog(query).first {
-                    it.failedRead == failure && (!settled || it.reading == null)
-                }
-        }
-
-        suspend fun reenterFailure(query: Query, failure: ArtifactCatalogFailure) {
-            reenter(query)
-            awaitFailure(query, failure)
-        }
-
         suspend fun switchCatalog(query: Query, clear: Boolean = false): ArtifactCatalogState {
-            model.query(query, debounce = false)
+            model.query(query)
             return awaitCatalog(query, clear)
         }
 
@@ -189,9 +171,6 @@ class ArtifactCatalogKeyedObservationTest {
         initialUnavailable: Set<String> = emptySet(),
         catalogChanges: Flow<ArtifactCatalogChanges> = emptyFlow(),
         snapshotClock: TimeSource = MemorySnapshotClock,
-        catalogParam: String = "chatThreadId",
-        catalogFallback: String = "all",
-        catalogStatus: (String?) -> Int = { 200 },
         fileSource: ((String) -> String?)? = null,
         defaultBytes: String? = "# Content",
         gates: List<LatchGate> = emptyList(),
@@ -199,7 +178,6 @@ class ArtifactCatalogKeyedObservationTest {
         block: suspend CatalogHarness.() -> Unit,
     ) {
         val unavailable = MutableStateFlow(initialUnavailable)
-        val catalogRequests = CopyOnWriteArrayList<String>()
         val detailRequests = CopyOnWriteArrayList<String>()
         withArtifactCatalogModel(
             catalogChanges = catalogChanges,
@@ -209,22 +187,12 @@ class ArtifactCatalogKeyedObservationTest {
                 api.commandResponse = { request ->
                     val url = checkNotNull(request.requestUrl)
                     val path = url.encodedPath
-                    if (path == "/api/artifacts/catalog") {
-                        catalogRequests += url.queryParameter(catalogParam) ?: catalogFallback
-                    } else if (path.startsWith("/api/artifacts/catalog/")) {
+                    if (path.startsWith("/api/artifacts/catalog/")) {
                         detailRequests += path.removePrefix("/api/artifacts/catalog/")
                     }
                     val custom = if (routes != null) api.routes(url, path) else null
                     custom
                         ?: when {
-                            path == "/api/artifacts/catalog" -> {
-                                val key = url.queryParameter(catalogParam)
-                                val status = catalogStatus(key)
-                                if (status != 200) MockResponse().setResponseCode(status)
-                                else
-                                    singleArtifactCatalogJson("art-${key ?: catalogFallback}")
-                                        .toJsonResponse()
-                            }
                             fileSource != null && path.startsWith("/api/artifacts/catalog/") -> {
                                 val id = path.removePrefix("/api/artifacts/catalog/")
                                 api.server.fileDetailResponse(id, sourceChatId = fileSource(id))
@@ -236,6 +204,10 @@ class ArtifactCatalogKeyedObservationTest {
                 }
             },
         ) { api, model, owners ->
+            api.installDirectory(
+                directoryFile(chatA, "art-$chatA"),
+                directoryFile(chatB, "art-$chatB"),
+            )
             try {
                 CatalogHarness(
                         this,
@@ -243,7 +215,6 @@ class ArtifactCatalogKeyedObservationTest {
                         model,
                         owners,
                         unavailable,
-                        catalogRequests,
                         detailRequests,
                     )
                     .block()
@@ -355,7 +326,7 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun workspaceDenialNotifiesAllMountedAndResubscribedObserversAndClearResets() =
-        withKeyedCatalog(catalogParam = "kind", fileSource = { null }, defaultBytes = "content") {
+        withKeyedCatalog(fileSource = { null }, defaultBytes = "content") {
             openCatalog(qAll)
             selectText("art-all")
             switchCatalog(qFiles)
@@ -401,7 +372,7 @@ class ArtifactCatalogKeyedObservationTest {
     @Test
     fun reenteringHubOnDifferentFilterClearsExpiredPreviousCatalogForMountedObserver() {
         val clock = TestTimeSource()
-        withKeyedCatalog(snapshotClock = clock, catalogParam = "kind") {
+        withKeyedCatalog(snapshotClock = clock) {
             openCatalog(qAll)
             model.setActive(false)
             clock += 10.minutes
@@ -411,83 +382,6 @@ class ArtifactCatalogKeyedObservationTest {
                 assertNull(allStates.last().catalog)
             }
             model.setActive(false)
-        }
-    }
-
-    @Test
-    fun successfulCatalogReadReconcilesMountedDeniedAndMissingObservers() {
-        val personalStatus = AtomicInteger(200)
-        withKeyedCatalog(
-            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
-            fileSource = { if (it == "art-project") chatB else chatA },
-        ) {
-            openCatalog(qA)
-            selectText("art-personal", chatA)
-            model.select(null)
-
-            withCollectors {
-                val prevA = collect(model.observePreview("art-personal"))
-                runCurrent()
-                personalStatus.set(404)
-                runStep { reenterFailure(qA, fMissing) }
-                assertNull(prevA.last())
-
-                personalStatus.set(200)
-                reenter(qA)
-                runStep { awaitCatalog(qA, clear = true) }
-                assertNull(prevA.last())
-            }
-
-            selectText("art-project", chatB)
-            model.select(null)
-            setUnavailable(chatA)
-
-            withCollectors {
-                val qAStates = collect(model.observeCatalog(qA))
-                val qAllStates = collect(model.observeCatalog(qAll))
-                val prevB = collect(model.observePreview("art-project"))
-                runCurrent()
-                denyWorkspace()
-                assertEquals(fDenied, qAStates.last().failedRead)
-                assertEquals(fDenied, qAllStates.last().failedRead)
-                assertEquals(pDenied, prevB.last()?.problem)
-
-                runStep { switchCatalog(qB, clear = true) }
-                assertEquals(fUnavail, qAStates.last().failedRead)
-                assertNull(qAllStates.last().failedRead)
-                assertNull(prevB.last())
-            }
-            model.setActive(false)
-        }
-    }
-
-    @Test
-    fun chatRevalidationClearsBothMissingAndSharedDenialAfterSwitchingChats() {
-        val personalStatus = AtomicInteger(404)
-        withKeyedCatalog(
-            catalogStatus = {
-                when (it) {
-                    chatA -> personalStatus.get()
-                    null -> 403
-                    else -> 200
-                }
-            },
-        ) {
-            val directory = model.directory().also { owners.put("directory", it) }
-            model.setActive(true, qA)
-            awaitFailure(qA, fMissing)
-            directory.setActive(true)
-            awaitFailure(qA, fDenied)
-
-            personalStatus.set(200)
-            reenter(qA)
-            awaitCatalog(qA, clear = true)
-            switchCatalog(qB, clear = true)
-
-            val recovered = catalog(qA)
-            assertNull(recovered.failedRead)
-            assertEquals(listOf("art-$chatA"), recovered.itemIds())
-            assertEquals(fDenied, directory.observeCatalog(qAll).value.failedRead)
         }
     }
 
@@ -679,11 +573,9 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun sameIdReselectToUnavailableChatFailsClosedAndCatalogMissingDoesNotMaskDirectPreview() {
-        val personalStatus = AtomicInteger(200)
+    fun sameIdReselectToUnavailableChatFailsClosedAndReleasesAfterRecovery() {
         withKeyedCatalog(
             initialUnavailable = setOf(chatA),
-            catalogStatus = { if (it == chatA) personalStatus.get() else 200 },
             fileSource = { if (it == "art-shared") null else chatA },
             routes = { _, path ->
                 if (path == "/api/artifacts/catalog/art-personal") {
@@ -720,10 +612,6 @@ class ArtifactCatalogKeyedObservationTest {
             awaitCatalog(qA)
             selectText("art-personal", chatA)
             model.select(null)
-
-            personalStatus.set(404)
-            reenterFailure(qA, fMissing)
-            assertNull(preview("art-personal"))
 
             val actual = selectText("art-personal", chatA, clear = true)?.info?.item?.title
             assertEquals("Personal File", actual)
@@ -827,8 +715,6 @@ class ArtifactCatalogKeyedObservationTest {
             defaultBytes = null,
             routes = { _, path ->
                 when {
-                    path == "/api/artifacts/catalog" ->
-                        singleArtifactCatalogJson("art-hidden-file").toJsonResponse()
                     path == "/api/artifacts/catalog/art-hidden-file" ->
                         server.fileDetailResponse("art-hidden-file", "Hidden File", chatA)
                     path == "/api/artifacts/catalog/$siteId" ->
@@ -883,20 +769,11 @@ class ArtifactCatalogKeyedObservationTest {
 
     @Test
     fun evictedSelectedPreviewRecoversOnResumeAndSameIdReselectWhileUnavailableChatStaysFailClosed() {
-        val personalStatus = AtomicInteger(200)
-        val allStatus = AtomicInteger(200)
         val gateRenew = AtomicBoolean(false)
         val changes = MutableSharedFlow<ArtifactCatalogChanges>(extraBufferCapacity = 4)
         val renewGate = LatchGate()
         withKeyedCatalog(
             catalogChanges = changes,
-            catalogStatus = {
-                when (it) {
-                    chatA -> personalStatus.get()
-                    null -> allStatus.get()
-                    else -> 200
-                }
-            },
             fileSource = { if (it == "art-project") chatB else chatA },
             defaultBytes = "# Body",
             gates = listOf(renewGate),
@@ -945,15 +822,6 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qB, clear = true)
             switchCatalog(qA)
             selectText("art-personal", chatA, clear = true)
-            personalStatus.set(404)
-            reenterFailure(qA, fMissing)
-            assertProblem("art-personal", pMissing)
-            reopenText("art-personal", chatA)
-            reenterFailure(qA, fMissing)
-            assertProblem("art-personal", pMissing)
-            personalStatus.set(200)
-            resumeText("art-personal")
-            awaitCatalog(qA, clear = true)
 
             val deniedItem = Item("art-denied", "Denied Doc", Kind.File, null)
             model.select("art-denied", deniedItem, chatA)
@@ -974,16 +842,12 @@ class ArtifactCatalogKeyedObservationTest {
             switchCatalog(qAll)
             selectText("art-personal", clear = true)
             setUnavailable(chatA)
-            allStatus.set(403)
             denyWorkspace()
             val duringDenial = detailCount("art-personal")
-            pauseResume()
-            awaitFailure(qAll, fDenied, settled = true)
             selectAndRun("art-personal")
             assertEquals(duringDenial, detailCount("art-personal"))
             assertProblem("art-personal", pDenied)
 
-            allStatus.set(200)
             pauseResume()
             runStep { awaitCatalog(qAll, clear = true) }
             assertEquals(duringDenial, detailCount("art-personal"))

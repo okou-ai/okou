@@ -83,8 +83,6 @@ const crossRequestStateOwners = {
     "schemaDescriptions",
     "listProjectThreadsSchemas",
     "createChatThreadSchemas",
-    "prepareVoiceUploadSchemas",
-    "completeVoiceUploadSchemas",
     "getVoicePlaybackUrlSchemas",
   ],
   "src/signals/external/s3.ts": ["contentBundleSigning"],
@@ -427,7 +425,25 @@ export default [
   {
     files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,sql}"],
     ignores: ["src/scripts/dev-bench-seed.ts"],
-    rules: { "api/no-direct-chat-thread-write": "error" },
+    rules: {
+      "api/no-direct-chat-thread-write": "error",
+      "api/no-direct-artifact-write": "error",
+      "api/no-direct-remote-device-write": "error",
+    },
+  },
+  {
+    files: ["src/**/*.{ts,sql}"],
+    // Dedicated custom account writers never address a built-in row.
+    ignores: [
+      "src/signals/services/custom-connector-credential-storage.service.ts",
+      "src/signals/routes/feishu-oauth-publication.ts",
+      "src/signals/services/custom-connector-oauth2.service.ts",
+      "src/signals/services/custom-connector-automatic-oauth.service.ts",
+      "src/signals/services/custom-connector-oauth-write.service.ts",
+      "src/signals/services/feishu-disconnect-plan.ts",
+      "src/signals/services/feishu-disconnect-publication.ts",
+    ],
+    rules: { "api/no-direct-connector-write": "error" },
   },
   {
     files: ["src/**/*.ts", "scripts/**/*.ts"],

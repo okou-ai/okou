@@ -1,6 +1,5 @@
 import { createAttachmentPanel } from "./attachment-panel.ts";
-import { panelSession$ } from "./panel-location.ts";
-import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
+import { panelRouter, panelSearchParams$, navigatePanel$ } from "../route.ts";
 import type { ChatThreadWorkflowAutomation } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
@@ -259,15 +258,15 @@ export function createThreadPanelSignals(
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);
     set(imageCanvas.reset$);
-    set(updatePanelParams$, new URLSearchParams());
+    set(navigatePanel$, new URLSearchParams());
     detach(set(refreshClosedLayout$, signal), Reason.DomCallback);
   });
 
   return {
     target$: tool$,
-    readArtifactOwner$: command(({ get }) => {
+    readArtifactOwner$: command(({ get, set }) => {
       return get(tool$)?.type === "artifact"
-        ? get(panelSession$)?.signal
+        ? set(panelRouter.readSignal$)
         : undefined;
     }),
 

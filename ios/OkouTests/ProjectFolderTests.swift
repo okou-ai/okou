@@ -267,12 +267,24 @@ final class ProjectFolderTests: XCTestCase {
     let host = UUID()
     let shared = Mutex(true)
     let fixture = workspaceStoreFixture { request in
-      if matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") {
-        guard shared.withLock({ $0 }) else { return .init(body: #"{"devices":[]}"#) }
+      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
+        return .init(body: #"{"enabled":[]}"#)
+      }
+      if request.url?.path == "/api/remote-devices/sync" {
+        let visible = shared.withLock { $0 }
+        let query = visible ? ["live": "1"] : ["live": "1", "since": "0"]
+        guard
+          matchesChatRequest(request, method: "GET", path: "/api/remote-devices/sync", query: query)
+        else { throw URLError(.unsupportedURL) }
+        let device = """
+          {"id":"\(host)","displayName":"Studio","sharedWithMe":true,
+          "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}
+          """
         return .init(
           body: """
-            {"devices":[{"id":"\(host)","displayName":"Studio","sharedWithMe":true,
-            "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}]}
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "throughSeq":0,"more":false,"reset":\(visible),"upserts":[],"deletes":[],
+            "live":{"owned":[],"shared":[\(visible ? device : "")]}}
             """)
       }
       guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
@@ -282,7 +294,8 @@ final class ProjectFolderTests: XCTestCase {
       return .init(
         status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Project not found"}}"#)
     }
-    let workspace = fixture.workspace()
+    let cache = CacheTestDirectory(owner: self).cache(scope: fixture.memberScope)
+    let workspace = WorkspaceStore(client: fixture.client, webURL: fixture.baseURL, cache: cache)
     defer { workspace.close() }
     let resources = workspace.settingsResources
     let computers = resources.remoteDevices.computers

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.ScrollUnderBar
 import ai.okou.android.WithButtonFocusOutline
@@ -272,8 +271,8 @@ fun ChatListScreen(
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
-    startupRecovery: @Composable (() -> Unit)?,
     ground: () -> Color,
+    startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -579,10 +578,10 @@ fun ChatListScreen(
         state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
     val firstLoadFailed =
         when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed
+            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
             state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
+            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
+            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
     val skeletonVisible =
@@ -594,11 +593,9 @@ fun ChatListScreen(
                     missingUnread -> state.indicatorsSkeletonStartedAt
                     else -> state.listSkeletonStartedAt
                 }
-            if (startupRecovery != null && startedAt == null) false
-            else
-                key(state.filter) {
-                    rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
-                }
+            key(state.filter) {
+                rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+            }
         }
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
@@ -622,7 +619,6 @@ fun ChatListScreen(
         barLeading = barLeading,
         barTrailing = barTrailing,
     ) { _, bottomSpace, inlineControls ->
-        val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
         }
@@ -690,7 +686,7 @@ fun ChatListScreen(
                 filterFocusPending = null
             }
         }
-        val undoFocus = undoReturnFocus.pending.takeIf { resumed }
+        val undoFocus = undoReturnFocus.pending?.takeIf { rememberDestinationResumed() }
         fun finishUndoFocus(request: DirectoryReturnFocus.Request) {
             if (undoReturnFocus.isCurrent(request) && inputMode.inputMode == InputMode.Keyboard) {
                 val enabled =
@@ -779,7 +775,6 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        startupRecovery?.invoke()
                         if (!hasUsableList && skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),
@@ -1821,15 +1816,13 @@ private fun ProjectRow(
     val rowFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
-    val interactive = LocalDestinationInteractive.current
     if (focusAfterMove != null) {
         LaunchedWhenInteractive(focusAfterMove) {
             rowFocus.restoreFocusIfKeyboard(inputMode)
             onMoveFocusFinished(focusAfterMove)
         }
     }
-    if (interactive && renameFocus != null)
-        RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
+    if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
     val canOpenMenu = newChat != null || canRename || canDelete || organizationActions.isNotEmpty()
@@ -2156,8 +2149,7 @@ private fun ChatRow(
     val rowFocus = undoFocus ?: localFocus
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
-    val interactive = LocalDestinationInteractive.current
-    if (interactive && enabled && renameFocus != null)
+    if (enabled && renameFocus != null)
         RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }

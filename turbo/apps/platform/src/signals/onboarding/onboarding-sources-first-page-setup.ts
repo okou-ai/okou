@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { startPasskeyCheck$ } from "./onboarding-passkey.ts";
 import { command, computed, type Command } from "ccstate";
@@ -89,13 +87,10 @@ const redirectTo$ = command(
 );
 
 // Home does not carry a flow parameter. An explicit link takes precedence
-// over the member's saved plan, and both respect the rollout switch.
-const developerOnboarding$ = computed(async (get) => {
+// over the member's saved plan.
+const developerOnboarding$ = computed((get) => {
   const flow = get(searchParams$).get("flow") ?? get(sourcesFirstDraft$).flow;
-  return (
-    flow === "developer" &&
-    (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding]
-  );
+  return flow === "developer";
 });
 
 function resolveStep({
@@ -153,8 +148,7 @@ function createSourcesFirstPageSetup(
       signal.throwIfAborted();
     }
     const savedDeveloper = get(sourcesFirstFlow$).developer;
-    const developer = await get(developerOnboarding$);
-    signal.throwIfAborted();
+    const developer = get(developerOnboarding$);
     set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
     if (await set(trySkipOnboarding$, signal)) {
       return;

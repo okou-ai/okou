@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.inTag
 import ai.okou.android.preferences.*
@@ -42,7 +43,7 @@ internal abstract class SettingsFeedbackRootFixture : SettingsRootFixture() {
     }
 
     protected fun openSection(title: String) {
-        text(title).scrollAndClick()
+        compose.settingsRow(title).performClick()
     }
 
     protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
@@ -60,7 +61,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() {
         openSettings()
         waitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
-        val row = text("Open source licenses").performScrollTo()
+        val row = compose.settingsRow("Open source licenses")
         row.focus(assertSuccess = false).assertIsFocused()
         compose.runWithManualClock {
             row.press(Key.Enter)
@@ -68,6 +69,17 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             compose.pressSystemBack()
         }
         row.assertIsFocused()
+    }
+
+    @Test
+    fun mailFailureStaysVisibleWhenContactSupportScrollsAway() {
+        openSettings()
+        withCheckedActivities(app) { compose.settingsRow("Contact support").performClick() }
+        val failure = awaitLabel(str(UiR.string.mail_app_unavailable)).assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        text("Credit balance").assertIsDisplayed()
+        text("Contact support").assertDoesNotExist()
+        failure.assertIsDisplayed()
     }
 
     @Test
@@ -96,7 +108,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() {
         app.settings.email.delivery = "no-email"
         openSettings()
-        val row = text("Email updates").performScrollTo()
+        val row = compose.settingsRow("Email updates")
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
         awaitLabel("Close profile").assertIsDisplayed().clickAndExpect {
@@ -126,7 +138,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Settings receives model usage eligibility") {
             model.uiState.value.conversationOptions.value?.usageSubscriptionTokens == false
         }
-        await("Subscriptions")
+        compose.settingsRow("Subscriptions")
         assertMissing("Model usage")
         assertTrue(app.settings.modelUsageReads.isEmpty())
     }
@@ -221,8 +233,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
         }
         openSettings()
-        await("Developer options")
-        openSection("Developer options")
+        developerOptionsRow().performClick()
         await("Run debug logs")
         text(str(SettingsR.string.settings_debug_run_warning)).scrollAndAssertDisplayed()
         waitExists(hasText("5min") and isEnabled())
@@ -250,11 +261,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
 
         openSettings()
         val model = settingsModel()
-        waitMainIdle("Debug option read enables Developer options") {
-            model.uiState.value.conversationOptions.value?.debug == true
-        }
         val developerRow = hasText(str(SettingsR.string.settings_developer_options))
-        awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
+        developerOptionsRow().focus().assertIsFocused().press(Key.Enter)
         await(str(SettingsR.string.settings_developer_build_commit))
         assertDisplayed(commitSha)
         text("Push diagnostics").scrollAndAssertDisplayed()
@@ -271,8 +279,10 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Revoked debug switch refreshes to disabled") {
             model.uiState.value.conversationOptions.value?.debug == false
         }
-        await(str(SettingsR.string.settings_default_model))
+        waitExists(hasText("Account and security") and isFocused())
+        compose.settingsRow("On this device")
         node(developerRow).assertDoesNotExist()
+        compose.settingsRow(str(SettingsR.string.settings_default_model))
         assertMissing(commitSha)
         assertMissing("Run debug logs")
     }
@@ -301,21 +311,26 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         text("_debug").scrollAndClick()
-        text("Turn off").clickAndExpect { await("Default model") }
+        text("Turn off").clickAndExpect { await("Settings") }
+        compose.settingsRow("On this device")
         assertMissing("Developer options")
+        compose.settingsRow("Default model")
         assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
     }
 
-    private fun openFeatureSwitches(keyboard: Boolean = false) {
-        fun activate(label: String) {
-            val row = text(label).performScrollTo()
-            if (keyboard) row.focus().assertIsFocused().press(Key.Enter) else row.performClick()
+    private fun developerOptionsRow(): SemanticsNodeInteraction {
+        val model = settingsModel()
+        waitMainIdle("Debug option read enables Developer options") {
+            model.uiState.value.conversationOptions.value?.debug == true
         }
+        return compose.settingsRow(str(SettingsR.string.settings_developer_options))
+    }
+
+    private fun openFeatureSwitches() {
         openSettings()
-        await("Developer options")
-        activate("Developer options")
+        developerOptionsRow().performClick()
         await("Build commit")
-        activate("Feature switches")
+        text("Feature switches").scrollAndClick()
         await("futureFeature")
     }
 }

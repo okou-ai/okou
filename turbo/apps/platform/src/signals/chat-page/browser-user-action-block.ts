@@ -15,11 +15,10 @@ import type {
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
-import { ApiError } from "../../lib/api-error.ts";
 import { fetchResource } from "../../lib/resource-fetch.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
-import { onRef, settle } from "../utils.ts";
+import { onRef } from "../utils.ts";
 import {
   runChatActionCallback$,
   type ChatActionCallbackIds,
@@ -926,12 +925,6 @@ function isInvalidBrowserInputValueResponse(result: {
   );
 }
 
-function browserInputSubmissionError(error: unknown): Error {
-  return error instanceof ApiError
-    ? error
-    : new Error("Browser file could not be read or uploaded");
-}
-
 function createBrowserMutationSignal(descriptor: BrowserUserActionDescriptor) {
   return command(
     async (
@@ -986,26 +979,16 @@ function createSubmitSignal({
       ) {
         return;
       }
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      const prepared = await settle(
-        browserInputSubmissionValues(
-          action,
-          browserFileUploader(get(apiClient$), descriptor.requestToken, signal),
-          get(draft$),
-        ),
+      const values = await browserInputSubmissionValues(
+        action,
+        browserFileUploader(get(apiClient$), descriptor.requestToken, signal),
+        get(draft$),
       );
       signal.throwIfAborted();
-      if (!prepared.ok) {
-        throw browserInputSubmissionError(prepared.error);
-      }
-      if (!prepared.value) {
+      if (!values) {
         return;
       }
-      const result = await set(
-        write$,
-        { kind: "apply", values: prepared.value },
-        signal,
-      );
+      const result = await set(write$, { kind: "apply", values }, signal);
       signal.throwIfAborted();
       if (isInvalidBrowserInputValueResponse(result)) {
         set(rejectEntry$);

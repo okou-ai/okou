@@ -38,7 +38,7 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
   "template:frame-stack-v2":
     "cb8cf528ebfce90e6f78081fbaee0029f2790ff5398ffa0642a6c30c8c1e0c1b",
   "template:frosted-scatter":
-    "2954955f13a31eeb5a9b5cf69c6c170a92c328ed807eed8573bbac52685e2b16",
+    "c99a47c1caf5bef00bdf35f1f86a5e85655d5eec1da9697574e064d29c49a2af",
   "template:frosted-scatter-v2":
     "7cab5008dbe877dd5ac43e3511d06109d101dda389bbdcc4589396ff495d9d41",
   "template:gallery-wall":
@@ -426,6 +426,21 @@ export function resolvePrivateRegistryResourceArchive(
   expectedSha256: string,
   defaultSha256: string,
 ): PrivateRegistryResourceArchive | undefined {
+  // Old Runners request this exact digest. Remove after they finish draining
+  // and supported rollbacks can no longer start a CLI with the previous pin.
+  if (
+    id === "template:frosted-scatter" &&
+    expectedSha256 ===
+      "3aa13240db1b905b8222c3eb7eccacfeec44f93aba30e3f495e0e2f1dc395e58"
+  ) {
+    return {
+      storageName: `registry-resource@${id}`,
+      versionId:
+        "2954955f13a31eeb5a9b5cf69c6c170a92c328ed807eed8573bbac52685e2b16",
+      sha256: expectedSha256,
+    };
+  }
+
   const versionId = PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS[id];
   if (!versionId || expectedSha256 !== defaultSha256) {
     return undefined;

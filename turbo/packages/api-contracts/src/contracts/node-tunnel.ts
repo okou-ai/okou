@@ -1,5 +1,6 @@
 import {
   array,
+  boolean,
   literal,
   number,
   record,
@@ -129,8 +130,21 @@ const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 // The API derives the Thread, Run and assignment from the authenticated
 // dispatch. Service publication stays local to the endpoint.
 export const threadNodeRegistrationSchema = object({
-  irohTransport: irohHostTransportSchema,
+  irohTransport: irohHostTransportSchema.extend({
+    /** Sandbox telemetry only. Null means no advertised home was connected. */
+    relayStatus: object({
+      connectedIndex: number()
+        .int()
+        .min(0)
+        .max(MAX_IROH_RELAY_URLS - 1)
+        .nullable(),
+    }).optional(),
+  }),
 }).strict();
+
+export type ThreadNodeTransport = zInfer<
+  typeof threadNodeRegistrationSchema
+>["irohTransport"];
 
 // A Thread dial names one service. It cannot carry device operations,
 // a caller-selected Run, a bridge challenge or a replacement endpoint.
@@ -153,6 +167,8 @@ export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
     target: nodeTunnelV3TargetSchema.extend({
       nodeId: uuid(), // Stable Thread identity
       runId: uuid(),
+      /** Whether this browser grant required publishing a sandbox wake. */
+      relayWakeRequested: boolean().optional(),
       /** Browser Context grants include the signed generation for rediscovery. */
       publicationEpoch: string()
         .regex(/^[0-9a-f]{32}$/)
@@ -174,7 +190,7 @@ export const threadNodeRegistrationResponseSchema = object({
   ),
   v3Channel: string().min(1),
   /** This API wakes the registered Run over its private channel on first dial. */
-  relayOnDemand: literal(true).optional(),
+  relayOnDemand: literal(true),
   subject: string().min(1),
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),

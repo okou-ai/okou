@@ -19,7 +19,6 @@
     <string name="artifact_favorite">즐겨찾기에 추가</string>
     <string name="artifact_unfavorite">즐겨찾기에서 삭제</string>
     <string name="artifact_favorites_empty">아직 즐겨찾기가 없습니다</string>
-    <string name="artifact_unavailable">사용할 수 없음</string>
     <string name="artifact_actions">결과물 작업</string>
     <string name="artifact_actions_failed">결과물 접근 권한을 확인하지 못했습니다.</string>
     <string name="artifact_favorite_failed">즐겨찾기를 업데이트하지 못했습니다.</string>
@@ -184,4 +183,6 @@
     <string name="artifact_details_kind">종류</string>
     <string name="artifact_details_created">만든 날짜</string>
     <string name="artifact_details_source">원본 대화</string>
+    <string name="chat_resources_skills">이전에 실행된 스킬</string>
+    <string name="chat_resources_skills_load_failed">일시적으로 관련 스킬을 불러올 수 없습니다</string>
 </resources>

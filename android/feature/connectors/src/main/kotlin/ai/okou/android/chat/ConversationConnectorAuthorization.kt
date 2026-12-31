@@ -12,32 +12,20 @@ interface ConnectorCardOverlays {
     fun showAuthorization(owner: ConversationAuthorizationOwner): Boolean
 
     fun closeAuthorization(owner: ConversationAuthorizationOwner, returnFocus: Boolean = false)
-
-    fun isReviewingPermissions(id: String): Boolean
 }
 
 enum class ConversationAuthorizationOwner {
-    ConnectorCard,
     MailDraft,
-    Gmail,
 }
 
-/**
- * Coordinates exclusive ownership of the single chat-overlay [ConnectorModel] shared by connector
- * conversation cards and mail draft reconnect sheets, leaving the Connectors tab isolated.
- */
 class ConversationConnectorAuthorization(
     val connector: ConnectorModel,
     val overlays: ConnectorCardOverlays,
 ) {
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
-    private var customCanDismiss: (() -> Boolean)? = null
-
     val canDismiss: Boolean
-        get() =
-            (customCanDismiss?.invoke() ?: true) &&
-                connector.uiState.value.action?.canDismissConversationPanel != false
+        get() = connector.uiState.value.action?.canDismissConversationPanel != false
 
     fun isOwnedBy(requester: ConversationAuthorizationOwner): Boolean =
         mutableOwner.value == requester
@@ -50,30 +38,15 @@ class ConversationConnectorAuthorization(
     fun tryAcquire(requester: ConversationAuthorizationOwner, slug: String): Boolean {
         if (!isAvailableFor(requester) || !overlays.showAuthorization(requester)) return false
         mutableOwner.update { requester }
-        customCanDismiss = null
         connector.dismissAction()
         connector.setOpen(true, loadBrowse = false)
         connector.select(ConnectorTarget.Builtin(slug))
         return true
     }
 
-    fun tryAcquireCustom(
-        requester: ConversationAuthorizationOwner,
-        canDismiss: () -> Boolean,
-    ): Boolean {
-        if (!isAvailableFor(requester) || !overlays.showAuthorization(requester)) return false
-        mutableOwner.update { requester }
-        customCanDismiss = canDismiss
-        connector.setOpen(false)
-        connector.dismissAction()
-        connector.select(null)
-        return true
-    }
-
     fun release(requester: ConversationAuthorizationOwner, returnFocus: Boolean = false) {
         if (mutableOwner.value != requester) return
         mutableOwner.update { null }
-        customCanDismiss = null
         connector.setOpen(false)
         connector.dismissAction()
         connector.select(null)

@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-sw
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { clerk$ } from "../auth";
 import { apiClient$ } from "../api-client.ts";
+import { setWorkflowAsSkills } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { invalidateUserModels$ } from "./user-models.ts";
 
@@ -42,11 +43,11 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const workflowAsSkills$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkflowAsSkills];
+});
 export const runEstimateEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.RunEstimate];
-});
-export const composerVoiceOnly$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerVoiceOnly];
 });
 export const composerRoundControls$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerRoundControls];
@@ -57,54 +58,43 @@ export const chatExternalLinkCopy$ = computed((get) => {
 // Pick the transcript layout on the first render, including loading skeletons.
 export const chatReplyLayout$ = computed((get) => {
   const switches = get(loadedFeatureSwitches$);
-  const nameLine = switches[FeatureSwitchKey.ChatReplyNameLine];
-  const hideAvatar = switches[FeatureSwitchKey.HideChatReplyAvatar];
-  return { nameLine, hideAvatar, avatarColumn: !nameLine && !hideAvatar };
+  return {
+    avatarColumn: !switches[FeatureSwitchKey.ChatReplyNameLine],
+    modelAvatar: switches[FeatureSwitchKey.HideChatReplyAvatar],
+  };
 });
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
-export const smoothMailDraftExpansion$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.SmoothMailDraftExpansion];
+export const customShortcutsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.CustomShortcuts];
 });
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });
-export const keepPanelOnNavigation$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
-});
-export const workspacePanelToggleEnabled$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspacePanelToggle];
-});
-export const imagePanelThumbnails$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
+export const workspaceModeEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceMode];
 });
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
+});
+export const connectorLocalSyncEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ConnectorLocalSync];
 });
 export const artifactOpenInGoogleDrive$ = computed((get) => {
   return get(loadedFeatureSwitches$)[
     FeatureSwitchKey.ArtifactOpenInGoogleDrive
   ];
 });
-export const presentationColorThemes$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationColorThemes];
+export const artifactMentionRanking$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactMentionRanking];
 });
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });
-export const presentationTemplatePage$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.PresentationTemplatePage];
+export const localCodingAgentsEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
 });
-export const composerImageCategories$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ComposerImageCategories];
-});
-export const composerWebsiteCategories$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[
-    FeatureSwitchKey.ComposerWebsiteCategories
-  ];
-});
-
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const pending = get(featureSwitches$);
@@ -112,6 +102,7 @@ export const loadFeatureSwitches$ = command(
     signal.throwIfAborted();
     if (pending === get(featureSwitches$)) {
       set(loadedFeatureSwitches$, switches);
+      setWorkflowAsSkills(switches[FeatureSwitchKey.WorkflowAsSkills]);
     }
   },
 );

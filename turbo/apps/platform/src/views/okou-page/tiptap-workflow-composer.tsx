@@ -1,3 +1,5 @@
+import { EditorLocalAgentReferences } from "./local-agent-reference.tsx";
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   useGet,
@@ -65,7 +67,7 @@ import {
   type ComposerActions,
 } from "./composer-actions.ts";
 
-import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
+import { createWorkflowChatPrompt } from "../../signals/chat-page/workflow-prompt-action.ts";
 import {
   leaveSlash$,
   startCreationFromSlash$,
@@ -485,6 +487,7 @@ interface ComposerSuggestionMenuState {
 function useSlashTemplatePanelActions(composer: ComposerSignals) {
   const leave = useSet(leaveSlash$);
   const insertSlashText = useSet(composer.suggestion.insertSlashText$);
+  const asSkills = useGet(workflowAsSkills$);
   const manage = useSet(manageWorkflowsFromSlash$);
   return {
     /**
@@ -492,7 +495,7 @@ function useSlashTemplatePanelActions(composer: ComposerSignals) {
      * written where the token was so the user can still edit it before sending.
      */
     newWorkflow(): void {
-      insertSlashText(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
+      insertSlashText(createWorkflowChatPrompt(asSkills));
     },
     /**
      * Leaves the draft as typed. Its debounced save belongs to this page, so
@@ -1161,6 +1164,7 @@ function ComposerSuggestionMenu({
   const onKeyDown = useComposerKeyboard(composer, actions);
   return (
     <>
+      <EditorLocalAgentReferences composer={composer} />
       <EditorDeviceReferences composer={composer} />
       <EditorSocialImages composer={composer} />
       <div

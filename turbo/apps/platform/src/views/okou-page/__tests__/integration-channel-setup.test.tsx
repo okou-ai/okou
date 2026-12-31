@@ -1680,9 +1680,10 @@ test("integration-oauth-callback-004 the signed-in Slack callback completes the 
       session: { token: "marina-session" },
     },
   });
+  await screen.findByRole("heading", { name: "Connecting Slack…" });
   await expect(
-    screen.findByText("Finishing the secure connection"),
-  ).resolves.toBeInTheDocument();
+    findFastControl("link", "Return to Okou"),
+  ).resolves.toHaveAttribute("href", "/");
   release.resolve();
   await waitFor(() => {
     return expect(browser.calls).toContain(destination);
@@ -1837,6 +1838,86 @@ test("integrations-teams-006 the preview installation keeps the prompt and acces
     "harbor-preview",
   );
   expect(location.pathname).toBe("/works");
+});
+
+async function setupTeamsFileConsent() {
+  mockTeams(context, {
+    isInstalled: true,
+    isConnected: true,
+    isAdmin: false,
+    installUrl: null,
+    connectUrl: "/api/teams/oauth/connect?connectState=update-files",
+  });
+  const browser = context.mocks.browser.open();
+  await setupIntegrationsPage(context);
+  const card = getIntegrationCard("Microsoft Teams");
+  const trigger = await findAction(
+    "button",
+    "More Microsoft Teams options",
+    card,
+  );
+  return { card, trigger, browser };
+}
+
+test("a connected Teams member can grant file access without disconnecting", async () => {
+  const { card, trigger, browser } = await setupTeamsFileConsent();
+  click(trigger);
+  click(await findAction("button", "Update permissions"));
+  await waitFor(() => {
+    expect(queryAction("button", "Update permissions")).toBeNull();
+  });
+  expect(browser.calls).toHaveLength(1);
+  const href = new URL(browser.calls.at(-1)?.url ?? "", location.href);
+  expect(href.pathname).toBe("/api/teams/oauth/connect");
+  expect(href.searchParams.get("connectState")).toBe("update-files");
+  expect(card).toHaveTextContent("Connected");
+});
+
+test("Teams file permissions return focus on Escape and open consent once on Enter", async () => {
+  const { trigger, browser } = await setupTeamsFileConsent();
+  const user = userEvent.setup({ delay: null });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  await findAction("button", "Update permissions");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    return expect(trigger).toHaveFocus();
+  });
+  expect(browser.calls).toHaveLength(0);
+  await user.keyboard("{Enter}");
+  const update = await findAction("button", "Update permissions");
+  update.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => {
+    expect(queryAction("button", "Update permissions")).toBeNull();
+  });
+  expect(browser.calls).toHaveLength(1);
+  expect(browser.calls[0]?.url).toContain("connectState=update-files");
+});
+
+test("Teams file permission updates are disabled during disconnect", async () => {
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(teamsConnectContract.disconnect, async ({ respond }) => {
+    requested.resolve();
+    await release.promise;
+    return respond(200, { success: true });
+  });
+  const { card, trigger, browser } = await setupTeamsFileConsent();
+  click(trigger);
+  const update = await findAction("button", "Update permissions");
+  click(await findAction("button", "Disconnect Microsoft Teams"));
+  await requested.promise;
+  try {
+    await waitFor(() => {
+      expect(update).toBeDisabled();
+    });
+    expect(browser.calls).toHaveLength(0);
+  } finally {
+    mockTeams(context, { isInstalled: true, isAdmin: false, installUrl: null });
+    release.resolve();
+  }
+  await expect(findAction("button", "Connect", card)).resolves.toBeEnabled();
 });
 
 test("integrations-teams-009 the independent tenant stays connected while installation starts", async () => {

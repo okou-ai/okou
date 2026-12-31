@@ -24,4 +24,9 @@
     <string name="workflow_replace">取代</string>
     <string name="workflow_shared_editable">工作區共享 · 可編輯</string>
     <string name="workflow_edit_unavailable">暫時無法編輯。你的變更已保留。</string>
+    <string name="skill_delete_file_note">從此技能中永久刪除「%1$s」？</string>
+    <string name="skill_delete_skill">刪除技能</string>
+    <string name="skill_files_missing">部分檔案未載入，請重新開啟技能後再修改。</string>
+    <string name="skill_sharing_note">檢視者可以使用技能。編輯者還可修改說明和檔案。</string>
+    <string name="skill_unshare_note">其他成員將無法再存取此技能。</string>
 </resources>

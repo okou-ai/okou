@@ -36,7 +36,9 @@ class ConversationInlineCodeChipsTest {
 
     @Test
     fun findReceivesThePlainParagraphLayout() {
-        val plainText = AnnotatedString("Plain paragraph without code")
+        val plainText = "Plain paragraph without code"
+        val blocks = markdownBlocks(plainText)
+        var searching by mutableStateOf(false)
         val findLayouts = mutableListOf<TextLayoutResult>()
         val find =
             object : MarkdownFind {
@@ -46,10 +48,12 @@ class ConversationInlineCodeChipsTest {
             }
 
         renderChips { style ->
-            CompositionLocalProvider(LocalMarkdownFind provides find) {
-                ConversationLinkText(plainText, style, "plain", null, findPath = "0")
+            CompositionLocalProvider(LocalMarkdownFind provides find.takeIf { searching }) {
+                MarkdownBlocks(blocks, style, "plain")
             }
         }
-        assertEquals(plainText.text, findLayouts.last().layoutInput.text.text)
+        compose.onNodeWithText(plainText).assertIsDisplayed()
+        compose.runOnIdle { searching = true }
+        compose.runOnIdle { assertEquals(plainText, findLayouts.last().layoutInput.text.text) }
     }
 }

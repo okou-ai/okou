@@ -36,6 +36,17 @@ export const runInnerVoiceContract: ClientDescriptor<
       500: true,
     },
   },
+  subscriptionUsage: {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/subscription-usage",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      500: true,
+    },
+  },
 };
 
 export const runnersBuiltinFirewallCatalogContract: ClientDescriptor<

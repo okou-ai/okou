@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
@@ -13,6 +14,7 @@ import androidx.compose.ui.unit.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
@@ -27,12 +29,50 @@ private fun idleForSeconds(seconds: Long) =
 internal class ChatListRootTest : ChatListRootTestFixture() {
     @Test
     @KeyboardInput
-    fun inPlaceRowMenuActionReturnsFocusToItsKeyboardTrigger() {
+    fun pinAndMoveInALargeInboxReturnFocusToTheReorderedRow() {
+        val fixture = chatApp.fixture
+        val existing =
+            testConfirmedChat(CHAT_IN_PROJECT, "Pinned", pinnedAt = CHAT_DATE, pinOrder = "a0")
+        val others = List(1_000) { testConfirmedChat(ChatReplayFixture.uuid(it), "Chat $it") }
+        val archive = ChatArchive(listOf(existing, testConfirmedChat()) + others)
+        fixture.snapshot = {
+            val url = fixture.server.url("/archive")
+            """{"url":"$url","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                .toJsonResponse()
+        }
+        fixture.archive = { Json.encodeToString(archive).toJsonResponse() }
+        val events = fixture.rowEventTail()
+        fixture.interceptThread("pin") { request ->
+            val rank = request.queryParam("pinOrder")
+            events +=
+                18L to request.rowEvent(18, CHAT_PERSONAL, "pinned", ",\"pinOrder\":\"$rank\"")
+            httpStatusResponse(204)
+        }
+        fixture.interceptThread("pin-order") { request ->
+            val body = request.jsonCommandBody()
+            events += 19L to pinEvent(body.str("eventId"), 19, pinOrder = body.str("pinOrder"))
+            httpStatusResponse(204)
+        }
         startList()
         scrollListTo(hasChatRow())
         val row = chatRow()
+        val other = chatRow(existing.id)
         row.focusAndPress(Key.Menu)
-        text("Pin chat").clickAndExpect { row.assertIsFocused() }
+        text("Pin chat").clickAndExpect {
+            waitList {
+                it.confirmedThreads.firstOrNull()?.id == CHAT_PERSONAL &&
+                    it.pendingRowActions.isEmpty()
+            }
+        }
+        assertTrue(row.assertIsFocused().displayedBounds().top < other.displayedBounds().top)
+        row.press(Key.Menu)
+        text("Move down").clickAndExpect {
+            waitList {
+                it.confirmedThreads.firstOrNull()?.id == existing.id &&
+                    it.pendingRowActions.isEmpty()
+            }
+        }
+        assertTrue(row.assertIsFocused().displayedBounds().top > other.displayedBounds().top)
     }
 
     @Test
@@ -47,7 +87,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         scrollListTo(hasText("Personal chat"))
         text("Personal chat").assertExists()
         compose.openChatListSettings()
-        text("Appearance").assertExists()
+        text("Credit balance").assertIsDisplayed()
     }
 
     @Test
@@ -83,6 +123,6 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         assertTrue(descriptors.get() >= 2)
         clickBack()
         compose.openChatListSettings()
-        text("Appearance").assertExists()
+        text("Credit balance").assertIsDisplayed()
     }
 }

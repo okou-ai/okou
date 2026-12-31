@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">工作流</string>
     <string name="composer_personal_skill">个人技能</string>
     <string name="composer_workspace_skill">工作区技能</string>
+    <string name="composer_project_skill">项目技能</string>
     <string name="composer_skills_loading">正在加载技能</string>
     <string name="composer_skills_failed">无法加载技能</string>
     <string name="composer_slash_no_match">没有匹配的工作流或技能</string>
+    <string name="composer_okou_skill">Okou 技能</string>
+    <string name="composer_skill_all">全部技能</string>
+    <string name="composer_skill_empty">暂无可用技能</string>
+    <string name="composer_skill_loading">正在加载技能</string>
+    <string name="composer_skill_no_match">没有匹配的技能</string>
+    <string name="composer_skill_read_failed">暂时无法加载技能</string>
+    <string name="composer_skill_search">搜索技能</string>
+    <string name="composer_skill_title">技能</string>
 </resources>

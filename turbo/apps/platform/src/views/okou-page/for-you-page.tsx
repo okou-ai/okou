@@ -376,13 +376,14 @@ function ForYouHeader({
         "z-10 grid grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
       )}
     >
-      <div className="min-w-0">
-        <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink))] sm:text-lg">
+      <div className="min-w-0 text-[rgb(var(--for-you-ink))] text-shadow-[0_0_1px,0_0_2px,0_0_4px,0_0_7px] text-shadow-[color:contrast-color(currentColor)]">
+        <h1 className="text-base font-semibold sm:text-lg">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.title;
           })}
         </h1>
-        <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink))]">
+        {/* Leave room for the glow inside the subtitle's clipping edge. */}
+        <p className="-m-1 -mt-0.5 truncate p-1 text-xs">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.subtitle;
           })}

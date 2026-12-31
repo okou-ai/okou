@@ -1,16 +1,16 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   composerDraftContract,
   type ComposerDraftResponse,
 } from "@okouai/api-contracts/contracts/composer-draft";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -21,8 +21,10 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
@@ -44,11 +46,6 @@ import {
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
 import {
-  findModelOption,
-  openModelPanel,
-  queryModelOption,
-} from "./chat-model-panel-test-helpers.ts";
-import {
   findEnabledButton,
   RUN_PATH,
   RUN_THREAD_ID,
@@ -69,8 +66,8 @@ async function openComputersSidebar(mobile = false) {
     threadId: context.resourceId,
     chatEvents: [],
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: crypto.randomUUID(),
@@ -113,7 +110,7 @@ async function openComputersSidebar(mobile = false) {
           connections: [],
         },
       ],
-    });
+    };
   });
   await setupPage({
     context,
@@ -239,61 +236,36 @@ test.each(["/", RUN_PATH])(
   },
 );
 
-test("A workspace switch hides the saved recording and ignores the previous workspace's late model list", async () => {
-  const clerk = context.mocks.clerk();
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  const replied = context.mocks.deferred<void>();
-  let switched = false;
-  accountModels(context, ["claude-opus-5"], null);
-  mockChatLifecycle(context, {
-    threadId: RUN_THREAD_ID,
-    selectedModel: "claude-opus-5",
-  });
-  context.mocks.api(modelsV2Contract.list, async ({ respond }) => {
-    const models = buildMockV2ModelsResponse();
-    if (!switched) {
-      if (!started.settled()) {
-        started.resolve();
-      }
-      await release.promise;
-      if (!replied.settled()) {
-        replied.resolve();
-      }
-    }
-    return respond(200, models);
-  });
+test("A saved voice recording stays in the workspace that recorded it", async () => {
+  const original = createTestRuntime(context);
+  accountModels(context, ["claude-opus-5"], "claude-opus-5");
   context.mocks.browser.voiceInput({ rms: 0.25 });
-  const unavailable = "Transcription unavailable. Your recording is kept.";
-  context.mocks.api(voiceIoTranscribeContract.segment, ({ respond }) => {
-    return respond(503, {
-      error: { code: "PROVIDER_UNAVAILABLE", message: unavailable },
+  context.mocks.api(uploadsContract.preparePrivate, ({ respond }) => {
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Upload failed." },
     });
   });
-  await setupPage({ context, path: RUN_PATH });
-  await started.promise;
+  await setupPage({ context: original, path: "/" });
   click(await findEnabledButton("Voice input"));
-  click(await findEnabledButton("Transcribe"));
-  await screen.findByText(unavailable);
+  click(await findEnabledButton("Send recording"));
+  await screen.findByText("Your recording is saved.");
+  original.dispose();
+  cleanup();
+  context.mocks.data.org({ id: "org_new", name: "New workspace" });
 
-  switched = true;
-  accountModels(context, ["claude-sonnet-5"], null);
-  act(() => {
-    clerk.organization({
-      activeOrg: { id: "org_new", name: "New workspace" },
-      memberships: [{ id: "org_new" }],
-    });
-    clerk.stateChanged();
+  await setupPage({
+    context,
+    path: "/",
+    auth: {
+      user: { id: "test-user-123", fullName: "Test User" },
+      organization: {
+        activeOrg: { id: "org_new", name: "New workspace" },
+        memberships: [{ id: "org_new" }],
+      },
+    },
   });
   await findEnabledButton("Voice input");
-  await composerModelTrigger("Okou");
-  release.resolve();
-  await replied.promise;
-
-  const panel = await openModelPanel("Okou");
-  await findModelOption("Claude Sonnet 5", panel);
-  expect(queryModelOption("Claude Opus 5", panel)).toBeNull();
-  expect(screen.queryByText(unavailable)).toBeNull();
+  expect(screen.queryByText("Your recording is saved.")).toBeNull();
 });
 
 test("Opening Side Chat preserves the main composer and its send lock until the pending request settles", async () => {

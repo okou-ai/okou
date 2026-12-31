@@ -32,7 +32,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
     @Test
     fun visibleReadsKeepTheirRetryAfterDeadlineAndBudgetAcrossPause() = runTest {
-        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val changes = MutableSharedFlow<Unit>()
         val main = StandardTestDispatcher(testScheduler)
         withMainModel(
             main = main,
@@ -55,7 +55,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             advanceTimeBy(1_000)
             model.pause()
             // A confirmed write can arrive while both permission reads are waiting in background.
-            changes.emit(ConnectorPermissionInvalidation.CardApplied("calendar"))
+            changes.emit(Unit)
             advanceTimeBy(1_000)
             model.resume()
             advanceTimeBy(16_000)
@@ -579,7 +579,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
         refreshDuringLastPermissionAttempt(fails = false)
 
     private fun refreshDuringLastPermissionAttempt(fails: Boolean) = runTest {
-        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val changes = MutableSharedFlow<Unit>()
         val main = StandardTestDispatcher(testScheduler)
         withMainModel(
             main = main,
@@ -597,12 +597,12 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             }
             model.showPermissions()
             advanceTimeBy(1_000)
-            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            changes.emit(Unit)
             advanceTimeBy(17_000)
             runCurrent()
             val budget = listOf(0L, 0L, 9_000L, 9_000L, 18_000L, 18_000L)
             assertEquals(budget, attempts)
-            repeat(2) { changes.emit(ConnectorPermissionInvalidation.Refresh) }
+            repeat(2) { changes.emit(Unit) }
             runCurrent()
 
             fixture.onToken = { attempts += currentTime }
@@ -616,7 +616,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
                 assertEquals(budget, attempts)
 
                 advanceTimeBy(1_000)
-                changes.emit(ConnectorPermissionInvalidation.Refresh)
+                changes.emit(Unit)
             } else {
                 lastAttempt.complete(Unit)
             }
@@ -635,7 +635,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 
     @Test
     fun lateAccountRepliesFromTheSameResyncDoNotRetryFailedGrants() = runTest {
-        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val changes = MutableSharedFlow<Unit>()
         val main = StandardTestDispatcher(testScheduler)
         withMainModel(
             main = main,
@@ -656,10 +656,10 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
                 if (fixture.firewallReads.size == 4) lastAttempt.hold()
             }
             lastAttempt.run {
-                changes.emit(ConnectorPermissionInvalidation.Refresh)
+                changes.emit(Unit)
                 lastAttempt.await()
                 fixture.onPermissionReadReply = null
-                changes.emit(ConnectorPermissionInvalidation.Refresh)
+                changes.emit(Unit)
                 runCurrent()
             }
             val failed = model.uiState.first { it.permissionGrants.failure != null }
@@ -677,7 +677,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             assertEquals(ConnectorReadFailure.Sustained, settled.permissionGrants.failure)
             assertEquals(4, fixture.firewallReads.size)
 
-            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            changes.emit(Unit)
             model.uiState.first { it.permissionGrants.confirmedAt != null }
             assertEquals(5, fixture.firewallReads.size)
         }
@@ -685,7 +685,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 
     @Test
     fun lateAccountListDoesNotRetryGrantsDeniedWithTheSameOverviewAccounts() {
-        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val changes = MutableSharedFlow<Unit>()
         withSingleThreadMainModel(permissionInvalidations = changes) { fixture, model ->
             model.setOpen(true, loadBrowse = false)
             model.await { it.connected.data?.get(calendarTarget) != null }
@@ -708,7 +708,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             assertNull(settled.permissionGrants.data)
             assertEquals(1, fixture.firewallReads.size)
 
-            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            changes.emit(Unit)
             val recovered = model.await { it.permissionGrants.data != null }
             assertTrue(recovered.canEditPermissions)
             assertEquals(2, fixture.firewallReads.size)
@@ -862,7 +862,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 
     @Test
     fun catalog403ClearsGrantsAndTheNextPermissionChangeReportsAGrantsFailure() {
-        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val changes = MutableSharedFlow<Unit>()
         withModel(
             CONNECTOR_CALENDAR,
             permissionInvalidations = changes,
@@ -874,7 +874,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
             assertFalse(model.uiState.value.permissionDraft.edits.isEmpty())
 
             fixture.denyPermissionReads = true
-            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            changes.emit(Unit)
             val catalogDenied = model.await {
                 it.permissions.failure == ConnectorReadFailure.Unavailable &&
                     it.permissions.startedAt == null &&
@@ -885,7 +885,7 @@ internal class ConnectorPermissionReadTest : ConnectorModelTestFixture() {
 
             fixture.denyPermissionReads = false
             fixture.firewallGrantReadStatus = 400
-            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            changes.emit(Unit)
             val failed = model.await {
                 it.permissions.data != null && it.permissionGrants.failure != null
             }

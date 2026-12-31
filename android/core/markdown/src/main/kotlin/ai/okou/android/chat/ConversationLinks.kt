@@ -123,15 +123,18 @@ fun conversationLink(destination: PlatformUrlCandidate): ConversationLink? {
 
 private fun conversationLink(parsed: ParsedHttpUrl, trusted: Boolean): ConversationLink? {
     val url = parsed.url
-    if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
     val threadId =
         chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)
     if (
         trusted &&
             threadId != null &&
-            !isRemoteDeviceApprovalUrl(url) &&
-            !isGmailAttachmentFragment(url) &&
-            url.encodedFragment?.startsWith("gmail-trigger?") != true
+            url.queryParameterNames.all {
+                it in setOf("eventId", "runId", "messageId", "highlight", "focus") ||
+                    it.startsWith("utm_")
+            } &&
+            (url.fragment.isNullOrEmpty() ||
+                url.fragment?.startsWith("run-") == true ||
+                url.fragment?.startsWith("event-") == true)
     ) {
         val fragment = url.fragment.orEmpty()
         val isRun = fragment.startsWith("run-")

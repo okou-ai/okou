@@ -2,7 +2,7 @@
 use super::{Node, Registration};
 use crate::directories::DirectoryBrowser;
 use crate::node::{
-    context::{NodeContext, NodeContextOptions, NodeKind},
+    context::{NodeContext, NodeContextOptions, NodeKind, SandboxStop},
     host_runtime::{self, Endpoint, Host, Relays},
     iroh::identity::{IrohIdentity, IrohTransportRegistration},
     policy::PolicyError,
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -43,6 +43,7 @@ pub(crate) struct Services {
     pub(super) dispatch: Dispatch,
     pub(crate) subject: String,
     pub(super) stopped: CancellationToken,
+    pub(in crate::node) stop_reason: OnceLock<SandboxStop>,
     local: Mutex<HashMap<String, Arc<Local>>>,
     presence: watch::Sender<Value>,
     attached: AtomicBool,
@@ -74,11 +75,19 @@ impl Services {
                 subject: format!("{}:{}", dispatch.org_id, dispatch.user_id),
                 dispatch,
                 stopped: CancellationToken::new(),
+                stop_reason: OnceLock::new(),
                 local: Mutex::default(),
                 presence: watch::channel(presence_data()).0,
                 attached: AtomicBool::new(false),
             })
         })
+    }
+
+    pub(in crate::node) fn stop(&self, reason: SandboxStop) {
+        // The Guest pipe, Run socket and inbound host can race. Record the first
+        // cause before cancelling any publisher or waking a tunnel session.
+        self.stop_reason.get_or_init(|| reason);
+        self.stopped.cancel();
     }
 
     pub(super) fn publish(
@@ -184,8 +193,6 @@ struct Registered {
     run_id: Uuid,
     subject: String,
     v3_channel: String,
-    #[serde(default)]
-    relay_on_demand: bool,
     #[serde(flatten)]
     keys: PublicKeySet,
     iroh_relays: Vec<String>,
@@ -330,12 +337,6 @@ impl Host for ThreadHost {
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
         let registered = self.node.write_transport("register", transport).await?;
-        // New sandboxes can register with an API that issues tickets without waking
-        // the host. Remove eager binding and the serde default once those APIs have
-        // drained and are no longer supported rollback targets.
-        if !registered.relay_on_demand {
-            self.relay_requested.notify_one();
-        }
         let thread_id = services.dispatch.chat_thread_id;
         let ctx = NodeContext::new(NodeContextOptions {
             kind: NodeKind::Sandbox,
@@ -426,9 +427,10 @@ impl Host for ThreadHost {
         HostFailure::new("endpoint")
     }
     async fn drain(&self) {
-        self.node.services.stopped.cancel();
+        // A Guest exit has already recorded its cause before cancelling the host.
+        self.node.services.stop(SandboxStop::HostFailure);
     }
-    async fn unregister(&self, _: Option<&String>, failure: Option<&HostFailure>) {
+    async fn unregister(&self, _: Option<&String>, failure: Option<&mut HostFailure>) {
         // A slow API must not delay the safe diagnostic sent to the Guest.
         let report = async {
             if let Some(error) = failure {

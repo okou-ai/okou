@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../../lib/approval";
+import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import { readManagementInput } from "../../../lib/management-input";
 import { readCustomConnectorIcon } from "../../../lib/custom-connector-icon";
 import { customConnectorMetadata } from "../management";
@@ -11,19 +14,19 @@ import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  finalizeActionUrl,
+  resolveActionCallback,
 } from "../action-url";
 import {
   printCallbackTurnInstruction,
   printLinkInstruction,
 } from "../../shared/action-link-instruction";
-import { getPlatformOrigin } from "../../../lib/platform-url";
 import { createCustomConnectorDefinitionFileSchema } from "./definition";
 
 interface CreateOptions {
   readonly file: string;
   readonly icon?: string;
   readonly json?: boolean;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt?: string;
 }
 
@@ -63,6 +66,7 @@ function printCreateResult(
 
 export const createCustomConnectorCommand = new Command()
   .name("create")
+  .addOption(approvalOption("connector.connect"))
   .description("Create a custom HTTP or MCP connector definition from JSON")
   .requiredOption(
     "-f, --file <path|->",
@@ -232,7 +236,7 @@ Examples:
   okou connector custom create --file ./connector.json
   okou connector custom create --file ./connector.json --icon ./logo.png
   okou connector custom create --file ./connector.json --json
-  okou connector custom create --file ./connector.json --json --callback-prompt "Verify the newly connected MCP tools"
+  okou connector custom create --file ./connector.json --json --approval '{"title":"Verify the new connector"}' --callback-prompt "Verify the newly connected MCP tools"
 
 Notes
   - Members supply manual credentials or authorize OAuth in the Connect dialog.
@@ -255,16 +259,24 @@ Notes
         options.icon !== undefined
           ? await readCustomConnectorIcon(options.icon)
           : definition.iconDataUrl;
-      const actionUrl = new URL("/connectors", await getPlatformOrigin());
-      // Validate the callback before creating a definition that needs connection.
-      const connectUrl = new URL(
-        finalizeActionUrl(actionUrl, options.callbackPrompt),
-      );
+      const callback = resolveActionCallback(options.callbackPrompt);
       const connector = await createCustomConnector({
         ...definition,
         iconDataUrl,
       });
-      connectUrl.pathname = `/connectors/${connector.slug}/connect`;
+      const connectUrl = await requestChatAction(
+        {
+          actionType: "connector.connect",
+          arguments: { connectorSlug: connector.slug },
+        },
+        callback?.prompt,
+        options.approval,
+      ).catch((cause: unknown) => {
+        throw new Error(
+          `Connector ${connector.slug} was created. Its connection link is unavailable. The existing definition is available via okou connector search custom:${connector.id} --limit 1 --json.`,
+          { cause },
+        );
+      });
       printCreateResult(connector, options, connectUrl.toString());
     }),
   );

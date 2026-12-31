@@ -8,9 +8,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@okouai/ui";
-import { ChevronDown, Plus, Mail } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Plus, Mail } from "lucide-react";
 import { clerk$, currentOrgInfo$ } from "../../signals/auth.ts";
 import { createdOrganizationsCount$ } from "../../signals/org.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
@@ -177,18 +180,19 @@ export function WorkspaceMenuItems({
   );
 }
 
-function OrgDropdownContent() {
+function OrgDropdownContent({ submenu = false }: { submenu?: boolean }) {
+  const Content = submenu ? DropdownMenuSubContent : DropdownMenuContent;
   return (
-    <DropdownMenuContent
+    <Content
       align="start"
       className="flex max-h-[min(420px,var(--available-height))] w-72 flex-col overflow-hidden"
     >
-      <OrgDropdownBody />
-    </DropdownMenuContent>
+      <OrgDropdownBody submenu={submenu} />
+    </Content>
   );
 }
 
-function OrgDropdownBody() {
+function OrgDropdownBody({ submenu }: { submenu: boolean }) {
   const clerkLoadable = useLastLoadable(clerk$);
   const pendingInvitations = useLastResolved(userInvitations$);
   const currentOrg = useLastResolved(currentOrgInfo$);
@@ -215,16 +219,17 @@ function OrgDropdownBody() {
             name={orgName}
             imageUrl={currentOrg.imageUrl}
             hasImage={currentOrg.hasImage}
-            size="lg"
+            size={submenu ? "md" : "lg"}
           />
         ) : (
-          <ThumbnailPlaceholder size="lg" />
+          <ThumbnailPlaceholder size={submenu ? "md" : "lg"} />
         )}
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold leading-tight truncate text-foreground">
             {orgName}
           </p>
         </div>
+        {submenu && <Check size={16} className="shrink-0" />}
       </div>
 
       {hasOrgOptions && (
@@ -266,7 +271,7 @@ function OrgDropdownBody() {
   );
 }
 
-function PendingInvitationsBadge() {
+export function PendingInvitationsBadge() {
   const pendingInvitations = useLastResolved(userInvitations$);
   const hasPendingInvitations =
     pendingInvitations !== undefined && pendingInvitations.length > 0;
@@ -324,7 +329,7 @@ export function OrgSwitcherCompact() {
   );
 }
 
-export function OrgSwitcher() {
+export function OrgSwitcher({ submenu = false }: { submenu?: boolean }) {
   const currentOrg = useLastResolved(currentOrgInfo$);
   const { t } = useTranslation();
   const orgName =
@@ -333,6 +338,47 @@ export function OrgSwitcher() {
       return $.appShell.sidebar.workspaceSwitcher.organizationFallback;
     });
 
+  const switchLabel = t(($) => {
+    return $.appShell.sidebar.workspaceSwitcher.switch;
+  });
+  const identity = (
+    <>
+      {/* Until the workspace loads its mark and name stay empty rather
+          than showing the generic "Organization" and its initial. */}
+      <span className="relative shrink-0">
+        {currentOrg ? (
+          <WorkspaceLogo
+            id={currentOrg.id}
+            name={orgName}
+            imageUrl={currentOrg.imageUrl}
+            hasImage={currentOrg.hasImage}
+          />
+        ) : (
+          <ThumbnailPlaceholder />
+        )}
+        <PendingInvitationsBadge />
+      </span>
+      <span className="min-w-0 flex-1 text-left text-sm font-semibold leading-tight truncate">
+        {currentOrg === undefined ? null : orgName}
+      </span>
+    </>
+  );
+
+  if (submenu) {
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger
+          aria-label={switchLabel}
+          className="min-w-0 gap-2 px-2"
+        >
+          {identity}
+          <ChevronRight className="ml-auto" />
+        </DropdownMenuSubTrigger>
+        <OrgDropdownContent submenu />
+      </DropdownMenuSub>
+    );
+  }
+
   return (
     <div>
       <DropdownMenu>
@@ -340,31 +386,12 @@ export function OrgSwitcher() {
           render={
             <button
               type="button"
-              aria-label={t(($) => {
-                return $.appShell.sidebar.workspaceSwitcher.switch;
-              })}
+              aria-label={switchLabel}
               className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-state-hover text-sidebar-foreground transition-colors"
             />
           }
         >
-          {/* Until the workspace loads its mark and name stay empty rather
-              than showing the generic "Organization" and its initial. */}
-          <span className="relative shrink-0">
-            {currentOrg ? (
-              <WorkspaceLogo
-                id={currentOrg.id}
-                name={orgName}
-                imageUrl={currentOrg.imageUrl}
-                hasImage={currentOrg.hasImage}
-              />
-            ) : (
-              <ThumbnailPlaceholder />
-            )}
-            <PendingInvitationsBadge />
-          </span>
-          <span className="min-w-0 flex-1 text-left text-sm font-semibold leading-tight truncate">
-            {currentOrg === undefined ? null : orgName}
-          </span>
+          {identity}
           <ChevronDown size={16} className="ml-auto shrink-0" />
         </DropdownMenuTrigger>
         <OrgDropdownContent />

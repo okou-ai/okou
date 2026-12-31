@@ -3,6 +3,7 @@
 //! before promotion.
 
 use crate::{
+    api::TokenManager,
     config::{NODE_VERSION, config_path, home_dir},
     instance::{self, Instance, Status},
     service::{ServiceFile, service_file},
@@ -23,6 +24,7 @@ use std::{
     time::Duration,
 };
 use tokio::time::sleep;
+use tokio_util::sync::CancellationToken;
 
 const MANIFEST: &str = "https://static.okou.io/node-updates/okou/manifest.json";
 const RELEASES: &str = "https://static.okou.io/node-updates/okou/releases";
@@ -116,7 +118,38 @@ fn verify(sums: &[u8], bundle: &[u8], binary: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> {
+#[derive(Debug)]
+enum CandidateError {
+    Retryable(io::Error),
+    Invalid(io::Error),
+}
+
+impl From<io::Error> for CandidateError {
+    fn from(error: io::Error) -> Self {
+        Self::Retryable(error)
+    }
+}
+
+impl CandidateError {
+    fn probe(error: io::Error) -> Self {
+        // A busy executable or exhausted process resources can prevent the
+        // probe from starting at all. They say nothing about the release.
+        match error.raw_os_error() {
+            Some(libc::ETXTBSY | libc::EAGAIN | libc::ENOMEM | libc::EMFILE | libc::ENFILE) => {
+                Self::Retryable(error)
+            }
+            _ => Self::Invalid(error),
+        }
+    }
+
+    fn into_io(self) -> io::Error {
+        match self {
+            Self::Retryable(err) | Self::Invalid(err) => err,
+        }
+    }
+}
+
+async fn stage(exe: &Path, version: &Version) -> Result<tempfile::TempPath, CandidateError> {
     let base = release_base_url(version);
     let sums = fetch(&format!("{base}/SHA256SUMS"), METADATA_LIMIT).await?;
     let bundle = fetch(&format!("{base}/provenance.sigstore.json"), METADATA_LIMIT).await?;
@@ -126,7 +159,7 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
         .ok_or_else(|| io::Error::other("Invalid node location"))?
         .to_owned();
     tokio::task::spawn_blocking(move || {
-        verify(&sums, &bundle, &bytes)?;
+        verify(&sums, &bundle, &bytes).map_err(CandidateError::Invalid)?;
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
         file.write_all(&bytes)?;
         file.as_file()
@@ -134,7 +167,8 @@ async fn stage(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> 
         file.as_file().sync_all()?;
         Ok(file.into_temp_path())
     })
-    .await?
+    .await
+    .map_err(io::Error::other)?
 }
 
 // Keep the resident executable available for rollback without copying it.
@@ -225,9 +259,54 @@ pub async fn command(check: bool) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn signature_requirement(identifier: &str) -> String {
+    format!(
+        r#"-R=anchor apple generic and identifier "{identifier}" and certificate leaf[subject.OU] = "C5UWSXYB67""#
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn verify_signature(path: &Path, identifier: &str, name: &str) -> io::Result<()> {
+    let requirement = signature_requirement(identifier);
+    let status = std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", &requirement])
+        .arg(path)
+        .stdout(std::process::Stdio::null())
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!("Invalid {name} signature")));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn verify_cli(cli: &Path) -> io::Result<()> {
+    verify_signature(cli, "ai.okou.node.cli", "Okou Node CLI")
+}
+
+#[cfg(target_os = "macos")]
+async fn verify_staged_cli(path: &Path) -> io::Result<()> {
+    let requirement = signature_requirement("ai.okou.node.cli");
+    let status = tokio::time::timeout(
+        Duration::from_secs(30),
+        tokio::process::Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict", &requirement])
+            .arg(path)
+            .stdout(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .status(),
+    )
+    .await??;
+    if !status.success() {
+        return Err(io::Error::other("Invalid Okou Node CLI signature"));
+    }
+    Ok(())
+}
+
 pub async fn check_candidate(path: &Path, expected: &str) -> io::Result<()> {
     let output = tokio::time::timeout(
-        Duration::from_secs(10),
+        Duration::from_secs(30),
         tokio::process::Command::new(path)
             .arg("probe-update")
             .env_remove("OKOU_NODE_TOKEN")
@@ -241,43 +320,221 @@ pub async fn check_candidate(path: &Path, expected: &str) -> io::Result<()> {
     Ok(())
 }
 
-async fn candidate(exe: &Path, version: &Version) -> io::Result<tempfile::TempPath> {
+async fn candidate(exe: &Path, version: &Version) -> Result<tempfile::TempPath, CandidateError> {
     let staged = stage(exe, version).await?;
-    check_candidate(&staged, &version.to_string()).await?;
+    #[cfg(target_os = "macos")]
+    verify_staged_cli(&staged)
+        .await
+        .map_err(CandidateError::probe)?;
+    check_candidate(&staged, &version.to_string())
+        .await
+        .map_err(CandidateError::probe)?;
     Ok(staged)
 }
 
-// Registration was refused before any work could start. The service
-// manager already restarts the node when registration exits.
-pub(crate) async fn required(exe: &Path, minimum: &str) -> io::Result<()> {
-    if let Some(_lock) = service_lock(exe)? {
-        let version = latest().await?;
-        if minimum != "latest" && version < stable(minimum)? {
-            return Err(io::Error::other(
-                "Published node is below the required version",
-            ));
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RecoveryUpdate {
+    Installed,
+    UpToDate,
+    AlreadyFailed,
+    Unmanaged,
+    Cancelled,
+    Failed(Option<Version>),
+}
+
+/// Check the release feed for a managed service after an abnormal failure or HTTP 426.
+/// Only promotes a verified candidate strictly newer than `NODE_VERSION`.
+pub(crate) async fn self_update_for_recovery(
+    home: &Path,
+    config: &Path,
+    exe: &Path,
+    tokens: &TokenManager,
+    minimum: Option<&str>,
+    skip_version: Option<&Version>,
+    shutdown: &CancellationToken,
+) -> RecoveryUpdate {
+    recover_with(
+        Installation {
+            home,
+            config,
+            exe,
+            tokens,
+        },
+        minimum,
+        skip_version,
+        shutdown,
+        latest,
+        |exe, version| async move { candidate(&exe, &version).await },
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+struct Installation<'a> {
+    home: &'a Path,
+    config: &'a Path,
+    exe: &'a Path,
+    tokens: &'a TokenManager,
+}
+
+async fn recover_with<LF, LFut, CF, CFut>(
+    Installation {
+        home,
+        config,
+        exe,
+        tokens,
+    }: Installation<'_>,
+    minimum: Option<&str>,
+    skip_version: Option<&Version>,
+    shutdown: &CancellationToken,
+    fetch_latest: LF,
+    prepare_candidate: CF,
+) -> RecoveryUpdate
+where
+    LF: FnOnce() -> LFut,
+    LFut: std::future::Future<Output = io::Result<Version>>,
+    CF: FnOnce(PathBuf, Version) -> CFut,
+    CFut: std::future::Future<Output = Result<tempfile::TempPath, CandidateError>>,
+{
+    if shutdown.is_cancelled() {
+        return RecoveryUpdate::Cancelled;
+    }
+    if tokens.check_enrollment().is_err() {
+        return RecoveryUpdate::Unmanaged;
+    }
+    let Ok(service) = service_file(home) else {
+        return RecoveryUpdate::Unmanaged;
+    };
+    let managed_state = match managed_in(home, config, &service, exe) {
+        Ok(Some(state)) => state,
+        Ok(None) => return RecoveryUpdate::Unmanaged,
+        Err(error) => {
+            tracing::warn!(%error, "Cannot inspect managed service state for recovery update");
+            return RecoveryUpdate::Unmanaged;
         }
-        if version > stable(NODE_VERSION)? {
-            let inode = exe.metadata()?.ino();
-            let staged = candidate(exe, &version).await?;
-            let _change = lifecycle_lock(&config_path()?)?;
-            if exe.metadata()?.ino() == inode {
-                staged.persist(exe).map_err(|e| e.error)?;
+    };
+    let _lock = match service_lock(exe) {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            tracing::info!("Skipping recovery update while another update holds the service lock");
+            return RecoveryUpdate::Failed(None);
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Cannot acquire service lock for recovery update");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    let inode = match exe.metadata() {
+        Ok(meta) => meta.ino(),
+        Err(error) => {
+            tracing::warn!(%error, "Cannot inspect current executable before recovery update");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    let Some(latest_result) = shutdown.run_until_cancelled(fetch_latest()).await else {
+        return RecoveryUpdate::Cancelled;
+    };
+    let version = match latest_result {
+        Ok(version) => version,
+        Err(error) => {
+            tracing::warn!(%error, "Failed to check release manifest for recovery update");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    if let Some(min) = minimum
+        && min != "latest"
+    {
+        match stable(min) {
+            Ok(required) if version < required => {
+                tracing::warn!(
+                    latest = %version,
+                    minimum = %required,
+                    "Published node is below the required version"
+                );
+                return RecoveryUpdate::Failed(None);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, minimum = min, "Invalid minimum required node version");
+                return RecoveryUpdate::Failed(None);
             }
         }
     }
-    Ok(())
+    let current = match stable(NODE_VERSION) {
+        Ok(v) => v,
+        Err(error) => {
+            tracing::warn!(%error, "Current node version is not a stable semver release");
+            return RecoveryUpdate::UpToDate;
+        }
+    };
+    if version <= current {
+        return RecoveryUpdate::UpToDate;
+    }
+    if skip_version == Some(&version) {
+        return RecoveryUpdate::AlreadyFailed;
+    }
+    let Some(candidate_result) = shutdown
+        .run_until_cancelled(prepare_candidate(exe.to_path_buf(), version.clone()))
+        .await
+    else {
+        return RecoveryUpdate::Cancelled;
+    };
+    let staged = match candidate_result {
+        Ok(staged) => staged,
+        Err(CandidateError::Invalid(error)) => {
+            tracing::warn!(%error, version = %version, "Recovery update candidate verification failed");
+            return RecoveryUpdate::Failed(Some(version));
+        }
+        Err(CandidateError::Retryable(error)) => {
+            tracing::warn!(%error, version = %version, "Recovery update preparation failed");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    if shutdown.is_cancelled() {
+        return RecoveryUpdate::Cancelled;
+    }
+    let _change = match lifecycle_lock(config) {
+        Ok(lock) => lock,
+        Err(error) => {
+            tracing::warn!(%error, "Skipping recovery update promotion while lifecycle change is active");
+            return RecoveryUpdate::Failed(None);
+        }
+    };
+    let still_same_service = tokens.check_enrollment().is_ok()
+        && exe.metadata().is_ok_and(|meta| meta.ino() == inode)
+        && managed_in(home, config, &service, exe)
+            .ok()
+            .flatten()
+            .is_some_and(|state| state.generation == managed_state.generation);
+    if !still_same_service {
+        tracing::warn!("Node installation changed during recovery update; skipping promotion");
+        return RecoveryUpdate::Failed(None);
+    }
+    if let Err(error) = staged.persist(exe) {
+        tracing::warn!(error = %error.error, version = %version, "Failed to persist recovery update binary");
+        return RecoveryUpdate::Failed(None);
+    }
+    tracing::info!(from = NODE_VERSION, to = %version, "Installed recovery update; exiting for service restart");
+    RecoveryUpdate::Installed
 }
 
-pub(crate) fn supports_remote_update(config: &Path, exe: &Path) -> bool {
-    home_dir()
-        .and_then(|home| service_file(&home))
-        .and_then(|service| managed(config, &service, exe))
+pub(crate) fn supports_remote_update(home: &Path, config: &Path, exe: &Path) -> bool {
+    service_file(home)
+        .and_then(|service| managed_in(home, config, &service, exe))
         .is_ok_and(|state| state.is_some())
 }
 
 fn managed(config: &Path, service: &ServiceFile, exe: &Path) -> io::Result<Option<Status>> {
-    if !crate::service::default_config(&home_dir()?, config) {
+    managed_in(&home_dir()?, config, service, exe)
+}
+
+fn managed_in(
+    home: &Path,
+    config: &Path,
+    service: &ServiceFile,
+    exe: &Path,
+) -> io::Result<Option<Status>> {
+    if !crate::service::default_config(home, config) {
         return Ok(None);
     }
     let current = instance::status(config)?.filter(|s| s.instance == Instance::Service);
@@ -309,7 +566,11 @@ pub async fn apply(generation: Option<u64>) -> io::Result<()> {
         return Ok(());
     }
     let candidate = if newer {
-        Some(candidate(&exe, &version).await?)
+        Some(
+            candidate(&exe, &version)
+                .await
+                .map_err(CandidateError::into_io)?,
+        )
     } else {
         None
     };
@@ -386,6 +647,7 @@ async fn activate(
 
 pub(crate) async fn supervise(
     exe: PathBuf,
+    home: PathBuf,
     config: PathBuf,
     requests: Arc<tokio::sync::Notify>,
 ) -> io::Result<()> {
@@ -400,7 +662,7 @@ pub(crate) async fn supervise(
         // During a rollback the previous service starts under the same
         // lifecycle lock. Avoid immediately retrying the failed release.
         if let Ok(_change) = lifecycle_lock(&config)
-            && let Some(state) = managed(&config, &service_file(&home_dir()?)?, &exe)?
+            && let Some(state) = managed_in(&home, &config, &service_file(&home)?, &exe)?
             && let Err(error) = crate::manager::schedule_update(&exe, state.generation)
         {
             tracing::warn!(%error, "Could not schedule service update");
@@ -420,6 +682,7 @@ mod tests {
         let manual = service_lock(&exe).unwrap().unwrap();
         let mut supervisor = Box::pin(supervise(
             exe.clone(),
+            dir.path().to_path_buf(),
             dir.path().join("config"),
             Arc::default(),
         ));
@@ -440,6 +703,7 @@ mod tests {
         let manual = service_lock(&exe).unwrap().unwrap();
         let mut supervisor = Box::pin(supervise(
             exe.clone(),
+            dir.path().to_path_buf(),
             dir.path().join("config"),
             Arc::default(),
         ));
@@ -572,5 +836,361 @@ mod tests {
             let expected = if external { "manual" } else { "resident" };
             assert_eq!(fs::read_to_string(exe).unwrap(), expected);
         }
+    }
+
+    struct ManagedFixture {
+        home: tempfile::TempDir,
+        config: PathBuf,
+        exe: PathBuf,
+        tokens: TokenManager,
+        _running: instance::RunningNode,
+    }
+
+    impl ManagedFixture {
+        fn installation(&self) -> Installation<'_> {
+            Installation {
+                home: self.home.path(),
+                config: &self.config,
+                exe: &self.exe,
+                tokens: &self.tokens,
+            }
+        }
+    }
+
+    fn managed_fixture() -> ManagedFixture {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let config = home.join(".config/okou/node.json");
+        let exe = home.join("bin/okou-node");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"resident-binary").unwrap();
+        let service = service_file(home).unwrap();
+        let install_opts = crate::service::InstallOptions {
+            executable: exe.clone(),
+            host_name: None,
+        };
+        #[cfg(target_os = "macos")]
+        crate::service::install_user_service(
+            &service,
+            home,
+            &install_opts,
+            crate::service::LaunchdSession::from_manager_name("Background").unwrap(),
+        )
+        .unwrap();
+        #[cfg(not(target_os = "macos"))]
+        crate::service::install_user_service(&service, &install_opts).unwrap();
+        let running = instance::RunningNode::acquire(
+            &config,
+            Instance::Service,
+            &instance::Identity::new("https://api.example.test", "inst", "cred", "host".into()),
+        )
+        .unwrap();
+        crate::config::NodeConfig {
+            api_url: "https://api.example.test".into(),
+            installation_id: "inst".into(),
+            host_credential: Some("cred".into()),
+            ..Default::default()
+        }
+        .save(&config)
+        .unwrap();
+        let tokens = TokenManager::saved_service_token("cred".into(), config.clone());
+        ManagedFixture {
+            home: temp,
+            config,
+            exe,
+            tokens,
+            _running: running,
+        }
+    }
+
+    #[tokio::test]
+    async fn recovery_update_skips_unmanaged_service_and_custom_config() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let shutdown = CancellationToken::new();
+
+        // Custom config path is unmanaged and must not fetch manifest.
+        let custom_config = install.home.join("custom/node.json");
+        let outcome = recover_with(
+            Installation {
+                config: &custom_config,
+                ..install
+            },
+            None,
+            None,
+            &shutdown,
+            || async { panic!("unmanaged config must not fetch manifest") },
+            |_, _| async { panic!("unmanaged config must not stage candidate") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Unmanaged);
+
+        // Unmanaged binary path (not referenced by service file) is skipped.
+        let other_exe = install.home.join("other/okou-node");
+        fs::create_dir_all(other_exe.parent().unwrap()).unwrap();
+        fs::write(&other_exe, b"custom").unwrap();
+        let outcome = recover_with(
+            Installation {
+                exe: &other_exe,
+                ..install
+            },
+            None,
+            None,
+            &shutdown,
+            || async { panic!("unmanaged binary must not fetch manifest") },
+            |_, _| async { panic!("unmanaged binary must not stage candidate") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Unmanaged);
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
+    }
+
+    #[tokio::test]
+    async fn recovery_update_respects_up_to_date_minimum_and_skip_version() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let shutdown = CancellationToken::new();
+        let current = stable(NODE_VERSION).unwrap();
+        let newer = Version::new(current.major + 1, 0, 0);
+
+        // Latest == current -> UpToDate.
+        let outcome = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async { Ok(current.clone()) },
+            |_, _| async { panic!("up-to-date must not stage candidate") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::UpToDate);
+
+        // Latest below 426 minimum -> Failed(None), no download.
+        let required_min = format!("{}.0.0", current.major + 2);
+        let outcome = recover_with(
+            install,
+            Some(&required_min),
+            None,
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |_, _| async { panic!("below-minimum version must not stage candidate") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Failed(None));
+
+        // Latest matches skip_version -> AlreadyFailed, no re-download.
+        let outcome = recover_with(
+            install,
+            None,
+            Some(&newer),
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |_, _| async { panic!("skipped version must not re-download") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::AlreadyFailed);
+    }
+
+    #[tokio::test]
+    async fn recovery_update_distinguishes_invalid_candidate_from_transport_failure() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let shutdown = CancellationToken::new();
+        let current = stable(NODE_VERSION).unwrap();
+        let newer = Version::new(current.major + 1, 0, 0);
+
+        let invalid = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |_, _| async { Err(CandidateError::Invalid(io::Error::other("bad signature"))) },
+        )
+        .await;
+        assert_eq!(invalid, RecoveryUpdate::Failed(Some(newer.clone())));
+
+        let transport = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |_, _| async { Err(CandidateError::Retryable(io::Error::other("reset"))) },
+        )
+        .await;
+        assert_eq!(transport, RecoveryUpdate::Failed(None));
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn busy_probe_executable_does_not_disqualify_a_release() {
+        let mut staged = tempfile::NamedTempFile::new().unwrap();
+        staged.write_all(b"#!/bin/sh\necho 2.0.0\n").unwrap();
+        fs::set_permissions(staged.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        // Linux refuses exec while a writable descriptor is still open.
+        let error = check_candidate(staged.path(), "2.0.0").await.unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ETXTBSY));
+        assert!(matches!(
+            CandidateError::probe(error),
+            CandidateError::Retryable(_)
+        ));
+
+        let path = staged.into_temp_path();
+        check_candidate(&path, "2.0.0").await.unwrap();
+        let mismatch = check_candidate(&path, "3.0.0").await.unwrap_err();
+        assert!(matches!(
+            CandidateError::probe(mismatch),
+            CandidateError::Invalid(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn recovery_update_promotes_verified_newer_candidate_and_checks_inode() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let shutdown = CancellationToken::new();
+        let current = stable(NODE_VERSION).unwrap();
+        let newer = Version::new(current.major + 1, 0, 0);
+
+        // A manual installation can happen during the manifest fetch, before staging.
+        let raced = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async {
+                let mut manual =
+                    tempfile::NamedTempFile::new_in(install.exe.parent().unwrap()).unwrap();
+                manual.write_all(b"manual-install").unwrap();
+                manual.persist(install.exe).unwrap();
+                Ok(newer.clone())
+            },
+            |target, _| async move {
+                let mut staged = tempfile::NamedTempFile::new_in(target.parent().unwrap()).unwrap();
+                staged.write_all(b"stale-candidate").unwrap();
+                Ok(staged.into_temp_path())
+            },
+        )
+        .await;
+        assert_eq!(raced, RecoveryUpdate::Failed(None));
+        assert_eq!(fs::read(install.exe).unwrap(), b"manual-install");
+
+        // Clean promotion persists the staged binary atomically.
+        let installed = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |target, _| {
+                let dir = target.parent().unwrap().to_path_buf();
+                async move {
+                    let mut staged = tempfile::NamedTempFile::new_in(&dir).unwrap();
+                    staged.write_all(b"promoted-binary").unwrap();
+                    Ok(staged.into_temp_path())
+                }
+            },
+        )
+        .await;
+        assert_eq!(installed, RecoveryUpdate::Installed);
+        assert_eq!(fs::read(install.exe).unwrap(), b"promoted-binary");
+    }
+
+    #[tokio::test]
+    async fn logout_during_staging_prevents_recovery_restart() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let mut saved = crate::config::NodeConfig::load_or_default(install.config).unwrap();
+        let newer = Version::new(stable(NODE_VERSION).unwrap().major + 1, 0, 0);
+        let outcome = recover_with(
+            install,
+            None,
+            None,
+            &CancellationToken::new(),
+            || async { Ok(newer) },
+            |target, _| async move {
+                saved.clear_credentials();
+                saved.save(install.config).unwrap();
+                Ok(tempfile::NamedTempFile::new_in(target.parent().unwrap())
+                    .unwrap()
+                    .into_temp_path())
+            },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Failed(None));
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
+
+        let outcome = recover_with(
+            install,
+            Some("latest"),
+            None,
+            &CancellationToken::new(),
+            || async { panic!("a signed-out service must not fetch a manifest") },
+            |_, _| async { panic!("a signed-out service must not stage an update") },
+        )
+        .await;
+        assert_eq!(outcome, RecoveryUpdate::Unmanaged);
+    }
+
+    #[tokio::test]
+    async fn recovery_update_cancels_immediately_during_fetch_and_staging() {
+        let fixture = managed_fixture();
+        let install = fixture.installation();
+        let current = stable(NODE_VERSION).unwrap();
+        let newer = Version::new(current.major + 1, 0, 0);
+
+        // Cancel during manifest fetch.
+        let shutdown = CancellationToken::new();
+        let cancel_fetch = shutdown.clone();
+        let fetch_started = Arc::new(tokio::sync::Notify::new());
+        let fetch_started_clone = fetch_started.clone();
+        let fetch_cancel = tokio::spawn(async move {
+            fetch_started_clone.notified().await;
+            cancel_fetch.cancel();
+        });
+        let outcome = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async move {
+                fetch_started.notify_one();
+                std::future::pending::<io::Result<Version>>().await
+            },
+            |_, _| async { panic!("cancelled fetch must not stage candidate") },
+        )
+        .await;
+        fetch_cancel.await.unwrap();
+        assert_eq!(outcome, RecoveryUpdate::Cancelled);
+
+        // Cancel during candidate download/probing.
+        let shutdown = CancellationToken::new();
+        let cancel_stage = shutdown.clone();
+        let stage_started = Arc::new(tokio::sync::Notify::new());
+        let stage_started_clone = stage_started.clone();
+        let stage_cancel = tokio::spawn(async move {
+            stage_started_clone.notified().await;
+            cancel_stage.cancel();
+        });
+        let outcome = recover_with(
+            install,
+            None,
+            None,
+            &shutdown,
+            || async { Ok(newer.clone()) },
+            |_, _| {
+                let stage_started = stage_started.clone();
+                async move {
+                    stage_started.notify_one();
+                    std::future::pending::<Result<tempfile::TempPath, CandidateError>>().await
+                }
+            },
+        )
+        .await;
+        stage_cancel.await.unwrap();
+        assert_eq!(outcome, RecoveryUpdate::Cancelled);
+        assert_eq!(fs::read(install.exe).unwrap(), b"resident-binary");
     }
 }

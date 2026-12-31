@@ -38,7 +38,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { chatEventsRoutes } from "../chat-events";
@@ -50,7 +50,12 @@ import { runnersRoutes } from "../runners";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { MCP_WEB_SCOPES } from "./helpers/mcp-web-api";
+import {
+  configureMcpEnvironment,
+  MCP_ISSUER,
+  MCP_RESOURCE,
+  MCP_WEB_SCOPES,
+} from "./helpers/mcp-web-api";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -71,8 +76,6 @@ function createFrozenRsaMaterial(): {
 
 const MCP_KEY_MATERIAL = createFrozenRsaMaterial();
 const MCP_TEST_KID = "chat-input-status-mcp-kid-1";
-const MCP_ISSUER = "https://clerk.mcp.example.test";
-const MCP_RESOURCE = "https://api.mcp.example.test/mcp";
 const MCP_PROTOCOL_VERSION = "2026-07-28";
 const SESSION_HEADERS = Object.freeze({
   authorization: "Bearer clerk-session",
@@ -187,8 +190,7 @@ async function mcpCall(
 
 function installMcpOAuthHarness() {
   const store = createStore();
-  mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
-  mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
+  configureMcpEnvironment();
   const publicJwk: unknown = JSON.parse(MCP_KEY_MATERIAL.publicJwkJson);
   if (typeof publicJwk !== "object" || publicJwk === null) {
     throw new Error("Expected public JWK object");

@@ -1,6 +1,5 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -48,11 +47,7 @@ test("hiding Mac chat stops the microphone and keeps the entire draft until Send
     },
     finalPcmSamples: new Float32Array(2304),
   });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ComposerVoiceOnly]: true },
-  });
+  await setupPage({ context, path: RUN_PATH });
   await screen.findByText("Ready for voice messages.");
   click(await findEnabledButton("Voice input"));
   await findEnabledButton("Send recording");
@@ -108,6 +103,7 @@ test("a late microphone grant cannot start capture after Mac chat is hidden and 
   await findEnabledButton("Voice input");
   expect(stopped).toHaveBeenCalledTimes(1);
   expect(capture).not.toHaveBeenCalled();
+  expect(screen.queryByText("Could not start recording.")).toBeNull();
 });
 
 async function hidePageWhileRecording() {
@@ -116,7 +112,7 @@ async function hidePageWhileRecording() {
   context.mocks.browser.voiceInput({ rms: 0.2, onTrackStop: stopped });
   await setupPage({ context, path: "/" });
   click(await findEnabledButton("Voice input"));
-  await findEnabledButton("Transcribe");
+  await findEnabledButton("Send recording");
   act(() => {
     page.changeTo("hidden");
   });

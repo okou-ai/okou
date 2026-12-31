@@ -7,6 +7,8 @@ import {
   detachedNavigateTo$,
   pathname$,
   replacePathSilently$,
+  replaceSearchParams$,
+  searchParams$,
 } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
@@ -25,8 +27,25 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { i18n } from "../../i18n/index.ts";
+import { reloadFeishuChannelStatus$ } from "../works-page/feishu-channel-status.ts";
+import { channelSettingsParams } from "./feishu-settings-route.ts";
+
+interface ChannelDetail {
+  readonly platform: FeishuPlatform;
+  readonly bot: string | null;
+  readonly signal: AbortSignal;
+}
+
+const internalChannelDetail$ = state<ChannelDetail | null>(null);
+export const channelDetail$ = computed((get) => {
+  return get(internalChannelDetail$);
+});
 
 export const feishuPlatform$ = computed((get): FeishuPlatform => {
+  const detail = get(channelDetail$);
+  if (detail) {
+    return detail.platform;
+  }
   const path = get(pathname$);
   return path.startsWith(`${FEISHU_PLATFORMS.lark.settingsPath}/`) ||
     path === FEISHU_PLATFORMS.lark.settingsPath ||
@@ -200,6 +219,23 @@ export const feishuInstallations$ = computed(async (get) => {
   return (await get(feishuOrgData$)).installations;
 });
 
+export const reviewingChannelBot$ = computed(async (get) => {
+  const detail = get(channelDetail$);
+  if (!detail?.bot || !get(internalSetupExisting$)) {
+    return false;
+  }
+  const { isAdmin, installations } = await get(feishuOrgData$);
+  return (
+    isAdmin &&
+    installations.some((bot) => {
+      return (
+        bot.setupCompleted &&
+        (bot.id === detail.bot || bot.appId === detail.bot)
+      );
+    })
+  );
+});
+
 export const disconnectFeishuOrg$ = command(
   async ({ get, set }, installationId: string | null, signal: AbortSignal) => {
     const client = get(apiClient$)(
@@ -279,20 +315,28 @@ export const feishuSetupForm$ = computed((get) => {
 });
 
 export const initializeFeishuSetup$ = command(
-  (
-    { set },
-    initial: Pick<FeishuSetupInput, "appId"> & {
-      readonly step: FeishuSetupStep;
-      readonly installationId?: string | null;
-    },
-  ) => {
-    const { step, installationId, ...formDefaults } = initial;
+  async ({ get, set }, target: string, signal: AbortSignal) => {
+    const installations = await get(feishuInstallations$);
+    signal.throwIfAborted();
+    const bot = installations.find((item) => {
+      return item.id === target || item.appId === target;
+    });
+    if (target !== "new" && !bot) {
+      set(
+        detachedNavigateTo$,
+        get(feishuPlatform$) === "lark"
+          ? ROUTES.settingsLark
+          : ROUTES.settingsFeishu,
+        { replace: true },
+      );
+      return;
+    }
     set(resetFeishuSetupPresentation$);
-    set(internalSetupExisting$, installationId !== undefined);
-    set(internalSetupInstallationId$, installationId ?? null);
-    set(internalSetupStep$, step);
+    set(internalSetupExisting$, !!bot);
+    set(internalSetupInstallationId$, bot?.id ?? null);
+    set(internalSetupStep$, bot && !bot.setupCompleted ? "redirect" : "create");
     set(internalSetupForm$, {
-      ...formDefaults,
+      appId: bot?.appId ?? "",
       appSecret: "",
       verificationToken: "",
       encryptKey: "",
@@ -372,7 +416,18 @@ export const setupFeishuOrg$ = command(
       );
       set(advanceFeishuSetupStep$);
       const installationId = get(internalSetupInstallationId$);
-      if (installationId) {
+      const detail = get(channelDetail$);
+      if (installationId && detail) {
+        set(internalChannelDetail$, { ...detail, bot: installationId });
+        set(
+          replaceSearchParams$,
+          channelSettingsParams(
+            get(searchParams$),
+            detail.platform,
+            installationId,
+          ),
+        );
+      } else if (installationId) {
         // Keep the active draft and route lifetime while making setup resumable.
         set(
           replacePathSilently$,
@@ -578,3 +633,45 @@ export const resetFeishuSettingsUi$ = command(({ set }) => {
     encryptKey: "",
   });
 });
+
+export const clearChannelDetail$ = command(({ get, set }) => {
+  if (get(channelDetail$)) {
+    set(internalChannelDetail$, null);
+    set(resetFeishuSettingsUi$);
+  }
+});
+
+export const openChannelDetail$ = command(
+  async (
+    { get, set },
+    platform: string | null,
+    bot: string | null,
+    signal: AbortSignal,
+  ) => {
+    const previous = get(channelDetail$);
+    if (platform !== "feishu" && platform !== "lark") {
+      if (previous) {
+        set(clearChannelDetail$);
+        set(reloadFeishuChannelStatus$);
+      }
+      return;
+    }
+    const features = await get(featureSwitches$);
+    signal.throwIfAborted();
+    if (!features[FEISHU_PLATFORMS[platform].featureSwitch]) {
+      set(clearChannelDetail$);
+      set(replaceSearchParams$, channelSettingsParams(get(searchParams$)));
+      return;
+    }
+    set(resetFeishuSettingsUi$);
+    set(internalChannelDetail$, { platform, bot, signal });
+    if (previous?.platform !== platform) {
+      set(reloadFeishuInstallations$);
+    }
+    if (bot) {
+      await set(initializeFeishuSetup$, bot, signal);
+      signal.throwIfAborted();
+    }
+    await set(startFeishuSettingsRealtime$, signal);
+  },
+);

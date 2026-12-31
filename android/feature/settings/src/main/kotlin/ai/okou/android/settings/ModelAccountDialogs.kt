@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 
 @Composable
 internal fun ConnectAccountPicker(
@@ -186,9 +188,35 @@ internal fun AccountMenu(
 }
 
 @Composable
-internal fun ModelAccountDialogs(access: ModelAccountAccess, current: AccountPrompt) {
+internal fun ModelAccountDialogs(
+    model: WorkspaceSettingsModel,
+    current: AccountPrompt,
+    state: WorkspaceSettingsState,
+) {
+    val access = model.accountAccess
     when (current) {
         is AccountPrompt.Link -> LinkAccountSheet(current, access)
+        is AccountPrompt.Reset -> {
+            val account =
+                state.accounts.value?.find { it.matchesReviewedAccount(current.account) } ?: return
+            val credits = account.availableResetCredits() ?: return
+            val provider = account.provider ?: return
+            val name = account.visibleName ?: stringResource(provider.title)
+            val locale = LocalLocale.current.platformLocale
+            val remaining =
+                remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(credits)
+            OkouConfirmationDialog(
+                title = stringResource(R.string.settings_account_reset_title),
+                confirm = stringResource(R.string.settings_account_reset_action),
+                onDismiss = { access.dismissReset(current) },
+                onConfirm = { model.reset(current) },
+                confirmEnabled =
+                    account.id !in state.resetting && state.switching[provider] != account.id,
+                destructive = true,
+            ) {
+                Text(stringResource(R.string.settings_account_reset_confirm, name, remaining))
+            }
+        }
         is AccountPrompt.Disconnect -> {
             val provider = current.account.provider ?: return
             val name = current.account.visibleName ?: stringResource(provider.title)
@@ -242,7 +270,14 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
         )
     val session = link.session
     val submitting = link.phase == LinkPhase.Submitting
-    val restart = link.phase == LinkPhase.Expired || link.phase == LinkPhase.Failed
+    val failureMessage =
+        when (link.phase) {
+            LinkPhase.Expired -> R.string.settings_account_expired
+            LinkPhase.UnsupportedRegion -> R.string.settings_account_region_unavailable
+            LinkPhase.Failed -> R.string.settings_account_link_failed
+            else -> null
+        }
+    val restart = failureMessage != null
     val device = link.provider == ModelAccountProvider.ChatGPT
     // Do not let a pasted authorization code or redirect URL enter a saved-state bundle.
     val field = remember(session) { TextFieldState() }
@@ -300,13 +335,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 )
             }
             when {
-                restart ->
-                    AccountError(
-                        stringResource(
-                            if (link.phase == LinkPhase.Expired) R.string.settings_account_expired
-                            else R.string.settings_account_link_failed,
-                        ),
-                    )
+                failureMessage != null -> AccountError(stringResource(failureMessage))
                 session == null ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -56,11 +56,12 @@ before activation. The labels alone do not enforce access control.
 ## Queue verification
 
 Simulator-only mode still requires a single PR directly on live main with
-fewer than 100 files and exact matching file records. Full native mode can
-include up to five earlier squashes between main and the target. Each earlier
-squash must match a unique iOS merge group run for that SHA and stay outside
-`ios/`. The team, review and protected path checks apply to every PR,
-including both sides of renames.
+fewer than 100 files and exact matching file records. Full native mode walks
+the queue back to main. Ordinary iOS source and test changes can appear in
+any entry. Each earlier squash must match a unique iOS merge group run for
+that SHA. The team, review and protected path checks apply to every PR,
+including both sides of renames. The complete ordered proof must fit in
+4,096 bytes. Oversized groups stay on GitHub without dispatching a worker.
 
 Only an earlier PR can use the release-please author exception. Linux
 verifies the GitHub Actions bot identity, the same-repository
@@ -74,10 +75,12 @@ actor still selects GitHub.
 
 Unrelated workflows, actions and scripts can accompany an iOS change.
 The [selector](../../ios/scripts/select-simulator-runner.py) protects iOS
-workflows, the build cache action, shared change detection and release inputs,
-the Xcode project, build scripts and the runner itself. Keep the policy in
-sync with new iOS workflow dependencies and archive inputs. Both checks run
-before checkout and cannot trust a policy supplied by the queued commit.
+workflows, the security workflow, the build cache action, shared change
+detection and release inputs, the Xcode project, build scripts and the runner
+itself. Native mode also protects iOS entitlements and the release version.
+Keep the policy in sync with new iOS workflow dependencies and archive inputs.
+Both checks run before checkout and cannot trust a policy supplied by the
+queued commit.
 
 Linux checks identities, reviews and queue runs and pages through each PR's
 files (up to GitHub's 3,000-file limit). The native dispatch carries the
@@ -88,14 +91,22 @@ including the modification-only rule for release metadata.
 
 Both sides independently verify the chain in a temporary bare repository.
 They fetch public objects without credentials or a checkout, check each
-sole parent and both path digests, and require a clean
-`git merge-tree --write-tree` result identical to the queued tree. This
-allows upstream edits to different lines of the same file. Both sides
-recheck live main, queue refs and PR tips. Missing history within the
-128-commit fetch, a Git timeout, or stale refs prevent authorization.
+sole parent, verify the PR path digest and require a clean
+`git merge-tree --write-tree` result identical to the queued tree.
+An edit already present upstream can disappear from a human PR's squash.
+Both diffs must pass the protected path checks. The bot exception requires
+the same metadata files in both diffs.
+
+If main advances, both sides require it to match an exact base on the
+target's chain. Entries that landed can leave the queue. Every remaining
+queue ref and PR tip must still match in one final read, including the
+target. An older policy checkout must be an ancestor of the new base with
+no intervening changes to protected inputs. Missing history within the
+128-commit fetch, a Git timeout or a replaced target prevents authorization.
 
 The 20-second pickup window starts at dispatch after Linux verification.
-The worker job runs on the verified main revision. Only after pickup does
+The worker job must resolve main to a verified base. Pickup, the grant and
+the final check all use that exact worker revision. Only after pickup does
 the parent publish the native grant. Its name includes the child run ID and
 a SHA-256 digest of main, parent run ID, queue SHA and the exact dispatch
 record. The first worker step uses its read token to check the grant on that

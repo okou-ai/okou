@@ -1,3 +1,9 @@
+import { createViewRouter } from "./view-router.ts";
+import { panelPath } from "./panel-routes.ts";
+import {
+  workflowAsSkills$,
+  workspaceModeEnabled$,
+} from "./external/feature-switch.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { match } from "path-to-regexp";
 import { tagArtifactSignIn } from "@okouai/core/artifact-referral";
@@ -14,7 +20,6 @@ import {
   needsOrgSelection$,
   resolveAppAuthUrl,
 } from "./auth.ts";
-import { keepPanelOnNavigation$ } from "./external/feature-switch.ts";
 import { hash, pathname, pushState, replaceState, search } from "./location.ts";
 import { setPageSignal$ } from "./page-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
@@ -23,7 +28,6 @@ import {
   detach,
   onDomEventFn,
   Reason,
-  resetSignal,
 } from "./utils.ts";
 import { logger } from "./log.ts";
 import { capturePageView, markBootstrapRouteSetup$ } from "../lib/posthog.ts";
@@ -31,6 +35,17 @@ import { redactProofUrl } from "../lib/redact-proof-url.ts";
 import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
+import { workflowPanelParams } from "./workflows-page/workflow-detail-route.ts";
+import { channelDetailLink } from "./okou-page/feishu-settings-route.ts";
+import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
+import {
+  sectionParams,
+  sidebarMove,
+  sidebarSection,
+  desktopWorkspaceMode$,
+  type SidebarMove,
+  type SidebarSection,
+} from "./okou-page/workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./okou-page/pwa-navigation.ts";
 import {
   pwaPageTransitionDirection,
@@ -45,6 +60,19 @@ const internalHistoryState$ = state<unknown>(window.history.state);
 export const pathname$ = computed((get) => {
   get(reloadPathname$);
   return pathname();
+});
+
+// One route table owns both spellings, including the onboarding guard,
+// active tab and path parameters. Only the browser-facing path changes.
+function directoryPath(path: string, asSkills: boolean) {
+  return path.replace(
+    /^\/(?:skills|workflows)(?=\/|$)/iu,
+    asSkills ? "/skills" : ROUTES.workflows,
+  );
+}
+
+export const routeMatchPathname$ = computed((get) => {
+  return directoryPath(get(pathname$), false);
 });
 
 const locationParams$ = computed((get) => {
@@ -76,7 +104,7 @@ export function withoutPanel(params: URLSearchParams) {
 export function panelQuery(params: URLSearchParams) {
   const panel = new URLSearchParams(
     [...params].filter(([key]) => {
-      return isPanelParam(key);
+      return isPanelParam(key) && key !== "pnl_pinned";
     }),
   );
   return panel.toString();
@@ -89,21 +117,10 @@ export const panelRouteParams$ = computed((get) => {
   return new URLSearchParams(get(panelQuery$));
 });
 
-export const panelPinEnabled$ = computed((get) => {
-  return get(keepPanelOnNavigation$) && !get(mobileChatViewport$);
-});
-
-export const panelPinned$ = computed((get) => {
-  return (
-    get(panelPinEnabled$) && get(panelRouteParams$).get("pnl_pinned") === "1"
-  );
-});
-
-// A pin only affects navigation. Changing it must not redeliver a live
-// terminal or agent session. Folding still needs to reach the panel owner.
+// Folding still needs to reach the panel owner.
 const panelLocationQuery$ = computed((get) => {
   const params = new URLSearchParams(get(panelQuery$));
-  params.delete("pnl_pinned");
+  params.delete("pnl_fullscreen");
   return params.toString();
 });
 const panelContentQuery$ = computed((get) => {
@@ -115,17 +132,81 @@ export const panelSearchParams$ = computed((get) => {
   return new URLSearchParams(get(panelContentQuery$));
 });
 
+// Keep the three query strings independent. In particular typing in the
+// directory must leave both the editor and the current preview untouched.
+function isSidebarParam(key: string) {
+  return key.startsWith("sb_");
+}
+
+function sidebarQuery(params: URLSearchParams) {
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return isSidebarParam(key);
+    }),
+  ).toString();
+}
+
+const sidebarQuery$ = computed((get) => {
+  return get(workspaceModeEnabled$) ? sidebarQuery(get(locationParams$)) : "";
+});
+export const sidebarSearchParams$ = computed((get) => {
+  return new URLSearchParams(get(sidebarQuery$));
+});
+export const sidebarSection$ = computed((get) => {
+  return sidebarSection(get(sidebarSearchParams$));
+});
+
+const lastSidebarMove$ = state<SidebarMove | null>(null);
+
+// Which way the switch moved to reach the current section, so its list can
+// arrive from that side. A section reached by a link has no direction and
+// simply appears.
+export const sidebarDirection$ = computed((get) => {
+  const move = get(lastSidebarMove$);
+  return move?.to === get(sidebarSection$) ? move.direction : null;
+});
+
+/** The move is over once the sidebar closes, so reopening does not repeat it. */
+export const endSidebarMove$ = command(({ set }) => {
+  set(lastSidebarMove$, null);
+});
+
+function pageParams(params: URLSearchParams, sidebar: boolean) {
+  return new URLSearchParams(
+    [...params].filter(([key]) => {
+      return !isPanelParam(key) && !(sidebar && isSidebarParam(key));
+    }),
+  );
+}
+
 const pageQuery$ = computed((get) => {
-  return withoutPanel(get(locationParams$)).toString();
+  return pageParams(
+    get(locationParams$),
+    get(workspaceModeEnabled$),
+  ).toString();
 });
 export const searchParams$ = computed((get) => {
   return new URLSearchParams(get(pageQuery$));
 });
 
-function mergeSearchParams(page: URLSearchParams, panel: URLSearchParams) {
+function mergeSearchParams(
+  page: URLSearchParams,
+  panel: URLSearchParams | null,
+  sidebar: URLSearchParams | null,
+) {
+  if (!panel && !sidebar?.size) {
+    return page;
+  }
   const params = withoutPanel(page);
-  for (const [key, value] of panel) {
-    if (isPanelParam(key)) {
+  if (!params.has("sb_type")) {
+    for (const [key, value] of sidebar ?? []) {
+      if (isSidebarParam(key)) {
+        params.set(key, value);
+      }
+    }
+  }
+  for (const [key, value] of panel ?? []) {
+    if (isPanelParam(key) && key !== "pnl_pinned") {
       params.append(key, value);
     }
   }
@@ -141,12 +222,17 @@ export const panelHref$ = computed((get) => {
   const path = get(pathname$);
   const params = get(searchParams$);
   const fragment = get(hash$);
+  const sidebar = get(sidebarSearchParams$);
   return (panel: URLSearchParams) => {
-    return routePath(path, mergeSearchParams(params, panel), fragment);
+    return routePath(path, mergeSearchParams(params, panel, sidebar), fragment);
   };
 });
 
-function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
+function writeSearchParams(
+  write: typeof pushState,
+  target: "page" | "panel" | "sidebar",
+  closeCurrent = false,
+) {
   return command(
     (
       { get, set },
@@ -154,16 +240,34 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
       historyState: unknown = get(historyState$),
       fragment: string = get(hash$),
     ) => {
-      const next =
-        target === "panel"
-          ? mergeSearchParams(get(searchParams$), params)
-          : mergeSearchParams(
-              params,
-              panelQuery(params) ? params : get(panelRouteParams$),
-            );
+      if (target === "sidebar" && !get(workspaceModeEnabled$)) {
+        return;
+      }
+      const next = mergeSearchParams(
+        target === "page"
+          ? pageParams(params, get(workspaceModeEnabled$))
+          : get(searchParams$),
+        target === "panel" || (target === "page" && panelQuery(params))
+          ? params
+          : get(panelRouteParams$),
+        target === "sidebar" ? params : get(sidebarSearchParams$),
+      );
+      if (
+        target === "panel" &&
+        (!params.has("pnl_type") || params.get("pnl_collapsed") === "1")
+      ) {
+        next.delete("sb_open");
+      }
       const url = routePath(get(pathname$), next, fragment);
       if (isCurrentLocation(url) && historyState === get(historyState$)) {
         return;
+      }
+      if (target === "panel" || (target === "page" && panelQuery(params))) {
+        set(
+          beforePanelChange$,
+          next,
+          closeCurrent || (target === "panel" && !params.has("pnl_type")),
+        );
       }
       write(historyState, "", url);
       set(internalHistoryState$, historyState);
@@ -172,58 +276,74 @@ function writeSearchParams(write: typeof pushState, target: "page" | "panel") {
   );
 }
 
+export const updateSidebarSearchParams$ = writeSearchParams(
+  replaceState,
+  "sidebar",
+);
+
+export const navigateSidebar$ = command(
+  ({ get, set }, section: SidebarSection) => {
+    const current = get(sidebarSection$);
+    if (!get(workspaceModeEnabled$) || current === section) {
+      return;
+    }
+    set(lastSidebarMove$, sidebarMove(current, section));
+    // A search or filter belongs only to the directory that supplied it.
+    const next = sectionParams(section);
+    if (get(sidebarSearchParams$).get("sb_open") === "1") {
+      next.set("sb_open", "1");
+    }
+    set(updateSidebarSearchParams$, next);
+  },
+);
+
 export const updateSearchParams$ = writeSearchParams(pushState, "page");
 export const replaceSearchParams$ = writeSearchParams(replaceState, "page");
 const pushPanel$ = writeSearchParams(pushState, "panel");
+const closeTab$ = writeSearchParams(replaceState, "panel", true);
 const replacePanel$ = writeSearchParams(replaceState, "panel");
 
-function pinPanel(params: URLSearchParams) {
-  const result = new URLSearchParams(params);
-  result.set("pnl_pinned", "1");
-  return result;
-}
-
-// Apply defaults only when opening new content. A copied URL, history entry
-// or in-panel edit must respect an explicit unpin (the flag is absent).
-export const withDefaultPanelPin$ = computed((get) => {
-  const enabled = get(panelPinEnabled$);
-  return (params: URLSearchParams) => {
-    const type = params.get("pnl_type");
-    return enabled &&
-      (type === "chat" ||
-        type === "local" ||
-        type === "terminal" ||
-        type === "desktop" ||
-        type === "agent")
-      ? pinPanel(params)
-      : params;
-  };
+export const toggleNodeFullscreen$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(panelRouteParams$));
+  if (params.get("pnl_type") !== "node") {
+    return;
+  }
+  if (params.get("pnl_fullscreen") === "1") {
+    params.delete("pnl_fullscreen");
+  } else {
+    params.set("pnl_fullscreen", "1");
+  }
+  set(replacePanel$, params);
 });
 
-export const updatePanelParams$ = command(
-  ({ get, set }, params: URLSearchParams) => {
-    set(pushPanel$, get(withDefaultPanelPin$)(params));
-  },
-);
-
-export const replacePanelParams$ = command(
+function sameDevicePanel(current: URLSearchParams, next: URLSearchParams) {
+  return current.get("pnl_type") === "node" && next.get("pnl_type") === "node";
+}
+export const updatePanelSearchParams$ = command(
   ({ get, set }, params: URLSearchParams) => {
     const current = get(panelRouteParams$);
-    if (params.get("pnl_type") !== current.get("pnl_type")) {
-      set(replacePanel$, get(withDefaultPanelPin$)(params));
-      return;
+    if (
+      sameDevicePanel(current, params) &&
+      current.get("pnl_fullscreen") === "1"
+    ) {
+      params = new URLSearchParams(params);
+      params.set("pnl_fullscreen", "1");
     }
-    set(
-      replacePanel$,
-      current.get("pnl_pinned") === "1" ? pinPanel(params) : params,
-    );
+    set(replacePanel$, params);
   },
 );
 
-export const togglePanelPin$ = command(({ get, set }) => {
-  const params = new URLSearchParams(get(panelLocationQuery$));
-  set(replacePanel$, get(panelPinned$) ? params : pinPanel(params));
-});
+export const navigatePanel$ = command(
+  ({ get, set }, params: URLSearchParams, mode?: "close") => {
+    if (mode === "close") {
+      set(closeTab$, params);
+    } else if (sameDevicePanel(get(panelRouteParams$), params)) {
+      set(updatePanelSearchParams$, params);
+    } else {
+      set(pushPanel$, params);
+    }
+  },
+);
 
 export const captureArtifactReferral$ = command(
   ({ get, set }, signal: AbortSignal) => {
@@ -257,6 +377,11 @@ export const replacePathSilently$ = command(
       },
       "in-place",
     );
+    set(
+      beforePanelChange$,
+      new URL(path, window.location.href).searchParams,
+      false,
+    );
     replaceState({}, "", path);
     set(internalHistoryState$, {});
     set(publishInPlace$);
@@ -269,6 +394,10 @@ interface Route {
   analytics?: boolean;
   /** Query changes the mounted page owns without replacing its lifetime. */
   inPlaceSearchParams?: readonly string[];
+  beforePanelChange$?: Command<void, [URLSearchParams, boolean]>;
+  setupSidebar$?: Command<void, [AbortSignal]>;
+  /** Visits, including same-page links and history, but not local edits. */
+  onNavigate$?: Command<void | Promise<void>, [AbortSignal]>;
   syncPanel$?: Command<void, [AbortSignal]>;
   stopPanel$?: Command<void, []>;
   recordLocation$?: Command<void, []>;
@@ -279,8 +408,9 @@ function isInPlaceSearchChange(
   previousPanel: string,
   next: URLSearchParams,
   route: Route,
+  previousSidebar: string | null,
 ): boolean {
-  const page = withoutPanel(next);
+  const page = pageParams(next, previousSidebar !== null);
   const keys = new Set([...previous.keys(), ...page.keys()]);
   const changed = [...keys].filter((key) => {
     const before = previous.getAll(key);
@@ -294,7 +424,12 @@ function isInPlaceSearchChange(
   });
   if (!changed.length) {
     // Re-visiting an identical URL explicitly still reloads the page.
-    return Boolean(route.syncPanel$ && panelQuery(next) !== previousPanel);
+    return Boolean(
+      (route.syncPanel$ && panelQuery(next) !== previousPanel) ||
+      (route.setupSidebar$ &&
+        previousSidebar !== null &&
+        sidebarQuery(next) !== previousSidebar),
+    );
   }
   return changed.every((key) => {
     return route.inPlaceSearchParams?.includes(key);
@@ -308,7 +443,13 @@ const staysOnPage$ = command(
       !!route &&
       path === get(pathname$) &&
       fragment === get(hash$) &&
-      isInPlaceSearchChange(get(searchParams$), get(panelQuery$), params, route)
+      isInPlaceSearchChange(
+        get(searchParams$),
+        get(panelQuery$),
+        params,
+        route,
+        get(workspaceModeEnabled$) ? get(sidebarQuery$) : null,
+      )
     );
   },
 );
@@ -331,7 +472,7 @@ const currentRoute$ = computed((get) => {
     return null;
   }
 
-  const currentPath = get(pathname$);
+  const currentPath = get(routeMatchPathname$);
 
   for (const route of config) {
     const matcher = match(route.path, { decode: decodeURIComponent });
@@ -350,7 +491,7 @@ export const pathParams$ = computed((get) => {
     return undefined;
   }
   const matcher = match(currentRoute.path, { decode: decodeURIComponent });
-  const currentPath = get(pathname$);
+  const currentPath = get(routeMatchPathname$);
   const result = matcher(currentPath);
   return result ? result.params : undefined;
 });
@@ -359,47 +500,123 @@ export function sideChatId(params: URLSearchParams) {
   return params.get("pnl_type") === "chat" ? params.get("pnl_threadId") : null;
 }
 
-// In-place edits keep the current panel. Only a pin carries it to another
-// workspace page. Explicit panel links and browser history own their targets.
+function onlyPanel(options: NavigateToOptions) {
+  return (
+    options.panel?.size &&
+    !options.sidebar &&
+    !options.searchParams &&
+    options.hash === undefined
+  );
+}
+
+// Skill panels and channel details belong to the current workspace.
+const workspaceDetailHref$ = computed((get) => {
+  if (!get(workspaceModeEnabled$)) {
+    return null;
+  }
+  const current = get(currentRoute$)?.syncPanel$ ? get(pathname$) : null;
+  const panel = get(panelRouteParams$);
+  const page = new URLSearchParams(get(searchParams$));
+  const sidebar = new URLSearchParams(get(sidebarSearchParams$));
+  const fragment = get(hash$);
+  sidebar.delete("sb_open");
+  const channels =
+    page.get("settings") === "channels" && get(desktopWorkspaceMode$)
+      ? get(locationParams$)
+      : null;
+  if (page.get("settings") === "skills") {
+    page.delete("settings");
+  }
+  return (template: RoutePath, options: NavigateToOptions) => {
+    if (current && channels) {
+      const detail = channelDetailLink(channels, template, options);
+      if (detail) {
+        return routePath(current, detail, fragment);
+      }
+    }
+    if (!options.pathParams || !("workflowId" in options.pathParams)) {
+      return null;
+    }
+    const { workflowId } = options.pathParams;
+    const skill = workflowPanelParams(
+      template,
+      workflowId,
+      options.searchParams,
+    );
+    if (
+      panel.get("pnl_type") === "skill" &&
+      panel.get("pnl_workflowId") === workflowId &&
+      panel.get("pnl_fullscreen") === "1"
+    ) {
+      skill.set("pnl_fullscreen", "1");
+    }
+    return current
+      ? routePath(current, mergeSearchParams(page, skill, sidebar), fragment)
+      : routePath(ROUTES.home, skill);
+  };
+});
+
+// Desktop workspace panes navigate independently. Explicit panel links
+// and browser history still own their targets.
 export const routeHref$ = computed((get) => {
   const config = get(internalRouter$)?.routes;
   const panel = get(currentRoute$)?.syncPanel$ ? get(panelRouteParams$) : null;
+  const isWorkspaceRoute = (template: RoutePath) => {
+    return (
+      panel &&
+      config?.some((route) => {
+        return route.path === template && !!route.syncPanel$;
+      })
+    );
+  };
   // Opening the side chat in the main pane must not mount it in both panes.
   const threadId = panel && sideChatId(panel);
   const sideChatPath =
     threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
-  const keepPanel = get(panelPinned$);
+  const detailHref = get(workspaceDetailHref$);
+  const keepPanel = get(desktopWorkspaceMode$);
+  const unified = get(workspaceModeEnabled$);
+  const asSkills = get(workflowAsSkills$);
+  const sidebar = new URLSearchParams(get(sidebarSearchParams$));
+  // Opening a destination dismisses the temporary sheet.
+  sidebar.delete("sb_open");
   return (
     template: RoutePath,
     options: NavigateToOptions = {},
     mode: "navigate" | "in-place" = "navigate",
   ) => {
-    const path = generateRouterPath(template, options.pathParams);
+    const detail = detailHref?.(template, options);
+    if (detail) {
+      return detail;
+    }
+    const path = directoryPath(
+      generateRouterPath(template, options.pathParams),
+      asSkills,
+    );
     const params = options.searchParams ?? new URLSearchParams();
-    if (
-      path === current &&
-      options.panel?.size &&
-      !options.searchParams &&
-      options.hash === undefined
-    ) {
+    if (path === current && options.panel && onlyPanel(options)) {
       return href(options.panel);
     }
+    const workspace = isWorkspaceRoute(template);
     const inherit =
-      panel &&
+      workspace &&
       path !== sideChatPath &&
-      (path === current || mode === "in-place" || keepPanel) &&
-      config?.some((route) => {
-        return route.path === template && !!route.syncPanel$;
-      });
+      (path === current || mode === "in-place" || keepPanel);
     const target =
       options.panel ?? (panelQuery(params) ? params : inherit ? panel : null);
-    return routePath(
-      path,
-      target ? mergeSearchParams(params, target) : params,
-      options.hash,
+    const merged = mergeSearchParams(
+      params,
+      target,
+      options.sidebar ?? (workspace ? sidebar : null),
     );
+    const directory =
+      unified &&
+      legacyDirectoryParams(directoryPath(path, false), merged, asSkills);
+    return directory
+      ? routePath(ROUTES.home, directory, options.hash)
+      : routePath(path, merged, options.hash);
   };
 });
 
@@ -418,13 +635,24 @@ export function createRouter(
     return set(loadRoute$, rootSignal);
   });
 
-  const syncPanel$ = command(({ get, set }) => {
+  const syncWorkspace$ = command(({ get, set }) => {
     const route = get(currentRoute$);
-    if (!route?.syncPanel$ || !get(workspaceReady$)) {
+    if (!route || !get(workspaceReady$)) {
       return;
+    }
+    if (route.setupSidebar$ && get(workspaceModeEnabled$)) {
+      const sidebar = set(sidebarRouter.setup$, rootSignal);
+      if (sidebar.changed) {
+        set(route.setupSidebar$, sidebar.signal);
+      }
+    } else {
+      set(sidebarRouter.stop$);
     }
     if (route.recordLocation$) {
       set(route.recordLocation$);
+    }
+    if (!route.syncPanel$) {
+      return;
     }
     const key = JSON.stringify([
       get(authenticatedSessionKey$),
@@ -445,14 +673,22 @@ export function createRouter(
     },
   );
 
-  return { routes, reload$, syncPanel$, navigateDetached$ };
+  return { routes, reload$, syncWorkspace$, navigateDetached$ };
 }
 
 const publishWorkspaceLocation$ = command(({ get, set }) => {
   // Startup can rewrite referral parameters before the router is installed.
   const router = get(internalRouter$);
   if (router) {
-    set(router.syncPanel$);
+    set(router.syncWorkspace$);
+  }
+});
+
+const visitWorkspaceLocation$ = command(({ get, set }, signal: AbortSignal) => {
+  set(publishWorkspaceLocation$);
+  const onNavigate = get(currentRoute$)?.onNavigate$;
+  if (onNavigate && get(workspaceReady$)) {
+    return set(onNavigate, signal);
   }
 });
 
@@ -471,11 +707,11 @@ export const syncRoutePanel$ = command(({ get, set }) => {
     set(publishWorkspaceLocation$);
   }
 });
-const resetRouteSignal$ = resetSignal();
 
 const leaveWorkspace$ = command(({ get, set }) => {
   set(workspaceReady$, false);
   set(deliveredPanel$, null);
+  set(sidebarRouter.stop$);
   const stop = get(currentRoute$)?.stopPanel$;
   if (stop) {
     set(stop);
@@ -504,7 +740,7 @@ export const routeSessionChanged$ = command(
     ) {
       // Library requests and row actions must stop before the document
       // navigates away from the old member's workspace.
-      set(resetRouteSignal$);
+      set(pageRouter.stop$);
     }
   },
 );
@@ -512,13 +748,17 @@ export const routeSessionChanged$ = command(
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   set(workspaceReady$, false);
-  const routeSignal = set(resetRouteSignal$, signal);
+  const { signal: routeSignal } = set(pageRouter.setup$, signal, true);
 
   const currentRoute = get(currentRoute$);
   if (!currentRoute) {
     throw new Error("No route matches, pathname: " + get(pathname$));
   }
+  if (!currentRoute.setupSidebar$) {
+    set(sidebarRouter.stop$);
+  }
   if (!currentRoute.syncPanel$) {
+    set(panelRouter.stop$);
     set(deliveredPanel$, null);
   }
   set(markBootstrapRouteSetup$, currentRoute.path);
@@ -548,13 +788,58 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 });
 
-const navigateToDefaultWhenInvalid$ = command(({ get, set }) => {
+const normalizeLocation$ = command(({ get, set }) => {
   const config = get(internalRouter$)?.routes;
 
   if (!config) {
     return;
   }
 
+  // Resolve bookmarks and history entries before selecting page and panel
+  // owners. A directory link must never boot the retired page first.
+  const asSkills = get(workflowAsSkills$);
+  const path = get(pathname$);
+  const canonical = directoryPath(path, asSkills);
+  const params = get(locationParams$);
+  const unified = get(workspaceModeEnabled$);
+  const directory =
+    unified &&
+    legacyDirectoryParams(get(routeMatchPathname$), params, asSkills);
+  const workflowId = unified && get(pathParams$)?.workflowId;
+  const route = get(currentRoute$);
+  const section = params.get("sb_type");
+  const selected = asSkills ? "skills" : "workflows";
+  let next: string | undefined;
+  if (route && typeof workflowId === "string") {
+    const skill = workflowPanelParams(route.path, workflowId, params);
+    next = routePath(
+      ROUTES.home,
+      mergeSearchParams(
+        new URLSearchParams(),
+        skill,
+        get(sidebarSearchParams$),
+      ),
+      get(hash$),
+    );
+  } else if (directory) {
+    next = routePath(ROUTES.home, directory, get(hash$));
+  } else if (
+    unified &&
+    (section === "skills" || section === "workflows") &&
+    section !== selected
+  ) {
+    const updated = new URLSearchParams(params);
+    updated.set("sb_type", selected);
+    next = routePath(canonical, updated, get(hash$));
+  } else if (canonical !== path) {
+    next = canonical + search() + get(hash$);
+  }
+  if (next) {
+    replaceState(get(historyState$), "", next);
+    set(reloadPathname$, (x) => {
+      return x + 1;
+    });
+  }
   if (!get(currentRoute$)) {
     set(reloadPathname$, (x) => {
       return x + 1;
@@ -620,7 +905,23 @@ function recordRouteTransition(
   });
 }
 
+const beforePanelChange$ = command(
+  ({ get, set }, next: URLSearchParams, close: boolean) => {
+    const capture = get(currentRoute$)?.beforePanelChange$;
+    if (capture && get(workspaceReady$) && get(desktopWorkspaceMode$)) {
+      set(capture, next, close);
+    }
+  },
+);
+
 const moveRouteState$ = command(({ set }, move: RouteMove) => {
+  set(
+    beforePanelChange$,
+    move.kind === "pop"
+      ? new URLSearchParams(search())
+      : new URL(move.path, window.location.href).searchParams,
+    false,
+  );
   if (move.kind === "pop") {
     set(internalHistoryState$, move.historyState);
   } else {
@@ -680,7 +981,7 @@ export const initRoutes$ = command(
     signal: AbortSignal,
   ) => {
     set(internalRouter$, router);
-    set(navigateToDefaultWhenInvalid$);
+    set(normalizeLocation$);
 
     window.addEventListener(
       "popstate",
@@ -700,11 +1001,11 @@ export const initRoutes$ = command(
         } else {
           transition = await set(slideRoute$, direction, move, signal);
         }
-        set(navigateToDefaultWhenInvalid$);
+        set(normalizeLocation$);
         if (!inPlace) {
           await set(router.reload$);
         } else {
-          set(publishWorkspaceLocation$);
+          await set(visitWorkspaceLocation$, signal);
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -750,7 +1051,7 @@ const navigate$ = command(
         kind: replace ? "replace" : "push",
         path: newPath,
       });
-      set(publishWorkspaceLocation$);
+      await set(visitWorkspaceLocation$, signal);
       signal.throwIfAborted();
       return;
     }
@@ -778,6 +1079,7 @@ const navigate$ = command(
 );
 
 export interface NavigateToOptions {
+  sidebar?: URLSearchParams;
   panel?: URLSearchParams;
   pathParams?: Parameters<typeof generateRouterPath>[1];
   searchParams?: URLSearchParams;
@@ -792,12 +1094,18 @@ export const navigateTo$ = command(
     options: NavigateToOptions | undefined,
     signal: AbortSignal,
   ) => {
-    return set(
-      navigate$,
-      get(routeHref$)(pathname, options),
-      options?.replace ?? false,
-      signal,
-    );
+    const href = get(routeHref$)(pathname, options);
+    // Selecting the already-open skill should leave the underlying page mounted.
+    if (
+      options?.pathParams &&
+      "workflowId" in options.pathParams &&
+      get(workspaceModeEnabled$) &&
+      isCurrentLocation(href)
+    ) {
+      signal.throwIfAborted();
+      return Promise.resolve();
+    }
+    return set(navigate$, href, options?.replace ?? false, signal);
   },
 );
 
@@ -848,7 +1156,7 @@ export const setupPageWrapper = (
 ) => {
   return command(async ({ set }, signal: AbortSignal) => {
     set(setPageSignal$, signal);
-    set(publishWorkspaceLocation$);
+    await set(visitWorkspaceLocation$, signal);
     await set(fn, signal);
     signal.throwIfAborted();
   });
@@ -948,3 +1256,40 @@ export const navigateFromLink$ = command(
     set(detachedNavigateTo$, pathname, options);
   },
 );
+
+// Region adapters share a single URL writer and popstate listener. Only a
+// full page visit (including a deliberate reload) forces a new page setup.
+export const pageRouter = createViewRouter({
+  type$: computed((get) => {
+    return get(currentRoute$)?.path;
+  }),
+  pathParams$,
+  searchParams$,
+  navigate$: navigateTo$,
+  update$: updateSearchParams$,
+});
+
+export const sidebarRouter = createViewRouter({
+  type$: sidebarSection$,
+  pathParams$: computed(() => {
+    return null;
+  }),
+  searchParams$: sidebarSearchParams$,
+  navigate$: navigateSidebar$,
+  update$: updateSidebarSearchParams$,
+});
+
+const panelPath$ = computed((get) => {
+  return panelPath(get(panelSearchParams$));
+});
+export const panelRouter = createViewRouter({
+  type$: computed((get) => {
+    return get(panelPath$)?.type;
+  }),
+  pathParams$: computed((get) => {
+    return get(panelPath$)?.pathParams;
+  }),
+  searchParams$: panelSearchParams$,
+  navigate$: navigatePanel$,
+  update$: updatePanelSearchParams$,
+});

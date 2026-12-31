@@ -24,6 +24,29 @@ const WINDOW = 16;
 const CHUNK = 64 * 1024;
 const MAX_BUFFERED = WINDOW * CHUNK;
 
+// The local listener controls CloseEvent.reason. Only these protocol codes
+// may reach the caller or its error reports.
+const dialFailures = new Set([
+  "invalid_dial",
+  "ticket_invalid",
+  "ticket_expired",
+  "wrong_audience",
+  "bridge_grant_missing",
+  "nonce_mismatch",
+  "wrong_service",
+  "host_changed",
+  "invalid_target",
+  "invalid_routes",
+  "endpoint_setup_failed",
+  "authorization_timeout",
+  "connect_start",
+  "handshake_failed",
+  "connection_failed",
+  "dial_timeout",
+  "access_revoked",
+  "shutdown",
+]);
+
 export class LocalBridgeResponseError extends NodeTunnelError {
   override name = "LocalBridgeResponseError";
 }
@@ -63,7 +86,12 @@ async function socket(signal: AbortSignal) {
     disconnected = true;
     close();
   }
+  let dialFailure: string | undefined;
   ws.onclose = (event) => {
+    if (closed.aborted) return;
+    if (event.code === 4000 && dialFailures.has(event.reason)) {
+      dialFailure = event.reason;
+    }
     if (event.wasClean) close();
     else disconnect();
   };
@@ -98,13 +126,11 @@ async function socket(signal: AbortSignal) {
     };
   });
   function command(value: unknown) {
-    if (closed.aborted) return;
+    // The peer can start closing while the API grant is pending. Let its
+    // close event deliver the reason before ending the exchange.
+    if (closed.aborted || ws.readyState !== WebSocket.OPEN) return;
     const text = JSON.stringify(value);
-    if (
-      text.length > CHUNK ||
-      ws.readyState !== WebSocket.OPEN ||
-      ws.bufferedAmount > MAX_BUFFERED - CHUNK
-    ) {
+    if (text.length > CHUNK || ws.bufferedAmount > MAX_BUFFERED - CHUNK) {
       disconnect();
       return;
     }
@@ -121,11 +147,17 @@ async function socket(signal: AbortSignal) {
       return disconnected;
     },
     command,
-    async exchange(message: unknown): Promise<unknown> {
+    async exchange(message: object | "stats"): Promise<unknown> {
       command(message);
       const { done, value } = await reader.read();
       if (done) {
         signal.throwIfAborted();
+        if (dialFailure && message !== "stats" && "ticket" in message) {
+          throw new LocalBridgeResponseError(
+            dialFailure,
+            `Local bridge dial failed (${dialFailure})`,
+          );
+        }
         if (deadline.aborted) {
           throw new LocalBridgeResponseError(
             "timeout",
@@ -267,8 +299,9 @@ function localLink(
         pathRelay: sample.pathRelay ?? undefined,
       };
     },
-    close() {
-      link.abort();
+    close(reason, mode) {
+      if (mode === "abort") link.abort(new NodeTunnelError("internal", reason));
+      else link.abort();
       control.close();
     },
     get streamCount() {
@@ -296,8 +329,7 @@ function localLink(
           throw new NodeTunnelError("unauthorized", "Local listener changed");
         ws.closed.throwIfAborted();
         ws.ready();
-        lifetime.addEventListener("abort", ws.close, { signal: ws.closed });
-        return channel(ws, control, ack.id);
+        return channel(ws, control, ack.id, lifetime);
       } catch (error) {
         ws.close();
         throw error;
@@ -306,17 +338,45 @@ function localLink(
   };
 }
 
-function channel(ws: LocalSocket, control: LocalSocket, id: string) {
+function channel(
+  ws: LocalSocket,
+  control: LocalSocket,
+  id: string,
+  lifetime: AbortSignal,
+) {
+  // Record cancellation at close time. Cleanup can run after socket loss
+  // but before a pending read resumes.
+  let cancelled = false;
+  function cancel() {
+    if (ws.closed.aborted) return;
+    cancelled = true;
+    ws.disconnect();
+  }
+  lifetime.addEventListener(
+    "abort",
+    () => {
+      cancelled = !(lifetime.reason instanceof NodeTunnelError);
+      ws.close();
+    },
+    { signal: ws.closed },
+  );
   ws.onClose(() => {
     if (ws.disconnected) control.command(id);
   });
   async function* download() {
     let consumed = 0;
     for (;;) {
-      const { value } = await ws.reader.read();
-      if (!(value instanceof ArrayBuffer)) {
+      const { done, value } = await ws.reader.read();
+      if (done) {
+        if (cancelled) ws.closed.throwIfAborted();
+        throw new NodeTunnelError("internal", "Local stream closed before FIN");
+      }
+      if (typeof value === "string") {
         ws.disconnect();
-        throw new Error("Missing local stream FIN");
+        throw new NodeTunnelError(
+          "protocol_error",
+          "Expected binary stream data",
+        );
       }
       if (!value.byteLength) return;
       if (++consumed % (WINDOW / 2) === 0) control.command(`ack:${id}`);
@@ -324,7 +384,7 @@ function channel(ws: LocalSocket, control: LocalSocket, id: string) {
     }
   }
   return new ByteStreamChannel({
-    abort: ws.disconnect,
+    abort: cancel,
     onClose: ws.onClose,
     readable: download(),
     writable: new WritableStream({
@@ -335,7 +395,7 @@ function channel(ws: LocalSocket, control: LocalSocket, id: string) {
       close() {
         return ws.write(new Uint8Array());
       },
-      abort: ws.disconnect,
+      abort: cancel,
     }),
   });
 }

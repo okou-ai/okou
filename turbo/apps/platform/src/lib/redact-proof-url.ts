@@ -60,6 +60,9 @@ function redactUrl(value: string, depth: number): string {
     // Presigned object paths can contain filenames; every query value is private.
     return `${url.origin}/[presigned-object]`;
   }
+  if (url.pathname.startsWith("/.okou/download/")) {
+    return `${url.origin}/[hosted-download]`;
+  }
   const pathname = url.pathname.toLowerCase().replace(/\/$/u, "");
   const keys = oauthCallbackPaths.some((path) => {
     return path === pathname;

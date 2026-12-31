@@ -40,6 +40,8 @@ final class ChatSearchStore {
 
   /// The workspace session's Store.
   let stateStore: CCState.Store
+  /// Search can open before a composer. Share its switch read without loading the model catalog.
+  let featureSwitches: Computed<Task<SidebarFeatureSwitches, Error>>
   private let input = CCState.State(Input())
   private let openingErrorState = CCState.State<String?>(nil)
   /// Whether the search sheet is presented.
@@ -48,15 +50,21 @@ final class ChatSearchStore {
   private let transition: Command<Void, Action>
   private var debounceTask: Task<String?, Error>?
   private var messagesTask: Task<[ChatSearchResult], Error>?
+  private let directory: WorkspaceArtifactDirectory
   private var artifactsTask: Task<[ChatSearchArtifact], Error>?
   private var workflowsTask: Task<[ChatSearchWorkflow], Error>?
   private let sync: ChatSync
   private let didFail: @MainActor (Error) -> Void
 
-  init(sync: ChatSync, graph: CCState.Store, didFail: @escaping @MainActor (Error) -> Void) {
+  init(
+    sync: ChatSync, resources: WorkspaceResources,
+    didFail: @escaping @MainActor (Error) -> Void
+  ) {
     self.sync = sync
     self.didFail = didFail
-    stateStore = graph
+    stateStore = resources.store
+    featureSwitches = resources.featureSwitches
+    directory = resources.artifactDirectory
     let input = input
     let openingErrorState = openingErrorState
     presented = Computed { get in try get(input).isPresented }
@@ -170,11 +178,15 @@ final class ChatSearchStore {
   private func makeArtifactsValue() -> Computed<Task<[ChatSearchArtifact], Error>> {
     Computed { [weak self] get, options in
       guard let self else { throw CancellationError() }
-      let keyword = try get(debouncedKeyword)
-      let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) { [sync] in
-        guard let keyword = try await keyword.value else { return [] }
+      let query = try get(queryRequest)?.keyword
+      let source = query == nil ? nil : try get(directory.value)
+      let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) {
+        guard let query, let source else { return [] }
+        let local = try await source.value
         try Task.checkCancellation()
-        return try await sync.searchArtifacts(keyword: keyword)
+        return Array(
+          local.searchable.lazy.filter { $0.title.lowercased().contains(query) }
+            .prefix(ChatSearchArtifact.searchLimit))
       }
       artifactsTask = task
       return task
@@ -223,6 +235,7 @@ final class ChatSearchStore {
   func present() {
     workflowsTask?.cancel()
     perform(.present)
+    directory.refresh()
   }
 
   func updateQuery(_ value: String) {
@@ -236,6 +249,7 @@ final class ChatSearchStore {
     cancelQuery()
     setOpeningError(nil)
     perform(.retry)
+    directory.refresh()
   }
 
   func retryWorkflows() {

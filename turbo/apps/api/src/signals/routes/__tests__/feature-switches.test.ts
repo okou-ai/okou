@@ -74,8 +74,8 @@ const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
-  it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
+  it("feature-switches-001 stores the Antigravity opt-out only for the individual member", async () => {
+    const orgId = newOrg();
     const memberId = newUser();
     signIn(memberId, orgId);
 
@@ -86,6 +86,7 @@ describe("/api/feature-switches", () => {
     signIn(newUser(), orgId);
     await expect(effective(antigravity)).resolves.toBeTruthy();
     signIn(memberId, orgId);
+    await update({ [dummy]: true });
     await expect(effective(antigravity)).resolves.toBeFalsy();
     expect(
       (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
@@ -117,12 +118,24 @@ describe("/api/feature-switches", () => {
       return initial.effectiveSwitches[key];
     });
     expect(enabledKeys).toContain(realAgent);
+    expect(enabledKeys).not.toContain(FeatureSwitchKey.WorkflowAsSkills);
     const appEnabled = await accept(
       api().enabled({ headers, extraHeaders: app }),
       [200],
     );
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "composerWebsiteCategories",
+      "developerOnboarding",
+      "holidayTemplates",
+      "newyear",
+      "smoothMailDraftExpansion",
+      "terminalColorThemes",
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
@@ -132,16 +145,27 @@ describe("/api/feature-switches", () => {
         [CLIENT_VERSION_HEADER]:
           androidClientCompatibility.minimumSupportedVersion,
       },
-      { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
     ];
     for (const extraHeaders of registeredOnlyClients) {
       const enabled = await accept(
         api().enabled({ headers, extraHeaders }),
         [200],
       );
-      expect(enabled.body.enabled).toStrictEqual(enabledKeys);
+      expect(enabled.body.enabled).toStrictEqual([
+        ...enabledKeys,
+        "artifactLocalSync",
+        "remoteDeviceLocalSync",
+      ]);
       await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
     }
+    const cli = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI };
+    expect(
+      (await accept(api().enabled({ headers, extraHeaders: cli }), [200])).body
+        .enabled,
+    ).toStrictEqual(enabledKeys);
+    expect((await read(cli)).effectiveSwitches).not.toHaveProperty(
+      "artifactLocalSync",
+    );
     const ios = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS };
     const iosEnabled = await accept(
       api().enabled({ headers, extraHeaders: ios }),
@@ -149,6 +173,11 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "artifactLocalSync",
+      "remoteDeviceLocalSync",
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
       "mailBatchSend",
       "mailBounceStatus",
@@ -164,6 +193,9 @@ describe("/api/feature-switches", () => {
       mailBounceStatus: true,
       markdownHtmlPreview: true,
       computers: true,
+      composerImageCategories: true,
+      composerVoiceOnly: true,
+      presentationColorThemes: true,
       remoteBatchApproval: true,
     });
     const rawRequest = setupRawAppRequest({
@@ -201,10 +233,54 @@ describe("/api/feature-switches", () => {
       [dummy]: false,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      registered.sort(),
+      [...registered, "artifactLocalSync", "remoteDeviceLocalSync"].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
+
+  it.each([
+    [CLIENT_TYPE_APP, webClientCompatibility.minimumSupportedVersion],
+    [CLIENT_TYPE_ANDROID, androidClientCompatibility.minimumSupportedVersion],
+    [CLIENT_TYPE_IOS, "0.139.0"],
+  ] as const)(
+    "keeps the installed %s directory enabled for a non-staff member after an opt-out",
+    async (type, version) => {
+      signIn(newUser(), newOrg());
+      const client = {
+        [CLIENT_TYPE_HEADER]: type,
+        [CLIENT_VERSION_HEADER]: version,
+      };
+      const keys = ["artifactLocalSync", "remoteDeviceLocalSync"];
+      const startup = await accept(
+        api().enabled({ headers, extraHeaders: client }),
+        [200],
+      );
+      expect(startup.headers.get("cache-control")).toBe("private, no-store");
+      const changed = await update(
+        { artifactLocalSync: false, remoteDeviceLocalSync: false },
+        client,
+      );
+      const refreshed = await read(client);
+      const enabled = await accept(
+        api().enabled({ headers, extraHeaders: client }),
+        [200],
+      );
+      const lab = await accept(
+        api().lab({ headers, extraHeaders: client }),
+        [200],
+      );
+      const listed = lab.body.items.map(({ key }) => {
+        return key;
+      });
+      for (const key of keys) {
+        expect(startup.body.enabled).toContain(key);
+        expect(changed.effectiveSwitches[key]).toBeTruthy();
+        expect(refreshed.effectiveSwitches[key]).toBeTruthy();
+        expect(enabled.body.enabled).toContain(key);
+        expect(listed).not.toContain(key);
+      }
+    },
+  );
 
   it("feature-switches-015 deletes the caller's overrides and organization keys without deleting a peer's personal override", async () => {
     const orgId = newOrg();
@@ -269,7 +345,9 @@ describe("/api/feature-switches", () => {
 
     signIn(memberId, staffOrgId, "org:member");
     const initial = await accept(api().enabled({ headers }), [200]);
+    expect(initial.body.enabled).toContain(antigravity);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.WorkflowAsSkills);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).toContain("markdownHtmlPreview");
@@ -283,6 +361,20 @@ describe("/api/feature-switches", () => {
     expect(updated.body.enabled).not.toContain(dummy);
 
     const staffLab = await accept(api().lab({ headers }), [200]);
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: antigravity,
+        enabled: true,
+        rolloutStage: "released",
+      }),
+    );
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: FeatureSwitchKey.WorkflowAsSkills,
+        enabled: true,
+        rolloutStage: "beta",
+      }),
+    );
     const bankingItem = staffLab.body.items.find((item) => {
       return item.key === FeatureSwitchKey.Banking;
     });

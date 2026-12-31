@@ -7,16 +7,14 @@ export interface ClientTypeSlots {
   readonly response: unknown;
 }
 
-interface ClientRouteBase {
-  readonly method: HttpMethod;
-  readonly path: string;
-  readonly contentType?: string;
-  readonly __types?: ClientTypeSlots;
-}
+type ClientRouteMetadata<R extends AppRoute> = Readonly<
+  Pick<R, keyof R & ("method" | "path" | "contentType" | "responseMode")>
+>;
 
-export type ClientRoute = ClientRouteBase &
-  (
-    | { readonly statuses: Readonly<Record<number, true>> }
+export type ClientRoute = ClientRouteMetadata<AppRoute> & {
+  readonly __types?: ClientTypeSlots;
+} & (
+    | { readonly statuses: Readonly<Record<number, true> & { default?: true }> }
     | { readonly responses: AppRoute["responses"] }
   );
 
@@ -25,14 +23,13 @@ export type ClientRouter = Record<string, ClientRoute>;
 type StatusOf<TRoute extends AppRoute> = NonNullable<
   TRoute["__types"]
 >["response"] extends { readonly status: infer Status extends number }
-  ? Status
+  ? number extends Status
+    ? keyof TRoute["responses"]
+    : Status
   : never;
 
 export type ClientDescriptor<TContract extends AppRouter> = {
-  readonly [Key in keyof TContract]: {
-    readonly method: TContract[Key]["method"];
-    readonly path: TContract[Key]["path"];
-    readonly contentType?: string;
+  readonly [Key in keyof TContract]: ClientRouteMetadata<TContract[Key]> & {
     readonly statuses: Readonly<Record<StatusOf<TContract[Key]>, true>>;
     readonly __types?: {
       readonly clientRequest: NonNullable<
@@ -58,6 +55,7 @@ export interface ApiFetcherResponse {
   readonly headers: Headers;
 }
 
+/** Custom fetchers must return the unread Fetch Response for proxy routes. */
 export type ApiFetcher<TRoute extends ClientRoute = ClientRoute> = (
   args: ApiFetcherArgs<TRoute>,
 ) => Promise<ApiFetcherResponse>;
@@ -81,11 +79,20 @@ export type ClientInferRequest<R extends ClientRoute> = NonNullable<
   R["__types"]
 >["clientRequest"];
 
-export type ClientInferResponses<R extends ClientRoute> = NonNullable<
-  R["__types"]
->["response"] & {
-  readonly headers: Headers;
-};
+export type ClientInferResponses<R extends ClientRoute> = R extends {
+  readonly responseMode: "proxy";
+}
+  ? Response
+  : NonNullable<R["__types"]>["response"] & { readonly headers: Headers };
+
+// A Fetch Response has an open numeric status. Narrow just that field while
+// retaining its methods. For a declared status union, keep the matching cases.
+export type AcceptedResponse<
+  T extends { status: number },
+  S extends number,
+> = number extends T["status"]
+  ? T & { readonly status: S }
+  : Extract<T, { status: S }>;
 
 export type ClientMethod<R extends ClientRoute> =
   undefined extends ClientInferRequest<R>

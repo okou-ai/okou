@@ -79,13 +79,13 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideFiltersKeepThePreviewAndDownloadRechecksTheGrant() {
-        val fixture = installAndOpen(HUB, awaitItem = { it.image.title }) { pageSize = 2 }
-        assertTrue(fixture.catalogQueries.size >= 3)
+        val fixture = installAndOpen(HUB, awaitItem = { it.image.title })
+        val reads = fixture.syncReads.get()
         text(fixture.checklist.title).clickAndExpect { awaitFileAction("Save file") }
         closeArtifactActions()
         val previewTitle = tag("artifact_preview_title").assertTextEquals(fixture.checklist.title)
         selectArtifactFilter("Images")
-        waitMainIdle { fixture.catalogQueries.contains("image" to null) }
+        assertEquals(reads, fixture.syncReads.get())
         previewTitle.assertTextEquals(fixture.checklist.title).assertIsDisplayed()
         checkSaveFileAction(close = true)
         val model = artifactModel

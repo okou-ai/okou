@@ -6,8 +6,10 @@ import {
   number,
   object,
   string,
+  union,
   uuid,
   enum as zEnum,
+  type infer as zInfer,
 } from "zod";
 import {
   BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH,
@@ -19,6 +21,7 @@ import {
   BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH,
   BROWSER_USER_ACTION_MAX_TITLE_LENGTH,
   browserUserActionFieldKindSchema,
+  browserUserActionGroupedFieldKindSchema,
   type BrowserUserActionFieldKind,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
 import {
@@ -36,19 +39,31 @@ export interface BrowserUserActionCallbackIds {
   readonly cancellation: BrowserUserActionCallbackIdentity;
 }
 
-export interface BrowserUserActionInputField {
-  readonly key: string;
-  readonly label: string;
-  readonly description?: string;
-  readonly fieldKind: BrowserUserActionFieldKind;
-  readonly required: boolean;
+interface BrowserUserActionInputNode {
   readonly backendNodeId: number;
-  readonly radioMemberNodeIds?: readonly number[];
   readonly fingerprint: {
     readonly tagName: "INPUT" | "TEXTAREA" | "SELECT";
     readonly inputType: string;
   };
 }
+
+export type BrowserUserActionInputField = {
+  readonly key: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly required: boolean;
+} & (
+  | (BrowserUserActionInputNode & {
+      readonly fieldKind: BrowserUserActionFieldKind;
+      readonly radioMemberNodeIds?: readonly number[];
+    })
+  | {
+      readonly fieldKind: zInfer<
+        typeof browserUserActionGroupedFieldKindSchema
+      >;
+      readonly targets: readonly BrowserUserActionInputNode[];
+    }
+);
 
 export interface BrowserUserActionInputTarget {
   readonly window: BrowserWindowContext;
@@ -89,7 +104,7 @@ const SUPPORTED_INPUT_TYPES: Record<
 
 export function browserUserActionFieldSupportsTarget(
   fieldKind: BrowserUserActionFieldKind,
-  fingerprint: BrowserUserActionInputField["fingerprint"],
+  fingerprint: BrowserUserActionInputNode["fingerprint"],
 ): boolean {
   if (fingerprint.tagName === "TEXTAREA") {
     return fieldKind === "text" && fingerprint.inputType === "textarea";
@@ -101,6 +116,17 @@ export function browserUserActionFieldSupportsTarget(
     );
   }
   return SUPPORTED_INPUT_TYPES[fieldKind].includes(fingerprint.inputType);
+}
+
+export function browserUserActionGroupSupportsTarget(
+  fieldKind: zInfer<typeof browserUserActionGroupedFieldKindSchema>,
+  fingerprint: BrowserUserActionInputNode["fingerprint"],
+): boolean {
+  return (
+    fingerprint.tagName === "INPUT" &&
+    browserUserActionFieldSupportsTarget(fieldKind, fingerprint) &&
+    !["email", "url"].includes(fingerprint.inputType)
+  );
 }
 
 function isHttpOrigin(value: string): boolean {
@@ -134,25 +160,32 @@ const callbackIdsSchema = object({
   cancellation: callbackIdentitySchema,
 }).strict();
 
-const inputFieldSchema = object({
+const fieldMetadata = object({
   key: string().min(1).max(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
   label: string().min(1).max(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
   description: string()
     .max(BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH)
     .optional(),
-  fieldKind: browserUserActionFieldKindSchema,
   required: boolean(),
+}).strict();
+
+const inputNodeSchema = object({
   backendNodeId: number().int().positive().safe(),
-  radioMemberNodeIds: array(number().int().positive().safe())
-    .min(1)
-    .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS)
-    .optional(),
   fingerprint: object({
     tagName: zEnum(["INPUT", "TEXTAREA", "SELECT"]),
     inputType: string().max(64),
   }).strict(),
-})
-  .strict()
+}).strict();
+
+const singleFieldSchema = fieldMetadata
+  .extend({
+    ...inputNodeSchema.shape,
+    fieldKind: browserUserActionFieldKindSchema,
+    radioMemberNodeIds: array(number().int().positive().safe())
+      .min(1)
+      .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS)
+      .optional(),
+  })
   .refine((field) => {
     if (
       !browserUserActionFieldSupportsTarget(field.fieldKind, field.fingerprint)
@@ -170,6 +203,20 @@ const inputFieldSchema = object({
     );
   });
 
+const groupedFieldSchema = fieldMetadata
+  .extend({
+    fieldKind: browserUserActionGroupedFieldKindSchema,
+    targets: array(inputNodeSchema).min(2).max(BROWSER_USER_ACTION_MAX_FIELDS),
+  })
+  .refine((field) => {
+    return field.targets.every((target) => {
+      return browserUserActionGroupSupportsTarget(
+        field.fieldKind,
+        target.fingerprint,
+      );
+    });
+  });
+
 const inputTargetSchema = object({
   window: browserWindowContextSchema,
   pageTargetId: string().min(1).max(BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH),
@@ -178,21 +225,24 @@ const inputTargetSchema = object({
     .max(BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH),
   siteOrigin: string().refine(isHttpOrigin),
   pageUrlHash: string().regex(/^[0-9a-f]{64}$/u),
-  fields: array(inputFieldSchema)
+  fields: array(union([singleFieldSchema, groupedFieldSchema]))
     .min(1)
     .max(BROWSER_USER_ACTION_MAX_FIELDS)
     .refine((fields) => {
+      const keys = fields.map((field) => {
+        return field.key;
+      });
+      const ids = fields.flatMap((field) => {
+        return "targets" in field
+          ? field.targets.map((target) => {
+              return target.backendNodeId;
+            })
+          : [field.backendNodeId];
+      });
       return (
-        new Set(
-          fields.map((field) => {
-            return field.key;
-          }),
-        ).size === fields.length &&
-        new Set(
-          fields.map((field) => {
-            return field.backendNodeId;
-          }),
-        ).size === fields.length
+        ids.length <= BROWSER_USER_ACTION_MAX_FIELDS &&
+        new Set(keys).size === keys.length &&
+        new Set(ids).size === ids.length
       );
     }),
 }).strict();

@@ -18,7 +18,7 @@ import {
 } from "./run-account-context";
 import {
   connectorActionCallbackAvailable,
-  connectorSetupAction,
+  connectorSetupLink,
   printConnectorSetup,
 } from "./action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
@@ -176,10 +176,10 @@ function printRunCustomConnectorStatus(
   );
 }
 
-export function printCustomConnectorCheckStatus(
+export async function printCustomConnectorCheckStatus(
   context: CustomConnectorCheckContext,
   platformOrigin: string,
-): void {
+): Promise<void> {
   console.log("## Step 2: Custom connector configuration");
   console.log("");
   if (!context.definitionAvailable) {
@@ -208,7 +208,7 @@ export function printCustomConnectorCheckStatus(
           }
         : null;
   if (action?.supportsCallback) {
-    const setup = connectorSetupAction(
+    const setup = await connectorSetupLink(
       platformOrigin,
       action.selector,
       action.connectionId,

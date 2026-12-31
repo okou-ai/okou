@@ -135,4 +135,15 @@
     <string name="workflow_subject_required">Inserisci il testo da cercare nell’oggetto.</string>
     <string name="workflow_calendar_id_required">Inserisci un ID calendario.</string>
     <string name="workspace_workflows">Flussi di lavoro</string>
+    <string name="skill_catalog_refresh_failed">Impossibile aggiornare la directory delle skill. Vengono mostrate le skill già caricate.</string>
+    <string name="skill_empty">Nessuna skill</string>
+    <string name="skill_empty_scope">Nessuna skill in questo ambito</string>
+    <string name="skill_instructions_heading">Istruzioni della skill</string>
+    <string name="skill_no_matches">Nessuna skill corrispondente</string>
+    <string name="skill_scope_filter">Filtra per ambito della skill</string>
+    <string name="skill_select">Seleziona una skill per vederne i dettagli</string>
+    <string name="skill_shadowed">Una skill privata usa questo comando.</string>
+    <string name="skill_unavailable">Skill non disponibile</string>
+    <string name="skill_write_conflict">Questa skill è cambiata durante il salvataggio. Le tue modifiche sono state conservate.</string>
+    <string name="workspace_skills">Skill</string>
 </resources>

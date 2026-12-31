@@ -1,3 +1,4 @@
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
@@ -50,15 +51,17 @@ export const setupArtifactsPage$ = command(
       signal,
     );
     // The Library spans all chats, so every member artifact change affects its list.
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "member",
-        topic: artifactChangedTopic,
-        invalidations: [reloadArtifactCatalog$],
-      },
-      signal,
-    );
+    if (!get(workspaceModeEnabled$)) {
+      set(
+        setAblyInvalidationLoop$,
+        {
+          scope: "member",
+          topic: artifactChangedTopic,
+          invalidations: [reloadArtifactCatalog$],
+        },
+        signal,
+      );
+    }
     if (!artifactId) {
       set(closeLightboxImmediately$);
     }

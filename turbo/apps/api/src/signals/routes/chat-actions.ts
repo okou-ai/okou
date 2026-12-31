@@ -1,0 +1,506 @@
+import { openChannelAction$ } from "../services/chat-action-channels";
+import { dispatchChatAction$ } from "../services/dispatch-chat-action";
+import {
+  startWalletOAuth$,
+  getWalletSpend$,
+} from "../services/link-wallet.service";
+import { settle } from "../utils";
+import {
+  LinkWalletError,
+  linkActionUrl,
+} from "../services/link-wallet-provider.service";
+import {
+  bankingAgentEnablements,
+  bankingConnections,
+} from "@okouai/db/schema/banking";
+import { bankingConnectionCondition } from "../services/banking-connect-read.service";
+import { bankingEnabled$ } from "./banking";
+import {
+  answerToolForm$,
+  readToolForm$,
+} from "../services/connector-tool-form.service";
+import {
+  validateElicitationContent,
+  formatElicitationIntentMessage,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
+import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
+import {
+  ownerCondition,
+  decisionWrite$,
+  type ActionRow,
+} from "../services/chat-action-continuation";
+import { command } from "ccstate";
+import { sql } from "drizzle-orm";
+import { object, uuid } from "zod";
+import {
+  chatActionsContract,
+  type ChatActionDecision,
+  type ChatActionView,
+} from "@okouai/api-contracts/contracts/chat-actions";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { conflict, notFound } from "../../lib/error";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { authRoute } from "../auth/auth-route";
+import { checkReverification$ } from "../auth/reverification";
+import { setResHeader$ } from "../context/hono";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { writeDb$ } from "../external/db";
+import {
+  publishChatThreadDetailChangedSafely$,
+  publishRemoteDevicesChangedSafely$,
+} from "../external/realtime";
+import type { RouteEntry } from "../route-entry";
+import { createChatAction$, loadChatAction$ } from "../services/chat-actions";
+import { commitConnectorGrant$ } from "../services/chat-action-grants";
+import { approveRemoteBatch$ } from "../services/remote-batch-approval";
+import { consumePersonalCodexRateLimitResetCredit$ } from "../services/model-provider-subscription-usage.service";
+import { notifyDesktopHostsAccessChanged$ } from "./remote-devices";
+
+const missing = notFound("Approval not found");
+const changed = conflict(
+  "The request or policy changed. Review the current options.",
+);
+const ownerAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  accept: ["session"],
+} as const;
+
+const create$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  const body = await get(bodyResultOf(chatActionsContract.create));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const result = await set(createChatAction$, body.data, signal);
+  return result
+    ? { status: 201 as const, body: result }
+    : conflict("Cannot create this approval in the current context.");
+});
+const read$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  const { actionId } = get(pathParamsOf(chatActionsContract.get));
+  const result = await set(
+    loadChatAction$,
+    get(organizationAuthContext$),
+    actionId,
+    signal,
+    get(queryOf(chatActionsContract.get)).details === "grouped",
+  );
+  return result ? { status: 200 as const, body: result.view } : missing;
+});
+
+const readToolConfirmation$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    const { actionId } = get(
+      pathParamsOf(chatActionsContract.toolConfirmation),
+    );
+    const owner = get(organizationAuthContext$);
+    const action = await set(loadChatAction$, owner, actionId, signal);
+    signal.throwIfAborted();
+    if (
+      !action?.row.chatThreadId ||
+      action.view.status !== "pending" ||
+      action.view.request.actionType !== "mcp.elicitation" ||
+      !("confirmation" in action.view.request.arguments.payload)
+    ) {
+      return missing;
+    }
+    return set(
+      readToolForm$,
+      { ...owner, chatThreadId: action.row.chatThreadId },
+      action.view.request.arguments.elicitationId,
+      signal,
+    );
+  },
+);
+
+function validChoice(view: ChatActionView, decision: ChatActionDecision) {
+  const option = view.dialog.actions.find((item) => {
+    return item.id === decision.choice;
+  });
+  if (!option) {
+    return false;
+  }
+  if (option.id === "approve" && decision.choice === "approve") {
+    return decision.duration
+      ? option.durations.includes(decision.duration)
+      : option.durations.length === 0;
+  }
+  return true;
+}
+
+const commit$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    view: ChatActionView,
+    decision: ChatActionDecision,
+    signal: AbortSignal,
+  ) => {
+    const owner = { orgId: row.orgId, userId: row.userId };
+    const request = view.request;
+    if (
+      decision.choice === "approve" &&
+      request.actionType === "remote.access"
+    ) {
+      if (!decision.duration) {
+        return false;
+      }
+      const devices = await set(
+        approveRemoteBatch$,
+        owner,
+        {
+          row,
+          decision,
+          items: request.arguments.items,
+          expiresIn: decision.duration,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!devices) {
+        return false;
+      }
+      for (const device of devices) {
+        await set(
+          notifyDesktopHostsAccessChanged$,
+          {
+            owner: { orgId: owner.orgId, userId: device.ownerId },
+            deviceId: device.id,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+      }
+      await set(publishRemoteDevicesChangedSafely$, owner);
+      signal.throwIfAborted();
+      return true;
+    }
+    const write = await set(decisionWrite$, row, decision, signal);
+    signal.throwIfAborted();
+    if (!write) {
+      return false;
+    }
+    if (decision.choice === "approve") {
+      switch (request.actionType) {
+        case "connector.account":
+        case "connector.permission": {
+          return decision.duration
+            ? set(
+                commitConnectorGrant$,
+                owner,
+                request,
+                { write, duration: decision.duration },
+                signal,
+              )
+            : false;
+        }
+        case "browser.authorize": {
+          break;
+        }
+        case "subscription.reset": {
+          break;
+        }
+        default: {
+          return false;
+        }
+      }
+    }
+    let resource = sql`TRUE`;
+    if (decision.choice === "continue") {
+      if (
+        request.actionType !== "bank.access" ||
+        !(await set(bankingEnabled$))
+      ) {
+        return false;
+      }
+      signal.throwIfAborted();
+      resource = sql`EXISTS (SELECT 1 FROM ${bankingAgentEnablements} g JOIN ${bankingConnections} ON ${bankingConnections.id}=g.connection_id
+  WHERE ${bankingConnectionCondition(owner)} AND ${bankingConnections.status}='active'
+  AND g.user_id=${owner.userId} AND g.org_id=${owner.orgId} AND g.purpose=${request.arguments.reason}
+  AND g.updated_at>=${chatActionRequests.createdAt} AND g.revoked_at IS NULL
+  AND (g.expires_at IS NULL OR g.expires_at>statement_timestamp()) AND jsonb_array_length(g.account_provider_ids)>0)`;
+    }
+    const [claimed] = parseRawRows(
+      object({ id: uuid() }),
+      await set(writeDb$).execute(
+        sql`WITH claimed AS (${write.claim(resource)})${write.continuation} SELECT id FROM claimed`,
+      ),
+    );
+    if (!claimed) {
+      return false;
+    }
+    if (
+      decision.choice === "approve" &&
+      request.actionType === "subscription.reset"
+    ) {
+      const result = await set(
+        consumePersonalCodexRateLimitResetCredit$,
+        {
+          ...owner,
+          modelProviderAccountId: request.arguments.accountId,
+          idempotencyKey: row.id,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!("outcome" in result)) {
+        return false;
+      }
+      await set(writeDb$)
+        .update(chatActionRequests)
+        .set({ outcome: "completed", result: { receipt: result.outcome } })
+        .where(ownerCondition(owner, row.id));
+    }
+    return true;
+  },
+);
+const checkApproval$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    view: ChatActionView,
+    decision: ChatActionDecision,
+    signal: AbortSignal,
+  ) => {
+    if (
+      view.request.actionType === "remote.access" &&
+      decision.choice === "approve"
+    ) {
+      const original = row.dialog.actions.find((item) => {
+        return item.id === "approve";
+      });
+      const current = view.dialog.actions.find((item) => {
+        return item.id === "approve";
+      });
+      if (
+        !original ||
+        !current ||
+        (decision.reviewedPolicy ?? original.durations.join(",")) !==
+          current.durations.join(",")
+      ) {
+        return changed;
+      }
+    }
+    if (decision.choice === "approve") {
+      const type = view.request.actionType;
+      const operation =
+        type === "remote.access"
+          ? "serviceAccess"
+          : type === "connector.account"
+            ? "accountAccess"
+            : type === "connector.permission"
+              ? "connectorPermissions"
+              : null;
+      if (operation) {
+        const denied = await set(checkReverification$, operation);
+        signal.throwIfAborted();
+        if (denied) {
+          return denied;
+        }
+      }
+    }
+    return undefined;
+  },
+);
+const openAction$ = command(
+  async (
+    { get, set },
+    row: ActionRow,
+    view: ChatActionView,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(organizationAuthContext$);
+    if (view.request.actionType === "channel.connect") {
+      const url = await set(
+        openChannelAction$,
+        row,
+        view.request.arguments.channel,
+        signal,
+      );
+      signal.throwIfAborted();
+      return url ? { status: 202 as const, body: { url } } : changed;
+    }
+    if (view.request.actionType === "wallet.connect") {
+      const result = await settle(
+        set(startWalletOAuth$, owner, signal, row.id),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!result.ok) {
+        if (
+          result.error instanceof LinkWalletError &&
+          result.error.status === 409
+        ) {
+          return conflict(result.error.message);
+        }
+        throw result.error;
+      }
+      return { status: 202 as const, body: { url: result.value.url } };
+    }
+    if (
+      view.request.actionType !== "wallet.approval" ||
+      row.id !== view.request.arguments.requestId
+    ) {
+      return changed;
+    }
+    const spend = await set(getWalletSpend$, owner, row.id, false, signal);
+    signal.throwIfAborted();
+    const url = spend.approvalUrl ?? spend.action?.url;
+    return url
+      ? { status: 202 as const, body: { url: linkActionUrl(url) } }
+      : changed;
+  },
+);
+const respondAction$ = command(
+  async (
+    { get, set },
+    row: ActionRow,
+    view: ChatActionView,
+    decision: Extract<ChatActionDecision, { choice: "respond" }>,
+    signal: AbortSignal,
+  ) => {
+    const owner = get(organizationAuthContext$);
+    if (view.request.actionType !== "mcp.elicitation" || !row.chatThreadId) {
+      return changed;
+    }
+    const { payload, elicitationId } = view.request.arguments;
+    const { answer, token } = decision;
+    if ("confirmation" in payload) {
+      if (!token) {
+        return changed;
+      }
+      const result = await set(
+        answerToolForm$,
+        {
+          orgId: owner.orgId,
+          userId: owner.userId,
+          chatThreadId: row.chatThreadId,
+        },
+        {
+          requestId: elicitationId,
+          grant: payload.grant,
+          token,
+          answer,
+        },
+        signal,
+        row,
+      );
+      signal.throwIfAborted();
+      if (result.status === 403 || result.status === 400) {
+        return result;
+      }
+      return result.status === 200;
+    }
+    if (
+      answer.action === "accept" &&
+      !validateElicitationContent(payload.requestedSchema, answer.content).valid
+    ) {
+      return changed;
+    }
+    const resumePrompt = formatElicitationIntentMessage({
+      ...answer,
+      elicitationId,
+      title: payload.title,
+      source: payload.source,
+      requestedSchema: payload.requestedSchema,
+    });
+    const write = await set(
+      decisionWrite$,
+      { ...row, resumePrompt },
+      { choice: "respond", answer },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!write) {
+      return changed;
+    }
+    const guard = sql`EXISTS (SELECT 1 FROM ${mcpElicitations} WHERE id=${elicitationId} AND chat_thread_id=${row.chatThreadId} AND user_id=${owner.userId} AND org_id=${owner.orgId} AND expires_at>statement_timestamp())`;
+    return (
+      parseRawRows(
+        object({ id: uuid() }),
+        await set(writeDb$).execute(
+          sql`WITH claimed AS (${write.claim(guard)})${write.continuation} SELECT id FROM claimed`,
+        ),
+      ).length === 1
+    );
+  },
+);
+const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "no-store");
+  const { actionId } = get(pathParamsOf(chatActionsContract.decide));
+  const body = await get(bodyResultOf(chatActionsContract.decide));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const owner = get(organizationAuthContext$);
+  const current = await set(loadChatAction$, owner, actionId, signal);
+  signal.throwIfAborted();
+  if (!current) {
+    return missing;
+  }
+  const { row, view } = current;
+  const decision = body.data;
+  if (row.outcome) {
+    return { status: 200 as const, body: view };
+  }
+  if (!validChoice(view, decision)) {
+    return changed;
+  }
+  if (decision.choice === "approve") {
+    const denied = await set(checkApproval$, row, view, decision, signal);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
+  }
+  if (decision.choice === "open") {
+    return set(openAction$, row, view, signal);
+  }
+  const won =
+    decision.choice === "respond"
+      ? await set(respondAction$, row, view, decision, signal)
+      : await set(commit$, row, view, decision, signal);
+  if (typeof won !== "boolean") {
+    return won;
+  }
+  signal.throwIfAborted();
+  const final = await set(loadChatAction$, owner, actionId, signal);
+  signal.throwIfAborted();
+  if (!final?.row.outcome) {
+    return changed;
+  }
+  if (won && row.chatThreadId && final.view.continued) {
+    await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
+  }
+  if (won && row.chatThreadId) {
+    await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
+  }
+  return { status: 200 as const, body: final.view };
+});
+
+export const chatActionsRoutes: readonly RouteEntry[] = [
+  {
+    route: chatActionsContract.create,
+    handler: authRoute(
+      {
+        ...ownerAuth,
+        agentAccess: true,
+        acceptAnySandboxCapability: true,
+        accept: ["session", "agent", "sandbox", "pat"],
+      },
+      create$,
+    ),
+  },
+  {
+    route: chatActionsContract.toolConfirmation,
+    handler: authRoute(ownerAuth, readToolConfirmation$),
+  },
+  { route: chatActionsContract.get, handler: authRoute(ownerAuth, read$) },
+  { route: chatActionsContract.decide, handler: authRoute(ownerAuth, decide$) },
+];

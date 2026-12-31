@@ -30,4 +30,5 @@
         <item quantity="one">%d match</item>
         <item quantity="other">%d matches</item>
     </plurals>
+    <string name="chat_search_skills">Skills</string>
 </resources>

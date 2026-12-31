@@ -26,8 +26,7 @@ internal class ModelAccountResetModelTest : SettingsModelTestFixture() {
     private fun WorkspaceSettingsState.account(id: String) =
         accounts.value.orEmpty().single { it.id == id }
 
-    private fun WorkspaceSettingsModel.resetCurrentAccount(id: String) =
-        reset(uiState.value.account(id))
+    private fun WorkspaceSettingsModel.resetCurrentAccount(id: String) = reset(reviewReset(id))
 
     private fun WorkspaceSettingsService.withRefreshFailure(shouldFail: () -> Boolean) =
         object : WorkspaceSettingsService by this {
@@ -80,9 +79,12 @@ internal class ModelAccountResetModelTest : SettingsModelTestFixture() {
             model.openAccounts()
 
             // Reset inactive standby account without switching active account.
-            model.resetCurrentAccount(alternate)
-            model.resetCurrentAccount(alternate)
+            val standbyReset = model.reviewReset(alternate)
+            model.reset(standbyReset)
+            model.reset(standbyReset)
             resetStarted.await()
+            model.accountAccess.requestReset(alternate)
+            assertNull(model.accountAccess.prompt.value)
             assertEquals(setOf(alternate), model.uiState.value.resetting)
             continueReset.complete(Unit)
 
@@ -382,11 +384,15 @@ internal class ModelAccountResetModelTest : SettingsModelTestFixture() {
             model.openAccounts()
 
             // Ineligible accounts are ignored without issuing reset requests.
-            model.resetCurrentAccount(alternate) // 0 credits
-            model.resetCurrentAccount(SettingsApiFixture.claudeAccount) // unsupported provider
-            model.resetCurrentAccount(
-                SettingsApiFixture.primaryGoogleAiAccount,
-            ) // unsupported provider
+            for (id in
+                listOf(
+                    alternate,
+                    SettingsApiFixture.claudeAccount,
+                    SettingsApiFixture.primaryGoogleAiAccount,
+                )) {
+                model.accountAccess.requestReset(id)
+                assertNull(model.accountAccess.prompt.value)
+            }
             runCurrent()
             assertTrue(fixture.resetRequests.isEmpty())
 

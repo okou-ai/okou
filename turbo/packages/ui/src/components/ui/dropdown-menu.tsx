@@ -5,6 +5,7 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 
 import { MENU_ROW_HEIGHT_CLASS } from "./menu-row";
+import { popupDragBackdropProps } from "./popup-drag-backdrop";
 import { anchoredPopupTransitionClassName } from "./popup-motion";
 import { cn } from "../../lib/utils";
 import { SafeAreaCollisionPadding } from "../../lib/safe-area";
@@ -111,6 +112,7 @@ const DropdownMenuContent = React.forwardRef<
     const host = React.useRef<HTMLDivElement>(null);
     const portal = (
       <DropdownMenuPortal container={localPortal ? host : undefined}>
+        <MenuPrimitive.Backdrop {...popupDragBackdropProps} />
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (

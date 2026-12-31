@@ -1,4 +1,3 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   chatThreadMetadataContract,
@@ -6,7 +5,6 @@ import {
   chatThreadArchiveContract,
   chatThreadMuteContract,
   chatThreadPinContract,
-  chatThreadUnpinContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
@@ -32,6 +30,7 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
+import macPopupStyles from "./mac-popup-fixture.css?inline";
 
 const context = testContext();
 
@@ -102,11 +101,51 @@ function header(title: string) {
     return el!;
   });
 }
+
+test.each(["More actions", "Artifacts and chats"])(
+  "The Mac title bar accepts outside presses while %s is open",
+  async (label) => {
+    mailbox();
+    await enter();
+    const bar = await header(firstTitle);
+    const styles = document.createElement("style");
+    styles.textContent = macPopupStyles;
+    document.head.append(styles);
+    document.documentElement.dataset.macTitlebar = "";
+    context.signal.addEventListener("abort", () => {
+      delete document.documentElement.dataset.macTitlebar;
+      styles.remove();
+    });
+    const user = userEvent.setup();
+    const trigger = await findButton(label);
+    expect(getComputedStyle(bar).getPropertyValue("app-region")).toBe("drag");
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    // DOM clicks skip Electron's hit test, so check the regions it receives too.
+    const backdrop = document.querySelector(
+      '[data-slot="popup-drag-backdrop"][data-open]',
+    );
+    expect.assert(backdrop);
+    expect(backdrop).toBeVisible();
+    expect(backdrop).toAppearAfter(bar);
+    const style = getComputedStyle(backdrop);
+    expect(style.getPropertyValue("app-region")).toBe("no-drag");
+    expect(style.position).toBe("fixed");
+    expect(style.inset).toBe("0px");
+    expect(style.pointerEvents).toBe("none");
+
+    await user.click(bar);
+    await waitFor(() => {
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      expect(backdrop).not.toBeVisible();
+    });
+  },
+);
+
 test("a side chat over Artifacts allows sharing and closing without a primary chat", async () => {
   mailbox();
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   await setupPage({
     context,
     path: "/artifacts?pnl_type=chat&pnl_threadId=" + RUN_THREAD_ID,
@@ -130,9 +169,7 @@ test.each([
   "a %s link loads the requested thread over the artifact library without a chat",
   async (panel, name, empty) => {
     const id = crypto.randomUUID();
-    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-      return respond(200, { artifacts: [], nextCursor: null });
-    });
+
     context.mocks.api(browserContract.get, ({ params, respond }) => {
       expect(params.threadId).toBe(id);
       return respond(404, {
@@ -436,32 +473,22 @@ test("chat-thread-header-actions-007 unmuting from the desktop header clears the
   expect(queryButton("Unmute")).toBeNull();
 });
 
-test("chat-thread-header-actions-014 both failed pin changes release the next mobile action", async () => {
-  const first = context.mocks.deferred<void>();
-  const second = context.mocks.deferred<void>();
+test("chat-thread-header-actions-014 the mobile pin action is available again after a rejected save", async () => {
+  const save = context.mocks.deferred<void>();
   context.mocks.api(chatThreadPinContract.pin, async ({ respond }) => {
-    await first.promise;
+    await save.promise;
     return respond(400, {
       error: { code: "BAD_REQUEST", message: "Pin rejected for cargo review" },
     });
   });
-  context.mocks.api(chatThreadUnpinContract.unpin, async ({ respond }) => {
-    await second.promise;
-    return respond(400, {
-      error: {
-        code: "BAD_REQUEST",
-        message: "Unpin rejected for cargo review",
-      },
-    });
-  });
   await openMobile();
   click(await action("Pin"));
-  click(await action("Unpin"));
-  first.resolve();
+  const pending = await action("Unpin");
+  expect(pending).toHaveAttribute("aria-disabled", "true");
+  save.resolve();
   await screen.findByText(/Pin rejected for cargo review/);
-  second.resolve();
-  await screen.findByText(/Unpin rejected for cargo review/);
-  await expect(action("Pin")).resolves.not.toHaveAttribute(
+  const menu = await screen.findByRole("menu");
+  await expect(findNamedMenuItem("Pin", menu)).resolves.not.toHaveAttribute(
     "aria-disabled",
     "true",
   );

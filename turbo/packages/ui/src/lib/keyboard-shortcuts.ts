@@ -131,10 +131,21 @@ function eventDigit(e: KeyboardEventLike): string | null {
 }
 
 function matchesShortcutKey(parsed: ParsedShortcut, e: KeyboardEventLike) {
-  if (parsed.shift && /^[0-9]$/.test(parsed.key)) {
+  // Option, like Shift, can turn a digit into a symbol (e.g. Option+2 → ™).
+  if ((parsed.shift || parsed.alt) && /^[0-9]$/.test(parsed.key)) {
     return eventDigit(e) === parsed.key;
   }
   const eventKey = e.key.toLowerCase();
+  // Option may produce a symbol (Option+S → ß). Keep Ctrl+Alt
+  // character-based so AltGr input on other platforms stays native.
+  if (
+    parsed.alt &&
+    isMacKeyboard() &&
+    /^[a-z]$/.test(parsed.key) &&
+    !/^[a-z]$/.test(eventKey)
+  ) {
+    return e.code === "Key" + parsed.key.toUpperCase();
+  }
   if (
     parsed.shift &&
     SHIFTED_SYMBOL_KEYS[parsed.key] !== undefined &&

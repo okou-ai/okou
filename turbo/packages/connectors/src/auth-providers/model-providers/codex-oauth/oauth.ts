@@ -6,7 +6,8 @@ const CHATGPT_OAUTH_ISSUER = "https://auth.openai.com";
 
 const CHATGPT_OAUTH_TOKEN_URL = `${CHATGPT_OAUTH_ISSUER}/oauth/token`;
 const MAX_UPSTREAM_CODE_LENGTH = 64;
-const VALIDATION_REFUSAL_PATTERN = /could not validate your refresh token/i;
+const VALIDATION_REFUSAL_PATTERN =
+  /could not validate your (?:refresh )?token\b/i;
 
 export type ChatgptRefreshErrorCode =
   | "refresh_token_expired"
@@ -104,6 +105,9 @@ function classifyChatgptRefreshErrorCode(
 ): ChatgptRefreshErrorCode {
   if (isTerminalChatgptRefreshErrorCode(upstreamCode)) {
     return upstreamCode;
+  }
+  if (upstreamCode === "token_expired") {
+    return "refresh_token_expired";
   }
   if (
     upstreamCode === "refresh_token_invalid" ||

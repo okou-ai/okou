@@ -201,6 +201,18 @@ export function SignUp(props: ClerkAuthComponentProps) {
   });
 }
 
+export const useOAuthConsent = vi.fn<
+  () => {
+    data?: {
+      clientId: string;
+      oauthApplicationName: string;
+      oauthApplicationLogoUrl: string;
+    };
+  }
+>(() => {
+  return {};
+});
+
 export function OAuthConsent({
   appearance,
   fallback,

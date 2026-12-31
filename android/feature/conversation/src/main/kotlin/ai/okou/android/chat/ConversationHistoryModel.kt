@@ -7,7 +7,6 @@ import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
@@ -336,7 +335,6 @@ class ConversationHistoryModel(
             },
             read = { mutable.value.thread?.let { readForegroundDetail(it.id) } },
             onSuccess = ::publishDetail,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             isAccessDenied = { it is ApiFailure.Http && (it.status == 403 || it.status == 404) },
             onSessionFailure = ::reportAuthorization,
             onFailure = { error, denied ->

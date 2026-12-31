@@ -4,25 +4,16 @@ import { i18n } from "../../i18n/index.ts";
 import { DirectedConnectPage } from "../../views/okou-page/directed-connect-page.tsx";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
-import { pathParams$ } from "../route.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
-import { clearDirectedConnectorCallback$ } from "./directed-connector-callback.ts";
-import { initializeDirectedConnectAccounts$ } from "./directed-connect-slug.ts";
+import {
+  directedParams$,
+  initializeDirectedConnectAccounts$,
+} from "./directed-connect-slug.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
 
 export const setupDirectedConnectPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const params = get(pathParams$);
-    const connectorSlug =
-      typeof params?.connectorSlug === "string" ? params.connectorSlug : "";
-
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(clearDirectedConnectorCallback$);
-      },
-      { once: true },
-    );
+    const connectorSlug = get(directedParams$)?.connectorSlug ?? "";
     set(subscribeBuiltinConnectorChanges$, signal);
     await set(initializeDirectedConnectAccounts$, signal);
     signal.throwIfAborted();

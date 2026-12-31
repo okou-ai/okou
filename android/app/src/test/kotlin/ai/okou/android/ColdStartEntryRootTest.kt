@@ -4,6 +4,7 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
+import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
@@ -27,16 +28,10 @@ class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
     val instructionsRequested = CompletableDeferred<Unit>()
     val instructionsResponse = CompletableDeferred<PersonalInstructions>()
 
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val session = super.createWorkspaceSession(identity, tokens)
-        return object : WorkspaceSession by session {
-            override suspend fun personalInstructions(): PersonalInstructions {
-                instructionsRequested.complete(Unit)
-                return instructionsResponse.await()
-            }
+    init {
+        instructionsService = TestPersonalInstructionsService {
+            instructionsRequested.complete(Unit)
+            instructionsResponse.await()
         }
     }
 }
@@ -50,11 +45,14 @@ class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() 
     ): WorkspaceSession {
         val session = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by session {
-            override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
-                artifactSearchStarted.complete(Unit)
-                tokens.token()
-                return session.searchArtifacts(keyword)
-            }
+            override val search =
+                object : WorkspaceSearchService by session.search {
+                    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                        artifactSearchStarted.complete(Unit)
+                        tokens.token()
+                        return session.search.searchArtifacts(keyword)
+                    }
+                }
         }
     }
 }
@@ -130,9 +128,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     fun cachedSettingsOpensInstructionsBeforeAccessLoss() {
         waitTag("chat_$CHAT_PERSONAL")
         desc("Settings").performClick()
-        text(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_model_accounts)).assertEnabledAndClick()
         back()
-        text(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
+        compose.settingsRow(str(SettingsR.string.instructions_title)).assertEnabledAndClick()
         tag("personal_instructions").assertIsDisplayed()
         text(str(UiR.string.instructions_save)).assertIsNotEnabled()
         failAccessCheck(ApiFailure.Unauthenticated())
@@ -180,7 +178,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun emailUpdatesKeepsTheSwitchFailureDeadlineWhenTheSettingsModelArrives() {
         desc("Settings").performClick()
-        text(str(SettingsR.string.settings_email_updates)).scrollAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_email_updates)).performClick()
         val scope = hasText(str(SettingsR.string.settings_email_scope))
         waitExists(scope)
         assertSwitchFailureSurvivesAuthorization(hasAnyAncestor(hasAnyDescendant(scope)))
@@ -211,7 +209,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     fun accountPageShowsReadFailureWhenPreferencesFailAfterAuthorization() {
         desc("Settings").performClick()
         val title = str(SettingsR.string.settings_account_security)
-        text(title).scrollAndClick()
+        compose.settingsRow(title).performClick()
         authorizeWorkspace()
         onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         val failure = str(UiR.string.chat_list_first_load_failed)
@@ -230,13 +228,13 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         }
         desc("Settings").performClick()
         val signOut = str(R.string.auth_sign_out)
-        text(signOut).scrollAndClick()
+        compose.settingsRow(signOut).performClick()
         node(hasText(signOut) and hasAnyAncestor(isDialog())).performClick()
         val failure = str(R.string.auth_sign_out_failed)
         awaitLabel(failure).scrollAndAssertDisplayed()
         completeWorkspace()
         text(failure).scrollAndAssertDisplayed()
-        text(str(SettingsR.string.settings_account_security)).scrollAndClick()
+        compose.settingsRow(str(SettingsR.string.settings_account_security)).performClick()
         assertDisplayed("Close profile")
     }
 

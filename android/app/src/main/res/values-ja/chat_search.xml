@@ -28,4 +28,5 @@
     <plurals name="chat_search_matches">
         <item quantity="other">%d 件の一致</item>
     </plurals>
+    <string name="chat_search_skills">スキル</string>
 </resources>

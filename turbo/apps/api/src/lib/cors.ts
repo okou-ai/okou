@@ -4,6 +4,8 @@ import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
 import {
   CLIENT_HEADER_NAMES,
+  isConnectorProxyForwardHeader,
+  CONNECTOR_PROXY_TARGET_HEADER,
   CONNECTOR_RETURN_HEADER,
   SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -75,10 +77,8 @@ export function allowedCorsOrigin(origin: string | undefined): string | null {
   return null;
 }
 
-const firstPartyCors: MiddlewareHandler = cors({
-  origin: (origin) => {
-    return allowedCorsOrigin(origin);
-  },
+const firstPartyOptions = Object.freeze({
+  origin: allowedCorsOrigin,
   credentials: true,
   allowMethods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   allowHeaders: [
@@ -91,6 +91,7 @@ const firstPartyCors: MiddlewareHandler = cors({
     "Range",
     "X-Vercel-Protection-Bypass",
     CONNECTOR_RETURN_HEADER,
+    "X-Okou-Chat-Action",
     // Previously loaded App tabs can still send this header until reload.
     // It has no effect on routing.
     "X-Okou-API-Route",
@@ -99,6 +100,7 @@ const firstPartyCors: MiddlewareHandler = cors({
   exposeHeaders: [SESSION_TOKEN_EXPIRED_HEADER],
   maxAge: 86_400,
 });
+const firstPartyCors = cors(firstPartyOptions);
 
 const mcpCors = cors({
   origin: "*",
@@ -120,6 +122,29 @@ const mcpMetadataCors = cors({ origin: "*", allowMethods: ["GET", "OPTIONS"] });
 
 export const corsMiddleware: MiddlewareHandler = async (context, next) => {
   const { req } = context;
+  if (
+    req.method === "OPTIONS" &&
+    /^\/api\/connector-accounts\/[^/]+\/proxy$/u.test(req.path) &&
+    allowedCorsOrigin(req.header("origin"))
+  ) {
+    // With credentials, browsers need the actual names, not a wildcard.
+    const requested = req.header("access-control-request-headers") ?? "";
+    const forwarded = requested
+      .toLowerCase()
+      .split(",")
+      .map((name) => {
+        return name.trim();
+      })
+      .filter(isConnectorProxyForwardHeader);
+    return cors({
+      ...firstPartyOptions,
+      allowHeaders: [
+        ...firstPartyOptions.allowHeaders,
+        CONNECTOR_PROXY_TARGET_HEADER,
+        ...forwarded,
+      ],
+    })(context, next);
+  }
   if (req.path === "/.well-known/oauth-protected-resource/mcp") {
     return mcpMetadataCors(context, next);
   }

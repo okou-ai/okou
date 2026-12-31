@@ -86,6 +86,12 @@ const IMAGE_MODEL_VENDOR_LOGOS = {
 
 type ImageModelLogoVendor = keyof typeof IMAGE_MODEL_VENDOR_LOGOS;
 
+export function hasImageModelLogo(
+  vendor: string,
+): vendor is ImageModelLogoVendor {
+  return Object.hasOwn(IMAGE_MODEL_VENDOR_LOGOS, vendor);
+}
+
 /** The 16px mark that leads an image model's row in the picker. */
 export function ImageModelLogo({
   vendor,

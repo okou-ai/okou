@@ -73,22 +73,19 @@ overrides:
   # htmlparser2 10 requires domutils 3, affected by traversal and feed DoS
   # advisories. Remove when the parser graph requires domutils >=4.1.0.
   "htmlparser2@10.1.0>domutils": 4.1.2
-  # readdir-glob requires minimatch 10, vulnerable to globparts amplification
-  # (GHSA-g3hv-75wg-m249). Its named APIs are compatible with v11.
-  # Remove when upstream requires >=11.0.10 (GHSA-3924-r96c-gp9w).
-  "readdir-glob>minimatch": ^11.0.10
-  # Pi pins an affected minimatch release. Remove when it ships the fix for
-  # GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75, and
-  # GHSA-3924-r96c-gp9w.
-  "@earendil-works/pi-coding-agent@1.5.2>minimatch": 11.0.10
+  # readdir-glob requires minimatch 10 (GHSA-g3hv-75wg-m249). Its named
+  # APIs work with v11. Remove when readdir-glob requires >=11.0.25.
+  "readdir-glob>minimatch": ^11.0.25
+  # Pi pins 11.0.3 and Sentry's glob permits versions affected by
+  # GHSA-p9q2-3w37-w9wr. Remove when all 11.x consumers require >=11.0.25.
+  "minimatch@>=11.0.0 <11.0.25": ^11.0.25
   # Pi pins semver 7.8.5 (GHSA-rfgr-cjwv-66j6). Remove when Pi requires >=7.8.6.
   "@earendil-works/pi-coding-agent@1.5.2>semver": 7.8.6
-  # minimatch 11.0.6-11.0.9 lets a `__proto__` options key bypass the shared
-  # matcher cache weighting (GHSA-3924-r96c-gp9w). Sentry's glob 14 still
-  # permits those releases. Remove when it requires >=11.0.10.
-  "minimatch@>=11.0.6 <11.0.10": ^11.0.10
   tmp: ">=0.2.6"
-  ws: ^8.23.0
+  ws: ^8.23.4
+  # Sentry requests glob 14, affected by GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3.
+  # Remove when the bundler plugin requires glob >=15.0.14.
+  "@sentry/bundler-plugins@11.18.0>glob": ^15.0.14
   # Solana's browser RPC client accepts this version. jayson 4.2/4.3 add
   # stream-json@1 (GHSA-528h-pc64-c93x), whose 3.x fix is not API-compatible.
   # Remove when jayson publishes a compatible parser update.

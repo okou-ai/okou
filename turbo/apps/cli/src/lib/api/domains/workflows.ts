@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../workflow-terms";
 import { GMAIL_MAILBOX_REQUIRED } from "@okouai/api-contracts/validators/gmail-trigger";
 import {
   initClient,
@@ -40,7 +41,7 @@ export async function listWorkflows(): Promise<WorkflowSummary[]> {
   if (result.status === 200) {
     return result.body;
   }
-  handleError(result, "Failed to list workflows");
+  handleError(result, `Failed to list ${workflowTerms.noun}s`);
 }
 
 export async function createWorkflow(
@@ -50,7 +51,7 @@ export async function createWorkflow(
   const client = initClient(workflowsCollectionContract, config);
   const result = await client.create({ body });
   if (result.status === 201) return result.body;
-  handleError(result, `Failed to create workflow "${body.name}"`);
+  handleError(result, `Failed to create ${workflowTerms.noun} "${body.name}"`);
 }
 
 export async function getWorkflow(
@@ -60,7 +61,7 @@ export async function getWorkflow(
   const client = initClient(workflowsDetailContract, config);
   const result = await client.get({ params: { workflowId } });
   if (result.status === 200) return result.body;
-  handleError(result, `Workflow "${workflowId}" not found`);
+  handleError(result, `${workflowTerms.label} "${workflowId}" not found`);
 }
 
 export async function updateWorkflow(
@@ -71,7 +72,7 @@ export async function updateWorkflow(
   const client = initClient(workflowsDetailContract, config);
   const result = await client.update({ params: { workflowId }, body });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to update workflow "${workflowId}"`);
+  handleError(result, `Failed to update ${workflowTerms.noun} "${workflowId}"`);
 }
 
 export async function deleteWorkflow(workflowId: string): Promise<void> {
@@ -79,7 +80,7 @@ export async function deleteWorkflow(workflowId: string): Promise<void> {
   const client = initClient(workflowsDetailContract, config);
   const result = await client.delete({ params: { workflowId } });
   if (result.status === 204) return;
-  handleError(result, `Workflow "${workflowId}" not found`);
+  handleError(result, `${workflowTerms.label} "${workflowId}" not found`);
 }
 
 export async function copyWorkflow(
@@ -92,7 +93,7 @@ export async function copyWorkflow(
     body: {},
   });
   if (result.status === 201) return result.body;
-  handleError(result, `Failed to copy workflow "${workflowId}"`);
+  handleError(result, `Failed to copy ${workflowTerms.noun} "${workflowId}"`);
 }
 
 export async function listWorkflowAutomations(
@@ -104,7 +105,7 @@ export async function listWorkflowAutomations(
   if (result.status === 200) return result.body;
   handleError(
     result,
-    `Failed to list automations for workflow "${workflowId}"`,
+    `Failed to list automations for ${workflowTerms.noun} "${workflowId}"`,
   );
 }
 
@@ -115,7 +116,7 @@ export async function listWorkspaceWorkflowAutomations(): Promise<
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.listWorkspace({ headers: {} });
   if (result.status === 200) return result.body;
-  handleError(result, "Failed to list workflow automations");
+  handleError(result, `Failed to list ${workflowTerms.automation}s`);
 }
 
 export async function createWorkflowAutomation(
@@ -154,7 +155,10 @@ export async function createWorkflowAutomation(
       message: result.body.error.message,
     } as const;
   }
-  handleError(result, `Failed to add automation to workflow "${workflowId}"`);
+  handleError(
+    result,
+    `Failed to add automation to ${workflowTerms.noun} "${workflowId}"`,
+  );
 }
 
 export async function getWorkflowAutomation(
@@ -164,7 +168,7 @@ export async function getWorkflowAutomation(
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.get({ params: { id } });
   if (result.status === 200) return result.body;
-  handleError(result, `Workflow automation "${id}" not found`);
+  handleError(result, `${workflowTerms.automationLabel} "${id}" not found`);
 }
 
 export async function updateWorkflowAutomation(
@@ -175,7 +179,7 @@ export async function updateWorkflowAutomation(
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.update({ params: { id }, body });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to update workflow automation "${id}"`);
+  handleError(result, `Failed to update ${workflowTerms.automation} "${id}"`);
 }
 
 export async function deleteWorkflowAutomation(id: string): Promise<void> {
@@ -183,7 +187,7 @@ export async function deleteWorkflowAutomation(id: string): Promise<void> {
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.delete({ params: { id } });
   if (result.status === 204) return;
-  handleError(result, `Workflow automation "${id}" not found`);
+  handleError(result, `${workflowTerms.automationLabel} "${id}" not found`);
 }
 
 export async function enableWorkflowAutomation(
@@ -193,7 +197,7 @@ export async function enableWorkflowAutomation(
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.enable({ params: { id } });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to enable workflow automation "${id}"`);
+  handleError(result, `Failed to enable ${workflowTerms.automation} "${id}"`);
 }
 
 export async function disableWorkflowAutomation(
@@ -203,7 +207,7 @@ export async function disableWorkflowAutomation(
   const client = initClient(workflowAutomationsContract, config);
   const result = await client.disable({ params: { id } });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to disable workflow automation "${id}"`);
+  handleError(result, `Failed to disable ${workflowTerms.automation} "${id}"`);
 }
 
 export async function setWorkflowVisibility(
@@ -221,7 +225,7 @@ export async function setWorkflowVisibility(
   if (result.status === 200) return result.body;
   handleError(
     result,
-    `Failed to ${visibility === "public" ? "publish" : "unpublish"} workflow "${workflowId}"`,
+    `Failed to ${visibility === "public" ? "publish" : "unpublish"} ${workflowTerms.noun} "${workflowId}"`,
   );
 }
 
@@ -234,7 +238,10 @@ export async function getWorkflowAccess(
   );
   const result = await client.getAccess({ params: { workflowId } });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to read access for workflow "${workflowId}"`);
+  handleError(
+    result,
+    `Failed to read access for ${workflowTerms.noun} "${workflowId}"`,
+  );
 }
 
 export async function setWorkflowAccess(
@@ -247,5 +254,8 @@ export async function setWorkflowAccess(
   );
   const result = await client.updateAccess({ params: { workflowId }, body });
   if (result.status === 200) return result.body;
-  handleError(result, `Failed to change sharing for workflow "${workflowId}"`);
+  handleError(
+    result,
+    `Failed to change sharing for ${workflowTerms.noun} "${workflowId}"`,
+  );
 }

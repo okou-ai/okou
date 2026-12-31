@@ -95,8 +95,15 @@ internal fun historyTrigger(
         blocks.add(HistoryBlock(HistoryBlockKind.Text, body))
     }
     val template =
-        HistoryTriggerTemplate.entries.firstOrNull {
-            it.wireText == body && (it.workflowKind != null) == workflowTrigger
+        when {
+            workflowTrigger && body == "The scheduled run started." ->
+                HistoryTriggerTemplate.Scheduled
+            workflowTrigger && body == "A manual run was requested." ->
+                HistoryTriggerTemplate.Manual
+            else ->
+                HistoryTriggerTemplate.entries.firstOrNull {
+                    it.wireText == body && (it.workflowKind != null) == workflowTrigger
+                }
         }
     val origin =
         source

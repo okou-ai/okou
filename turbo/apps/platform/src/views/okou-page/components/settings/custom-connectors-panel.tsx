@@ -25,6 +25,7 @@ import {
   canConnectCustomDirectly,
 } from "../../../../signals/okou-page/settings/custom-connectors.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { CustomConnectorIcon } from "./custom-connector-icon.tsx";
 import { CustomConnectorCreateDialog } from "./custom-connector-create-dialog.tsx";
@@ -56,7 +57,7 @@ export function useCustomConnectorAccountConnect() {
     connectCustomConnectorAuthorizationAndContinue$,
   );
   const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
 
   const launch = (
     connector: CustomConnectorResponse,

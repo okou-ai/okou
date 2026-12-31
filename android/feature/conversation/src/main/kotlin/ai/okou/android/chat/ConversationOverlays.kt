@@ -293,26 +293,12 @@ internal class ConversationOptionsOverlay(
     }
 }
 
-/** Narrow host presentation hooks for connector/mail-specific UI inside built-in approval cards. */
-@Stable
-interface ConversationApprovalPresentation {
-    @Composable
-    fun GrantDurationPicker(
-        selectedWireValue: String,
-        enabled: Boolean,
-        onSelect: (String) -> Unit,
-    )
-
-    @Composable fun GmailProviderLogo()
-}
-
 /** Built-in conversation card models and single-owner overlay coordinator. */
 @Stable
 class ConversationBuiltInCards(
     val overlays: ConversationOverlayCoordinator,
     val elicitationActions: ElicitationActionModel? = null,
     val optionsActions: OptionsActionModel? = null,
-    val approvalPresentation: ConversationApprovalPresentation? = null,
 )
 
 val LocalConversationBuiltInCards = staticCompositionLocalOf<ConversationBuiltInCards?> { null }

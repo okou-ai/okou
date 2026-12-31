@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Argument, Command } from "commander";
 import {
   getProactivePreference,
@@ -38,7 +39,7 @@ export function createProactiveCommand(): Command {
     )
     .addHelpText(
       "after",
-      "\nFeatures: morning-brief (daily briefing), suggestions (hourly checks, daily user-profile updates and new suggestion cards), whats-new (product updates), offers, system-updates (system notifications).\nSuggestions enable/disable changes the scheduled checks, profile updates and card delivery together; status reports the scheduled workflows.\nEach command affects only your own preference in the current workspace. Saved intent and runtime status are reported separately.",
+      `\nFeatures: morning-brief (daily briefing), suggestions (hourly checks, daily user-profile updates and new suggestion cards), whats-new (product updates), offers, system-updates (system notifications).\nSuggestions enable/disable changes the scheduled checks, profile updates and card delivery together; status reports the scheduled ${workflowTerms.noun}s.\nEach command affects only your own preference in the current workspace. Saved intent and runtime status are reported separately.`,
     );
 
   for (const operation of ["status", "enable", "disable"] as const) {

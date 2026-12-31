@@ -1,3 +1,5 @@
+export const MAX_COMPUTER_UPDATES = 128;
+
 export const stableComputerVersion = /^\d+\.\d+\.\d+$/u;
 
 export function hasComputerUpdate(

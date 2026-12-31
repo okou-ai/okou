@@ -200,16 +200,16 @@ class MailReviewStreamingAndTimeoutModelTest {
     private val draftWithAttachment = mailDraft().copy(attachments = listOf(attachment))
 
     @Test
-    fun draftReviewStateHoistsDeleteConfirmationAndReconcilesAttachmentPreview() = mailTest {
+    fun draftReviewStateHoistsDraftConfirmationAndReconcilesAttachmentPreview() = mailTest {
         fixture[firstMailId] = draftWithAttachment
         model.activateBatch(mailBatchId, reviewing = true)
         activateReviewing(firstMailId, secondMailId)
 
         // Delete confirmation hoists in model and clears on dismiss or delete.
-        model.openDeleteConfirmation(firstMailId, draftWithAttachment)
-        val dialog = checkNotNull(reviewOf(firstMailId)?.deleteConfirmation)
+        model.openDraftConfirmation(firstMailId, draftWithAttachment, MailDraftModel.Write.Delete)
+        val dialog = checkNotNull(reviewOf(firstMailId)?.confirmation)
         assertEquals(draftWithAttachment, dialog.draft)
-        model.answerDeleteConfirmation(firstMailId, dialog, confirmed = false)
+        model.answerDraftConfirmation(firstMailId, dialog, confirmed = false)
         assertNull(reviewOf(firstMailId))
 
         // Attachment preview clears automatically when draft requires reconnect.
@@ -232,24 +232,32 @@ class MailReviewStreamingAndTimeoutModelTest {
         fixture[firstMailId] = draftWithAttachment
         refreshIdle(firstMailId)
         model.selectBatchDraft(mailBatchId, firstMailId)
-        model.openDeleteConfirmation(firstMailId, draftWithAttachment)
+        model.openDraftConfirmation(firstMailId, draftWithAttachment, MailDraftModel.Write.Delete)
         model.openAttachmentPreview(firstMailId, attachment)
         model.selectBatchDraft(mailBatchId, secondMailId)
         assertNull(reviewOf(firstMailId))
 
-        model.openDeleteConfirmation(secondMailId, fixture[secondMailId])
+        model.openDraftConfirmation(
+            secondMailId,
+            fixture[secondMailId],
+            MailDraftModel.Write.Delete,
+        )
         model.closeBatchReview(mailBatchId)
         assertNull(reviewOf(secondMailId))
 
-        // Deleting clears deleteConfirmation and attachmentPreview synchronously on success.
-        model.openDeleteConfirmation(firstMailId, draftWithAttachment)
+        // Deleting clears confirmation and attachmentPreview synchronously on success.
+        model.openDraftConfirmation(firstMailId, draftWithAttachment, MailDraftModel.Write.Delete)
         model.openAttachmentPreview(firstMailId, attachment)
         idle { model.delete(firstMailId, draftWithAttachment) }
         assertNull(reviewOf(firstMailId))
         assertEquals(MailDraftStatus.DELETED, statusOf(firstMailId))
 
         // closeAllDraftReviews clears remaining review entries across drafts.
-        model.openDeleteConfirmation(secondMailId, fixture[secondMailId])
+        model.openDraftConfirmation(
+            secondMailId,
+            fixture[secondMailId],
+            MailDraftModel.Write.Delete,
+        )
         model.closeAllDraftReviews()
         assertEquals(emptyMap<String, MailDraftModel.DraftReviewState>(), model.draftReviews.value)
     }

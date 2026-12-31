@@ -1,5 +1,5 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { threadProjects$ } from "../../signals/projects/project-git-workspace.ts";
@@ -145,7 +145,7 @@ export function ProjectGitAction({
   const { t } = useTranslation();
   const project = useGet(threadProjects$).get(thread.threadId);
   const git = useGet(gitProjectId$);
-  const collapsed = useGet(chatPanelToggle$) === "show";
+  const collapsed = useGet(panelCollapsed$);
   const open = useSet(openProjectGit$);
   const close = useClosePanel(closeWorkspacePanel$);
   if (!project) {
@@ -191,7 +191,7 @@ export function ChatComputersAction({
   const open = useSet(openThreadComputers$);
   const close = useClosePanel(closeWorkspacePanel$);
   const tool = useGet(threadToolLocation$);
-  const collapsed = useGet(chatPanelToggle$) === "show";
+  const collapsed = useGet(panelCollapsed$);
   const target = !collapsed && tool.threadId === thread.threadId ? tool : null;
   const transitioning = useChatHeaderTransitioning(thread);
 
@@ -234,7 +234,7 @@ export function MobileChatThreadMoreMenu({
   const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const pinned = useGet(thread.pin.pinned$);
-  const setPinned = useSet(thread.pin.setPinned$);
+  const [pinLoadable, setPinned] = useLoadableSet(thread.pin.setPinned$);
   const openRename = useSet(openRenameChatThreadDialogForThreadId$);
   const archived = useGet(thread.threadMeta$)?.archived === true;
   const [archiveLoadable, archive] = useLoadableSet(
@@ -258,6 +258,7 @@ export function MobileChatThreadMoreMenu({
       <DropdownMenuContent align="end" className="min-w-48">
         <DropdownMenuItem
           className="min-h-11"
+          disabled={pinLoadable.state === "loading"}
           onClick={() => {
             detach(setPinned(!pinned, viewSignal), Reason.DomCallback);
           }}
@@ -344,7 +345,7 @@ export function DesktopChatThreadMoreMenu({
   const page = useGet(pageSignal$);
 
   const tool = useGet(threadToolLocation$);
-  const collapsed = useGet(chatPanelToggle$) === "show";
+  const collapsed = useGet(panelCollapsed$);
   const target = !collapsed && tool.threadId === thread.threadId ? tool : null;
   return (
     <>

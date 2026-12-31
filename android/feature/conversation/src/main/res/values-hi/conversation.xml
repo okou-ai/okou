@@ -121,4 +121,5 @@
     <string name="conversation_load_failed">चैट लोड नहीं हो सकी</string>
     <string name="conversation_load_failed_detail">अपना कनेक्शन जांचें और फिर से कोशिश करें। आपका ड्राफ़्ट अभी भी यहीं है।</string>
     <string name="conversation_share_chat">चैट शेयर करें</string>
+    <string name="conversation_queue_skill_automation">स्किल ऑटोमेशन</string>
 </resources>

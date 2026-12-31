@@ -56,7 +56,7 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
                         ModelPickerContent(
                             page = ModelPickerPage.Settings,
                             openPage = {},
-                            choices = listOf(choice),
+                            options = DefaultModelOptions(listOf(choice)),
                             selectedId = model.id,
                             effort = ModelEffort.MEDIUM,
                             speed = ModelSpeed.Standard,

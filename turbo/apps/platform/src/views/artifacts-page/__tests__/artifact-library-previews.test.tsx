@@ -1,5 +1,5 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { createDeferredPromise } from "../../../signals/utils.ts";
@@ -13,6 +13,7 @@ import {
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   artifact,
+  acrossPages,
   findArtifactAction,
   getButtonByName,
   mockArtifactCatalogViewport,
@@ -29,6 +30,7 @@ function createEntries() {
   return ids.map((id, index) => {
     return artifact({
       id,
+      createdAt: new Date(Date.UTC(2026, 3, 3 - index)).toISOString(),
       title: `cover-${index}.png`,
       thumbnail: { url: artifactReferencePath(id, "cover.png") },
     });
@@ -39,12 +41,10 @@ test("renders titles before batched covers and displays appended-page covers", a
   const entries = createEntries();
   const ready = createDeferredPromise<void>(context.signal);
   const batches: string[][] = [];
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts: query.cursor ? entries.slice(2) : entries.slice(0, 2),
-      nextCursor: query.cursor ? null : "next-page",
-    });
-  });
+  serveArtifactDirectory(context, [
+    entries[0]!,
+    ...acrossPages(entries[1]!, entries[2]!, 58),
+  ]);
   context.mocks.api(
     artifactLibraryPreviewsContract.resolve,
     async ({ body, respond }) => {
@@ -99,8 +99,6 @@ test("ignores an inactive cover batch without resolving its covers individually"
   const pending = createDeferredPromise<void>(context.signal);
   const started = createDeferredPromise<void>(context.signal);
   const replied = context.mocks.deferred<void>();
-  const nextCategory = context.mocks.deferred<void>();
-  const nextCategoryRequested = context.mocks.deferred<void>();
   const individuallyResolved: string[] = [];
   context.mocks.api(
     artifactReferencesContract.resolve,
@@ -111,23 +109,14 @@ test("ignores an inactive cover batch without resolving its covers individually"
       });
     },
   );
-  context.mocks.api(
-    artifactCatalogContract.list,
-    async ({ query, respond }) => {
-      if (query.category) {
-        nextCategoryRequested.resolve();
-        await nextCategory.promise;
-      }
-      return respond(200, {
-        artifacts: [entries[query.category ? 1 : 0]!],
-        nextCursor: null,
-      });
-    },
-  );
+  serveArtifactDirectory(context, [
+    entries[0]!,
+    { ...entries[1]!, category: "image" },
+  ]);
   context.mocks.api(
     artifactLibraryPreviewsContract.resolve,
     async ({ body, respond }) => {
-      if (body.artifactIds[0] === ids[0]) {
+      if (body.artifactIds.includes(ids[0])) {
         started.resolve();
         await pending.promise;
         replied.resolve();
@@ -160,9 +149,9 @@ test("ignores an inactive cover batch without resolving its covers individually"
       throw new Error("Expected the Images category tab");
     }
     click(images);
-    await nextCategoryRequested.promise;
-    expect(screen.queryByText("cover-0.png")).toBeNull();
-    nextCategory.resolve();
+    await waitFor(() => {
+      expect(screen.queryByText("cover-0.png")).toBeNull();
+    });
     await expect(
       findArtifactAction("cover-1.png"),
     ).resolves.toBeInTheDocument();

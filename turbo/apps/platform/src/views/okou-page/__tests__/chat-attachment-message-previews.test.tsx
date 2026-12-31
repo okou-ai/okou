@@ -32,21 +32,13 @@ test("chat-attachment-message-previews-001 only the complete public video addres
       assistantRow([short, relative, "![route.mp4](" + url + ")"].join("\n\n")),
     ],
   });
-  const open = await findAction("button", "Preview route.mp4");
-  await waitFor(() => {
-    return expect(open).toBeVisible();
-  });
-  const message = open.closest('[data-role="assistant"]')!;
+  const player = await screen.findByLabelText("route.mp4");
+  expect(player).toHaveAttribute("src", url);
+  expect(player).toHaveAttribute("controls");
+  const message = player.closest('[data-role="assistant"]')!;
   expect(message).toHaveTextContent(short);
   expect(message).toHaveTextContent(relative);
-  expect(
-    Array.from(
-      message.querySelectorAll('button[aria-label^="Preview "]'),
-      (b) => {
-        return b.getAttribute("aria-label");
-      },
-    ),
-  ).toStrictEqual(["Preview route.mp4"]);
+  expect(message.querySelectorAll("video")).toHaveLength(1);
 });
 test.each([
   [

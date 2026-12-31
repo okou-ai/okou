@@ -154,14 +154,36 @@ class ClerkAuthenticationTest {
 
         assertEquals("ok", ClerkResult.success("ok").requiredForWorkspaceAction())
 
-        val unauthorized: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(401)
+        val clerkUnauthorized =
+            ClerkErrorResponse(errors = listOf(Error(code = "session_not_found")))
+        val unauthorized: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.httpFailure(401, clerkUnauthorized)
         assertTrue(failureOf(unauthorized) is ApiFailure.Unauthenticated)
 
-        val forbidden: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(403)
+        val bareUnauthorized: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(401)
+        assertTrue(failureOf(bareUnauthorized) is ApiFailure.Network)
+
+        val clerkForbidden = ClerkErrorResponse(errors = listOf(Error(code = "not_allowed")))
+        val forbidden: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.httpFailure(403, clerkForbidden)
         val forbiddenDenied = failureOf(forbidden, mapForbiddenToCreationDenied = true)
         assertTrue(forbiddenDenied is WorkspaceCreationForbiddenException)
         val forbiddenDefault = failureOf(forbidden, mapForbiddenToCreationDenied = false)
         assertTrue(forbiddenDefault is IllegalStateException)
+
+        val bareForbidden: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(403)
+        val bareForbiddenCreate = failureOf(bareForbidden, mapForbiddenToCreationDenied = true)
+        assertTrue(bareForbiddenCreate is ApiFailure.Network)
+        val bareForbiddenDefault = failureOf(bareForbidden, mapForbiddenToCreationDenied = false)
+        assertTrue(bareForbiddenDefault is ApiFailure.Network)
+
+        val captivePortal: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.Failure(error = null, throwable = IllegalStateException("Unexpected HTML"))
+        assertTrue(failureOf(captivePortal) is ApiFailure.Network)
+
+        val emptyApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(ClerkErrorResponse(errors = emptyList()))
+        assertTrue(failureOf(emptyApiFailure) is IllegalStateException)
 
         val clerkErrorResponse =
             ClerkErrorResponse(errors = listOf(Error(code = "form_identifier_exists")))
@@ -199,7 +221,7 @@ class ClerkAuthenticationTest {
 
     @Test
     fun requiredClassifiesProviderFailuresAndRetryAfter() {
-        fun failureOf(result: ClerkResult<String, Unit>): Throwable? =
+        fun <E : Any> failureOf(result: ClerkResult<String, E>): Throwable? =
             try {
                 result.required()
                 null
@@ -210,27 +232,60 @@ class ClerkAuthenticationTest {
         val ok: ClerkResult<String, Unit> = ClerkResult.success("ok")
         assertEquals("ok", ok.required())
 
-        val unauthorized: ClerkResult<String, Unit> = ClerkResult.httpFailure(401)
+        val clerkError = ClerkErrorResponse(errors = listOf(Error(code = "session_not_found")))
+        val unauthorized: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.httpFailure(401, clerkError)
         assertTrue(failureOf(unauthorized) is ApiFailure.Unauthenticated)
 
-        val forbidden: ClerkResult<String, Unit> = ClerkResult.httpFailure(403)
+        val forbidden: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.httpFailure(403, clerkError)
         assertTrue(failureOf(forbidden) is ApiFailure.Unauthenticated)
 
-        val throttled = failureOf(httpFailure(429, "1")) as ApiFailure.Http
+        val bareUnauthorized: ClerkResult<String, ClerkErrorResponse> = ClerkResult.httpFailure(401)
+        assertTrue(failureOf(bareUnauthorized) is ApiFailure.Network)
+
+        val emptyEnvelopeForbidden: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.httpFailure(403, ClerkErrorResponse(errors = emptyList()))
+        assertTrue(failureOf(emptyEnvelopeForbidden) is ApiFailure.Network)
+
+        val throttled = failureOf(httpFailure<Unit>(429, "1")) as ApiFailure.Http
         assertEquals(429, throttled.status)
         assertEquals(1L, throttled.retryAfterSeconds)
 
-        val invalidRetryAfter = failureOf(httpFailure(503, "-1")) as ApiFailure.Http
+        val invalidRetryAfter = failureOf(httpFailure<Unit>(503, "-1")) as ApiFailure.Http
         assertEquals(503, invalidRetryAfter.status)
         assertNull(invalidRetryAfter.retryAfterSeconds)
 
-        val timeout = failureOf(httpFailure(408, null)) as ApiFailure.Http
+        val timeout = failureOf(httpFailure<Unit>(408, null)) as ApiFailure.Http
         assertEquals(408, timeout.status)
         assertNull(timeout.retryAfterSeconds)
 
         val network: ClerkResult<String, Unit> =
             ClerkResult.Failure(error = null, throwable = IOException("offline"))
         assertTrue(failureOf(network) is ApiFailure.Network)
+
+        val decodeFailure: ClerkResult<String, Unit> =
+            ClerkResult.Failure(error = null, throwable = IllegalStateException("Unexpected HTML"))
+        assertTrue(failureOf(decodeFailure) is ApiFailure.Network)
+
+        val emptyBody: ClerkResult<String, Unit> =
+            ClerkResult.Failure(error = null, throwable = null)
+        assertTrue(failureOf(emptyBody) is ApiFailure.Network)
+
+        val captivePortalRedirect: ClerkResult<String, Unit> = ClerkResult.httpFailure(302)
+        assertTrue(failureOf(captivePortalRedirect) is ApiFailure.Network)
+
+        val captivePortalHtml: ClerkResult<String, Unit> =
+            ClerkResult.Failure(error = null, code = 200)
+        assertTrue(failureOf(captivePortalHtml) is ApiFailure.Network)
+
+        val structuredApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(clerkError)
+        assertTrue(failureOf(structuredApiFailure) is IllegalStateException)
+
+        val emptyApiFailure: ClerkResult<String, ClerkErrorResponse> =
+            ClerkResult.apiFailure(ClerkErrorResponse(errors = emptyList()))
+        assertTrue(failureOf(emptyApiFailure) is IllegalStateException)
 
         val badRequest: ClerkResult<String, Unit> = ClerkResult.httpFailure(400)
         assertTrue(failureOf(badRequest) is IllegalStateException)

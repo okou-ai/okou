@@ -27,7 +27,6 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { settle, tapError } from "../utils";
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
@@ -592,21 +591,6 @@ export const dispatchCompleteSideEffectsCore$ = command(
     input: DispatchCompleteSideEffectsInput,
     signal: AbortSignal,
   ): Promise<void> => {
-    // Both the requesting Run's terminal status and the released chat slot
-    // participate in authorization card eligibility, even without appended events.
-    const approvalOwner =
-      input.kind === "terminal"
-        ? input.deliveryNotification
-        : input.chatThreadId !== null
-          ? input
-          : undefined;
-    if (approvalOwner) {
-      await set(publishDesktopShellAuthorizationChangedSafely$, {
-        userId: approvalOwner.userId,
-        orgId: input.orgId,
-      });
-      signal.throwIfAborted();
-    }
     if (
       input.kind === "cancellation-recovery" ||
       input.kind === "delivery-finalization"

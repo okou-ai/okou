@@ -13,25 +13,16 @@ open http://localhost:3001
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to
 export Hono request spans and `pg` query spans.
 
-## Clerk MCP migration
+## Clerk MCP
 
-`MCP_CLERK_ENABLED` defaults to `false`. The API release reads it from GitHub
-Actions, with the `production` environment taking precedence. It selects the
-verifier before user identity is known. Set it to `true` and deploy the API
-to switch public `/mcp` discovery, authentication and Clerk Analytics together
-with the delegated Debug identity check. To roll back, set it to `false` and
-redeploy. The Debug Worker uses the same identity endpoint in either mode.
-Native API access, Admin and outbound connectors keep their own flows.
+Set `MCP_RESOURCE_URL` to the API's HTTPS `/mcp` URL and `MCP_OAUTH_ISSUER`
+to the Clerk issuer. Production also serves `https://okou.ai/mcp` alongside
+`https://api.okou.ai/mcp`. Clients must request the exact URL they use when
+authorizing. Reauthorize grants that lack the matching audience.
 
-Before enabling, confirm clients request the exact resource URL. Legacy grants
-without a matching audience will need reauthorization. The Clerk path never
-retries a rejected token with the old verifier.
-
-After enabling, check the registered endpoint, sign in from an MCP client,
-call a permitted read tool and repeat after refresh. Verify the user and OAuth
-client on the tool calls in Clerk, including Active users, Top users and Agent
-clients. Confirm a removed user and an out-of-scope call are denied. Monitor
-401, 403 and 503 rates before retiring the old path under #60652.
+Clerk handles discovery, authentication and tool analytics. Okou checks
+organization membership, tool scopes and resource ownership. Debug uses its
+own audience and the delegated identity endpoint.
 
 ## Outbound HTTP
 
@@ -178,7 +169,7 @@ The same private tail receives completed video file IDs on
 revision and requests a 640-pixel-wide JPEG at one second. The API stores it
 as an owner-scoped system file. Ordinary attachments resolve the poster by
 file ID. A current Library publication also receives the thumbnail and a
-catalog change notification. The gallery switch only controls presentation.
+catalog change notification.
 
 The provider must support the codec and duration. Empty inputs and files of
 100 MB or larger are skipped. Delivery and extraction are best effort. A
@@ -235,8 +226,21 @@ The API job rechecks the version ID and triggers before moving traffic.
 ## Production API routing and schedules
 
 The zone route `api.okou.ai/*` points directly to `okou-api-production`.
-The zone route, DNS and independent OpenAI verification route are managed
+Zone routes, DNS and the independent OpenAI verification route are managed
 outside the deployer.
+
+To enable the short MCP URL after deploying the dual-origin API, keep
+`MCP_RESOURCE_URL=https://api.okou.ai/mcp` for existing clients and device
+login. Point `okou.ai/mcp*` and `okou.ai/.well-known/oauth-protected-resource/mcp*`
+at the same Worker. The wildcards allow query strings. Exempt only the exact
+paths `/mcp` and `/.well-known/oauth-protected-resource/mcp` from the apex
+redirect to `www`. Keep the existing mobile association exceptions.
+
+Check that unauthenticated MCP requests on each host return a 401 challenge
+whose metadata identifies that host's resource. Verify OAuth and a read-only
+tool call before advertising the short URL. Browser visits should reach the
+localized setup page. Restore the apex redirect before rolling back to an API
+version that only serves the original resource.
 
 [cron-schedules.json](cron-schedules.json) lists each job's UTC schedule. Only
 production installs Cloudflare Cron Triggers, one per distinct expression.

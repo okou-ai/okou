@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">请检查粘贴的内容后重试。</string>
     <string name="settings_account_expired">本次授权已过期，请重新开始。</string>
     <string name="settings_account_link_failed">未能连接账号，请重试。</string>
+    <string name="settings_account_region_unavailable">你所在的地区无法使用此订阅。</string>
     <string name="settings_model_account_fallback">账号 %1$d</string>
     <string name="settings_account_switching">正在切换…</string>
     <string name="settings_account_switch_failed">未能切换账号</string>

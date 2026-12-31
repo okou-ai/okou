@@ -997,7 +997,7 @@ internal fun ConnectorInput(
 
 /** Provider UI shared with inline approvals that already collected the account decision. */
 @Composable
-fun ConnectorOAuthLaunch(
+internal fun ConnectorOAuthLaunch(
     model: ConnectorModel,
     action: ConnectorAction?,
     step: ConnectorAuthorization? = action?.authorization,

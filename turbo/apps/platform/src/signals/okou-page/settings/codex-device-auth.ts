@@ -49,6 +49,11 @@ function codexDeviceAuthErrorMessage(
   },
   brandName: BrandName,
 ): string {
+  if (error.code === "CODEX_UNSUPPORTED_REGION") {
+    return i18n.t(($) => {
+      return $.settings.models.deviceAuth.codex.regionUnavailable;
+    });
+  }
   if (error.code === "CODEX_AUTH_JSON_SHAPE_INVALID") {
     return i18n.t(
       ($) => {
@@ -69,16 +74,26 @@ function codexDeviceAuthErrorMessage(
 }
 
 const start$ = command(
-  async ({ get }, signal: AbortSignal): Promise<Pending> => {
+  async ({ get }, signal: AbortSignal): Promise<Pending | Failure> => {
     const client = get(apiClient$)(codexDeviceAuthContract, { apiBase: "api" });
-    const { body } = await accept(
+    const result = await accept(
       client.start({
         body: get(dialog.requestBody$),
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 400],
     );
     signal.throwIfAborted();
+    if (result.status === 400) {
+      return {
+        status: "error",
+        message: codexDeviceAuthErrorMessage(
+          result.body.error,
+          get(brandName$),
+        ),
+      };
+    }
+    const { body } = result;
     return {
       status: "pending",
       sessionToken: body.sessionToken,
@@ -97,6 +112,10 @@ const start$ = command(
 const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
   const session = await set(start$, signal);
   signal.throwIfAborted();
+  if (session.status !== "pending") {
+    set(dialog.showFailure$, session);
+    return false;
+  }
   set(dialog.showPending$, session);
 
   const expire = () => {

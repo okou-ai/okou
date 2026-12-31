@@ -9,6 +9,9 @@ beforeAll(() => {
   syncBuiltinESMExports();
 });
 
+// Commander builds help text when the command modules load.
+vi.stubEnv("OKOU_WORKFLOW_AS_SKILLS", undefined);
+
 // Baseline: no auth, no API URL. Test files override in their own beforeEach.
 beforeEach(() => {
   vi.stubEnv("OKOU_API_BACKEND_URL", undefined);
@@ -19,6 +22,8 @@ beforeEach(() => {
   vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_GOOGLE_DOCS_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_GOOGLE_SHEETS_MCP_ONLY", undefined);
+  vi.stubEnv("OKOU_GOOGLE_CALENDAR_MCP_ONLY", undefined);
+  vi.stubEnv("OKOU_GOOGLE_CONTACTS_MCP_ONLY", undefined);
   vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
   vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", undefined);
   vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", undefined);

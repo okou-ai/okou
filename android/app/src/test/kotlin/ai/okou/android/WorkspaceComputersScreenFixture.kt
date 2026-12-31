@@ -71,7 +71,6 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
         isWorkspaceAdmin: Boolean = false,
         onManageCloudLimit: (() -> Boolean)? = { false },
         actionsEnabled: () -> Boolean = { true },
-        startupRecovery: (@Composable () -> Unit)? = null,
         fontScale: Float? = null,
     ) = compose.setContent {
         val content: @Composable () -> Unit = {
@@ -85,7 +84,6 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
                     isWorkspaceAdmin = isWorkspaceAdmin,
                     onManageCloudLimit = onManageCloudLimit,
                     actionsEnabled = actionsEnabled(),
-                    startupRecovery = startupRecovery,
                 )
             }
         }

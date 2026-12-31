@@ -16,31 +16,27 @@ object ChatPinOrder {
     private const val maxKeyLength = 2048
     private val smallestInteger = "A" + "0".repeat(26)
 
-    fun first(threads: List<ConfirmedChat>): String {
-        val upper =
-            threads
-                .asSequence()
-                .filter { it.pinnedAt != null }
-                .map { it.effectivePinOrder() }
-                .minOrNull()
-        return keyBetween(null, upper)
-    }
+    /**
+     * Replay orders all pins by effective rank and descending ID, including hidden and archived
+     * pins.
+     */
+    private fun projectPins(threads: List<ConfirmedChat>, projectId: String?) =
+        threads.asSequence().takeWhile { it.pinnedAt != null }.filter { it.projectId == projectId }
+
+    fun first(threads: List<ConfirmedChat>, projectId: String?): String =
+        keyBetween(null, projectPins(threads, projectId).firstOrNull()?.effectivePinOrder())
 
     fun move(
         threads: List<ConfirmedChat>,
+        projectId: String?,
         threadId: String,
         targetId: String,
         before: Boolean,
     ): List<ChatPinOrderUpdate> {
         if (threadId == targetId) return emptyList()
         val ranked =
-            threads
-                .asSequence()
-                .filter { it.pinnedAt != null }
+            projectPins(threads, projectId)
                 .map { ChatPinOrderUpdate(it.id, it.effectivePinOrder()) }
-                .sortedWith(
-                    compareBy<ChatPinOrderUpdate> { it.pinOrder }.thenByDescending { it.threadId },
-                )
                 .toMutableList()
         val original = ranked.indexOfFirst { it.threadId == threadId }
         if (original < 0) return emptyList()

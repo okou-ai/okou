@@ -1,5 +1,4 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import mermaid from "@okouai/mermaid-lite";
@@ -606,9 +605,7 @@ test("An artifact library deep link renders the second diagram from its message 
       ];
     },
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const params = new URLSearchParams({
     pnl_type: "attachment",
     pnl_threadId: chat.threadId,

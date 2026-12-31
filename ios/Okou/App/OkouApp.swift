@@ -18,7 +18,7 @@ struct OkouApp: App {
     #endif
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("--mobile-design-system") || isResultStyles
-        || isChatSyncStatus || isComputerAuthorizationPreview
+        || isChatSyncStatus
     #else
       return false
     #endif
@@ -36,14 +36,6 @@ struct OkouApp: App {
   private static var isChatSyncStatus: Bool {
     #if DEBUG
       ProcessInfo.processInfo.arguments.contains("--chat-sync-status")
-    #else
-      false
-    #endif
-  }
-
-  private static var isComputerAuthorizationPreview: Bool {
-    #if DEBUG
-      ProcessInfo.processInfo.arguments.contains("--computer-access-cards")
     #else
       false
     #endif
@@ -102,9 +94,7 @@ struct OkouApp: App {
             ForYouDeckGallery()
           } else {
             #if DEBUG
-              if Self.isComputerAuthorizationPreview {
-                NavigationStack { ComputerAuthorizationGallery() }
-              } else if Self.isChatSyncStatus {
+              if Self.isChatSyncStatus {
                 NavigationStack { ChatSyncStatusGallery() }
               } else if Self.isResultStyles {
                 NavigationStack { ResultStylesPage() }
@@ -249,9 +239,11 @@ private struct WorkspaceRootView: View {
 
   var body: some View {
     // Every workspace view reads the session's graph from this one provider.
-    StoreProvider(store.graph) { workspace }
-      .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
-      .environment(\.composerTemplates, store.composerTemplates)
+    StoreProvider(store.graph) {
+      workspace.modifier(WorkflowLabels(store: store))
+    }
+    .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
+    .environment(\.composerTemplates, store.composerTemplates)
   }
 
   private var workspace: some View {
@@ -455,6 +447,22 @@ private struct RestoredSidebarGate<Content: View>: View {
 
   var body: some View {
     if (shell ?? store.shell).hasRestoredSidebar { content }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var workflowAsSkills = false
+}
+
+private struct WorkflowLabels: ViewModifier {
+  @ResolvedValue private var confirmed: WorkspaceFeatureSwitches.Confirmed?
+
+  init(store: WorkspaceStore) {
+    _confirmed = ResolvedValue(store.modelStore.featureSwitches)
+  }
+
+  func body(content: Content) -> some View {
+    content.environment(\.workflowAsSkills, confirmed?.switches?.workflowAsSkills == true)
   }
 }
 

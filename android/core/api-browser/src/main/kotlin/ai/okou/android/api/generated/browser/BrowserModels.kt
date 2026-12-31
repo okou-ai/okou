@@ -2,7 +2,6 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.browser
 
-import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -573,23 +572,6 @@ object BrowserSessionResponseBrowserSerializer : KSerializer<BrowserSessionRespo
 @Serializable
 data class BrowserSessionResponse(
     val `browser`: BrowserSessionResponseBrowser,
-)
-
-@Serializable
-data class BrowserAuthorizationRequest(
-    val `id`: String,
-    val `chatThreadId`: String,
-    val `expiresAt`: String,
-    val `completedAt`: String?,
-    val `cloudBrowserEnabled`: Boolean,
-)
-
-@Serializable data object ApplyBrowserAuthorizationRequest
-
-@Serializable
-data class BrowserAuthorizationResult(
-    val `ok`: CanonicalTrue,
-    val `cloudBrowserEnabled`: CanonicalTrue,
 )
 
 @Serializable

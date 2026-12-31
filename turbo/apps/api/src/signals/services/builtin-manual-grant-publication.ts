@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
@@ -186,7 +187,7 @@ function localConnectionPublicationClauses(
   const dialect = new PgDialect();
   const write = connectorConnectionMetadataWritePlan(args.metadata);
   const projection = contextJsonProjection(connectorConnectionSelection());
-  const returning = sql`${connectors.id}, ${projection} AS payload, ${connectorAccountAuditSql("account.connected")} AS audit_event_id`;
+  const returning = sql`${connectors.id}, ${projection} AS payload, ${connectorAccountAuditSql("account.connected")} AS audit_event_id, ${connectorMutation()} as stream_seq`;
   const clauses: SQL[] = [];
   if (write.kind === "update") {
     if (args.accountRevision === null || write.insert !== null) {
@@ -208,6 +209,7 @@ function localConnectionPublicationClauses(
         sql`${connectors}.xmin::text = ${args.accountRevision}`,
       ),
       returning: [
+        { path: ["streamSeq"], field: connectorMutation().as("stream_seq") },
         { path: ["id"], field: connectors.id },
         { path: ["payload"], field: projection.as("payload") },
         {

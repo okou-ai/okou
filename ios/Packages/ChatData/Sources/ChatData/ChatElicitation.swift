@@ -65,14 +65,6 @@ public struct ChatElicitation: Equatable, Sendable {
   public let source: String?
   public let message: String
   public let fields: [Field]
-  public struct Grant: Encodable, Equatable, Sendable {
-    public let slug: String
-    public let toolName: String
-  }
-
-  public let requiresMemberConfirmation: Bool
-  public let grant: Grant?
-  public let toolContext: String?
   private let payloadBytes: Data
 
   // Bind a shared draft to the exact payload. Comparing parsed fields alone would
@@ -117,33 +109,10 @@ public struct ChatElicitation: Equatable, Sendable {
     requestID = id.lowercased()
     self.threadID = claimed.lowercased()
     payloadBytes = data
-    requiresMemberConfirmation = payload.requiresMemberConfirmation
-    grant = payload.grant
-    toolContext = nil
     title = payload.title
     source = payload.source
     message = payload.message
     fields = payload.fields
-  }
-
-  // Only authenticated responses may supply a member prompt, context or fields.
-  init(reference: ChatElicitation, response: Data, payload: [String: Value]) throws {
-    let form = try FormPayload(data: response, memberPayload: payload)
-    guard reference.requiresMemberConfirmation, form.grant == reference.grant else {
-      throw APIClientError.incompatibleData
-    }
-    requestID = reference.requestID
-    threadID = reference.threadID
-    requiresMemberConfirmation = true
-    grant = form.grant
-    toolContext = form.toolContext
-    title = form.title
-    source = form.source
-    message = form.message
-    fields = form.fields
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    payloadBytes = try encoder.encode(payload)
   }
 
   private static func validID(_ id: String) -> Bool {
@@ -253,33 +222,11 @@ private struct FormPayload {
   let source: String?
   let message: String
   let fields: [Field]
-  let requiresMemberConfirmation: Bool
-  let grant: ChatElicitation.Grant?
-  let toolContext: String?
 
-  init(data: Data, memberPayload: Object? = nil) throws {
-    let names = try Self.propertyNames(in: data, depth: memberPayload == nil ? 3 : 4)
-    var payload = try memberPayload ?? JSONDecoder().decode(Object.self, from: data)
+  init(data: Data) throws {
+    let names = try Self.propertyNames(in: data, depth: 3)
+    let payload = try JSONDecoder().decode(Object.self, from: data)
     guard payload["v"] == .number(1) else { throw FormError.invalid }
-    let reference = memberPayload == nil && payload["confirmation"] != nil
-    requiresMemberConfirmation = reference || memberPayload != nil
-    grant =
-      requiresMemberConfirmation ? try Self.parseGrant(payload.removeValue(forKey: "grant")) : nil
-    if memberPayload != nil, let context = payload.removeValue(forKey: "toolContext") {
-      guard let text = context.string?.formTrimmed else { throw FormError.invalid }
-      toolContext = text.isEmpty ? nil : text
-    } else {
-      toolContext = nil
-    }
-    if reference {
-      try payload.checkKeys(["v", "confirmation"])
-      guard payload["confirmation"] == .string("member") else { throw FormError.invalid }
-      title = grant.map { "\($0.slug) · \($0.toolName)" }
-      source = nil
-      message = ""
-      fields = []
-      return
-    }
     try payload.checkKeys(["v", "title", "source", "message", "requestedSchema"])
     guard let prompt = payload["message"]?.string?.formTrimmed,
       (1...2000).contains(prompt.utf16.count),
@@ -312,18 +259,8 @@ private struct FormPayload {
     }
   }
 
-  private static func parseGrant(_ value: ChatElicitation.Value?) throws -> ChatElicitation.Grant? {
-    guard let value else { return nil }
-    guard case .object(let target) = value, target.count == 2,
-      let slug = target["slug"]?.string, let tool = target["toolName"]?.string,
-      slug.range(of: #"^[a-z0-9][a-z0-9-]{0,63}\z"#, options: .regularExpression) != nil,
-      tool.range(of: #"^[A-Za-z0-9_.-]{1,128}\z"#, options: .regularExpression) != nil
-    else { throw FormError.invalid }
-    return ChatElicitation.Grant(slug: slug, toolName: tool)
-  }
-
   // JSONDecoder loses property order, takes the first duplicate key and accepts trailing
-  // commas. Reject ambiguous input before decoding. The tool-form envelope adds one level.
+  // commas. Reject ambiguous input before decoding.
   private static func propertyNames(in data: Data, depth: Int) throws -> [String] {
     var names: [String] = []
     var keys: [Set<String>] = []

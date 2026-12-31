@@ -71,7 +71,7 @@ test("Inline, table, list, and quoted batch links keep their Markdown context an
   );
   const contexts = [
     ["inline batch", "Inline review"],
-    ["table batch", "Table review"],
+
     ["list batch", "List review"],
     ["quoted batch", "Quoted review"],
   ] as const;
@@ -94,8 +94,11 @@ test("Inline, table, list, and quoted batch links keep their Markdown context an
     ...batchMailPageFixture(),
   });
   const transcript = await readyChat();
-  await screen.findByTestId("mail-draft-batch-card-shell");
-  expect(screen.getAllByTestId("mail-draft-batch-card-shell")).toHaveLength(1);
+  await waitFor(() => {
+    return expect(
+      screen.getAllByTestId("mail-draft-batch-card-shell"),
+    ).toHaveLength(4);
+  });
   expect(within(transcript).getByText("Finance").closest("td")).not.toBeNull();
   expect(
     within(transcript)
@@ -103,14 +106,18 @@ test("Inline, table, list, and quoted batch links keep their Markdown context an
       .closest("code"),
   ).not.toBeNull();
 
+  expect(
+    within(transcript).getByText("table batch").closest("a"),
+  ).toHaveAttribute("href", batchMailUrl(context, ids, "Table review"));
   for (const [label, title] of contexts) {
-    const link = queryAllByRoleFast("link", transcript).find((candidate) => {
-      return candidate.textContent?.trim() === label;
-    });
-    expect(link).toBeDefined();
-    click(link!);
-
-    const panel = await screen.findByTestId("mail-draft-batch-panel");
+    expect(transcript).toHaveTextContent(label);
+    const card = screen
+      .getAllByTestId("mail-draft-batch-card-shell")
+      .find((element) => {
+        return within(element).queryByText(title) !== null;
+      });
+    expect(card).toBeDefined();
+    const panel = await openBatch(card);
     expect(panel).toHaveAttribute("aria-label", title);
     await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
     expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(
@@ -138,23 +145,22 @@ test("A punctuated bare batch URL preserves following prose while a standalone c
     ...batchMailPageFixture(),
   });
   const transcript = await readyChat();
-  const card = await screen.findByTestId("mail-draft-batch-card-shell");
-  expect(screen.getAllByTestId("mail-draft-batch-card-shell")).toHaveLength(1);
-  expect(within(card).getByText("Labelled review")).toBeInTheDocument();
+  await waitFor(() => {
+    return expect(
+      screen.getAllByTestId("mail-draft-batch-card-shell"),
+    ).toHaveLength(2);
+  });
+  const [first, card] = screen.getAllByTestId("mail-draft-batch-card-shell");
+  expect(within(card!).getByText("Labelled review")).toBeInTheDocument();
   expect(
     within(transcript).getByText(/Please review before sending\./u),
   ).toBeInTheDocument();
   expect(
     within(transcript).getByText("Keep this follow-up paragraph."),
   ).toBeInTheDocument();
-  const link = queryAllByRoleFast("link", transcript).find((candidate) => {
-    return candidate.textContent?.trim() === url;
-  });
-  // A batch ID cannot end in punctuation, so the sentence keeps its period.
-  expect(link).toHaveAttribute("href", url);
-  click(link!);
-
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  expect(transcript).not.toHaveTextContent(url);
+  expect(transcript).toHaveTextContent(". Please review before sending.");
+  const panel = await openBatch(first);
   await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(1);
   click(await findMailButton("Expand all", panel));
@@ -177,15 +183,15 @@ test("A punctuated bare batch URL preserves following prose while a standalone c
 
 test.each([
   { status: 200, restorePanel: false, result: "Slow review" },
-  { status: 503, restorePanel: false, result: "Batch unavailable" },
-  { status: 503, restorePanel: true, result: "Batch unavailable" },
+  { status: 503, restorePanel: false, result: "Unable to load this request." },
+  { status: 503, restorePanel: true, result: "Unable to load this request." },
 ] as const)(
   "The transcript stays readable during a batch read ($status, restore panel $restorePanel)",
   async ({ status, restorePanel, result }) => {
     const id = batchMailId(1);
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
     const batchId = "b0000000-0000-4000-a000-000000000001";
-    const url = batchMailRefUrl(batchId);
+    const url = batchMailRefUrl(context, batchId);
     const requested = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     context.mocks.api(mailContract.getBatch, async ({ respond }) => {
@@ -227,28 +233,21 @@ test.each([
         ...batchMailPageFixture(),
         featureSwitches: {
           ...batchMailPageFixture().featureSwitches,
-          [FeatureSwitchKey.KeepPanelOnNavigation]: true,
-          [FeatureSwitchKey.WorkspacePanelToggle]: true,
+          [FeatureSwitchKey.WorkspaceMode]: true,
         },
       });
       await requested.promise;
       if (restorePanel) {
-        click(
-          await findMailButton("Keep panel open when switching chats or pages"),
-        );
         click(await findMailButton("Toggle right panel"));
       }
       const current = new URLSearchParams(location.search);
       expect(current.has("pnl_collapsed")).toBe(restorePanel);
-      expect(current.has("pnl_pinned")).toBe(restorePanel);
       expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
       await screen.findByText("Read this while the batch loads.");
       const loading = await findMailButton("Review batch emails");
       expect(loading).toHaveAttribute("aria-busy", "true");
       expect(loading).toBeDisabled();
-      expect(
-        screen.queryByText("Review outgoing emails"),
-      ).not.toBeInTheDocument();
+      expect(screen.getByText("Review outgoing emails")).toBeInTheDocument();
     } finally {
       release.resolve();
     }
@@ -256,7 +255,7 @@ test.each([
     await expect(screen.findByText(result)).resolves.toBeInTheDocument();
     expect(
       screen.queryByText("Review outgoing emails")?.getAttribute("href"),
-    ).toBe(status === 200 ? undefined : url);
+    ).toBeNull();
     expect(mailbox.reads).toStrictEqual([]);
     expect(mailbox.reviews).toStrictEqual([]);
   },
@@ -267,7 +266,7 @@ test.each([{ status: 200 }, { status: 404 }] as const)(
   async ({ status }) => {
     const id = batchMailId(1);
     const batchId = "b0000000-0000-4000-a000-000000000001";
-    const url = batchMailRefUrl(batchId);
+    const url = batchMailRefUrl(context, batchId);
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
     installBatchRefApi(context, [
       [batchId, { mailDraftIds: [id], title: "Partner outreach" }],
@@ -338,7 +337,7 @@ test.each([{ status: 200 }, { status: 404 }] as const)(
       const result =
         status === 200
           ? within(card).findByText("Sent")
-          : screen.findByText(url);
+          : screen.findByText("Unable to load this request.");
       expect(frame).toContainElement(await result);
       expect(frame).toBeInTheDocument();
       if (status === 200) {
@@ -351,9 +350,7 @@ test.each([{ status: 200 }, { status: 404 }] as const)(
             ?.getAttribute("aria-label"),
         ).toBe(status === 200 ? "Partner outreach" : undefined);
       });
-      expect(screen.queryByText(url)?.getAttribute("href")).toBe(
-        status === 404 ? url : undefined,
-      );
+      expect(screen.queryByText(url)).not.toBeInTheDocument();
     } finally {
       if (!refresh.settled()) {
         refresh.resolve();
@@ -362,7 +359,41 @@ test.each([{ status: 200 }, { status: 404 }] as const)(
   },
 );
 
-test("A short batch link reads its stored batch once and becomes the same review card while an unavailable one stays a link", async () => {
+test("Two occurrences of a verified mail action share the batch read and review", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchOutlookDraft(2)],
+  ]);
+  const batchId = "b0000000-0000-4000-a000-000000000001";
+  const stored = installBatchRefApi(
+    context,
+    [[batchId, { mailDraftIds: [first, second], title: "Repeated review" }]],
+    mailbox.drafts,
+  );
+  const url = batchMailRefUrl(context, batchId);
+  const wire = await streamingBatchChat();
+  wire.chunk(`${url}\n\nPlease check again.\n\n`);
+  await screen.findByText("Repeated review");
+  expect(stored.reads).toStrictEqual([batchId]);
+  wire.chunk(`[Review again](${url})\n\n`);
+  await waitFor(() => {
+    expect(screen.getAllByText("Repeated review")).toHaveLength(2);
+  });
+  const cards = screen.getAllByTestId("mail-draft-batch-card-shell");
+  for (const card of cards) {
+    await within(card).findByText("2 emails");
+  }
+  expect(stored.reads).toStrictEqual([batchId]);
+  const panel = await openBatch(cards[1]!);
+  await findBatchSendButton(panel, "Send 2 emails");
+  await closeBatch(panel);
+  expect(stored.reads).toStrictEqual([batchId, batchId]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A short batch link reads its stored batch once and becomes the same review card while an unavailable one cannot open a review", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
   const mailbox = installBatchMailApi(context, [
@@ -376,8 +407,8 @@ test("A short batch link reads its stored batch once and becomes the same review
     [[batchId, { mailDraftIds: [second, first], title: "Stored review" }]],
     mailbox.drafts,
   );
-  const url = batchMailRefUrl(batchId);
-  const missingUrl = batchMailRefUrl(missingId);
+  const url = batchMailRefUrl(context, batchId);
+  const missingUrl = batchMailRefUrl(context, missingId);
   installCapabilityChat({
     events: completedConversation(
       `${url}\n\n[Missing batch](${missingUrl})\n\nBoth links are ready.`,
@@ -400,11 +431,9 @@ test("A short batch link reads its stored batch once and becomes the same review
   expect(new Set(stored.reads)).toStrictEqual(new Set([batchId, missingId]));
   expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.reviews).toStrictEqual([]);
-  const missing = queryAllByRoleFast("link", transcript).find((candidate) => {
-    return candidate.textContent?.trim() === "Missing batch";
-  });
-  expect(missing).toHaveAttribute("href", missingUrl);
-
+  expect(transcript).toHaveTextContent("Missing batch");
+  await within(transcript).findByText("Unable to load this request.");
+  expect(within(transcript).getByText("Missing batch").closest("a")).toBeNull();
   const panel = await openBatch(card);
   expect(panel).toHaveAttribute("aria-label", "Stored review");
   await findBatchSendButton(panel, "Send 2 emails");
@@ -477,13 +506,15 @@ async function openRestoredChat(view: "batch" | "detail") {
   const first = batchMailId(1);
   const second = batchMailId(2);
   const url = batchMailUrl(context, [first, second], "Restored review");
-  const batchId = new URL(url).searchParams.get("batch")!;
+  const batchId = new URL(url).pathname.slice("/actions/".length);
   const mailbox = installBatchMailApi(context, [
     [first, batchGmailDraft(1)],
     [second, batchGmailDraft(2)],
   ]);
   installCapabilityChat({
-    events: completedConversation(`${url}\n\n${singleMailUrl(second)}`),
+    events: completedConversation(
+      `${url}\n\n${singleMailUrl(context, second)}`,
+    ),
   });
   const params = new URLSearchParams({
     pnl_type: view === "batch" ? "mail-batch" : "mail",
@@ -710,19 +741,9 @@ test("an inline bare mail batch URL followed by CJK punctuation stays clickable 
   });
   await readyChat();
 
-  const link = await waitFor(() => {
-    const found = queryAllByRoleFast("link").find((candidate) => {
-      return candidate.getAttribute("href") === url;
-    });
-    if (!found) {
-      throw new Error("Expected inline batch mail link");
-    }
-    return found;
-  });
-  expect(link.textContent).not.toContain("（共两封）");
-  expect(link.closest("p")?.textContent).toContain("（共两封）");
-  click(link);
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await screen.findByText(/（共两封）/u);
+  expect(screen.queryByText(url)).toBeNull();
+  const panel = await openBatch();
   expect(panel).toHaveAttribute("aria-label", "CJK inline batch");
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
 });
@@ -731,7 +752,7 @@ test("Ably mailDraftChanged reloads a batch card only when the changed draft bel
   const memberId = batchMailId(1);
   const unrelatedId = batchMailId(99);
   const url = batchMailUrl(context, [memberId], "Partner outreach");
-  const batchId = new URL(url).searchParams.get("batch")!;
+  const batchId = new URL(url).pathname.slice("/actions/".length);
   const mailbox = installBatchMailApi(context, [
     [memberId, batchGmailDraft(1)],
   ]);
@@ -840,7 +861,7 @@ test("Switching batches ignores the previous panel read while the chat stays ope
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const returned = context.mocks.deferred<void>();
-  const firstBatch = new URL(firstUrl).searchParams.get("batch");
+  const firstBatch = new URL(firstUrl).pathname.slice("/actions/".length);
   context.mocks.api(mailContract.getBatch, async ({ params, respond }) => {
     if (params.batchId === firstBatch) {
       started.resolve();
@@ -894,7 +915,7 @@ test("Restoring a batch follows a draft notice that overtakes the initial read",
   const params = new URLSearchParams({
     pnl_type: "mail-batch",
     pnl_threadId: RUN_THREAD_ID,
-    pnl_batchId: new URL(url).searchParams.get("batch")!,
+    pnl_batchId: new URL(url).pathname.slice("/actions/".length),
   });
   try {
     await setupPage({

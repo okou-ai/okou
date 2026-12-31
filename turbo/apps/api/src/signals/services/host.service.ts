@@ -1,3 +1,4 @@
+import { artifactMutation } from "./artifact-mutation";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import {
   artifactEditorAccess,
@@ -103,7 +104,10 @@ import {
   hostedSiteAliasConflict,
   storedObject,
 } from "./hosted-site-publication-migration.service";
-import { upsertHostedSiteArtifact$ } from "./artifact-catalog.service";
+import {
+  upsertHostedSiteArtifact$,
+  notifyArtifactCatalogChanged$,
+} from "./artifact-catalog.service";
 import { artifactContentEdits } from "@okouai/db/schema/artifact-share";
 import {
   completeHostedPreview$,
@@ -1161,9 +1165,13 @@ const commitHostedContentEdit$ = command(
             exists(db.select().from(ready)),
           ),
         )
-        .returning({ id: artifacts.id }),
+        .returning({
+          id: artifacts.id,
+          streamSeq: artifactMutation().as("stream_seq"),
+          chatThreadId: artifacts.chatThreadId,
+        }),
     );
-    const receipt = await db
+    const [receipt] = await db
       .with(bound, ready, catalog)
       .update(artifactContentEdits)
       .set({ committedAt: args.readyAt })
@@ -1173,11 +1181,23 @@ const commitHostedContentEdit$ = command(
           eq(artifactContentEdits.targetId, deployment.id),
           exists(db.select().from(catalog)),
         ),
-      );
+      )
+      .returning({
+        threadId:
+          sql`(select chat_thread_id from published_edit_artifact)`.mapWith(
+            artifacts.chatThreadId,
+          ),
+      });
     signal.throwIfAborted();
-    if (!receipt.rowCount) {
+    if (!receipt) {
       throw new ArtifactDeliveryAliasConflict("Content or edit access changed");
     }
+    await set(notifyArtifactCatalogChanged$, {
+      id: edit.artifactId,
+      orgId: site.orgId,
+      authorUserId: site.userId,
+      chatThreadId: receipt.threadId,
+    });
   },
 );
 

@@ -700,6 +700,15 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 internal class AssistantRecoveryPlanRefreshTest : AssistantRecoveryTestFixture() {
     @Test
     fun planChangeDiscardsOlderBillingResponseAndSharesOneTrailingRead() =
+        checkPlanChange(heldAttempt = 1)
+
+    @Test
+    fun planChangeDuringTheLastBillingAttemptStillLoadsTheNewBalance() {
+        checkPlanChange(heldAttempt = 3)
+        checkPlanChange(heldAttempt = 3, failHeldRead = true)
+    }
+
+    private fun checkPlanChange(heldAttempt: Int, failHeldRead: Boolean = false) =
         recoveryTest({ _, remote, _ ->
             remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = "insufficient_credits"))
         }) { f ->
@@ -712,10 +721,17 @@ internal class AssistantRecoveryPlanRefreshTest : AssistantRecoveryTestFixture()
             val releaseFresh = CountDownLatch(1)
             val requests = AtomicInteger()
             f.api.interceptCommandPath("/api/billing/status") {
-                val first = requests.incrementAndGet() == 1
-                val credits = if (first) 11 else 42
-                if (first) old.signalAndAwait { releaseOld.await() }
-                else fresh.signalAndAwait { releaseFresh.await() }
+                val attempt = requests.incrementAndGet()
+                if (attempt < heldAttempt) return@interceptCommandPath httpStatusResponse(503)
+                val credits =
+                    if (attempt == heldAttempt) {
+                        old.signalAndAwait { releaseOld.await() }
+                        if (failHeldRead) return@interceptCommandPath httpStatusResponse(503)
+                        11
+                    } else {
+                        fresh.signalAndAwait { releaseFresh.await() }
+                        42
+                    }
                 RecoveryApi.billing
                     .replace("\"credits\":0", "\"credits\":$credits")
                     .toJsonResponse()
@@ -729,6 +745,6 @@ internal class AssistantRecoveryPlanRefreshTest : AssistantRecoveryTestFixture()
             }
             val updated = recovery.uiState.first { it.data?.billing?.credits == 42.0 }
             assertEquals(ChatReadPhase.Ready, updated.phase)
-            assertEquals(2, requests.get())
+            assertEquals(heldAttempt + 1, requests.get())
         }
 }

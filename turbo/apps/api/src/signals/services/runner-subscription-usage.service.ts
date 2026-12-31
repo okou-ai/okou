@@ -1,3 +1,4 @@
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 import type {
   WebhookSubscriptionUsageRequest,
   WebhookSubscriptionUsageResponse,
@@ -7,7 +8,7 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { command } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import {
   and,
   eq,
@@ -28,6 +29,7 @@ import {
   unchangedCodexMember,
   usageColumns,
   usageForBinding,
+  visibleUsage,
   type AccountRow,
   type CodexMemberIdentity,
 } from "./subscription-usage-storage";
@@ -54,7 +56,10 @@ import {
 } from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
 import type { ObservedSubscription } from "./model-provider-subscription-usage.types";
-import { applySubscriptionObservation } from "./subscription-usage-snapshot";
+import {
+  applySubscriptionObservation,
+  isSubscriptionQuotaLow,
+} from "./subscription-usage-snapshot";
 
 const L = logger("runner-subscription-usage.service");
 
@@ -438,6 +443,57 @@ function parseUsageWebhook(
   );
 }
 
+interface RunOwner {
+  readonly runId: string;
+  readonly orgId: string;
+  readonly userId: string;
+}
+
+// The Run pins the binding. Changing the member's default during execution
+// must not redirect either usage reports or a reminder to a different account.
+function runningSubscription(owner: RunOwner) {
+  return and(
+    eq(activeAgentRuns.runId, owner.runId),
+    eq(activeAgentRuns.status, "running"),
+    eq(activeAgentRuns.orgId, owner.orgId),
+    eq(activeAgentRuns.userId, owner.userId),
+    eq(activeAgentRuns.modelProviderCredentialScope, "member"),
+    eq(modelProviderAccounts.type, activeAgentRuns.modelProvider),
+    connectedPersonalAccounts(owner),
+  );
+}
+
+export function createSubscriptionUsageWhisper(owner$: Computed<RunOwner>) {
+  return computed(async (get) => {
+    const owner = get(owner$);
+    const [row] = await get(db$)
+      .select({
+        binding: bindingIdentity,
+        codexMemberDigest: codexMemberDigestColumn,
+        cache: usage.subscriptionUsageCache,
+      })
+      .from(activeAgentRuns)
+      .innerJoin(
+        modelProviderAccounts,
+        eq(modelProviderAccounts.id, activeAgentRuns.modelProviderId),
+      )
+      .innerJoin(usage, visibleUsage())
+      .where(runningSubscription(owner))
+      .limit(1);
+    if (
+      !row ||
+      (row.binding.type === "codex-oauth-token" &&
+        !matchesCodexMemberDigest(row.binding, row.codexMemberDigest)) ||
+      !isSubscriptionQuotaLow(row.cache, now())
+    ) {
+      return null;
+    }
+    return whisper(
+      "The current subscription is nearly out of quota. Wrap up now. Do not start new work. Save progress safely, summarize what you completed and verified, and note any unfinished work or blockers. Finish this turn normally.",
+    ).prompt;
+  });
+}
+
 const loadRunSubscription$ = command(
   async (
     { get },
@@ -456,14 +512,10 @@ const loadRunSubscription$ = command(
       .leftJoin(usage, usageForBinding())
       .where(
         and(
-          eq(activeAgentRuns.runId, scope.runId),
-          eq(activeAgentRuns.status, "running"),
-          eq(activeAgentRuns.orgId, scope.orgId),
-          eq(activeAgentRuns.userId, scope.userId),
+          runningSubscription(scope),
           eq(activeAgentRuns.modelProvider, scope.providerType),
-          eq(activeAgentRuns.modelProviderCredentialScope, "member"),
           eq(activeAgentRuns.modelProviderId, scope.accountId),
-          reportingAccount(scope),
+          eq(modelProviderAccounts.needsReconnect, false),
         ),
       )
       .limit(1);

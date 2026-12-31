@@ -99,6 +99,12 @@ internal fun withArtifactCatalog(
         withTestMain(StandardTestDispatcher(testScheduler)) {
             ChatListApiFixture().use { api ->
                 configure(api)
+                if (query != null && query.filter != ArtifactFilter.Favorites) {
+                    api.service.artifacts.refreshDirectory(
+                        api.identity.userId,
+                        api.identity.workspaceId,
+                    )
+                }
                 val owners = ViewModelStore()
                 val artifactCatalogModel =
                     ArtifactCatalogModel(

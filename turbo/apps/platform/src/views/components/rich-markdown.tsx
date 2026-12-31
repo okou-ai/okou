@@ -3,7 +3,6 @@ import {
   MediaQuoteButton,
   useChatMediaQuoteEnabled,
 } from "../okou-page/media-quote-button.tsx";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useAttachmentLink } from "../okou-page/attachment-link.ts";
 import {
   isArtifactPreviewSupported,
@@ -41,11 +40,7 @@ import { chatExternalLinkCopy$ } from "../../signals/external/feature-switch.ts"
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
-import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import {
-  openThreadMailBatch$,
-  openThreadMailDraft$,
-} from "../../signals/chat-page/panel-coordinator.ts";
+import { openMessageAttachment$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { isPresentationUpgradeLink } from "../../signals/chat-page/plan-upgrade-block.ts";
 import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
@@ -144,7 +139,7 @@ interface MediaImageProps {
   insideLink?: boolean;
   /** Present when the surface can present this image without leaving it. */
   onActivate?: () => void;
-  desktopPreview?: () => unknown;
+  desktopPreview?: (mode?: "sidebar") => unknown;
   filename?: string;
   resolutionFailed?: boolean;
 }
@@ -375,33 +370,6 @@ function PresentationUpgradeLink({ children, ...props }: MarkdownAnchorProps) {
   );
 }
 
-function MailDraftBatchLink({
-  card,
-  ...props
-}: MarkdownAnchorProps & {
-  readonly card: Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>;
-}) {
-  const batch = useLoadable(card.signals.storedBatch$);
-  const viewSignal = useViewSignal();
-  const open = useSet(openThreadMailBatch$);
-  return (
-    <PlainLink
-      {...props}
-      onClick={(event) => {
-        if (
-          batch.state !== "hasData" ||
-          !batch.data ||
-          shouldUseNativeAnchorNavigation(event)
-        ) {
-          return;
-        }
-        event.preventDefault();
-        open(card.signals.threadId, card.signals.batchId, viewSignal);
-      }}
-    />
-  );
-}
-
 type MediaLinkProps = MarkdownAnchorProps & { readonly hoverCard?: boolean };
 
 function ArtifactTextLink({
@@ -413,7 +381,7 @@ function ArtifactTextLink({
   card: Extract<MarkdownCardRef, { kind: "artifact" }>;
 }) {
   const viewSignal = useViewSignal();
-  const openArtifact = useSet(openMarkdownArtifact$);
+  const openArtifact = useSet(openMessageAttachment$);
   const menu = useDesktopFileMenu();
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
   const download = useAttachmentLink(
@@ -431,11 +399,8 @@ function ArtifactTextLink({
           threadId: card.threadId,
           preview: download
             ? undefined
-            : () => {
-                return openArtifact(
-                  { ...card, imagePreviewMode: "sidebar" },
-                  viewSignal,
-                );
+            : (imagePreviewMode) => {
+                return openArtifact({ ...card, imagePreviewMode }, viewSignal);
               },
           shareAvailable: !download,
         });
@@ -459,27 +424,6 @@ function ArtifactTextLink({
 
 function isTextLinkNode(node: Element | undefined): boolean {
   return node !== undefined && !containsMarkdownImage(node);
-}
-
-function MailDraftLink({
-  card,
-  ...props
-}: MarkdownAnchorProps & {
-  readonly card: Extract<MarkdownCardRef, { kind: "mail-draft" }>;
-}) {
-  const openMailDraft = useSet(openThreadMailDraft$);
-  const page = useGet(pageSignal$);
-  return (
-    <PlainLink
-      {...props}
-      onClick={(event) => {
-        if (!shouldUseNativeAnchorNavigation(event)) {
-          event.preventDefault();
-          openMailDraft(card.signals.threadId, card.signals.mailDraftId, page);
-        }
-      }}
-    />
-  );
 }
 
 function ArtifactMediaLink({
@@ -524,20 +468,6 @@ function MediaLink({
       <PresentationUpgradeLink href={href} {...rest}>
         {children}
       </PresentationUpgradeLink>
-    );
-  }
-  if (card?.kind === "mail-draft-batch") {
-    return (
-      <MailDraftBatchLink card={card} href={href} {...rest}>
-        {children}
-      </MailDraftBatchLink>
-    );
-  }
-  if (card?.kind === "mail-draft") {
-    return (
-      <MailDraftLink card={card} href={href} {...rest}>
-        {children}
-      </MailDraftLink>
     );
   }
   if (card?.kind === "artifact") {
@@ -613,17 +543,14 @@ function ArtifactImage({
 }) {
   const src = useLastResolved(card.signals.thumbnailUrl$);
   const viewSignal = useViewSignal();
-  const openArtifact = useSet(openMarkdownArtifact$);
+  const openArtifact = useSet(openMessageAttachment$);
   return (
     <MediaImage
       src={src}
       url={card.signals.url}
       filename={card.signals.filename}
-      desktopPreview={() => {
-        return openArtifact(
-          { ...card, imagePreviewMode: "sidebar" },
-          viewSignal,
-        );
+      desktopPreview={(imagePreviewMode) => {
+        return openArtifact({ ...card, imagePreviewMode }, viewSignal);
       }}
       alt={alt}
       threadId={card.threadId}
@@ -1127,7 +1054,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
         data-markdown-ui
         className="@container my-1.5"
       >
-        <MarkdownCardView card={data.card}>{children}</MarkdownCardView>
+        <MarkdownCardView card={data.card} occurrence={data}>
+          {children}
+        </MarkdownCardView>
       </div>
     );
   }

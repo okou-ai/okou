@@ -4,14 +4,13 @@ import { mcpRemoteRoutes, mcpDialerRoutes } from "./mcp-remote";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
-import { uploadsPrepareRoutes } from "./uploads-prepare";
-import { uploadsCompleteRoutes } from "./uploads-complete";
+import { mcpVoiceUploadRoutes } from "./uploads-voice";
 import { transcribeRoutes } from "./transcribe";
 import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { env } from "../../lib/env";
 import { httpError } from "../../lib/error";
-import { downloadS3Buffer } from "../external/s3";
+import { downloadS3Buffer$ } from "../external/s3";
 import { getChatThreadSnapshot } from "../services/chat-thread-event.service";
 import { isOwnedChatThreadSnapshotObjectKey } from "../services/chat-thread-snapshot-object";
 import { randomUUID } from "node:crypto";
@@ -33,30 +32,26 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed } from "ccstate";
 import { createAppWithRoutes } from "../../app-factory-core";
-import {
-  clerkMcpEnabled,
-  MCP_DEFAULT_SCOPES,
-  mcpServerConfig,
-} from "../../lib/mcp-server-config";
+import { MCP_DEFAULT_SCOPES } from "../../lib/mcp-server-config";
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { clerkMcpGrant$, request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
+import { captureFirstMcpAuthorization$ } from "../services/mcp-attribution.service";
 import {
   organizationAuthContext$,
   requiredAuthContext$,
   setAuthContext$,
 } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import {
-  verifyClerkOAuthAccessToken,
-  clerkMcpMetadata,
-} from "../external/clerk";
+import { clerkMcpMetadata } from "../external/clerk";
+import { mcpEndpoint } from "../external/clerk-mcp";
 import { serveMcpRequest } from "../external/mcp-server";
 import { createOAuthChatRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import { mcpChatSearch } from "../services/mcp-chat-search.service";
-import { awaitWithSignal, settle } from "../utils";
+import { settle } from "../utils";
 import {
   readAcceptedChatInputReceipt$,
   recallChatEvent$,
@@ -152,29 +147,31 @@ const mcpRevokeChat$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
-  const { userId, orgId } = get(organizationAuthContext$);
-  const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
-  signal.throwIfAborted();
-  if (!snapshot) {
-    return {
-      status: 200 as const,
-      body: { chatThreads: [], latestEventId: null, latestSeqId: null },
-    };
-  }
-  if (!isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)) {
-    throw new Error("Invalid chat thread snapshot object key");
-  }
-  const compressed = await get(
-    downloadS3Buffer(
-      env("R2_USER_STORAGES_BUCKET_NAME"),
-      snapshot.objectKey,
+const mcpThreadSnapshot$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const { userId, orgId } = get(organizationAuthContext$);
+    const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
+    signal.throwIfAborted();
+    if (!snapshot) {
+      return {
+        status: 200 as const,
+        body: { chatThreads: [], latestEventId: null, latestSeqId: null },
+      };
+    }
+    if (
+      !isOwnedChatThreadSnapshotObjectKey(snapshot.objectKey, userId, orgId)
+    ) {
+      throw new Error("Invalid chat thread snapshot object key");
+    }
+    const compressed = await set(
+      downloadS3Buffer$,
+      { bucket: env("R2_USER_STORAGES_BUCKET_NAME"), key: snapshot.objectKey },
       signal,
-    ),
-  );
-  signal.throwIfAborted();
-  return await threadSnapshotResponse(compressed, snapshot, signal);
-});
+    );
+    signal.throwIfAborted();
+    return await threadSnapshotResponse(compressed, snapshot, signal);
+  },
+);
 
 const realtimeUnauthorized = httpError(
   401,
@@ -212,8 +209,7 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
     ...Object.values(mcpConnectContract),
     chatThreadsContract.create,
     mcpChatCommandContract.realtimeToken,
-    uploadsContract.preparePrivate,
-    uploadsContract.complete,
+    uploadsContract.voice,
     transcribeContract.playback,
     projectsContract.list,
     projectsContract.threads,
@@ -239,8 +235,7 @@ const toolRoutes = [
   { route: mcpChatCommandContract.realtimeToken, handler: mcpRealtimeToken$ },
   ...mcpConnectorRoutes,
   ...mcpRemoteRoutes,
-  ...uploadsPrepareRoutes,
-  ...uploadsCompleteRoutes,
+  ...mcpVoiceUploadRoutes,
   ...transcribeRoutes,
   ...projectRoutes,
   ...runModelsRoutes,
@@ -306,85 +301,26 @@ function unavailable() {
   );
 }
 
-function challenge(metadataUrl: string, error?: "invalid_token"): Response {
-  const fields = [
-    `resource_metadata="${metadataUrl}"`,
-    `scope="${MCP_DEFAULT_SCOPES.join(" ")}"`,
-    ...(error ? [`error="${error}"`] : []),
-  ];
-  return Response.json(
-    { error: error ?? "unauthorized" },
-    {
-      status: 401,
-      headers: {
-        "WWW-Authenticate": `Bearer ${fields.join(", ")}`,
-        "Cache-Control": "no-store",
-      },
-    },
-  );
-}
-
-const metadata$ = computed(() => {
-  const config = mcpServerConfig();
+const metadata$ = computed((get) => {
+  const config = mcpEndpoint(get(request$).url);
+  if (config instanceof Response) {
+    return config;
+  }
   if (!config) {
     return unavailable();
   }
   return Response.json(
-    clerkMcpEnabled()
-      ? clerkMcpMetadata(config.resource, config.issuer, MCP_DEFAULT_SCOPES)
-      : {
-          resource: config.resource,
-          authorization_servers: [config.issuer],
-          scopes_supported: [...MCP_DEFAULT_SCOPES],
-          bearer_methods_supported: ["header"],
-          resource_name: "Okou MCP",
-        },
+    clerkMcpMetadata(config.resource, config.issuer, MCP_DEFAULT_SCOPES),
     { headers: { "Cache-Control": "no-store" } },
   );
 });
 
-async function legacyMcpGrant(
-  original: Request,
-  config: { resource: string; metadataUrl: string },
-  signal: AbortSignal,
-) {
-  const authorization = original.headers.get("authorization");
-  if (!authorization) {
-    return challenge(config.metadataUrl);
-  }
-  const token = /^Bearer ([^\s,]+)$/iu.exec(authorization)?.[1];
-  if (!token) {
-    return challenge(config.metadataUrl, "invalid_token");
-  }
-  const verified = await settle(
-    awaitWithSignal(verifyClerkOAuthAccessToken(token, config), signal),
-    signal,
-  );
-  if (!verified.ok) {
-    return unavailable();
-  }
-  if (!verified.value) {
-    return challenge(config.metadataUrl, "invalid_token");
-  }
-  return { principal: verified.value, authorization };
-}
-
 const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const config = mcpServerConfig();
-  if (!config) {
-    return unavailable();
-  }
-  const original = get(request$).raw;
-  const grant = clerkMcpEnabled()
-    ? get(clerkMcpGrant$)
-    : await legacyMcpGrant(original, config, signal);
+  const grant = get(clerkMcpGrant$);
   if (!grant) {
     return Response.json({ error: "access_denied" }, { status: 403 });
   }
-  if (grant instanceof Response) {
-    return grant;
-  }
-  const { principal } = grant;
+  const { principal, authInfo } = grant;
   const membership = await settle(
     set(
       getMemberRoleAndUpdateCache$,
@@ -398,21 +334,17 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   if (membership.value.kind !== "member") {
-    return "authInfo" in grant
-      ? Response.json({ error: "access_denied" }, { status: 403 })
-      : challenge(config.metadataUrl, "invalid_token");
+    return Response.json({ error: "access_denied" }, { status: 403 });
   }
+  const original = get(request$).raw;
   const orgRole = membership.value.role;
-  return await serveMcpRequest(
+  const response = await serveMcpRequest(
     new Request(original, { signal }),
     {
       scopes: principal.scopes,
-      authInfo: "authInfo" in grant ? grant.authInfo : undefined,
+      authInfo,
       requestWebApi: async (webRequest, operationSignal) => {
         const headers = new Headers(webRequest.headers);
-        if ("authorization" in grant) {
-          headers.set("Authorization", grant.authorization);
-        }
         for (const name of [PREVIEW_BYPASS_HEADER, "cookie"]) {
           const value = original.headers.get(name);
           if (value) {
@@ -423,10 +355,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
         // validation and ownership.
         const app = createAppWithRoutes({
           routes: toolRoutes,
-          mcpToolAuth:
-            "authInfo" in grant
-              ? { tokenType: "oauth", ...principal, orgRole }
-              : undefined,
+          mcpToolAuth: { tokenType: "oauth", ...principal, orgRole },
           signal: operationSignal,
         });
         return await app.fetch(new Request(webRequest, { headers }));
@@ -434,6 +363,20 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  signal.throwIfAborted();
+  // The first accepted POST proves the client redeemed its grant. Discovery
+  // and the app's identity check both happen before consent can be denied.
+  if (original.method === "POST" && response.ok) {
+    requestIO().telemetry(
+      set(
+        captureFirstMcpAuthorization$,
+        principal.userId,
+        principal.clientId,
+        signal,
+      ),
+    );
+  }
+  return response;
 });
 
 export const mcpServerRoutes: readonly RouteEntry[] = [

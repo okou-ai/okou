@@ -63,13 +63,13 @@ const segments = Object.freeze([
 function expectMergedRequest(requests: { url: string; body: unknown }[]) {
   expect(requests).toHaveLength(1);
   const sent = openRouterTextRequestSchema.parse(requests[0]?.body);
-  expect(sent.model).toBe("google/gemini-3.1-flash-lite");
+  expect(sent.model).toBe("@preset/okou-flash");
   expect(sent.messages[1]).toStrictEqual({
     role: "user",
     content: JSON.stringify({ segments }),
   });
   expect(sent.temperature).toBe(0);
-  expect(sent.reasoning.effort).toBe("minimal");
+  expect(sent.provider).toMatchObject({ zdr: true, allow_fallbacks: false });
   expect(sent.max_tokens).toBe(segments.join("").length + 4096);
   expect(sent.response_format?.type).toBeUndefined();
   expect(sent.messages[0]?.content).toContain(

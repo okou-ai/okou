@@ -302,6 +302,7 @@ async fn run_codex_app_server(
         codex_startup,
         pi_startup: _,
         workload_containment,
+        node_shutdown: _,
         session_metadata,
         #[cfg(feature = "test-support")]
         codex_turn_start_gate,

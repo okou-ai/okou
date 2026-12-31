@@ -1,44 +1,44 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Reset credits unavailable": {
+    "This subscription is unavailable in your current region.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Anzahl der Zurücksetzungen nicht verfügbar" }
+          "stringUnit": { "state": "translated", "value": "Dieses Abonnement ist in deiner aktuellen Region nicht verfügbar." }
         },
         "en": {
-          "stringUnit": { "state": "translated", "value": "Reset credits unavailable" }
+          "stringUnit": { "state": "translated", "value": "This subscription is unavailable in your current region." }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Créditos de restablecimiento no disponibles" }
+          "stringUnit": { "state": "translated", "value": "Esta suscripción no está disponible en tu región actual." }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Crédits de réinitialisation indisponibles" }
+          "stringUnit": { "state": "translated", "value": "Cet abonnement n’est pas disponible dans votre région actuelle." }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "रीसेट क्रेडिट की जानकारी उपलब्ध नहीं है" }
+          "stringUnit": { "state": "translated", "value": "आपके मौजूदा क्षेत्र में यह सदस्यता उपलब्ध नहीं है।" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Informasi kredit reset tidak tersedia" }
+          "stringUnit": { "state": "translated", "value": "Langganan ini tidak tersedia di wilayah Anda saat ini." }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Crediti di ripristino non disponibili" }
+          "stringUnit": { "state": "translated", "value": "Questo abbonamento non è disponibile nella tua area geografica attuale." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "リセット可能回数を取得できません" }
+          "stringUnit": { "state": "translated", "value": "現在の地域では、このサブスクリプションを利用できません。" }
         },
         "ko": {
-          "stringUnit": { "state": "translated", "value": "초기화 가능 횟수를 확인할 수 없음" }
+          "stringUnit": { "state": "translated", "value": "현재 계신 지역에서는 이 구독을 사용할 수 없습니다." }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Créditos de redefinição indisponíveis" }
+          "stringUnit": { "state": "translated", "value": "Esta assinatura não está disponível na sua região atual." }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "重置次数暂不可用" }
+          "stringUnit": { "state": "translated", "value": "你所在的地区无法使用此订阅。" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "暫時無法取得重設次數" }
+          "stringUnit": { "state": "translated", "value": "你所在的地區無法使用此訂閱。" }
         }
       }
     },

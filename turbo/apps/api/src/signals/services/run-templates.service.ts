@@ -1,3 +1,6 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import { computed, type Computed } from "ccstate";
 import {
   resolveGenerationTemplatesGuidance,
@@ -9,6 +12,7 @@ import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 export function createRunTemplates(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
   disabledPaidTools$: Computed<Promise<readonly string[]>>,
+  featureSwitches$: AgentRunContextSignals["featureSwitches$"],
 ) {
   return computed(async (get) => {
     const event = await get(event$);
@@ -23,6 +27,10 @@ export function createRunTemplates(
       !(await get(disabledPaidTools$)).includes("image-generation");
     const guidance = resolveGenerationTemplatesGuidance(templates, {
       includeManagedImageInstructions,
+      workflowAsSkills: isFeatureEnabled(
+        FeatureSwitchKey.WorkflowAsSkills,
+        await get(featureSwitches$),
+      ),
     });
     if (guidance.status === "invalid") {
       return {

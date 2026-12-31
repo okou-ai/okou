@@ -112,8 +112,10 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
 
 export function AddNodeDialog({
   trigger,
+  iconOnly = false,
 }: {
   readonly trigger?: React.ReactElement;
+  readonly iconOnly?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -130,14 +132,21 @@ export function AddNodeDialog({
         }
       >
         <Plus size={16} aria-hidden />
-        {t(($) => {
-          return $.computers.connect;
-        })}
+        {!iconOnly &&
+          t(($) => {
+            return $.computers.connect;
+          })}
       </DialogTrigger>
-      <DialogContent maxWidth={560}>
-        <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
-      </DialogContent>
+      <AddNodeDialogContent />
     </Dialog>
+  );
+}
+
+export function AddNodeDialogContent() {
+  return (
+    <DialogContent maxWidth={560}>
+      <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+    </DialogContent>
   );
 }
 

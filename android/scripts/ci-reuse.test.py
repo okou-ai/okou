@@ -265,10 +265,9 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             make_step("Verify dependency discovery with shallow history", conclusion="skipped")
         )
     detect_steps = [
-        make_step("Verify change detection and scripts"),
         make_step("Verify generated Android palette"),
         make_step("Select Android checks"),
-        make_step("Verify Android CI reuse script"),
+        make_step("Verify Android CI scripts"),
         make_step("Validate Gradle Wrapper"),
     ]
     if node_r2_hit:
@@ -442,6 +441,7 @@ class GitRepoFixture:
             ".github/scripts/artifacts/sign-okou-ios.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/download-verified.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/r2_cache_core.py": "# r2\n",
+            ".github/scripts/runner/runner-binary-build/stabilize-ci-versions.py": "# stabilize\n",
             ".github/scripts/report-sccache-stats.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/checks/changed-base-ref.sh": "#!/usr/bin/env bash\n",
             ".github/scripts/checks/android_launcher.py": "# launcher\n",
@@ -521,6 +521,7 @@ class CiReuseHashTest(unittest.TestCase):
             ".github/scripts/artifacts/build-okou-android-aab.sh",
             ".github/scripts/download-verified.sh",
             ".github/scripts/r2_cache_core.py",
+            ".github/scripts/runner/runner-binary-build/stabilize-ci-versions.py",
             ".github/scripts/checks/changed-base-ref.sh",
             ".github/scripts/checks/android_launcher.py",
             "ios/Okou/Resources/Fonts/Geist.ttf",
@@ -657,7 +658,7 @@ class CiReuseHashTest(unittest.TestCase):
         )
 
         instrumentation_avd = android_jobs["instrumentation-avd"]
-        self.assertEqual(instrumentation_avd["needs"], ["instrumentation"])
+        self.assertEqual(instrumentation_avd["needs"], ["detect", "instrumentation"])
         self.assertEqual(
             instrumentation_avd["if"],
             "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && "
@@ -1361,7 +1362,7 @@ class CiReuseResolveTest(unittest.TestCase):
         ]
 
         for name, conclusion in (
-            ("Verify Android CI reuse script", "skipped"),
+            ("Verify Android CI scripts", "skipped"),
             ("Probe prebuilt native libraries in R2", "skipped"),
             ("Validate Gradle Wrapper", None),
             ("Validate Gradle Wrapper", "skipped"),

@@ -1,3 +1,4 @@
+import { ownedArtifactLists$ } from "../context/artifact-directory";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -104,6 +105,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: auth.orgId,
       userId: auth.userId,
       includeChatReferences: auth.tokenType === "session",
+      ownedOnly: get(ownedArtifactLists$),
       ...query,
     },
     signal,

@@ -81,6 +81,28 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
+    fun enabledUpgradeShowsOnlyQwenImage35ForTheSavedQwenPreference() {
+        render(ToolFixture("alibaba/qwen-image-3/text-to-image"), qwenImage35 = true)
+        text("Qwen Image 3.5").assertIsDisplayed()
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").assertIsSelected()
+        selectable("Qwen Image 3").assertDoesNotExist()
+    }
+
+    @Test
+    fun choosingQwenImage35SavesTheSamePreferenceAsEarlierVersions() {
+        val model = render(ToolFixture(), qwenImage35 = true)
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").performClick()
+        text("Qwen Image 3.5").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals("alibaba/qwen-image-3/text-to-image", model.state.value.confirmedImage)
+        }
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").assertIsSelected()
+    }
+
+    @Test
     fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
         render(ToolFixture("fal-ai/flux-2-pro"))
         text("FLUX.2 Pro").assertIsDisplayed()
@@ -108,6 +130,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private fun render(
         service: BuiltInToolsService,
         inputModeManager: InputModeManager? = null,
+        qwenImage35: Boolean = false,
         nowMillis: () -> Long = System::currentTimeMillis,
         onSessionFailure: (Exception) -> Unit = { throw it },
     ): BuiltInToolsSettings {
@@ -138,7 +161,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                     val refreshFailure =
                         model.state.collectAsStateWithLifecycle().value.catalog.refreshFailure
                     Column {
-                        BuiltInToolsPage("My Space", model, snackbar) {
+                        BuiltInToolsPage("My Space", model, snackbar, qwenImage35 = qwenImage35) {
                             feedbackInOverlay.value = it
                         }
                         PaneFeedback(

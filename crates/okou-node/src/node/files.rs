@@ -37,8 +37,6 @@ pub(super) const FEATURES: &[&str] = &[
     "removeRecursive",
     "renameOverwrite",
     #[cfg(not(target_os = "android"))]
-    "transfer",
-    #[cfg(not(target_os = "android"))]
     "tree",
 ];
 
@@ -444,7 +442,7 @@ pub(super) fn check_support(
         "mkdir" if enabled("parents", false)? => "mkdirParents",
         "remove" if enabled("recursive", false)? => "removeRecursive",
         "rename" if enabled("overwrite", false)? => "renameOverwrite",
-        "stat" | "entries" | "mkdir" | "remove" | "rename" | "transfer" | "tree" => route,
+        "stat" | "entries" | "mkdir" | "remove" | "rename" | "tree" => route,
         "write" if method == Method::PUT && headers.contains_key(header::IF_NONE_MATCH) => {
             "writeConditional"
         }
@@ -609,14 +607,14 @@ mod tests {
         let check = |features: &[String]| {
             super::check_support(
                 &hyper::Method::POST,
-                &"/v1/fs/transfer".parse().unwrap(),
+                &"/v1/fs/tree".parse().unwrap(),
                 &hyper::HeaderMap::new(),
                 features,
             )
         };
         assert!(check(&[]).is_err());
         assert!(check(&["fileVersion".into()]).is_err());
-        assert!(check(&["transfer".into()]).is_ok());
+        assert!(check(&["tree".into()]).is_ok());
         assert!(!super::supports_transfer(NodeKind::Android));
         assert!(!super::supports_transfer(NodeKind::Sandbox));
     }

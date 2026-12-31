@@ -243,16 +243,6 @@ open class FakeDraftComposerService(
         object : VoiceService {
             override suspend fun resolve(fileId: String): VoicePlaybackSource =
                 error("Unexpected voice playback")
-
-            override suspend fun readClip(file: File?, fileId: String?): ByteArray =
-                error("Unexpected voice read")
-
-            override suspend fun dictate(
-                wav: ByteArray,
-                text: String,
-                start: Int,
-                end: Int,
-            ): String? = error("Unexpected voice dictation")
         },
     private val ready: Boolean = true,
 ) : ChatComposerService {

@@ -6,21 +6,18 @@ import {
   sign,
 } from "node:crypto";
 
-import { Readable } from "node:stream";
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
-import { directUploadResponseSchema } from "@okouai/api-contracts/contracts/uploads";
+import {
+  directUploadResponseSchema,
+  uploadsContract,
+} from "@okouai/api-contracts/contracts/uploads";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { createStore } from "ccstate";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   array,
   boolean,
@@ -39,7 +36,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -49,9 +46,17 @@ import { mcpServerRoutes } from "../mcp-server";
 import { projectRoutes } from "../projects";
 import { runModelsRoutes } from "../run-models";
 import { runsCancelRoutes } from "../runs-cancel";
+import { uploadsCompleteRoutes } from "../uploads-complete";
+import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { createMcpWebApi, MCP_WEB_SCOPES } from "./helpers/mcp-web-api";
+import {
+  createMcpWebApi,
+  configureMcpEnvironment,
+  MCP_ISSUER,
+  MCP_RESOURCE,
+  MCP_WEB_SCOPES,
+} from "./helpers/mcp-web-api";
 import {
   createAuthDeviceApiActions,
   mockCodexDeviceAuthProvider,
@@ -79,8 +84,6 @@ function createFrozenRsaMaterial(): {
 
 const MCP_KEY_MATERIAL = createFrozenRsaMaterial();
 const MCP_TEST_KID = "mcp-test-kid-1";
-const MCP_ISSUER = "https://clerk.mcp.example.test";
-const MCP_RESOURCE = "https://api.mcp.example.test/mcp";
 const MCP_PROTOCOL_VERSION = "2026-07-28";
 const READ_SCOPES = "user:org:read okou:chat:read okou:project:read";
 
@@ -97,6 +100,7 @@ const CORE_EXPECTED_TOOLS = Object.freeze([
   "rename_chat_thread",
   "update_chat_thread_model",
   "send_chat_message",
+  "upload_voice_chunk",
   "revoke_queued_message",
   "cancel_run",
 ]);
@@ -155,39 +159,44 @@ const projectsClient = setupApp({ context, routes: projectRoutes })(
 );
 const rawWeb = setupRawAppRequest({ context, routes: WEB_ROUTES });
 
+function mcpRequest(
+  token: string,
+  method: string,
+  params: Record<string, unknown>,
+) {
+  return mcpClient.request({
+    extraHeaders: {
+      authorization: `Bearer ${token}`,
+      accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+      "MCP-Method": method,
+      ...(typeof params.name === "string" ? { "MCP-Name": params.name } : {}),
+    },
+    body: {
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientInfo": {
+            name: "okou-test",
+            version: "1",
+          },
+        },
+      },
+    },
+  });
+}
+
 async function mcpRpc(
   token: string,
   method: string,
   params: Record<string, unknown> = {},
 ): Promise<unknown> {
-  const response = await accept(
-    mcpClient.request({
-      extraHeaders: {
-        authorization: `Bearer ${token}`,
-        accept: "application/json, text/event-stream",
-        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
-        "MCP-Method": method,
-        ...(typeof params.name === "string" ? { "MCP-Name": params.name } : {}),
-      },
-      body: {
-        jsonrpc: "2.0",
-        id: 1,
-        method,
-        params: {
-          ...params,
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
-            "io.modelcontextprotocol/clientCapabilities": {},
-            "io.modelcontextprotocol/clientInfo": {
-              name: "okou-test",
-              version: "1",
-            },
-          },
-        },
-      },
-    }),
-    [200],
-  );
+  const response = await accept(mcpRequest(token, method, params), [200]);
   const body: unknown = response.body;
   if (typeof body !== "string") {
     return body;
@@ -228,8 +237,7 @@ async function mcpWeb(
 }
 
 function configureMcpSigning() {
-  mockEnv("MCP_RESOURCE_URL", MCP_RESOURCE);
-  mockEnv("MCP_OAUTH_ISSUER", MCP_ISSUER);
+  configureMcpEnvironment();
   const publicJwk: unknown = JSON.parse(MCP_KEY_MATERIAL.publicJwkJson);
   if (typeof publicJwk !== "object" || publicJwk === null) {
     throw new Error("Expected public JWK object");
@@ -431,21 +439,7 @@ async function scopedTokensWithMessage() {
   return { sendToken, cancelToken, manageToken, sent };
 }
 
-const modes = ["false", "true"] as const;
-describe.each(modes)("MCP Web adapters (Clerk=%s)", (enabled) => {
-  beforeEach(() => {
-    mockEnv("MCP_CLERK_ENABLED", enabled);
-    mockEnv(
-      "CLERK_PUBLISHABLE_KEY",
-      "pk_test_" + Buffer.from("clerk.mcp.example.test$").toString("base64url"),
-    );
-    server.use(
-      http.post("https://api.clerk.com/v1/mcp_events", () => {
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-  });
-
+describe("MCP Web adapters", () => {
   it("returns an empty initial thread list only with chat read access", async () => {
     const { token, issue } = await createHarness().memberWithToken();
     const name = "get_chat_thread_list";
@@ -1026,102 +1020,51 @@ describe.each(modes)("MCP Web adapters (Clerk=%s)", (enabled) => {
     expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
   });
 
-  it("pf-094 sends and plays a private WAV through MCP and signed storage URLs", async () => {
-    const harness = createHarness();
-    const { member, token } = await harness.memberWithToken();
-    const peer = await harness.seededUser(member.orgId);
-    const peerToken = harness.signToken(peer);
-    context.mocks.s3.getSignedUrl.mockResolvedValue(
-      "https://r2.example.test/signed-voice.wav",
-    );
-    context.mocks.s3.send.mockImplementation((command: unknown) => {
-      if (command instanceof HeadObjectCommand) {
-        return Promise.resolve({
-          ContentLength: 128,
-          ContentType: "audio/wav",
-        });
-      }
-      if (command instanceof GetObjectCommand) {
-        if (!command.input.Key?.startsWith("private-artifacts/")) {
-          return Promise.reject(
-            Object.assign(new Error("Missing object"), { name: "NoSuchKey" }),
-          );
-        }
-        return Promise.resolve({
-          ContentLength: 128,
-          ContentType: "audio/wav",
-          Body: Readable.from([Buffer.alloc(128, 0x61)]),
-        });
-      }
-      if (command instanceof PutObjectCommand) {
-        return Promise.resolve({ ETag: '"etag-1"' });
-      }
-      return Promise.resolve({});
-    });
-
-    const prepared = await mcpCall(token, "prepare_voice_upload", {
-      filename: "device-note.wav",
-      size: 128,
-    });
-    expect(prepared.isError).not.toBeTruthy();
-    const uploaded = object({
-      id: string(),
-      uploadUrl: string(),
-    }).parse(prepared.structuredContent);
-    expect(uploaded.uploadUrl).toContain("https://r2.example.test/");
-
-    const completed = await mcpCall(token, "complete_voice_upload", {
-      id: uploaded.id,
-    });
-    expect(completed.isError).not.toBeTruthy();
-
-    const sent = sendResult(
-      await mcpCall(token, "send_chat_message", {
-        userMessage: {
-          version: 1,
-          parts: [
-            {
-              type: "voice",
-              clips: [{ fileId: uploaded.id }],
-            },
-          ],
+  it("bounds voice batches separately from ordinary MCP calls", async () => {
+    const { token } = await createHarness().memberWithToken();
+    await expect(
+      mcpRequest(token, "tools/call", {
+        name: "send_chat_message",
+        arguments: { prompt: "a".repeat(64 * 1024) },
+      }),
+    ).resolves.toMatchObject({ status: 413 });
+    await expect(
+      mcpRequest(token, "tools/call", {
+        name: "upload_voice_chunk",
+        arguments: {
+          recordingId: randomUUID(),
+          offset: 0,
+          packets: ["a".repeat(512 * 1024)],
         },
       }),
-    );
-    expect(sent.threadId).toBeTruthy();
+    ).resolves.toMatchObject({ status: 413 });
+  });
 
-    const playback = await mcpCall(token, "get_voice_playback_url", {
-      fileId: uploaded.id,
-    });
-    expect(playback.isError).not.toBeTruthy();
-    expect(playback.structuredContent).toMatchObject({
-      url: "https://r2.example.test/signed-voice.wav",
-    });
-
-    const peerPlayback = await mcpCall(peerToken, "get_voice_playback_url", {
-      fileId: uploaded.id,
-    });
-    expect(peerPlayback).toMatchObject(NOT_FOUND_RESULT);
+  it("requires chat send access to discover and upload a voice chunk", async () => {
+    const { issue } = await createHarness().memberWithToken();
+    const token = issue({ scope: READ_SCOPES });
+    const name = "upload_voice_chunk";
+    await expect(listedTools(token)).resolves.not.toContain(name);
+    await expect(
+      mcpRpc(token, "tools/call", {
+        name,
+        arguments: {
+          recordingId: randomUUID(),
+          offset: 0,
+          packets: ["+P/+"],
+          samples: 128,
+        },
+      }),
+    ).resolves.toHaveProperty("error");
   });
 
   it("pf-308 keeps WAV and FLAC in message order and plays back their original bytes", async () => {
-    const member = bdd.user({ orgRole: "org:member" });
-    const orgId = member.orgId;
-    if (!orgId) {
-      throw new Error("Expected an authenticated workspace member");
-    }
-    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
-      data: [
-        {
-          id: randomUUID(),
-          organization: { id: orgId },
-          role: "org:member",
-          publicUserData: { userId: member.userId },
-        },
-      ],
-      totalCount: 1,
-    });
-    const token = configureMcpSigning()({ ...member, orgId });
+    const { member, token } = await createHarness().memberWithToken();
+    const headers = memberSession(member);
+    const uploads = setupApp({
+      context,
+      routes: [...uploadsPrepareRoutes, ...uploadsCompleteRoutes],
+    })(uploadsContract);
     installSharedThreadStorage(context);
     const clips = await Promise.all(
       [
@@ -1136,28 +1079,24 @@ describe.each(modes)("MCP Web adapters (Clerk=%s)", (enabled) => {
           bytes: Buffer.concat([Buffer.from("fLaC"), Buffer.alloc(108, 0x62)]),
         },
       ].map(async ({ filename, contentType, bytes }) => {
-        const preparation = await mcpCall(token, "prepare_voice_upload", {
-          filename,
-          contentType,
-          size: bytes.length,
-        });
-        expect(
-          preparation.isError,
-          JSON.stringify(preparation.structuredContent),
-        ).toBeFalsy();
-        const upload = directUploadResponseSchema.parse(
-          preparation.structuredContent,
+        const preparation = await accept(
+          uploads.preparePrivate({
+            headers,
+            body: { filename, contentType, size: bytes.length },
+          }),
+          [200],
         );
+        const upload = directUploadResponseSchema.parse(preparation.body);
         const put = await fetch(upload.uploadUrl, {
           method: "PUT",
           headers: upload.uploadHeaders,
           body: new Uint8Array(bytes),
         });
         expect(put.status).toBe(200);
-        const completed = await mcpCall(token, "complete_voice_upload", {
-          id: upload.id,
-        });
-        expect(completed.isError).toBeFalsy();
+        await accept(
+          uploads.complete({ headers, body: { id: upload.id } }),
+          [200],
+        );
         return { fileId: upload.id, bytes, contentType };
       }),
     );

@@ -133,4 +133,15 @@
     <string name="workflow_subject_required">Masukkan teks yang harus ada di subjek.</string>
     <string name="workflow_calendar_id_required">Masukkan ID kalender.</string>
     <string name="workspace_workflows">Alur kerja</string>
+    <string name="skill_catalog_refresh_failed">Direktori skill tidak dapat diperbarui. Menampilkan skill yang sudah dimuat.</string>
+    <string name="skill_empty">Belum ada skill</string>
+    <string name="skill_empty_scope">Tidak ada skill dalam cakupan ini</string>
+    <string name="skill_instructions_heading">Petunjuk skill</string>
+    <string name="skill_no_matches">Tidak ada skill yang cocok</string>
+    <string name="skill_scope_filter">Filter berdasarkan cakupan skill</string>
+    <string name="skill_select">Pilih skill untuk melihat detailnya</string>
+    <string name="skill_shadowed">Skill privat menggunakan perintah ini.</string>
+    <string name="skill_unavailable">Skill tidak tersedia</string>
+    <string name="skill_write_conflict">Skill ini berubah saat disimpan. Perubahan Anda tetap ada.</string>
+    <string name="workspace_skills">Skill</string>
 </resources>

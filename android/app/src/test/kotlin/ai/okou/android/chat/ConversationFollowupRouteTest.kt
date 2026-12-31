@@ -5,8 +5,6 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
@@ -44,27 +42,6 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         onIdle { enabled.value = false }
         awaitSuggestion("Suggestion 2")
         assertEquals(2, requests.get())
-    }
-
-    @Test
-    fun narrowWidthAt200PercentFontScaleKeepsChooseFileWithinCardBounds() {
-        compose.setOkouContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(base.density, fontScale = 2f),
-                LocalConversationAttachmentPicker provides {},
-            ) {
-                GmailAttachmentCard(modifier = Modifier.width(320.dp))
-            }
-        }
-        val cardBounds = tag("gmail-attachment-card").bounds()
-        val matcher =
-            hasTestTag("gmail-attachment-choose-file") and
-                hasClickAction() and
-                inTag("gmail-attachment-card")
-        val buttonBounds = node(matcher).bounds()
-        assertTrue(buttonBounds.right <= cardBounds.right + 1.dp)
-        assertTrue(buttonBounds.bottom <= cardBounds.bottom + 1.dp)
     }
 
     private fun eventId(sequence: Int) = scrollEventId(sequence.toLong())

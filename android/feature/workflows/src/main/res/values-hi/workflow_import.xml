@@ -9,4 +9,5 @@
     <string name="workflow_imported">निजी वर्कफ़्लो के रूप में आयात हुए</string>
     <string name="workflow_copy_failed">निर्देश कॉपी नहीं किए जा सके। फिर से कोशिश करें।</string>
     <string name="workflow_import_results_failed">आयात की गई स्किल रीफ़्रेश नहीं हो सकीं।</string>
+    <string name="skill_imported">निजी स्किल के रूप में आयात हुईं</string>
 </resources>

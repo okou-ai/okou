@@ -24,4 +24,9 @@
     <string name="workflow_replace">Replace</string>
     <string name="workflow_shared_editable">Workspace shared · Can edit</string>
     <string name="workflow_edit_unavailable">Editing is unavailable. Your changes are kept.</string>
+    <string name="skill_delete_file_note">Permanently remove “%1$s” from this skill?</string>
+    <string name="skill_delete_skill">Delete skill</string>
+    <string name="skill_files_missing">Some files couldn’t be loaded. Reopen the skill before making changes.</string>
+    <string name="skill_sharing_note">Viewers can use the skill. Editors can also change its instructions and files.</string>
+    <string name="skill_unshare_note">Other members will lose access to this skill.</string>
 </resources>

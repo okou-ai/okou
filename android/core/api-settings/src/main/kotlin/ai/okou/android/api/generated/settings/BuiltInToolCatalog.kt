@@ -160,6 +160,14 @@ val imageToolOptions =
             false,
             ImageToolVendor.GOOGLE,
         ),
+        ImageToolOption(
+            "alibaba/qwen-image-3.5",
+            "Qwen Image 3.5",
+            "\$",
+            false,
+            false,
+            ImageToolVendor.ALIBABA,
+        ),
         ImageToolOption("krea/krea-2-large", "Krea 2 Large", "\$\$\$", true, false, null),
         ImageToolOption(
             "google/gemini-nano-banana-2.1",

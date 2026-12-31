@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { spawnSync } from "node:child_process";
 
 import chalk from "chalk";
@@ -17,8 +20,17 @@ import {
   BROWSER_USER_ACTION_MAX_TITLE_LENGTH,
   browserUserActionCreateRequestSchema,
   browserUserActionFieldKindSchema,
+  browserUserActionGroupedFieldKindSchema,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import { array, boolean, object, string, type infer as zInfer } from "zod";
+import {
+  NEVER,
+  array,
+  boolean,
+  object,
+  string,
+  type infer as zInfer,
+} from "zod";
+import type { $ZodIssue } from "zod/v4/core";
 
 import {
   createBrowserUserAction,
@@ -63,6 +75,7 @@ const BROWSER_ACTION_NEXT_STEP = formatLinkInstruction({
   note: "You must stop using the Browser in this turn.",
 });
 
+const localTarget = string().trim().min(1).max(BROWSER_INPUT_TARGET_MAX_LENGTH);
 const browserInputFieldOptionSchema = object({
   key: string().trim().min(1).max(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
   label: string().trim().min(1).max(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
@@ -72,15 +85,52 @@ const browserInputFieldOptionSchema = object({
     .optional(),
   fieldKind: browserUserActionFieldKindSchema,
   required: boolean(),
-  target: string().trim().min(1).max(BROWSER_INPUT_TARGET_MAX_LENGTH),
-}).strict();
+  target: localTarget.optional(),
+  targets: array(localTarget)
+    .min(2)
+    .max(BROWSER_USER_ACTION_MAX_FIELDS)
+    .optional(),
+})
+  .strict()
+  .transform(({ target, targets, ...field }, context) => {
+    if (target !== undefined && targets === undefined) {
+      return { ...field, targets: [target] };
+    }
+    if (
+      target === undefined &&
+      targets &&
+      browserUserActionGroupedFieldKindSchema.safeParse(field.fieldKind).success
+    ) {
+      return { ...field, targets };
+    }
+    context.addIssue({
+      code: "custom",
+      path: ["targets"],
+      message: "Invalid target selection",
+    });
+    return NEVER;
+  });
 
 const browserInputFieldsOptionSchema = array(browserInputFieldOptionSchema)
   .min(1)
   .max(BROWSER_USER_ACTION_MAX_FIELDS)
   .superRefine((fields, context) => {
+    // Zod skips target normalization on fields with string validation errors.
+    if (context.issues.length > 0) {
+      return;
+    }
     const keys = new Set<string>();
+    let count = 0;
     for (const [index, field] of fields.entries()) {
+      count += field.targets.length;
+      if (count > BROWSER_USER_ACTION_MAX_FIELDS) {
+        context.addIssue({
+          code: "custom",
+          path: [index, "targets"],
+          message: "Too many controls",
+        });
+        return;
+      }
       if (keys.has(field.key)) {
         context.addIssue({
           code: "custom",
@@ -117,6 +167,33 @@ function collectInputField(
   return [...previous, value];
 }
 
+function inputFieldErrorReason(issue: $ZodIssue | undefined): string {
+  switch (issue?.path[1]) {
+    case "key":
+      return issue.code === "custom"
+        ? "key must be unique"
+        : `key must be 1-${BROWSER_USER_ACTION_MAX_KEY_LENGTH} characters`;
+    case "label":
+      return `label must be 1-${BROWSER_USER_ACTION_MAX_LABEL_LENGTH} characters`;
+    case "description":
+      return `description must be at most ${BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH} characters`;
+    case "fieldKind":
+      return `fieldKind must be ${browserUserActionFieldKindSchema.options.join(", ")}`;
+    case "required":
+      return "required must be true or false";
+    case "target":
+      return `target must be 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`;
+    case "targets": {
+      const slot = issue.path[2];
+      return typeof slot === "number"
+        ? `targets[${slot}] must be a string of 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`
+        : `use one target or, for text and one_time_code, at least two targets (up to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total)`;
+    }
+    default:
+      return `provide 1-${BROWSER_USER_ACTION_MAX_FIELDS} fields with only supported properties`;
+  }
+}
+
 function parseInputFields(
   values: readonly string[],
 ): readonly BrowserInputFieldOption[] {
@@ -136,28 +213,11 @@ function parseInputFields(
   if (!fields.success) {
     const issue = fields.error.issues[0];
     const index = issue?.path[0];
-    const property = issue?.path[1];
     const position = typeof index === "number" ? index + 1 : null;
     const location = position === null ? "--field" : `--field ${position}`;
-    const reason =
-      property === "key"
-        ? issue?.code === "custom"
-          ? "key must be unique"
-          : `key must be 1-${BROWSER_USER_ACTION_MAX_KEY_LENGTH} characters`
-        : property === "label"
-          ? `label must be 1-${BROWSER_USER_ACTION_MAX_LABEL_LENGTH} characters`
-          : property === "description"
-            ? `description must be at most ${BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH} characters`
-            : property === "fieldKind"
-              ? `fieldKind must be ${browserUserActionFieldKindSchema.options.join(", ")}`
-              : property === "required"
-                ? "required must be true or false"
-                : property === "target"
-                  ? `target must be 1-${BROWSER_INPUT_TARGET_MAX_LENGTH} characters`
-                  : `provide 1-${BROWSER_USER_ACTION_MAX_FIELDS} fields with only supported properties`;
     throw new BrowserInputRequestError(
       "BROWSER_INPUT_INVALID_FIELD",
-      `${location}: ${reason}`,
+      `${location}: ${inputFieldErrorReason(issue)}`,
       position === null
         ? "Correct the --field options and rerun input-request."
         : `Correct --field ${position} and rerun input-request.`,
@@ -620,7 +680,7 @@ const inputRequestCommand = new Command()
   )
   .option(
     "--field <json>",
-    "Field metadata and local target; repeat for every field",
+    "Field metadata and local target or ordered targets; repeat for every field",
     collectInputField,
     [] as string[],
   )
@@ -630,6 +690,7 @@ const inputRequestCommand = new Command()
     `\nExamples:
   Request login credentials:  okou browser input-request --title "Sign in to download invoices" --reason "The website requires sign-in to access the requested invoices" --field '{"key":"username","label":"Email","fieldKind":"username","required":true,"target":"@e1"}' --field '{"key":"password","label":"Password","fieldKind":"password","required":true,"target":"@e2"}' --callback-prompt "Continue sign-in on the existing page after native input"
   Request a one-time code:    okou browser input-request --title "Verify sign-in to download invoices" --reason "The website requires a verification code before I can access the requested invoices" --field '{"key":"code","label":"Verification code","fieldKind":"one_time_code","required":true,"target":"@e3"}' --callback-prompt "Continue on the existing verification page after native input"
+  Request a split code:       okou browser input-request --title "Verify sign-in" --reason "The website requires an email verification code" --field '{"key":"code","label":"Verification code","fieldKind":"one_time_code","required":true,"targets":["@e1","@e2","@e3","@e4","@e5","@e6"]}' --callback-prompt "Continue on the existing verification page after native input"
   Request a number:           okou browser input-request --title "Choose the order quantity" --reason "The website needs your quantity before I can prepare the order" --field '{"key":"quantity","label":"Quantity","fieldKind":"number","required":false,"target":"@e2"}' --callback-prompt "Continue after the user enters a quantity"
   Request a native slider:    okou browser input-request --title "Choose the level" --reason "Confirm the website's level setting before I continue" --field '{"key":"level","label":"Level","fieldKind":"range","required":true,"target":"@e2"}' --callback-prompt "Continue after the user confirms the slider"
   Request a native color:     okou browser input-request --title "Choose a brand color" --reason "The website needs your color choice to finish the design" --field '{"key":"color","label":"Color","fieldKind":"color","required":true,"target":"@e2"}' --callback-prompt "Continue after the user chooses a color"
@@ -640,6 +701,7 @@ const inputRequestCommand = new Command()
 
 Notes:
   - Input selectors and refs are resolved locally and are never sent to the API
+  - For one code split across real single-character inputs, use one text or one_time_code field with targets in page order. Use target for a single input even if it looks like several boxes. Keep unrelated fields separate. Limit the request to ${BROWSER_USER_ACTION_MAX_FIELDS} controls total.
   - Resolving an @eN ref focuses it but never types, clicks, or submits the website form
   - input-request failures identify a safe error code, affected --field position when known, and next action
   - input-request --json errors are one JSON object on stderr and exit nonzero
@@ -690,7 +752,7 @@ Notes:
       const captured = await captureBrowserInputTargets(
         DEFAULT_AGENT_BROWSER_SESSION,
         fields.map((field) => {
-          return field.target;
+          return field.targets;
         }),
       );
       const request = browserUserActionCreateRequestSchema.safeParse({
@@ -700,8 +762,8 @@ Notes:
         callbackPrompt,
         pageTargetId: captured.pageTargetId,
         fields: fields.map((field, index) => {
-          const backendNodeId = captured.backendNodeIds[index];
-          if (backendNodeId === undefined) {
+          const backendNodeIds = captured.backendNodeIds[index];
+          if (!backendNodeIds) {
             throw invalidRequest("A Browser field target was not captured");
           }
           return {
@@ -712,7 +774,9 @@ Notes:
               : { description: field.description }),
             fieldKind: field.fieldKind,
             required: field.required,
-            backendNodeId,
+            ...(backendNodeIds.length === 1
+              ? { backendNodeId: backendNodeIds[0] }
+              : { backendNodeIds }),
           };
         }),
       });
@@ -733,6 +797,26 @@ export const browserCommand = new Command()
   .name("browser")
   .description("Use a managed remote browser through agent-browser")
   .addCommand(useCommand)
+  .addCommand(
+    new Command("request-access")
+      .description(
+        "Ask for Cloud Browser access only when this chat requires consent. Stop on denial.",
+      )
+      .addOption(approvalOption("browser.authorize"))
+      .action(
+        withErrorHandler(
+          async (options: { readonly approval?: ApprovalPresentation }) => {
+            const url = await requestChatAction(
+              { actionType: "browser.authorize", arguments: {} },
+              undefined,
+              options.approval,
+            );
+            console.log(url);
+            console.log(formatLinkInstruction({ endTurn: true }));
+          },
+        ),
+      ),
+  )
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
   .addCommand(chromePluginCommand, { hidden: true })

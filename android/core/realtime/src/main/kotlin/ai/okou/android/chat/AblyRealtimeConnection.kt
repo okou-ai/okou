@@ -280,7 +280,6 @@ internal class AblyRealtimeConnection(
                                 else null
                             "userPreferenceChanged" ->
                                 if (name == memberChannel) preferenceChange(message.data) else null
-                            "wallet:changed" -> walletChange(message.data, workspaceId)
                             "connector:changed" -> connectorChange(message.data)
                             "browserSessionChanged" -> browserSessionChange(message.data)
                             else -> chatChanges(message.name)
@@ -425,11 +424,6 @@ internal class AblyRealtimeConnection(
             client.close()
         }
     }
-}
-
-internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
-    val org = payloadString(data, "orgId")
-    return if (org == workspaceId) ChatChanges(wallet = true) else null
 }
 
 internal fun connectorChange(data: Any?): ChatChanges? {

@@ -91,7 +91,7 @@ extension ChatTemplate {
   var coverAspect: CGFloat { mode?.coverAspect ?? 1 }
 
   /// The one line under the name: the deck's colour theme, or what kind of template it is.
-  func detail(for part: MessageJSON) -> String {
+  func detail(for part: MessageJSON, asSkills: Bool) -> String {
     switch kind {
     case .presentation:
       guard let theme = selectedTheme(for: part) ?? themes.first else {
@@ -101,7 +101,10 @@ extension ChatTemplate {
     case .website: return String(localized: "Website template", table: "Templates")
     case .illustration: return String(localized: "Image style", table: "Templates")
     case .document: return String(localized: "Document template", table: "Templates")
-    case .workflow: return String(localized: "Workflow template", table: "Templates")
+    case .workflow:
+      return asSkills
+        ? String(localized: "Skill template", table: "ComposerSkills")
+        : String(localized: "Workflow template", table: "Templates")
     }
   }
 }

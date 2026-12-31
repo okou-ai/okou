@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { readWorkflowRecapFile } from "./recap";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -9,8 +10,10 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 
 export const editCommand = new Command()
   .name("edit")
-  .description("Update a workflow's instruction, files, or metadata")
-  .argument("<workflow>", "Workflow ID or name")
+  .description(
+    `Update a ${workflowTerms.noun}'s instruction, files, or metadata`,
+  )
+  .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
 
   .option("--instruction <text>", "New instruction text")
   .option(
@@ -31,11 +34,11 @@ export const editCommand = new Command()
     "after",
     `
 Examples:
-  okou workflow edit tell-a-joke --instruction "New steps"
-  okou workflow edit <workflow-id> --instruction "New steps"
-  okou workflow edit <workflow-id> --instruction-file ./instruction.md
-  okou workflow edit <workflow-id> --dir ./workflows/my-workflow/files/
-  okou workflow edit <workflow-id> --display-name "My Workflow" --description "Does things"
+  okou ${workflowTerms.command} edit tell-a-joke --instruction "New steps"
+  okou ${workflowTerms.command} edit <${workflowTerms.command}-id> --instruction "New steps"
+  okou ${workflowTerms.command} edit <${workflowTerms.command}-id> --instruction-file ./instruction.md
+  okou ${workflowTerms.command} edit <${workflowTerms.command}-id> --dir ./${workflowTerms.command}s/my-${workflowTerms.command}/files/
+  okou ${workflowTerms.command} edit <${workflowTerms.command}-id> --display-name "My ${workflowTerms.label}" --description "Does things"
 
 Notes:
   - SKILL.md is synthesized automatically; --dir uploads supplementary files only and rejects SKILL.md
@@ -95,7 +98,9 @@ Notes:
           description: options.description,
         });
 
-        console.log(chalk.green(`✓ Workflow "${workflow.name}" updated`));
+        console.log(
+          chalk.green(`✓ ${workflowTerms.label} "${workflow.name}" updated`),
+        );
         if (instruction !== undefined) {
           console.log(`  Instruction:  updated`);
         }

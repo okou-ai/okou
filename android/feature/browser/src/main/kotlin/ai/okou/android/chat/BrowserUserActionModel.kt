@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.net.Uri
@@ -558,7 +557,6 @@ class BrowserUserActionModel(
             canRead = {
                 !retired && jobs.isVisible(request) && current(request)?.isSettled == false
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             read = {
                 // History can settle during backoff. In-flight responses still report session loss.
                 if (currentEntry(request)?.isSettled == false) service.read(request) else null

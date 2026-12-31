@@ -67,6 +67,7 @@ export const customConnectorQueryInjectionSchema = object({
 export const customConnectorOAuthProviderAdapterSchema = zEnum([
   "standard",
   "feishu",
+  "teams",
 ]);
 
 export type CustomConnectorOAuthProviderAdapter = zInfer<
@@ -75,11 +76,12 @@ export type CustomConnectorOAuthProviderAdapter = zInfer<
 
 export const INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS = [
   "feishu",
+  "teams",
 ] as const satisfies readonly CustomConnectorOAuthProviderAdapter[];
 
 export function isIntegrationManagedCustomConnectorProviderAdapter(
   providerAdapter: CustomConnectorOAuthProviderAdapter | null | undefined,
-): boolean {
+): providerAdapter is (typeof INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS)[number] {
   return INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS.some(
     (managedProviderAdapter) => {
       return managedProviderAdapter === providerAdapter;
@@ -154,7 +156,7 @@ const customConnectorResponseBaseSchema = object({
   updatedAt: string(),
 });
 
-/** Integration-owned status for managed Feishu/Lark, never ordinary account defaults. */
+/** Connection status supplied by the owning integration for a managed connector. */
 export const customConnectorManagedStatusSchema = object({
   connected: boolean(),
   connectedAccountId: uuid().optional(),
@@ -216,7 +218,9 @@ const customConnectorCustomOAuthResponseSchema = object({
 const customConnectorManagedOAuthResponseSchema = object({
   authMode: literal("oauth"),
   oauthConfig: customConnectorOAuthConfigSchema.extend({
-    providerAdapter: literal("feishu"),
+    providerAdapter: zEnum(
+      INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS,
+    ),
   }),
   ...customConnectorManagedStatusSchema.shape,
 });
@@ -288,7 +292,7 @@ export type IntegrationManagedCustomConnectorResponse =
   CustomConnectorResponse &
     zInfer<typeof customConnectorManagedStatusSchema> & {
       readonly oauthConfig: CustomConnectorOAuthConfig & {
-        readonly providerAdapter: "feishu";
+        readonly providerAdapter: (typeof INTEGRATION_MANAGED_CUSTOM_CONNECTOR_PROVIDER_ADAPTERS)[number];
       };
     };
 

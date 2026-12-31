@@ -227,7 +227,7 @@ describe("POST /api/uploads/complete public run", () => {
       });
 
       const chat = createChatFilesBddApi(context);
-      const threadCatalog = await chat.listArtifactCatalog(actor, {
+      const threadCatalog = await chat.listPersonalArtifacts(actor, {
         kind: "file",
         chatThreadId: execution.threadId,
       });
@@ -262,7 +262,7 @@ describe("POST /api/uploads/complete public run", () => {
         filename: "deleted-thread.pdf",
       });
 
-      const remainingCatalog = await chat.listArtifactCatalog(actor, {
+      const remainingCatalog = await chat.listPersonalArtifacts(actor, {
         kind: "file",
       });
       expect(

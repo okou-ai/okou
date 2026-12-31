@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { mockEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { artifactCatalogRoutes } from "../signals/routes/artifact-catalog";
+import { artifactMentionCandidatesRoutes } from "../signals/routes/artifact-mention-candidates";
 import { auditEventsRoutes } from "../signals/routes/audit-events";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
@@ -173,13 +175,45 @@ describe("createApp", () => {
     });
   });
 
+  it.each([
+    ["App", "1.5.0", "1.5.1"],
+    ["Android", "0.237.0", "0.238.0"],
+  ])(
+    "checks the %s floor before authorizing artifact reads",
+    async (type, older, minimum) => {
+      const request = setupRawAppRequest({
+        context,
+        routes: [...artifactCatalogRoutes, ...artifactMentionCandidatesRoutes],
+      });
+      for (const path of [
+        "/api/artifacts/catalog",
+        "/api/artifact-mention-candidates",
+        "/api/artifacts/sync",
+      ]) {
+        const read = (version: string) => {
+          return request(path, {
+            method: "GET",
+            headers: {
+              "x-client-type": type,
+              "x-client-version": version,
+            },
+          });
+        };
+        const rejected = await read(older);
+        expect(rejected.status).toBe(426);
+        expect(rejected.headers.get("cache-control")).toBe("no-store");
+        expect((await read(minimum)).status).toBe(401);
+      }
+    },
+  );
+
   describe("web client compatibility", () => {
     it.each([
       "/api/feature-switches",
       "/api/feature-switches/enabled",
       "/api/audit-events",
     ])(
-      "app-factory-034 force-upgrades App 0.1371.0 before matching %s",
+      "app-factory-034 force-upgrades App 1.5.0 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -188,7 +222,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1371.0" },
+          headers: { "x-client-type": "App", "x-client-version": "1.5.0" },
         });
 
         expect(response.status).toBe(426);
@@ -215,8 +249,27 @@ describe("createApp", () => {
     });
   });
 
+  it("enforces the published Android boundary before route dispatch", async () => {
+    const request = setupRawAppRequest({ context, routes: healthRoutes });
+    const previous = await request("/health", {
+      headers: { "x-client-type": "Android", "x-client-version": "0.237.0" },
+    });
+    expect(previous.status).toBe(426);
+    expect(previous.headers.get("cache-control")).toBe("no-store");
+    expect(previous.body).toMatchObject({
+      error: { code: "ANDROID_UPDATE_REQUIRED" },
+      minimumSupportedVersion: "0.238.0",
+    });
+    await expect(
+      checkHealth({
+        "x-client-type": "Android",
+        "x-client-version": "0.238.0",
+      }),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
   describe("iOS client compatibility", () => {
-    it.each(["0.49.0", "0.105.0", "0.138.0"])(
+    it.each(["0.49.0", "0.105.0", "0.139.0", "0.152.0"])(
       "app-factory-047 requires an update for TestFlight %s before matching GET /health",
       async (version) => {
         const request = setupRawAppRequest({ context, routes: healthRoutes });
@@ -237,14 +290,15 @@ describe("createApp", () => {
             code: "IOS_UPDATE_REQUIRED",
             message: "Update Okou in TestFlight to continue.",
           },
-          minimumSupportedVersion: "0.139.0",
+          minimumSupportedVersion: "0.153.0",
         });
       },
     );
 
     it.each([
-      ["testflight", "0.139.0"],
+      ["testflight", "0.153.0"],
       ["app-store", "0.104.0"],
+      ["app-store", "0.105.0"],
       ["unknown", "0.104.0"],
     ])(
       "allows iOS distribution %s at version %s",

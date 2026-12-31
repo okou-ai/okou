@@ -6,9 +6,15 @@ import {
   onTestFinished,
 } from "vitest";
 import type { Hono } from "hono";
+import type { AcceptedResponse } from "@okouai/api-contracts/client/types";
 import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
-import { closeDbPool } from "../lib/db";
+import { closeDbPool, db } from "../lib/db";
+import { PgDiagnostics } from "../lib/pg-diagnostics";
+import {
+  withRequestRuntime,
+  type StorageBindings,
+} from "../lib/request-runtime";
 import desktopCompatibilityConfig from "../lib/desktop-compatibility.json";
 import nodeCompatibilityConfig from "../lib/node-compatibility.json";
 import { clearMockedEnv } from "../lib/env";
@@ -69,7 +75,7 @@ export async function accept<
 >(
   promise: Promise<TResponse>,
   statuses: readonly TStatus[],
-): Promise<Extract<TResponse, { status: TStatus }>> {
+): Promise<AcceptedResponse<TResponse, TStatus>> {
   const result = await promise;
   if (!(statuses as readonly number[]).includes(result.status)) {
     expect(
@@ -80,7 +86,31 @@ export async function accept<
     ).toContain(result.status as TStatus);
   }
 
-  return result as Extract<TResponse, { status: TStatus }>;
+  return result as AcceptedResponse<TResponse, TStatus>;
+}
+
+/** Attach Worker storage without replacing the database selected by the test case. */
+export function withStorageBindings<T>(
+  context: TestContext,
+  storage: StorageBindings,
+  request: () => Promise<T>,
+) {
+  const database = db();
+  return withRequestRuntime(
+    {
+      signal: context.signal,
+      storage,
+      dbDiagnostics: new PgDiagnostics(),
+      database: () => {
+        return database;
+      },
+      observeHttp() {},
+      traceQuery(_name, execute) {
+        return execute({ setAttributes() {} });
+      },
+    },
+    request,
+  );
 }
 
 export function testContext(): TestContext {

@@ -1,3 +1,4 @@
+import { chatActionRequests } from "@okouai/db/schema/chat-action-request";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$, writeDb$ } from "../external/db";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -6,7 +7,6 @@ import type { WalletChangedPayload } from "@okouai/api-contracts/contracts/realt
 import {
   type WalletCreateSpend,
   type WalletSpendListQuery,
-  type WalletConnectStatus,
   type WalletConnectionStatus,
   type WalletSpend,
   type WalletSpendCredentials,
@@ -338,59 +338,13 @@ export const walletSettingsStatus$ = command(
   },
 );
 
-export const walletConnectStatus$ = command(
-  async (
-    { get },
-    owner: WalletOwner,
-    state: string,
-  ): Promise<WalletConnectStatus> => {
-    const db = get(db$);
-    const [attempt] = await db
-      .select({
-        id: linkWalletOAuthAttempts.id,
-        status: linkWalletOAuthAttempts.status,
-        expiresAt: linkWalletOAuthAttempts.expiresAt,
-        authorizationId: linkWalletConnections.authorizationId,
-        revokedAt: linkWalletConnections.revokedAt,
-      })
-      .from(linkWalletOAuthAttempts)
-      .leftJoin(
-        linkWalletConnections,
-        and(
-          eq(linkWalletConnections.orgId, owner.orgId),
-          eq(linkWalletConnections.userId, owner.userId),
-          eq(linkWalletConnections.authorizationId, linkWalletOAuthAttempts.id),
-          isNotNull(linkWalletConnections.encryptedCredentials),
-        ),
-      )
-      .where(
-        and(
-          eq(linkWalletOAuthAttempts.stateHash, hash(state)),
-          eq(linkWalletOAuthAttempts.orgId, owner.orgId),
-          eq(linkWalletOAuthAttempts.userId, owner.userId),
-          eq(linkWalletOAuthAttempts.scope, "workspace_user"),
-        ),
-      )
-      .limit(1);
-    if (!attempt) {
-      return { status: "unavailable" };
-    }
-    if (attempt.status === "completed") {
-      return attempt.authorizationId === attempt.id && !attempt.revokedAt
-        ? { status: "authorized", authorizationId: attempt.id }
-        : { status: "unavailable" };
-    }
-    if (attempt.status === "failed") {
-      return { status: "failed" };
-    }
-    return {
-      status: attempt.expiresAt.getTime() <= now() ? "expired" : "pending",
-    };
-  },
-);
-
 export const startWalletOAuth$ = command(
-  async ({ get, set }, owner: WalletOwner, signal: AbortSignal) => {
+  async (
+    { get, set },
+    owner: WalletOwner,
+    signal: AbortSignal,
+    actionId?: string,
+  ) => {
     const config = linkWalletConfig();
     const credentials = await get(connectionCredentials$);
     signal.throwIfAborted();
@@ -406,17 +360,29 @@ export const startWalletOAuth$ = command(
     const encryptedVerifier = await encryptStoredSecretValue(verifier);
     signal.throwIfAborted();
     const db = set(writeDb$);
-    const authorizationId = randomUUID();
-    await db.insert(linkWalletOAuthAttempts).values({
-      id: authorizationId,
-      orgId: owner.orgId,
-      userId: owner.userId,
-      scope: "workspace_user",
-      oauthRequestedScopes: JSON.stringify([...scopes].sort()),
-      stateHash: hash(state),
-      encryptedVerifier,
-      expiresAt,
-    });
+    const authorizationId = actionId ?? randomUUID();
+    const [attempt] = await db
+      .insert(linkWalletOAuthAttempts)
+      .values({
+        id: authorizationId,
+        orgId: owner.orgId,
+        userId: owner.userId,
+        scope: "workspace_user",
+        oauthRequestedScopes: JSON.stringify([...scopes].sort()),
+        stateHash: hash(state),
+        encryptedVerifier,
+        expiresAt,
+      })
+      .onConflictDoNothing()
+      .returning({ id: linkWalletOAuthAttempts.id });
+    signal.throwIfAborted();
+    if (!attempt) {
+      throw new LinkWalletError(
+        409,
+        "WALLET_AUTHORIZATION_CANCELED",
+        "Authorization is already in progress",
+      );
+    }
     signal.throwIfAborted();
     const url = new URL("https://login.link.com/auth");
     for (const [key, value] of Object.entries({
@@ -584,6 +550,10 @@ const publishWalletOAuth$ = command(
         WHERE id = ${attempt.id} AND status = 'exchanging'
           AND expires_at > ${nowDate()}
         RETURNING org_id, user_id, id
+      ), recorded AS (
+        UPDATE ${chatActionRequests} a SET outcome='completed',resolved_at=statement_timestamp(),result=jsonb_build_object('receipt',authorized.id)
+        FROM authorized WHERE a.id=authorized.id AND a.org_id=authorized.org_id AND a.user_id=authorized.user_id
+        AND a.action_type='wallet.connect' AND a.outcome IS NULL
       )
       INSERT INTO ${linkWalletConnections}
         (org_id, user_id, authorization_id, encrypted_credentials, oauth_requested_scopes)
@@ -939,6 +909,44 @@ function publicSpend(row: Spend, remote?: LinkSpend): WalletSpend {
   });
 }
 
+// Payment settlement remains in Link. Capture the observed approval result
+// without ever launching another purchase. Auto-continuations claim the same
+// action together with the queued input in the observation workflow.
+const recordSpendReceipt$ = command(async ({ set }, spend: Spend) => {
+  const receipt = spend.status;
+  const accepted = ["approved", "submitted", "succeeded"].includes(receipt);
+  if (
+    !accepted &&
+    !["denied", "expired", "canceled", "failed"].includes(receipt)
+  ) {
+    return;
+  }
+  await set(writeDb$)
+    .update(chatActionRequests)
+    .set({
+      outcome: accepted
+        ? "completed"
+        : receipt === "denied"
+          ? "denied"
+          : "cancelled",
+      resolvedAt: nowDate(),
+      result: { receipt },
+    })
+    .where(
+      and(
+        eq(chatActionRequests.id, spend.id),
+        eq(chatActionRequests.orgId, spend.orgId),
+        eq(chatActionRequests.userId, spend.userId),
+        eq(chatActionRequests.actionType, "wallet.approval"),
+        eq(chatActionRequests.schemaVersion, 1),
+        isNull(chatActionRequests.outcome),
+        gt(chatActionRequests.expiresAt, nowDate()),
+        accepted ? eq(chatActionRequests.resumeOn, "never") : undefined,
+        sql`EXISTS(SELECT 1 FROM ${linkWalletSpends} s WHERE s.id=${spend.id} AND s.authorization_id=${spend.authorizationId} AND s.status=${receipt})`,
+      ),
+    );
+});
+
 const saveProviderSpend$ = command(
   async ({ set }, row: Spend, remote: LinkSpend): Promise<Spend> => {
     validateSpend(row, remote);
@@ -965,6 +973,7 @@ const saveProviderSpend$ = command(
         "Spend request not found",
       );
     }
+    await set(recordSpendReceipt$, saved);
     if (
       saved.approvalThreadId &&
       (saved.status !== row.status ||

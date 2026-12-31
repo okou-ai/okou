@@ -114,7 +114,7 @@ internal fun WorkspaceHubPane(
     searchInputFocus: WorkspaceSearchInputFocus,
     wide: Boolean,
     workspaceReady: Boolean,
-    startupRecovery: (@Composable () -> Unit)?,
+    startupFailed: Boolean = false,
     searchWorkflowsAvailable: Boolean,
     searchArtifactsAvailable: Boolean,
     searchConnectorsAvailable: Boolean,
@@ -233,7 +233,6 @@ internal fun WorkspaceHubPane(
     val workflowFilterFocus = remember { FocusRequester() }
     val connectorFilterFocus = remember { FocusRequester() }
     val computersFilterFocus = remember { FocusRequester() }
-    val toolStartupRecovery = startupRecovery.takeIf { chats == null }
     val connectorCategories =
         connectorState.browse.data?.categories
             ?: connectorState.matches
@@ -310,7 +309,7 @@ internal fun WorkspaceHubPane(
         workspacePreparation =
             when {
                 workspaceReady -> null
-                startupRecovery != null && chats == null -> SearchRead.Failed
+                startupFailed && chats == null -> SearchRead.Failed
                 else -> SearchRead.Loading
             },
         recentlyOpened = recents.orEmpty(),
@@ -331,7 +330,6 @@ internal fun WorkspaceHubPane(
         guardResultNavigation = guardResultNavigation,
         actionErrors = actionErrors,
         trailingFilter = trailingFilter,
-        startupRecovery = startupRecovery,
         includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
             val artifactState =
@@ -362,7 +360,6 @@ internal fun WorkspaceHubPane(
                 fallbackFocus = fallbackFocus,
                 filterFocus = artifactFilterFocus,
                 onSelect = onSelectArtifactItem,
-                startupRecovery = toolStartupRecovery.takeIf { artifactSelectedId == null || wide },
             )
         },
         workflowsTab = { clearQuery, fallbackFocus ->
@@ -381,7 +378,6 @@ internal fun WorkspaceHubPane(
                 canNavigate = canNavigate,
                 canCreate = workspaceReady && workflows != null,
                 waitingForWorkspace = workflows == null,
-                startupRecovery = toolStartupRecovery.takeIf { workflowSelectedId == null || wide },
                 keepCreateFocus =
                     !workflowEditing &&
                         !workflowWriting &&
@@ -432,8 +428,6 @@ internal fun WorkspaceHubPane(
                             ?.containsTarget(target) == true
                 },
                 waitingForWorkspace = connectors == null,
-                startupRecovery =
-                    toolStartupRecovery.takeIf { connectorSelectedTarget == null || wide },
                 onClearQuery = clearQuery,
                 setScope = onSelectConnectorScope,
                 setCategory = onSelectConnectorCategory,
@@ -502,7 +496,6 @@ internal fun WorkspaceHubPane(
                             ?.containsId(id) == true
                 },
                 workspaceReady = workspaceReady,
-                startupRecovery = toolStartupRecovery.takeIf { computerSelectedId == null || wide },
                 onClearQuery = clearQuery,
                 onScope = onSelectComputersScope,
                 onSelectDevice = onSelectComputerItem,

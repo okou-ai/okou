@@ -90,6 +90,44 @@ fn assert_not_pending(controller: &ActiveInputController, uuid: &str) {
     assert!(!state.pending_by_uuid.contains_key(uuid));
 }
 
+#[tokio::test]
+async fn subscription_lookup_does_not_block_user_input_or_require_a_new_api() {
+    use cli_test_support::http::ControlledHttpServer;
+    use raw_http_test_support::clock::advance_timer_phase;
+
+    let mut server = ControlledHttpServer::start_with_passive_requests()
+        .await
+        .unwrap();
+    let http = HttpClient::with_api_config(&server.base_url, "token", TEST_RUN_ID, Duration::ZERO)
+        .unwrap();
+    let mut writer = enabled_runtime().into_writer();
+    let controller = writer.controller();
+    writer.watch_subscription_usage(http);
+    let deadline = Duration::from_secs(5);
+    let period = Duration::from_secs(300);
+    advance_timer_phase(period).await;
+    let pending = server.next_request(deadline).await.unwrap();
+    let uuid = accept_active_input(&controller, 1, "change of plan");
+    let frame = writer.next_frame().await.unwrap();
+    assert_eq!(frame.uuid, uuid);
+    writer.mark_backend_accepted_without_replay(&frame).unwrap();
+
+    // A Guest may outlive the API revision that scheduled the reminder.
+    pending.respond(404).unwrap();
+    server
+        .wait_for_completed_responses(1, deadline)
+        .await
+        .unwrap();
+    advance_timer_phase(period).await;
+    let next = server.next_request(deadline).await.unwrap();
+    assert_eq!(
+        next.request.path,
+        "/api/runs/current/inner-voice/subscription-usage"
+    );
+    controller.close_terminal();
+    assert!(writer.next_frame().await.is_none());
+}
+
 #[test]
 fn active_input_accepts_each_valid_payload() {
     let runtime = enabled_runtime();

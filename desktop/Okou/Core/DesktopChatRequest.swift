@@ -3,11 +3,10 @@ import Foundation
 /// The renderer may request typed actions, never a URL, file path, shell command or grant.
 public struct DesktopChatRequest: Decodable, Sendable {
   public enum Action: String, Decodable, Sendable {
-    case permissions, chrome, logs, settings, updates, online, desktop, terminal, agent
+    case permissions, chrome, logs, settings, updates, desktop, terminal, agent
     case keepAwake, allowSleep, accessMenu, enableAccessibility, enableScreenRecording
     case saveChromeName, stopChromeProfile, stopAllChrome, revealChrome, goOnline
-    case accessibilitySettings, recordingSettings, installChrome, renameProfile, stopProfile, stopAllProfiles
-    case confirmWorkspace, confirmSignOut
+    case accessibilitySettings, recordingSettings, installChrome
     case switchWorkspace, signOut
   }
 
@@ -35,7 +34,7 @@ public struct DesktopChatRequest: Decodable, Sendable {
     } else if request.currentOrgId != nil || request.organizationId != nil {
       return nil
     }
-    if [.renameProfile, .stopProfile, .saveChromeName, .stopChromeProfile].contains(request.action) {
+    if request.action == .saveChromeName || request.action == .stopChromeProfile {
       guard let profile = request.profileId, UUID(uuidString: profile) != nil else { return nil }
     } else if request.profileId != nil {
       return nil

@@ -143,6 +143,9 @@ with `runner_e2e_use_mock_codex_profile`, while personal Claude coverage uses
 that identity's Claude subscription. Mock-only helpers reject a missing profile
 rather than silently selecting a real model. Synthetic subscription credentials
 are provisioned only after the preview runtime has been pinned to mock mode.
+Mock Codex skips the Runner's model catalog prefetch and Guest Agent's
+subscription usage checks so shared synthetic credentials never reach the real
+provider through these paths. Control and typing heartbeats stay active.
 The Auto smoke, steering, billing and continuation cases exercise the fixed
 OpenRouter preset; personal native-harness cases keep their subscription choices.
 The shared mock-runner identity starts with `UTC` as its timezone.

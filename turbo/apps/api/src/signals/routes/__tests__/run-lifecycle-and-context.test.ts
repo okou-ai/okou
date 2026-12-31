@@ -1131,7 +1131,7 @@ describe("run lifecycle and context", () => {
           expect(secondComplete.status).toBe(200);
           expect(firstComplete.body).toStrictEqual(secondComplete.body);
 
-          const initialCatalog = await chat.listArtifactCatalog(actor);
+          const initialCatalog = await chat.listPersonalArtifacts(actor);
           expect(initialCatalog.artifacts).toHaveLength(1);
           const originalArtifact = initialCatalog.artifacts[0];
           const originalArtifactId = originalArtifact?.id;
@@ -1191,7 +1191,7 @@ describe("run lifecycle and context", () => {
 
           const [legacyThreadArtifacts, catalog] = await Promise.all([
             chat.listThreadArtifacts(actor, launched.threadId),
-            chat.listArtifactCatalog(actor),
+            chat.listPersonalArtifacts(actor),
           ]);
           expect(legacyThreadArtifacts.runs).toStrictEqual([]);
 
@@ -1233,7 +1233,7 @@ describe("run lifecycle and context", () => {
               );
             expect(catalogDetailResponse.status).toBe(404);
             const unauthorizedCatalog =
-              await chat.listArtifactCatalog(unauthorized);
+              await chat.listPersonalArtifacts(unauthorized);
             expect(unauthorizedCatalog.artifacts).toStrictEqual([]);
           }
         });
@@ -1287,7 +1287,7 @@ describe("run lifecycle and context", () => {
         );
         expect(completed.status).toBe(200);
 
-        const catalog = await chat.listArtifactCatalog(actor);
+        const catalog = await chat.listPersonalArtifacts(actor);
         expect(catalog.artifacts).toHaveLength(1);
         expect(catalog.artifacts[0]?.title).toBe("report.txt");
       },

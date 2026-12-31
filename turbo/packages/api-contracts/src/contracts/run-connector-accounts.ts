@@ -67,24 +67,4 @@ export const runConnectorAccountsContract = c.router({
     responses: { 200: connectorAccountSelectionSchema, ...errors },
     summary: "Select an already allowed account for this Run's Chat",
   },
-  approve: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/connector-account-approval",
-    headers: authHeadersSchema,
-    pathParams: object({ threadId: uuid() }),
-    body: connectorAccountSelectionSchema,
-    responses: { 200: connectorAccountSelectionSchema, ...errors },
-    summary:
-      "Owner confirmation allowing and selecting one exact account in a Chat",
-  },
-  approveMember: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/member-connector-account-approval",
-    headers: authHeadersSchema,
-    pathParams: object({ threadId: uuid() }),
-    body: connectorAccountSelectionSchema,
-    responses: { 200: connectorAccountSelectionSchema, ...errors },
-    summary:
-      "Allow one exact account across the member's Chats for one hour and select it in the requesting Chat",
-  },
 });

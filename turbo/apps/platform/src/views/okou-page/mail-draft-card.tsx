@@ -7,7 +7,7 @@ import type {
   MailDraftStatus,
 } from "@okouai/api-contracts/contracts/mail";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { Skeleton, cn } from "@okouai/ui";
+import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
@@ -21,6 +21,10 @@ import {
   activePanelMailDraftId$,
   openThreadMailDraft$,
 } from "../../signals/chat-page/panel-coordinator.ts";
+import {
+  ChatActionCardBody,
+  ChatActionCardSkeleton,
+} from "./components/chat-action-card.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
@@ -58,22 +62,10 @@ function statusLabel(status: MailDraftStatus): string {
   }
 }
 
-// The card's own layout drawn with the shared Skeleton, the way the other chat
-// cards wait, rather than a spinner standing in for the provider mark.
-function MailDraftCardSkeleton() {
-  return (
-    <div
-      data-testid="mail-draft-card-loading"
-      className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3"
-    >
-      <Skeleton className="size-10 shrink-0" />
-      <div className="min-w-0 flex-1 space-y-2">
-        <Skeleton className="h-4 w-2/3 rounded" />
-        <Skeleton className="h-3 w-1/3 rounded" />
-      </div>
-    </div>
-  );
-}
+// Show panel selection on the chevron. Restoring an open panel must not
+// repaint the frame when the action finally identifies the draft.
+export const MAIL_CARD_BUTTON_CLASS =
+  "h-full w-full min-h-0 min-w-0 rounded-[inherit] text-left transition-colors aria-[current=true]:text-primary enabled:hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
 function mailDraftRecipients(draft: MailDraft): string {
   const firstRecipient = draft.to[0];
@@ -147,61 +139,54 @@ function MailDraftCardContent({
   const deleted = draft.status === "deleted";
   const reconnect = draft.accessStatus === "reconnect";
   return (
-    <>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background group-has-[[data-bounce-offer]]/mail:size-7">
-        <ConnectorIcon icon={providerIcon} size={23} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium leading-5 text-foreground group-has-[[data-bounce-offer]]/mail:leading-4">
-          {draft.subject ||
-            t(($) => {
-              return $.chat.mail.noSubject;
-            })}
-        </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground group-has-[[data-bounce-offer]]/mail:leading-3.5">
-          {t(
-            ($) => {
-              return $.chat.mail.toRecipients;
-            },
-            {
-              recipients: mailDraftRecipients(draft),
-            },
-          )}
-        </span>
-      </span>
-      <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
-        <MailDraftStatusBadge
-          status={bounced ? "bounced" : reconnect ? "reconnect" : draft.status}
-        >
-          {bounced
+    <ChatActionCardBody
+      as="span"
+      className="group-has-[[data-bounce-offer]]/mail:flex-row group-has-[[data-bounce-offer]]/mail:items-center group-has-[[data-bounce-offer]]/mail:[&>:last-child]:max-w-[45%]"
+      icon={<ConnectorIcon icon={providerIcon} size={22} />}
+      title={
+        draft.subject ||
+        t(($) => {
+          return $.chat.mail.noSubject;
+        })
+      }
+      description={t(
+        ($) => {
+          return $.chat.mail.toRecipients;
+        },
+        { recipients: mailDraftRecipients(draft) },
+      )}
+    >
+      <MailDraftStatusBadge
+        status={bounced ? "bounced" : reconnect ? "reconnect" : draft.status}
+      >
+        {bounced
+          ? t(($) => {
+              return $.chat.mail.status.bounced;
+            })
+          : reconnecting
             ? t(($) => {
-                return $.chat.mail.status.bounced;
+                return $.chat.mail.reconnecting;
               })
-            : reconnecting
+            : reconnect
               ? t(($) => {
-                  return $.chat.mail.reconnecting;
+                  return $.chat.mail.needReconnect;
                 })
-              : reconnect
+              : draft.gmailReview === "trashed"
                 ? t(($) => {
-                    return $.chat.mail.needReconnect;
+                    return $.chat.mail.gmailTrashed;
                   })
-                : draft.gmailReview === "trashed"
+                : draft.gmailReview === "trashing"
                   ? t(($) => {
-                      return $.chat.mail.gmailTrashed;
+                      return $.chat.mail.batch.unknown;
                     })
-                  : draft.gmailReview === "trashing"
+                  : draft.gmailReview === "approval"
                     ? t(($) => {
-                        return $.chat.mail.batch.unknown;
+                        return $.chat.mail.gmailRead;
                       })
-                    : draft.gmailReview === "approval"
-                      ? t(($) => {
-                          return $.chat.mail.gmailRead;
-                        })
-                      : statusLabel(draft.status)}
-        </MailDraftStatusBadge>
-        {!deleted ? <ChevronRight size={16} className="" /> : null}
-      </span>
-    </>
+                    : statusLabel(draft.status)}
+      </MailDraftStatusBadge>
+      {!deleted && <ChevronRight size={16} className="shrink-0" />}
+    </ChatActionCardBody>
   );
 }
 
@@ -237,7 +222,7 @@ function DeletedMailDraftCard({
       }
       data-mail-draft-card
       data-mail-draft-status="deleted"
-      className="flex h-full w-full cursor-default items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/60 bg-card px-4 py-3 opacity-70"
+      className="h-full w-full cursor-default opacity-70"
     >
       <MailDraftCardContent
         draft={draft}
@@ -260,7 +245,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
     );
 
   if (draftLoadable.state === "loading") {
-    return <MailDraftCardSkeleton />;
+    return <ChatActionCardSkeleton testId="mail-draft-card-loading" />;
   }
   if (
     draftLoadable.state === "hasError" &&
@@ -272,17 +257,13 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   }
   if (draftLoadable.state === "hasError" || draftLoadable.data === null) {
     return (
-      <div
+      <ChatActionCardBody
         data-mail-draft-status="unavailable"
-        className="flex h-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3"
-      >
-        <AlertCircle size={20} className="shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 line-clamp-2 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.unavailable;
-          })}
-        </span>
-      </div>
+        icon={<AlertCircle size={22} className="text-muted-foreground" />}
+        title={t(($) => {
+          return $.chat.mail.unavailable;
+        })}
+      />
     );
   }
 
@@ -333,7 +314,10 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
         )}
         data-mail-draft-card
         data-mail-draft-status={draft.status}
-        className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait disabled:opacity-70"
+        className={cn(
+          MAIL_CARD_BUTTON_CLASS,
+          "disabled:cursor-wait disabled:opacity-70",
+        )}
       >
         {content}
       </button>
@@ -358,10 +342,8 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
         data-mail-draft-card
         data-mail-draft-status={draft.status}
         onClick={openDraft}
-        className={cn(
-          "flex min-h-0 w-full flex-1 items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-has-[[data-bounce-offer]]/mail:rounded-b-none group-has-[[data-bounce-offer]]/mail:py-0",
-          selected ? "border-ring/60 bg-muted/20" : "border-border/70",
-        )}
+        aria-current={selected}
+        className={cn(MAIL_CARD_BUTTON_CLASS, "flex-1")}
       >
         {content}
       </button>
@@ -377,7 +359,7 @@ export function MailDraftCard({ signals }: MailDraftCardProps) {
   return (
     <div
       data-testid="mail-draft-card-shell"
-      className="group/mail flex h-[76px] w-full max-w-xl flex-col"
+      className="group/mail flex h-full w-full flex-col rounded-[inherit] @[640px]:flex-row"
     >
       <MailDraftCardState signals={signals} />
     </div>

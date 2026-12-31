@@ -131,6 +131,7 @@ export interface WorkspaceSkillReference {
 }
 
 export interface UserMessageReferences {
+  readonly hasLocalAgent: boolean;
   readonly artifacts: readonly {
     readonly artifactId: string;
     readonly titleSnapshot: string;
@@ -162,6 +163,7 @@ export interface UserMessageReferences {
 export function userMessageReferences(
   document: UserMessageDocument,
 ): UserMessageReferences {
+  let hasLocalAgent = false;
   const chatThreads = new Map<string, string>();
   const projects = new Map<string, string>();
   const artifacts = new Map<string, string>();
@@ -184,6 +186,9 @@ export function userMessageReferences(
       !chatThreads.has(part.threadId)
     ) {
       chatThreads.set(part.threadId, part.titleSnapshot);
+    }
+    if (part.type === "local_agent") {
+      hasLocalAgent = true;
     }
     if (part.type === "remote_device") {
       const deviceId = part.deviceId.toLowerCase();
@@ -242,6 +247,7 @@ export function userMessageReferences(
     chatThreads: [...chatThreads].map(([threadId, titleSnapshot]) => {
       return { threadId, titleSnapshot };
     }),
+    hasLocalAgent,
     devices: [...devices.values()],
     workspaceFiles: [...workspaceFiles.values()],
     workspaceSkills: [...workspaceSkills.values()],
@@ -376,6 +382,7 @@ function projectInlineReference(
       type:
         | "chat_thread"
         | "remote_device"
+        | "local_agent"
         | "project"
         | "artifact"
         | "workspace_file"
@@ -393,6 +400,12 @@ function projectInlineReference(
     return {
       prompt: `[${part.nameSnapshot}](/projects/${part.projectId})`,
       displayText: `[Project: ${part.nameSnapshot}]`,
+    };
+  }
+  if (part.type === "local_agent") {
+    return {
+      prompt: `[Local Agent connectionId=${part.connectionId} instanceId=${part.instanceId}]`,
+      displayText: "@Agent",
     };
   }
   if (part.type === "remote_device") {
@@ -416,14 +429,19 @@ export function serializeFeedbackNote(
   serializeTemplate: (
     part: Extract<FeedbackNotePart, { type: "template" }>,
   ) => string,
+  includeAgentTargets = false,
 ): string {
   return parts
     .map((part) => {
+      if (part.type === "local_agent" && !includeAgentTargets) {
+        return projectInlineReference(part).displayText;
+      }
       if (part.type === "text") {
         return part.text;
       }
       if (
         part.type === "chat_thread" ||
+        part.type === "local_agent" ||
         part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "artifact" ||
@@ -490,7 +508,8 @@ function formatFeedbackParts(
     part: Extract<FeedbackNotePart, { type: "template" }>,
   ) => string,
   chatRunSourceTitle: string | undefined,
-  suggestionBackground = false,
+  suggestionBackground: boolean,
+  includeAgentTargets: boolean,
 ): string {
   const firstSource = parts[0]?.source;
   const commonSource =
@@ -520,7 +539,11 @@ function formatFeedbackParts(
   const entries = parts.map((part) => {
     return {
       part,
-      note: serializeFeedbackNote(part.note, serializeTemplate).trim(),
+      note: serializeFeedbackNote(
+        part.note,
+        serializeTemplate,
+        includeAgentTargets,
+      ).trim(),
     };
   });
   const sourceLabel = (
@@ -591,6 +614,7 @@ function projectFeedbackParts(
     serializeTemplate,
     sourceTitle,
     suggestionBackground,
+    true,
   );
   let displayReferenceNumber = templateCount;
   const compact = parts.map((part) => {
@@ -613,6 +637,7 @@ function projectFeedbackParts(
     },
     sourceTitle,
     suggestionBackground,
+    false,
   );
   return { prompt, displayText };
 }
@@ -812,6 +837,7 @@ export function projectUserMessage(
     }
     if (
       part.type === "chat_thread" ||
+      part.type === "local_agent" ||
       part.type === "remote_device" ||
       part.type === "project" ||
       part.type === "artifact" ||
@@ -871,7 +897,13 @@ export function projectUserMessageForPublicShare(
   function workspaceLabel(
     part: Extract<
       FeedbackNotePart,
-      { type: "workspace_file" | "workspace_skill" | "remote_device" }
+      {
+        type:
+          | "workspace_file"
+          | "workspace_skill"
+          | "remote_device"
+          | "local_agent";
+      }
     >,
   ) {
     separator ??= randomUUID();
@@ -896,6 +928,7 @@ export function projectUserMessageForPublicShare(
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
         if (
+          part.type === "local_agent" ||
           part.type === "remote_device" ||
           part.type === "workspace_file" ||
           part.type === "workspace_skill"
@@ -922,6 +955,7 @@ export function projectUserMessageForPublicShare(
               };
             }
             if (
+              notePart.type === "local_agent" ||
               notePart.type === "remote_device" ||
               notePart.type === "workspace_file" ||
               notePart.type === "workspace_skill"

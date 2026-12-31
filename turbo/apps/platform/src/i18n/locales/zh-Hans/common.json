@@ -70,13 +70,20 @@
     "total": "Token 总数"
   },
   "appShell": {
-    "keepPanelOpen": "切换对话或页面时保留面板",
+    "closeMainTab": "关闭标签页",
+    "homeTab": "首页",
+    "mainTabs": "主内容区标签页",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
       "openChat": "按住 {{modifier}} 点击左侧的聊天，即可在这里打开。",
+      "sidebarDescription": "点击侧栏中的设备或成果，即可在这里查看。",
+      "sidebarOpenChat": "要打开聊天，按住 {{modifier}} 再点击。",
+      "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
+    "panelTabClosed": "已关闭「{{title}}」",
+    "panelTabs": "面板标签页",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -85,6 +92,7 @@
       "me": "我",
       "navigation": "主导航"
     },
+    "reopenTab": "重新打开关闭的标签页",
     "shortcutHelp": {
       "close": "关闭快捷键面板",
       "description": "当前页面可用的快捷键",
@@ -100,8 +108,10 @@
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
+        "nextSidebarItem": "选中侧栏下一项",
         "nextThread": "下一个对话",
         "openFirstThread": "打开第一个对话",
+        "previousSidebarItem": "选中侧栏上一项",
         "previousThread": "上一个对话",
         "renameChat": "重命名聊天",
         "scrollBottom": "滚动到底部",
@@ -109,6 +119,10 @@
         "sendMessage": "发送消息",
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
+        "switchToNextPanel": "下一个面板",
+        "switchToNextTab": "下一个标签页",
+        "switchToPreviousPanel": "上一个面板",
+        "switchToPreviousTab": "上一个标签页",
         "togglePanel": "展开或折叠右侧面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
@@ -139,6 +153,26 @@
       "resizeRecents": "调整最近打开区域的高度",
       "searchWorkspace": "搜索工作区",
       "showChatList": "显示聊天列表",
+      "workspace": {
+        "addConnector": "添加连接器",
+        "attention": "需要处理",
+        "createMenu": "更多新建选项",
+        "earlier": "更早",
+        "hide": "收起侧边栏",
+        "more": "{{name}} 的更多选项",
+        "newConnector": "新建连接器",
+        "newDevice": "添加设备",
+        "newProject": "新建项目",
+        "open": "展开侧边栏",
+        "openInNewTab": "在新标签页打开",
+        "searchAgents": "搜索 Agent",
+        "searchChats": "搜索聊天",
+        "searchConnectors": "搜索连接器",
+        "skills": "技能",
+        "unavailable": "暂不可用",
+        "unpaired": "未配对",
+        "updates": "有更新"
+      },
       "workspaceSwitcher": {
         "create": "创建工作区",
         "creating": "创建中…",
@@ -192,7 +226,6 @@
       "markdownExportFailed": "导出失败。选择一种格式可重试。",
       "more": "更多成果操作",
       "nextImage": "下一张图片成果",
-      "openInSidebar": "在侧边栏中打开",
       "openNewWindow": "在新窗口打开",
       "openSplitView": "在分屏中打开",
       "previousImage": "上一张图片成果",
@@ -290,14 +323,12 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "continueBrowsing": "加载更多，继续浏览收藏。",
       "emptyDescription": "在成果的「⋯」菜单中收藏，即可在这里找到。",
       "emptyTitle": "暂无收藏",
       "favorited": "已收藏",
       "remove": "取消收藏",
       "removed": "已取消收藏",
       "title": "已收藏",
-      "unavailable": "已失效",
       "view": "查看收藏"
     },
     "fileBadges": {
@@ -746,6 +777,41 @@
     },
     "homeLink": "前往 {{brandName}} 首页",
     "loading": "正在加载身份验证",
+    "mcp": {
+      "agents": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看商店项目里的编程智能体正在做什么。",
+        "tab": "智能体",
+        "target": "远程智能体",
+        "title": "查看远程智能体的进度"
+      },
+      "apps": {
+        "prompt": "用 Okou 连接 Vercel，看看最近一次生产环境部署是否成功。",
+        "tab": "6,000+ 应用",
+        "target": "你的应用",
+        "title": "连接 6,000 多款应用"
+      },
+      "client": "你的 MCP 客户端",
+      "computer": {
+        "prompt": "用 Okou 连接我的 Mac mini，看看哪三个进程占用的 CPU 最多。",
+        "tab": "电脑",
+        "target": "Mac mini",
+        "title": "远程控制另一台电脑"
+      },
+      "examples": "任务示例",
+      "files": {
+        "prompt": "用 Okou 连接我的 Mac mini，列出桌面上最新的三张截图。",
+        "tab": "文件",
+        "target": "远程文件",
+        "title": "在另一台电脑上找文件"
+      },
+      "leave": "继续使用网页版",
+      "leaveDescription": "这次连接请求将结束。你可以直接在网页版设置 Okou，无需给该应用授权。",
+      "leaveTitle": "继续使用网页版？",
+      "paste": "授权后，粘贴到 {{client}}",
+      "service": "{{brandName}} MCP",
+      "stay": "留在此页",
+      "web": "继续使用 Okou 网页版"
+    },
     "theme": {
       "darkEnabled": "已开启深色主题",
       "lightEnabled": "已开启浅色主题"
@@ -753,24 +819,8 @@
     "toggleTheme": "切换主题"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "未能继续。",
-      "allow": "允许",
-      "cardDescription": "在此聊天中使用云端浏览器。这将断开 Computer Use。",
-      "cardTitle": "允许 Okou 使用云端浏览器？",
-      "description": "{{assistantName}} 会在不同对话间共享网站登录状态，每个对话使用独立的浏览器窗口和标签页。启用浏览器后，此对话的 Computer Use 会断开。",
-      "enable": "为这个对话启用",
-      "enabled": "云端浏览器已启用",
-      "linkExpires": "链接将于{{date}}过期。",
-      "title": "启用云端浏览器",
-      "unavailableDescription": "这个云端浏览器授权链接无效、已过期，或不适用于当前工作区。",
-      "unavailableTitle": "授权链接不可用"
-    },
-    "callbackFailed": "访问已启用，但对话未能继续。请重试。",
     "permission": {
-      "confirm": "确认",
       "duration": "有效期",
-      "durationLabel": "权限有效期",
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小时",
@@ -778,13 +828,6 @@
         "twoHours": "2 小时"
       },
       "errors": {
-        "loadGrants": "加载权限授予失败",
-        "loadMember": "无法加载工作区成员信息。",
-        "loadMetadata": "加载权限信息失败",
-        "missingPermission": "URL 参数中缺少权限",
-        "unknownAction": "未知的权限操作：{{action}}",
-        "unknownConnector": "未知的连接器：{{connector}}",
-        "unknownPermission": "未知的权限：{{permission}}",
         "updateFailed": "无法更新权限"
       },
       "expiration": {
@@ -796,41 +839,11 @@
         "lessThanHour": "不到 1 小时后过期",
         "lessThanHourShort": "< 1 小时",
         "prefix": "剩余 "
-      },
-      "greeting": "你好，{{userName}}，你正在更新{{targetName}}的权限。",
-      "result": {
-        "alreadyAllowedDescription": "你的连接器权限已经是允许状态",
-        "alreadyAllowedTitle": "已允许",
-        "alreadyDeniedDescription": "你的连接器权限已经是拒绝状态",
-        "alreadyDeniedTitle": "已拒绝",
-        "deniedDescription": "你的连接器权限已被拒绝",
-        "deniedTitle": "权限已拒绝",
-        "updatedDescription": "你的连接器权限已更新",
-        "updatedTitle": "权限已更新"
-      },
-      "saving": "保存中…",
-      "userFallback": "朋友",
-      "wouldLike": "希望进行以下操作"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "允许全部 {{count}} 项权限",
-      "allowed": "权限已允许",
-      "allowedCount": "已允许 {{allowed}} / {{total}} 项权限",
-      "alreadyAllowed_other": "已允许 {{count}} 项",
-      "alwaysNote": "这些权限会持续允许，直到你更改或撤销为止。",
-      "continued": "对话已继续。",
-      "continuedShort": "对话已继续",
-      "continueFailed": "权限已允许，但未能继续对话。",
       "details": "查看权限详情",
-      "dismissed": "未更改任何权限。",
-      "invalid": "此权限链接无效或不可用。",
-      "loadFailed": "无法验证全部请求的权限，暂时无法更改权限。",
-      "loading": "正在加载权限",
-      "myOkouSharedScopeNote": "适用于你在本工作区所有聊天中使用此连接器。同事的授权各自独立。",
-      "notNow": "暂不允许",
-      "pending_other": "待允许 {{count}} 项权限",
-      "review": "查看并授权",
-      "title": "允许以下权限"
+      "review": "查看并授权"
     }
   },
   "billing": {
@@ -1008,8 +1021,7 @@
         "sharedWorkflows": "团队共享工作流与 Webhook 触发",
         "supportPriority": "优先支持",
         "teamCompliance": "SOC 2 Type II 进行中 · 符合 GDPR 和 CCPA/CPRA 要求",
-        "templates": "现成与自定义模板",
-        "voiceInput": "语音：每天 {{requests}} 次、{{minutes}} 分钟"
+        "templates": "现成与自定义模板"
       },
       "legacy": "旧版",
       "loadError": "无法加载账单状态。",
@@ -1376,6 +1388,37 @@
       "wontDo": "不做了",
       "wontDoRecorded": "已记下，这件事不做了"
     },
+    "approval": {
+      "allow": "允许",
+      "approved": "已允许",
+      "backToChat": "返回聊天",
+      "cancelled": "已取消",
+      "changed": "可选项已更新，请重新核对。",
+      "checkStatus": "查看状态",
+      "completed": "已完成",
+      "deferred": "没有申请文件。可重新打开此链接。",
+      "denied": "已拒绝",
+      "deny": "拒绝",
+      "details": "详情",
+      "device": "该设备",
+      "deviceBoth": "已允许控制 {{device}} 并访问其网络",
+      "deviceControl": "已允许控制 {{device}}",
+      "deviceNetwork": "已允许访问 {{device}} 的网络",
+      "devicesAllowed": "已授权 {{total}} 台设备",
+      "devicesOffline": "设备离线，未授权",
+      "devicesPartial": "已授权 {{granted}} 台设备，共 {{total}} 台，其余离线",
+      "expired": "已过期",
+      "linkReview": "前往 Link 核对",
+      "loading": "正在加载…",
+      "notNow": "暂不处理",
+      "queued": "任务已排队",
+      "resetCredit": "使用 1 次重置额度",
+      "review": "核对",
+      "settings": "前往设置",
+      "title": "审批请求",
+      "unavailable": "无法加载此请求。",
+      "uncertain": "暂时无法确认结果，请查看请求状态。"
+    },
     "attachments": {
       "attach": "添加附件",
       "fileTooLarge": "{{filename}} 超过 5 GB 上限",
@@ -1394,8 +1437,8 @@
       "previewFile": "预览 {{filename}}",
       "remove": "移除 {{filename}}",
       "title": "附件",
-      "unavailable": "{{filename}} 已不可用。重新上传后才能发送。",
-      "unavailableCount_other": "有 {{count}} 个附件已不可用。重新上传后才能发送。",
+      "unavailable": "{{filename}} 已失效，请重新上传后再发送。",
+      "unavailableCount_other": "有 {{count}} 个附件已失效，请重新上传后再发送。",
       "uploadFailed": "{{filename}} 上传失败。"
     },
     "automations": {
@@ -1457,6 +1500,7 @@
       },
       "lastRun": "上次运行",
       "loadFailed": "无法加载自动化",
+      "manualStart": "已请求手动运行此技能。",
       "match": "匹配条件",
       "matchSummary": {
         "allInboundMessages": "所有收到的邮件",
@@ -1490,6 +1534,7 @@
       "runsIn": "按 {{timezone}} 运行",
       "save": "保存自动化",
       "schedule": "定时任务",
+      "scheduledStart": "此技能已按计划开始运行。",
       "starting": "正在启动…",
       "status": "状态",
       "title": "自动化",
@@ -1617,7 +1662,7 @@
       },
       "capabilities": "Okou 能做什么",
       "create": {
-        "challengeTemplates": "比赛模板",
+        "campaign": "营销活动",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"
@@ -1778,8 +1823,7 @@
         "unpin": "取消置顶"
       },
       "slashPanel": {
-        "hint": "搜索操作或工作流…",
-        "useTemplate": "使用模板 {{title}}"
+        "hint": "搜索操作或工作流…"
       },
       "temporarilySwitchTo": "临时切换到",
       "thisChatOnly": "仅本次对话",
@@ -1790,6 +1834,9 @@
         "loading": "正在加载工作流…",
         "manage": "管理工作流",
         "newWorkflow": "新建工作流",
+        "okouSkill": "Okou 技能",
+        "personalSkill": "个人技能",
+        "projectSkill": "项目技能",
         "showMore": "再显示 {{total}} 个",
         "title": "工作流"
       }
@@ -1799,16 +1846,9 @@
       "downloadMacos": "下载 macOS 版",
       "unsupportedIntelMac": "需要搭载 Apple 芯片的 Mac"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "连接器账户",
-      "actionFailed": "无法确认账号权限。",
-      "continue": "继续",
-      "customConnector": "自定义连接器",
-      "loadFailed": "无法加载这个连接器账户。",
-      "memberScope": "你的所有对话",
-      "reconnectRequired": "需要重新连接。之后的运行可能会继续使用现有的备用账户。",
-      "unavailableDescription": "这个账户不存在，或者在这个连接器下不可用。",
-      "unavailableTitle": "账户不可用"
+    "connectorConfirmation": {
+      "description": "继续前，请核对账号和权限。",
+      "title": "连接账号"
     },
     "connectors": {
       "directory": {
@@ -1831,8 +1871,6 @@
       "cancelRequest": "取消请求",
       "clear": "清空本题",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "我已允许这项请求。",
-      "decisionDeclined": "我已拒绝这项请求。",
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
       "gmail": {
@@ -1873,8 +1911,6 @@
         "trashEmail": "将邮件移至回收站"
       },
       "grantAnswered": "请求已处理",
-      "grantDetailsUnavailable": "无法查看原请求详情",
-      "grantHistory": "工具授权",
       "grantScope": "此权限适用于你在当前工作区的所有账号和聊天，涵盖所有同名操作。",
       "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
@@ -1883,9 +1919,6 @@
       "multi": "可多选",
       "nextQuestion": "下一题",
       "no": "否",
-      "notifyApproval": "告知 Okou 我已允许",
-      "notifyRefusal": "告知 Okou 我已拒绝",
-      "notifyRefusalFailed": "拒绝已保存，未能通知聊天。",
       "openConversation": "打开对话",
       "previous": "上一题",
       "savedApprovalNote": "90 天后失效，也可以随时在 Google 里撤销。",
@@ -1926,47 +1959,47 @@
       "providerIncompatibleAction": "开始新会话",
       "providerIncompatiblePrefix": "这个会话是用另一个模型提供方开始的，无法用当前的提供方继续。",
       "recovery": {
-        "accessProgramDescription": "稍后再试，仍可在这段聊天中继续。",
+        "accessProgramDescription": "稍后再试即可，无需关闭聊天窗口。",
         "accessProgramTitle": "Codex 暂时无法访问",
         "accountVerificationDescription": "你的 Claude 账号目前无法接收回复。请前往 Anthropic 验证门户查看下一步操作。",
         "accountVerificationTitle": "Claude 账号需要验证",
         "autonomyLimitDescription": "连续自动运行的次数已达上限。确认后可以继续。",
         "autonomyLimitTitle": "已达自动运行上限",
         "capacityDescription": "可以稍等片刻再试，或换个模型继续。",
-        "capacityTitle": "这个模型现在很忙",
+        "capacityTitle": "模型繁忙",
         "claudeCode": "Claude Code",
         "codex": "Codex",
-        "connectionLostTitle": "回复中途断开了",
-        "contextWindowTitle": "这个聊天太长了",
+        "connectionLostTitle": "回复中断了",
+        "contextWindowTitle": "这段聊天太长了",
         "continue": "继续",
-        "filesystemFullDescription": "这次运行没法再保存文件。请重试后继续。",
-        "filesystemFullTitle": "这次运行的存储空间用完了",
+        "filesystemFullDescription": "无法再保存文件。请重试。",
+        "filesystemFullTitle": "本次任务的存储空间已用完",
         "fiveHourReset": "5 小时额度于 {{time}} 重置",
         "googleAccountVerificationDescription": "请用同一个 Google 账号打开 Antigravity，完成验证后再试。",
         "googleAccountVerificationTitle": "Google 账号需要验证",
-        "inputTooLargeDescription": "请缩短消息内容后重新发送。",
-        "inputTooLargeTitle": "你的消息太大",
+        "inputTooLargeDescription": "请缩短消息后重新发送。",
+        "inputTooLargeTitle": "消息过大",
         "interruptedDescription": "别担心，我们之前聊的都还在。说声「继续」，我们就接着聊。",
         "interruptedTitle": "出了点小问题",
-        "invalidApiKeyTitle": "你的订阅登录需要更新",
-        "invalidCredentialsTitle": "模型连接需要更新",
-        "newChat": "新聊天",
-        "newChatDescription": "新建一段聊天，并带上想继续使用的重要信息。",
+        "invalidApiKeyTitle": "请重新登录订阅账号",
+        "invalidCredentialsTitle": "请检查模型连接",
+        "newChat": "新建聊天",
+        "newChatDescription": "请新建聊天，补充继续任务所需的信息。",
         "openClaude": "打开 Claude",
-        "outputLimitDescription": "回复还没完成就停止了。点击“继续”可以接着生成。",
-        "outputLimitTitle": "回复达到了长度上限",
+        "outputLimitDescription": "点击「继续」，接着生成未完成的回复。",
+        "outputLimitTitle": "回复已达长度上限",
         "personalAccount": "个人订阅 {{account}}",
-        "personalAccountDisconnected": "个人订阅已断开",
+        "personalAccountDisconnected": "个人订阅账号已断开连接",
         "providerBadRequestDescription": "可以重试，或切换模型继续。",
-        "providerBadRequestTitle": "模型服务商返回错误",
-        "providerBalanceDescription": "请检查订阅账号的用量或额度余额，然后重试。",
-        "providerBalanceTitle": "你的订阅账号需要更多额度",
-        "providerConnectionDescription": "到「设置 > 模型」中重新连接或更新账户，然后再试。",
+        "providerBadRequestTitle": "模型服务商返回了错误",
+        "providerBalanceDescription": "请查看订阅账号的用量或剩余额度后再试。",
+        "providerBalanceTitle": "订阅账号的可用额度不足",
+        "providerConnectionDescription": "在「设置 > 模型」中重新连接或更新账号后重试。",
         "providerQueueTimeoutTitle": "模型等待启动的时间过长",
         "providerRateLimitedTitle": "当前模型请求过多",
         "providerServerErrorTitle": "模型服务商暂时出错",
         "providerStreamTimeoutTitle": "模型响应已超时",
-        "reconnectTitle": "重新连接模型账户",
+        "reconnectTitle": "请重新连接模型账号",
         "resetsAt": "{{time}} 重置",
         "resetUsageRemaining": "重置 · 剩 {{value}} 次",
         "safetyDescription": "这个请求未通过模型的安全检查。可以换个说法，或选择其他模型。",
@@ -1980,7 +2013,7 @@
         "tryAgain": "重试",
         "unavailableDescription": "请选择当前服务商账户支持的其他模型。",
         "unavailableTitle": "所选模型不可用",
-        "usageDescription": "等用量额度重置后可以继续，也可以现在换个模型。",
+        "usageDescription": "等额度重置后继续，或立即切换模型。",
         "usageFallbackTitle": "模型服务商用量已达上限",
         "usageTitle": "{{framework}} 已达用量上限",
         "weeklyReset": "周额度于 {{time}} 重置"
@@ -2012,15 +2045,14 @@
     },
     "forward": {
       "composerPlaceholder": "添加留言",
-      "title": "转发到"
+      "title": "新建聊天"
     },
     "gmailAttachment": {
-      "approve": "允许一次并继续",
-      "closed": "请求已关闭",
-      "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
-      "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
-      "review": "一次授权仅允许 Okou 从 Gmail 下载以上附件。私有副本仅供当前对话的下一轮任务读取，最长 24 小时。",
-      "submitted": "文件已提交",
+      "approve": "仅允许一次并继续",
+      "connect": "请连接 Gmail 账号 {{email}}。账号会保持连接，但只有这段聊天的下一轮任务能读取这些附件，最长可用 24 小时。",
+      "failed": "无法确认附件是否已提交。请先查看这段聊天，再决定是否重试。",
+      "review": "这次授权仅允许 Okou 从 Gmail 下载上面列出的附件。只有本次聊天的下一轮任务能读取附件的私密副本，最长可用 24 小时。",
+      "submitted": "附件已提交，仅供下一轮任务使用",
       "title": "Gmail 附件",
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
@@ -2028,7 +2060,6 @@
       "authorize": "连接并监控",
       "create": "监控此收件箱",
       "created": "已设置收件箱监控",
-      "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
       "inbox": "收件箱",
       "inboxAddress": "此收件箱地址",
       "runOnMatch": "邮件匹配时运行「{{workflow}}」",
@@ -2070,7 +2101,6 @@
           "title": "午夜弹球 2027"
         }
       },
-      "newYearTitle": "新年创作工厂",
       "open": "打开此网站",
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
@@ -2080,7 +2110,6 @@
         "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
         "title": "彩带魔镜"
       },
-      "title": "圣诞创作工厂",
       "together": {
         "description": "在雪地写下留言，和朋友一起点亮圣诞树。",
         "sample": "做一个我和妹妹的雪地乐园。两个人一起长按时，点亮我们小时候住过的小屋。",
@@ -2218,14 +2247,6 @@
         "whatsTheMove": "下一步怎么走，{{userName}}？"
       }
     },
-    "integrationConnected": {
-      "bot": "打开与机器人的对话，直接向 {{assistantName}} 提问。",
-      "direct": "直接给 {{assistantName}} 发消息，提问或安排任务。",
-      "email": "可以给 {{assistantName}} 发邮件，也可以转发邮件。",
-      "github": "在 Issue 或 PR 里提及 {{assistantName}} 即可。",
-      "phone": "可以接收 {{assistantName}} 的短信提醒，也能直接回复。",
-      "team": "可以在频道里 @{{assistantName}}，也可以发私信。"
-    },
     "mail": {
       "attachmentAccessAction": "授权并继续",
       "attachmentsFailed": "无法加载附件。请重试或在 Gmail 中打开邮件。",
@@ -2291,11 +2312,11 @@
       "gmailReadRequired": "Google 需要你的授权才能显示这封邮件。",
       "gmailSendStale": {
         "failed": "邮件未发送，草稿刷新失败。",
-        "permission": "邮件未发送，需要 Google 授权才能刷新草稿。",
-        "reason": "发送确认已过期或草稿已更改。",
+        "permission": "邮件未发送。请在 Google 的提示中授权，以便刷新草稿。",
+        "reason": "发送确认已过期，或草稿内容已更改。",
         "refreshed": "邮件未发送，草稿已自动刷新。",
         "refreshing": "邮件未发送，正在刷新草稿…",
-        "retry": "重新刷新"
+        "retry": "刷新草稿"
       },
       "gmailTimeout": "Gmail 响应超时。",
       "gmailTrash": "移入回收站",
@@ -2360,7 +2381,7 @@
       "refreshDraft": "刷新草稿",
       "refreshStatus": "刷新状态",
       "reviewUnavailable": "当前工作区无法打开这条审核链接。",
-      "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
+      "sendingDescription": "无法确认是否已发送，请先在 {{provider}} 中核实。",
       "sentToast": "邮件已发送",
       "status": {
         "bounced": "已退信",
@@ -2417,27 +2438,11 @@
       "allowFile": "始终允许访问此文件",
       "allowRecipient": "始终允许发给此收件人",
       "allowTool": "始终允许使用此工具",
-      "alreadyAllowed": "已允许",
-      "block": "禁止",
-      "blocked": "已禁止",
-      "cancelled": "已取消",
-      "checking": "正在检查权限状态…",
       "connectorDenyTitle": "禁止这项 {{connectorName}} 操作？",
-      "connectorTitle": "允许 Okou 使用 {{connectorName}}？",
       "denied": "已拒绝",
       "deny": "拒绝",
-      "expired": "已过期",
-      "expiresInDays_one": "{{count}} 天后过期",
-      "expiresInDays_other": "{{count}} 天后过期",
-      "expiresInHours_one": "{{count}} 小时后过期",
-      "expiresInHours_other": "{{count}} 小时后过期",
-      "loadFailed": "无法加载权限状态",
-      "memberNotFound": "工作区成员不可用。",
       "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",
-      "otherEndpoints": "其他接口",
-      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？",
-      "unknown": "未知权限",
-      "updateFailed": "无法更新权限"
+      "toolTitle": "允许在 {{connectorName}} 中使用此 MCP 工具吗？"
     },
     "presentationActions": {
       "animation": "添加动画",
@@ -2613,26 +2618,8 @@
       "unreadOnly": "未读"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "这次重置请求已处理。",
-      "confirm_other": "{{count}} 次重置",
-      "confirmation": "重置用量会消耗 1 次重置额度。点击按钮后才会提交请求。",
-      "confirmUnknown": "— 次重置",
-      "credits_other": "剩余重置次数：{{count}}",
-      "creditsUnknown": "剩余重置次数：未知",
-      "error": "无法确认重置结果。",
       "expiresAt": "重置额度将于 {{time}} 到期",
-      "loadFailed": "无法读取订阅用量。",
-      "loading": "正在读取订阅…",
-      "noCredit": "没有可用的重置次数。",
-      "nothingToReset": "用量还没达到上限，暂时无需重置。",
-      "reconnect": "请在「设置 > 模型」中重新连接此订阅。",
-      "reset": "用量已成功重置。",
-      "resetting": "正在重置…",
-      "title": "重置订阅用量",
-      "unavailable": "当前工作区无法访问此订阅。",
-      "unknown": "未知",
-      "unsupported": "可用额度会自动恢复，不支持手动重置。"
+      "unknown": "未知"
     },
     "taskChips": {
       "colorPlay": "随心换色",
@@ -2783,6 +2770,8 @@
       },
       "workflows": {
         "browse": "浏览工作流",
+        "inboxSkillPrompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
+        "invoicesSkillPrompt": "当我给 Gmail 邮件打上发票标签时，帮我把发票归档到 Google Drive，并可选在 Google Sheets 里记录。开启之前，帮我确定标签、目标文件夹和文件命名规则。",
         "items": {
           "competitors": {
             "description": "追踪定价、产品和对外表述的变化，并附上来源链接。",
@@ -3228,22 +3217,12 @@
       "unmuted": "已取消静音"
     },
     "voice": {
-      "cleanupFailed": "文字已添加，但保存的录音没能删除。",
-      "createRecordingFailed": "无法创建语音草稿。",
-      "detectionFailed": "语音检测暂不可用。你的录音已保留。",
       "discarding": "正在删除语音草稿…",
       "discardRecording": "放弃录音",
       "discardRecordingFailed": "无法丢弃语音草稿。",
       "finishRecordingFailed": "无法结束录音。",
       "input": "语音输入",
-      "inputLimitReached": "语音输入额度已用完。升级到 Pro 或 Team 可获得更高额度。",
-      "inputLimitReachedMember": "语音输入额度已用完。请让工作区管理员升级以获得更高额度。",
-      "inputLimitReachedPro": "语音输入额度已用完。升级到 Team 可获得更高额度。",
-      "inputLimitReachedProMember": "语音输入额度已用完。请让工作区管理员升级到 Team 以获得更高额度。",
-      "inputLimitReachedReset": "语音输入额度已用完。请等待额度重置。",
-      "insertVoiceRecording": "以语音形式附在消息中",
       "microphoneAccessDenied": "麦克风权限被拒绝。请允许使用麦克风后重试。",
-      "noSpeechDetected": "未检测到语音，请重新录音。",
       "openingMicrophone": "正在打开麦克风…",
       "recordingSaved": "录音已保存。",
       "removeDraft": "删除语音草稿",
@@ -3253,32 +3232,7 @@
       "starting": "正在启动语音输入",
       "startRecordingFailed": "无法开始录音。",
       "storageFailed": "音频未能保存。只能使用已保存在此设备上的音频。",
-      "textOption": "转成文字",
-      "timeLeft": "剩余 {{time}}",
-      "transcribeToText": "转成可编辑的文字",
-      "transcribing": "正在转写",
-      "uploadingRecording": "正在上传录音…",
-      "voiceOption": "附上语音"
-    },
-    "walletAction": {
-      "approvalApproved": "审批已通过，等待接续",
-      "approvalContinued": "已接续此购买请求",
-      "approvalStopped": "自动等待已结束。",
-      "approvalWaiting": "等待购买审批",
-      "approveButton": "审核",
-      "approveTitle": "允许这笔购买？",
-      "authorized": "已授权",
-      "callbackFailed": "已授权，但未能发送你的消息。",
-      "callbackPrompt": "Link 钱包授权已完成，请继续之前的任务。",
-      "checkFailed": "无法检查授权状态。",
-      "connectButton": "授权",
-      "connectTitle": "允许 Okou 使用你的 Link 钱包？",
-      "continueButton": "继续",
-      "continueTitle": "继续 Link 钱包操作",
-      "expired": "授权已过期",
-      "failed": "授权未完成",
-      "unavailable": "授权不可用",
-      "waiting": "等待授权"
+      "timeLeft": "剩余 {{time}}"
     },
     "websiteExamples": {
       "categories": {
@@ -3481,7 +3435,6 @@
           "title": "产品卖点一览"
         }
       },
-      "reset": "查看全部示例",
       "search": "搜索网站示例",
       "title": "网站示例",
       "use": "用这个示例"
@@ -3555,7 +3508,7 @@
   "connectors": {
     "accounts": {
       "accountName": "账号名称",
-      "accountsUnavailable": "这个连接器不支持账号管理。",
+      "accountsUnavailable": "请在「管理账号」中检查连接的账号或选择默认账号。",
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
@@ -3598,7 +3551,6 @@
       "apply": "应用",
       "cancel": "取消",
       "close": "关闭",
-      "closeWindow": "关闭窗口",
       "connect": "连接",
       "connecting": "正在连接…",
       "create": "创建",
@@ -3619,31 +3571,31 @@
     "authorizationWindow": {
       "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "oauth": "OAuth",
       "open": "打开 {{connector}}",
       "source": {
         "agent": "由智能体发起",
         "cli": "由 CLI 发起",
         "ios": "由 iOS 应用发起"
       },
-      "titleConnect": "继续连接 {{connector}}",
-      "titleReconnect": "继续重新连接 {{connector}}"
+      "titleConnect": "确认连接 {{connector}}",
+      "titleReconnect": "重新连接 {{connector}}"
     },
     "callback": {
-      "connected": "{{connector}}已连接",
-      "connectedAs": "已以 {{username}} 身份连接。关闭此窗口并返回原页面继续。",
-      "connectedDescription": "你的账号已连接。关闭此窗口并返回原页面继续。",
-      "connecting": "正在连接{{connector}}…",
+      "connected": "已连接 {{connector}}",
+      "connectedAs": "已连接账号 {{username}}",
+      "connectedDescription": "账号已连接。",
+      "connecting": "正在连接 {{connector}}…",
       "connectingDescription": "正在完成账号连接，请稍候。",
       "customConnectorLabel": "自定义连接器",
       "documentTitle": "连接{{connector}}",
-      "errorDescription": "{{error}} 关闭此窗口后重试。",
       "errorFallback": "连接过程中出现错误。",
       "failed": "连接失败",
-      "failedTitle": "无法连接{{connector}}",
+      "failedTitle": "无法连接 {{connector}}",
       "finishing": "正在完成安全连接",
       "genericLabel": "连接器",
       "githubLabel": "GitHub",
-      "invalidUrl": "连接器回调 URL 无效。",
+      "invalidUrl": "这个授权链接无效，请从 Okou 重新发起连接。",
       "linkLabel": "Link",
       "mercuryAttribution": "由 Mercury 提供支持",
       "mercuryDisclosure": "Mercury 是一家金融科技公司，不是受 FDIC 承保的银行。银行服务由 Choice Financial Group 和 Column N.A. 提供，两者均为 FDIC 成员。",
@@ -3652,10 +3604,9 @@
       "nativeConnectedAs": "已连接为 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "账号已连接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 后重试。",
-      "oauthConfirm": "仅当你以 {{user}} 的身份为工作区「{{workspace}}」发起了此连接时，才继续。",
+      "oauthConfirm": "仅当你使用 {{user}} 为工作区「{{workspace}}」发起了连接时，才继续。",
       "oauthRecovery": "链接可能已过期。请确认使用的是发起连接时的账号和工作区。",
-      "oauthReturn": "请回到发起连接的 App 完成授权。",
-      "success": "已连接"
+      "oauthReturn": "请回到发起连接的 App 完成授权。"
     },
     "card": {
       "connectAria": "连接{{connector}}",
@@ -3957,10 +3908,12 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "连接{{connector}}",
-      "connected": "{{connector}}已连接",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能继续",
-      "reconnecting": "正在重新连接…"
+      "connectDocumentTitle": "连接 {{connector}}",
+      "connected": "已连接 {{connector}}",
+      "reconnecting": "正在重新连接…",
+      "requestCancelled": "连接请求已取消",
+      "requestCompleted": "连接请求已完成",
+      "requestExpired": "连接请求已过期"
     },
     "expiration": {
       "inDays_one": "{{count}} 天后过期",
@@ -4322,14 +4275,11 @@
       }
     },
     "redirect": {
-      "back": "返回 {{brandName}}",
       "errorDescription": "请返回 {{brandName}} 后重新连接。",
-      "errorStatus": "无法发起连接",
-      "errorTitle": "无法打开{{connector}}",
+      "errorTitle": "无法打开 {{connector}}",
       "mobileWarning": "{{connector}}应用可能不支持这个 OAuth 链接。请在电脑上用 {{brandName}} 网页版完成连接。",
-      "preparing": "正在准备安全连接",
-      "redirectDescription": "接下来你将在{{connector}}上授权 {{brandName}}。",
-      "redirectTitle": "正在跳转到{{connector}}…"
+      "redirectDescription": "请在 {{connector}} 中完成对 {{brandName}} 的授权。",
+      "redirectTitle": "正在跳转到 {{connector}}…"
     },
     "setupGuide": {
       "backToFields": "返回填写",
@@ -4930,19 +4880,12 @@
       "all": "查看全部",
       "explore": "探索功能",
       "failed": "未同步",
-      "forget": "忘记这台电脑",
       "hide": "收起功能",
-      "instructions": "在上面这台电脑上运行以下命令，将输出的公钥粘贴到这里，完成配对。",
-      "invalid": "请检查公钥后重试。",
-      "key": "电脑公钥",
       "less": "收起",
-      "manage": "管理配对",
       "noResults": "没有匹配的会话",
       "offline": "离线",
-      "pair": "配对此浏览器",
       "pending": "{{n}} 个待处理",
       "retry": "重试",
-      "revokeHelp": "在这台电脑上运行以下命令可撤销授权。点击「忘记这台电脑」只会清除此浏览器中的密钥。",
       "search": "搜索会话、电脑、目录或工具",
       "syncing": "同步中…",
       "title": "Agent 会话",
@@ -5943,12 +5886,7 @@
     "alwaysAllowed": "始终允许",
     "androidPhone": "Android 手机",
     "applyProfiles": "应用选择",
-    "approval": "远程设备访问",
-    "approvalTitle": "允许 Okou 访问 {{device}}？",
     "ask": "每次先问我",
-    "batchDevices_other": "{{count}} 台设备",
-    "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
-    "batchTitle": "允许 Okou 访问你的设备？",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",
@@ -5956,14 +5894,13 @@
     "chromeUnavailable": "在 Okou Desktop 中连接 Chrome 个人资料后重试。",
     "confirmUpdate": "确认升级",
     "connections": "连接",
-    "continuationFailed": "已授权访问设备。任务未能继续。",
-    "continueTask": "继续任务",
     "copyCommand": "复制命令",
     "dashboard": "仪表盘",
     "deleteDescription": "此操作将永久删除该设备及其所有连接。",
     "deleteDevice": "删除设备",
     "deleteTitle": "删除「{{device}}」？",
     "devicePermissions": "设备权限",
+    "disk": "磁盘",
     "empty": "暂无远程设备。",
     "extendAccess": "延长授权",
     "find": "搜索设备",
@@ -5971,10 +5908,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
+    "localAgents": "本地 Agent",
     "mac": "Mac",
+    "memory": "内存",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
     "name": "设备名称",
+    "newDesktop": "新建桌面",
+    "noAgents": "暂无本地 Agent",
     "noConnections": "暂无连接",
     "noConnectionsHelp": "添加一个连接即可访问此设备。",
     "noMatches": "没有匹配的设备",
@@ -5991,7 +5932,6 @@
     "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
-    "serviceControl": "控制",
     "serviceLabels": {
       "desktop": "远程桌面",
       "exec": "执行命令",
@@ -6005,14 +5945,21 @@
     "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "sharingScope": "分享范围",
     "specificMembers": "指定成员",
+    "staleUsage": "数据未更新",
     "stopAndAsk": "停止访问，以后每次先问我",
     "stopNetworkAccess": "停止网络访问",
+    "systemUsage": "系统用量",
     "taskHint": "想在这台设备上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",
+    "updateCount_other": "{{count}} 台可升级",
     "updateDesktopManually": "请在这台 Mac 上打开 Okou，点击菜单栏的 Okou → Check for Updates… 手动升级。",
+    "updateDevices": "升级设备",
+    "updateLimit": "一次最多选择 {{limit}} 台设备。",
     "updateNodeManually": "请在这台设备上运行 okou-node update 手动升级。如果没有此命令，请重新安装最新版。",
     "updateOffline": "请等这台设备上线后再升级。",
+    "updateSent_other": "已向 {{count}} 台设备发送升级指令",
+    "updatesUnconfirmed": "无法确认 {{names}} 是否收到升级指令。重试前请先检查设备版本。",
     "updateTitle": "要升级「{{name}}」吗？",
     "updateUnconfirmed": "暂未确认升级结果，请在设备上查看版本。",
     "updateWarning": "升级会重启应用，远程连接可能会短暂中断。",
@@ -6263,12 +6210,10 @@
           "accountHint": "选择已开通 Google AI Pro 或 Ultra 的个人账号。",
           "address": "浏览器中的地址",
           "addressPlaceholder": "在这里粘贴完整网址",
-          "approve": "在 Google 完成授权",
           "clipboardBlocked": "无法读取剪贴板。请点输入框，手动粘贴网址。",
           "connectedToast": "已连接 Google AI 账号",
           "connectTitle": "连接 Gemini 订阅",
           "copyHint": "授权后，localhost 页面打不开是正常的。\n点地址栏，全选并复制，包括问号后的内容。",
-          "copyStep": "复制地址栏里的完整网址",
           "example": "示意图",
           "expired": "登录已过期，请重新开始。",
           "failed": "Google 登录失败，请重试。",
@@ -6278,20 +6223,16 @@
           "macShortcut": "Mac　⌘ L → ⌘ C",
           "notApproved": "未获得授权。请重新打开 Google 并允许访问。",
           "openApproval": "前往 Google 授权",
-          "pasteStep": "回到 Okou，粘贴网址",
           "pasteSubmit": "粘贴并连接 Gemini",
           "phoneShortcut": "手机上点地址栏 → 全选 → 复制",
-          "preparing": "正在准备 Google 登录…",
           "privacy": "网址含授权信息，只粘贴到这个窗口。",
           "reconnectAction": "重新登录",
           "reconnectHint": "选择上次连接的 Google 账号，重新授权。",
           "reconnectTitle": "重新连接 Gemini",
           "reopen": "重新打开",
           "signIn": "使用 Google 登录",
-          "signInStep": "在新标签页登录 Google 并授权",
           "submit": "连接 Gemini",
           "unreachable": "无法访问此网站",
-          "usageNotice": "内部员工试点。Google 可能会限制通过第三方客户端使用的账号。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "这不是本次授权的网址。请在此窗口重新打开 Google，授权后复制新网址。"
         },
@@ -6304,12 +6245,10 @@
           "expired": "Claude 连接会话已过期。请重新开始并重试。",
           "instructions": "先点击「打开 Claude 授权页面」。然后在 Claude 中为 {{brandName}} 授权，并复制授权后显示的授权码。最后把授权码粘贴到这里，点击「连接」。",
           "openApproval": "打开 Claude 授权页面",
-          "preparing": "准备中…",
           "reconnectAction": "重新连接 Claude",
           "reconnectTitle": "重新连接 Claude",
           "signIn": "使用 Claude 登录",
-          "submit": "连接",
-          "usageNotice": "使用你的 Claude 订阅登录，通过 Claude Code 驱动的智能体使用 Claude 系列模型。"
+          "submit": "连接"
         },
         "codex": {
           "connectedToast": "ChatGPT 已连接",
@@ -6320,19 +6259,23 @@
           "instructions": "先使用复制按钮复制设备码，再打开授权页面。然后按 OpenAI 的提示粘贴设备码。最后确认授权，并在 {{brandName}} 完成连接前保持这个对话框打开。",
           "invalidTokenFormat": "Codex 返回的登录令牌格式 {{brandName}} 无法识别。请更新 Codex 后重试。",
           "openApproval": "打开授权页面",
-          "preparing": "准备中…",
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
+          "regionUnavailable": "你所在的地区无法使用此订阅。",
           "signIn": "使用 ChatGPT 登录"
         },
-        "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。"
+        "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。",
+        "subscriptionScopeNotice": "这份订阅仅用于在你的 Okou 云电脑上运行你自己的任务。",
+        "terminalStarting": "starting cloud sandbox",
+        "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {
         "accountFallback": "账号 {{number}}",
         "activeAccount": "使用中",
         "antigravityGroup": "你的 Google AI 套餐",
+        "antigravityPlans": "Pro 或 Ultra",
         "autoCredits": "消耗 Okou 积分",
-        "autoDescription": "连接你的 ChatGPT 或 Claude 账号，即可使用更多模型。",
+        "autoDescription": "绑定已有订阅，即可使用更多模型。",
         "autoTitle": "使用更多模型",
         "claudeGroup": "你的 Claude 套餐",
         "claudePlans": "Pro 或 Max",
@@ -6440,10 +6383,16 @@
       }
     },
     "paidTools": {
-      "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
-      "descriptionWithNativeFallback": "这些工具会在需要时自动消耗内置积分。关闭后不再使用 Okou 托管工具；支持的个人订阅仍可使用其自带能力。",
+      "catalogError": "部分工具没有加载出来。",
+      "covers": "覆盖 {{platforms}}",
+      "description": "Okou 会在任务需要时自动使用这些工具，并消耗你的积分。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
-      "imageGenerationDescription": "使用 Okou 积分生成图片。关闭后，支持的个人订阅会改用自带生图工具。",
+      "groups": {
+        "customers": "客户与市场",
+        "everyday": "日常",
+        "growth": "营销与竞品",
+        "more": "更多工具"
+      },
       "imageModel": {
         "flux": "产品摄影、材质细节与商业视觉",
         "gptImage": "复杂构图、精细排版与指令还原",
@@ -6461,19 +6410,23 @@
       "loadError": "无法加载你的工具设置。",
       "loading": "正在加载你的工具设置…",
       "openSettings": "打开内置工具设置",
+      "retry": "重试",
       "saveError": "修改没有保存成功。",
       "saving": "正在保存…",
       "title": "内置工具",
       "tools": {
         "image-generation": {
           "description": "用内置模型生成图片。",
-          "name": "图片生成"
+          "name": "图片生成",
+          "offDescription": "支持的个人订阅仍会使用自带的生图工具。"
         },
         "web-search": {
           "description": "在网上查找最新信息。",
-          "name": "网页搜索"
+          "name": "网页搜索",
+          "offDescription": "支持的个人订阅仍会使用自带的网页搜索。"
         }
-      }
+      },
+      "viewUsage": "查看用量"
     },
     "preferences": {
       "appearance": {
@@ -6507,6 +6460,12 @@
           "title": "默认模型"
         },
         "description": "设置新聊天的默认项和消息发送方式。",
+        "imagePreview": {
+          "description": "点击聊天消息中的图片时，在弹窗或侧栏中预览。",
+          "dialog": "弹窗",
+          "sidebar": "侧栏",
+          "title": "图片预览方式"
+        },
         "sectionTitle": "聊天"
       },
       "debug": {
@@ -6643,6 +6602,27 @@
       "save": "保存",
       "saveChanges": "保存更改",
       "saving": "保存中…"
+    },
+    "shortcuts": {
+      "archive": "归档或取消归档对话",
+      "conflict": "“{{action}}”已使用此快捷键，请换一个。",
+      "description": "选择发送消息的按键。自定义快捷键仅在 {{system}} 客户端生效。",
+      "invalid": "此组合键已被保留或暂不支持，请换一个。",
+      "modified": "已修改",
+      "navigation": "导航",
+      "record": "按下新的快捷键",
+      "remove": "移除快捷键",
+      "rename": "重命名对话或项目",
+      "reset": "将“{{action}}”恢复为 {{binding}}",
+      "resetAll": "全部重置",
+      "resetBody": "你的所有 {{system}} 设备都将恢复使用默认快捷键。",
+      "resetTitle": "重置 {{system}} 的所有快捷键？",
+      "search": "搜索快捷键",
+      "sidebar": "搜索侧边栏",
+      "title": "键盘",
+      "unassigned": "未设置",
+      "unread": "只看未读对话",
+      "web": "选择发送消息的按键。如需自定义其他快捷键，请在电脑上安装 Okou。"
     },
     "wallet": {
       "actionError": "操作未完成。请检查网络、允许弹出窗口后重试。",
@@ -7067,6 +7047,233 @@
     "retry": "重新连接",
     "title": "终端",
     "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。"
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "技能"
+        },
+        "rail": {
+          "workflows": "技能"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "团队共享技能与 Webhook 触发"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "编辑此自动化。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "高级技能"
+          },
+          "summary": "重复使用，或让它自动运行",
+          "triggers": {
+            "eventPrompt": "帮我用 {{source}} 设置{{task}}。步骤为 {{event}} → {{action}} → {{result}}。先问我使用哪个来源、筛选条件和输出位置。创建技能草稿，启用自动化前先和我确认设置。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "搜索操作或技能…"
+        },
+        "workflows": {
+          "loading": "正在加载技能…",
+          "manage": "管理技能",
+          "newWorkflow": "新建技能",
+          "title": "技能"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "技能"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "技能"
+        },
+        "removeWorkflow": "移除技能模板 {{title}}"
+      },
+      "workflows": {
+        "named": "技能 {{title}}",
+        "open": "打开技能 {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "其他成员将失去访问权限，相关技能可能无法运行。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "返回技能"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "返回技能"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 网页调研流水线"
+            }
+          }
+        }
+      },
+      "description": "点击任意卡片即可开始对话。它可以变成一次性任务、定期运行的技能，或者一个子智能体。"
+    },
+    "settings": {
+      "export": {
+        "description": "下载你在 {{assistantName}} 中的聊天、记忆、指令及可访问的技能指令。",
+        "scope": {
+          "filesExcluded": "不包含成果、附件和技能的相关文件。",
+          "workflowInstructions": "你可访问的技能指令"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "浏览技能"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "当 Google Calendar 日程被取消时运行此技能。",
+          "addDescriptionCreated": "当 Google Calendar 创建新日程时运行此技能。",
+          "addDescriptionUpdated": "当 Google Calendar 日程更新时运行此技能。"
+        },
+        "chat": {
+          "addDescription": "指定对话中的任务结束后，自动执行此技能。",
+          "runFinishedDescription": "指定对话中的任务结束后，自动运行此技能。"
+        },
+        "common": {
+          "chooseAutomation": "选择一个用于启动此技能的自动化。",
+          "noAutomationsDescription": "添加自动化，让技能按计划运行，或在特定事件发生时运行。"
+        },
+        "forms": {
+          "addDescription": "当所选 Google Forms 表单收到新回复时运行此技能。"
+        },
+        "github": {
+          "addWebhookDescription": "当收到匹配的 GitHub webhook 事件时运行此技能。",
+          "addWorkflowDescription": "当匹配的 GitHub Actions 工作流运行完成时，执行此技能。"
+        },
+        "gmail": {
+          "addLabelDescription": "当指定的 Gmail 标签被添加时运行此技能。",
+          "addMessageDescription": "当收到匹配的邮件时运行此技能。",
+          "newMessageDescription": "由匹配的邮件触发此技能。"
+        },
+        "meet": {
+          "addDescription": "当 Google Meet 为所连接账号组织的会议生成好转录时运行此技能。"
+        },
+        "notion": {
+          "childPageDialogDescription": "当某个 Notion 页面下创建下一级子页面时运行此技能。",
+          "contentUpdatedDialogDescription": "当 Notion 页面内容更新完成后运行此技能。",
+          "databaseItemDialogDescription": "当有页面被添加到 Notion 数据库时运行此技能。"
+        },
+        "schedule": {
+          "addIntervalDescription": "选择此技能的运行频率。",
+          "addOnceDescription": "选择此技能单次运行的日期和时间。",
+          "addScheduleDescription": "选择此技能的运行时间。",
+          "frequencyIntervalDescription": "按固定间隔运行此技能。",
+          "frequencyOnceDescription": "在指定的日期和时间运行此技能一次。",
+          "frequencyScheduleDescription": "按时间规则运行此技能。"
+        },
+        "webhook": {
+          "addDescription": "为此技能创建一个带签名的接入地址。",
+          "createDescription": "通过带签名的 POST 请求运行此技能。",
+          "upgrade": {
+            "benefitDescription": "创建带签名的接口地址，让外部系统触发技能。",
+            "benefitTitle": "安全地从外部触发技能"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "删除技能",
+        "workflow": "技能",
+        "workflows": "技能"
+      },
+      "detail": {
+        "access": {
+          "help": "选择谁可以使用和编辑此技能。",
+          "ownerHelp": "只有你可以更改访问权限或删除此技能。",
+          "sharedHelp": "只有所有者可以更改访问权限或删除此技能。"
+        },
+        "delete": {
+          "dangerDescription": "删除这个技能及其自动化。此操作无法撤销。",
+          "description": "这是危险操作。删除这个技能，会同时删除绑定在它上面的所有自动化，包括其他用户创建的自动化。",
+          "title": "删除技能"
+        },
+        "files": {
+          "aria": "技能文件",
+          "fileContent": "技能文件内容",
+          "instruction": "技能指令",
+          "instructionPlaceholder": "写下技能指令…",
+          "uploadAria": "上传技能文件"
+        },
+        "metadata": {
+          "aria": "技能信息",
+          "nameHelp": "会显示在技能列表中，以及选择技能时。",
+          "namePlaceholder": "技能名称",
+          "saved": "技能已保存",
+          "slugHelp": "只能包含小写字母、数字和连字符 -。在对话中输入{{command}}就能使用这个技能。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "未找到该技能。",
+        "sectionNavigation": "技能详情栏目",
+        "visibility": {
+          "confirmDescription": "这是危险操作。技能设为私有后，其他成员基于它建立的自动化会停止运行。",
+          "confirmTitle": "把这个技能设为私有？"
+        }
+      },
+      "editor": {
+        "footer": "编辑此技能的指令。",
+        "placeholder": "为此技能编写指令…"
+      },
+      "list": {
+        "directoryDescription": "技能告诉 Okou 怎么做一件事。你可以随时使用，也可以添加自动化，让它定时运行或在特定事件发生时运行。",
+        "empty": {
+          "all": "在对话中描述任务，或让 Okou 把这次的做法保存为技能。"
+        },
+        "filter": "筛选技能",
+        "noResults": "没有匹配的技能",
+        "noWorkflows": "没有技能",
+        "search": "搜索技能…",
+        "sort": {
+          "label": "技能排序"
+        },
+        "title": "技能"
+      },
+      "skillImport": {
+        "description": "在保存技能的应用中运行这段提示词。导入的技能默认仅你可见。",
+        "viewWorkflows": "查看技能"
+      },
+      "workspace": {
+        "copyDescription": "在此工作区创建你自己的私有技能。只会复制你自己的自动化。",
+        "copyExists": "你已有同名私有技能，可打开它继续编辑。",
+        "descriptionHelp": "告诉 Okou 何时使用这个技能。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "有人新建拉取请求时，运行技能，准备一份代码审查清单。"
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7625,6 +7832,7 @@
       },
       "filter": "筛选工作流",
       "filters": "筛选",
+      "importedSkillCopy": "已导入为私有技能。",
       "noResults": "没有匹配的工作流",
       "noWorkflows": "没有工作流",
       "open": "打开{{title}}",
@@ -7632,6 +7840,7 @@
       "ownerLoading": "正在加载作者…",
       "ownerUnavailable": "无法获取作者",
       "search": "搜索工作流…",
+      "skillsIntroduction": "工作流已更名为技能，已有内容和自动化保持不变。你可以随时运行技能，也可以添加自动化，按时间或事件触发。",
       "sort": {
         "alphabetical": "按名称",
         "created": "最近创建",

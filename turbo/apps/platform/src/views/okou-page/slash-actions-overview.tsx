@@ -24,7 +24,11 @@ import type {
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
-import { SlashWorkflowName, slashWorkflowOptionId } from "./slash-workflow.tsx";
+import {
+  SlashWorkflowName,
+  slashWorkflowOptionId,
+  useShowSkillSources,
+} from "./slash-workflow.tsx";
 import { ModelFirstRunModelRowContent } from "./components/model-provider-picker.tsx";
 import {
   SLASH_PANEL_MANAGE_WORKFLOWS_ID,
@@ -413,12 +417,14 @@ interface WorkflowListProps {
 /** A workflow in the second level: its name, then its description below. */
 function WorkflowListRow({
   workflow,
+  showSource,
   index,
   marked,
   onPreview,
   onSelect,
 }: {
   readonly workflow: ComposerSlashWorkflowMatch;
+  readonly showSource: boolean;
   readonly index: number;
   readonly marked: boolean;
   readonly onPreview: (index: number) => void;
@@ -447,7 +453,11 @@ function WorkflowListRow({
         aria-hidden
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <SlashWorkflowName workflow={workflow} className="text-[13px]/5" />
+        <SlashWorkflowName
+          showSource={showSource}
+          workflow={workflow}
+          className="text-[13px]/5"
+        />
         {workflow.description && (
           <>
             {" "}
@@ -471,6 +481,7 @@ function WorkflowListBody({
   onSelect,
   children,
 }: WorkflowListProps & { readonly children?: ReactNode }) {
+  const showSource = useShowSkillSources(workflows);
   const { t } = useTranslation();
   return (
     <div
@@ -498,6 +509,7 @@ function WorkflowListBody({
           return (
             <WorkflowListRow
               key={workflow.id}
+              showSource={showSource}
               workflow={workflow}
               index={index}
               marked={markedIndex === index}

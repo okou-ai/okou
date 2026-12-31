@@ -200,11 +200,10 @@ test("connected-connectors-accounts-001 (3/4) shows the Stripe catalog detail wi
 test("connected-connectors-accounts-001 (4/4) empties the directory after all three accounts are deleted", async () => {
   const { actor, stale, work, personal } = await givenThreeStripeAccounts();
 
-  await Promise.all([
-    connectors.deleteBuiltinConnectorAccount(actor, "stripe", stale.id),
-    connectors.deleteBuiltinConnectorAccount(actor, "stripe", work.id),
-    connectors.deleteBuiltinConnectorAccount(actor, "stripe", personal.id),
-  ]);
+  // Deleting the default promotes another account in this same directory.
+  await connectors.deleteBuiltinConnectorAccount(actor, "stripe", stale.id);
+  await connectors.deleteBuiltinConnectorAccount(actor, "stripe", work.id);
+  await connectors.deleteBuiltinConnectorAccount(actor, "stripe", personal.id);
 
   const directory = await readDirectory(actor);
   expect(directory.body).toStrictEqual({

@@ -1,5 +1,5 @@
 import type { Editor, EditorEvents } from "@tiptap/core";
-import { command, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import {
   onDomEventFn,
   onRef,
@@ -11,14 +11,20 @@ import {
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
 
-// Keep aligned with the shell's `hidden xl:flex` transcript visibility.
-export const THREAD_PANEL_SPLIT_MEDIA_QUERY = "(min-width: 80rem)";
+import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
+
+// The new sheet leaves 18px for its border and margins outside the panes.
+export const threadPanelSplitQuery$ = computed((get) => {
+  return get(desktopWorkspaceMode$)
+    ? "(min-width: 838px)"
+    : "(min-width: 80rem)";
+});
 const resetHiddenLayoutRestore$ = resetSignal();
 
 /** Preserve before publication, while the narrow transcript still has geometry. */
 export const prepareNarrowPanelScroll$ = command(({ get, set }) => {
   set(resetHiddenLayoutRestore$);
-  if (window.matchMedia(THREAD_PANEL_SPLIT_MEDIA_QUERY).matches) {
+  if (window.matchMedia(get(threadPanelSplitQuery$)).matches) {
     return;
   }
   for (const thread of new Set([

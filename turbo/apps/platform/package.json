@@ -1,6 +1,6 @@
 {
   "name": "@okouai/app",
-  "version": "0.1394.0",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -30,7 +30,6 @@
     "@clerk/shared": "4.49.0",
     "@clerk/ui": "1.45.0",
     "@formatjs/intl-segmenter": "12.3.1",
-    "@hpke/core": "1.10.1",
     "@noble/hashes": "1.8.0",
     "@okouai/api-contracts": "workspace:*",
     "@okouai/browser-extension-client": "workspace:*",
@@ -41,7 +40,6 @@
     "@okouai/ui": "workspace:*",
     "@pierre/diffs": "1.7.3",
     "@posthog/core": "1.50.5",
-    "@ricky0123/vad-web": "0.0.31",
     "@sentry/react": "^10.73.0",
     "@solana/web3.js": "1.98.4",
     "@tiptap/core": "3.35.1",
@@ -84,7 +82,6 @@
     "marked-footnote": "^1.4.0",
     "mathjax-full": "^3.2.2",
     "micromark-util-sanitize-uri": "^2.0.1",
-    "onnxruntime-web": "1.30.0",
     "p-limit": "^7.3.3",
     "pandoc-wasm": "1.1.0",
     "path-to-regexp": "^8.4.0",

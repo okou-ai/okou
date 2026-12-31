@@ -8,7 +8,6 @@ import { accept } from "../../lib/accept.ts";
 import type { SlackOrgStatus } from "@okouai/api-contracts/contracts/integrations-slack";
 import { slackOrgData$, reloadSlackOrg$ } from "./slack.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { settle } from "../utils.ts";
 
 const linkReload$ = state(0);
 
@@ -34,7 +33,7 @@ export type SlackConnectStatus =
     > &
       SlackConnectWorkspaceStatus);
 
-export const slackConnectStatus$ = computed(
+const slackConnectStatus$ = computed(
   async (get): Promise<SlackConnectStatus> => {
     const params = get(searchParams$);
     const workspaceId = params.get("w");
@@ -105,30 +104,25 @@ export const slackReturnUrl$ = computed((get) => {
   return url.toString();
 });
 
-// Reconcile authenticated state once on entry before returning to Slack.
-export const initSlackConnectPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
+const returnToSlack$ = command(
+  async (
+    { get },
+    pending: Promise<SlackConnectStatus>,
+    signal: AbortSignal,
+  ) => {
     const owner = get(authenticatedSessionKey$);
-    set(linkReload$, (value) => {
-      return value + 1;
-    });
-    set(reloadSlackOrg$);
-    const pending = get(slackConnectStatus$);
-    // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-    const result = await settle(pending, signal);
+    const status = await pending;
+    signal.throwIfAborted();
     // Desktop only hands off the explicit Open Slack link to macOS.
     if (
       window.okouDesktop ||
-      !result.ok ||
       !owner ||
       get(authenticatedSessionKey$) !== owner ||
       get(slackConnectStatus$) !== pending ||
       get(effectiveError$)
     ) {
-      return;
+      return status;
     }
-    const status = result.value;
     if (status.kind === "success") {
       window.location.assign(get(slackReturnUrl$));
     } else if (
@@ -138,6 +132,24 @@ export const initSlackConnectPage$ = command(
     ) {
       window.location.assign("slack://open");
     }
+    return status;
+  },
+);
+
+// Only the first status read can open Slack. Later identity changes update the page.
+export const initSlackConnectPage$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(linkReload$, (value) => {
+      return value + 1;
+    });
+    set(reloadSlackOrg$);
+    const pending = get(slackConnectStatus$);
+    const initial = set(returnToSlack$, pending, signal);
+    return computed((read) => {
+      const current = read(slackConnectStatus$);
+      return current === pending ? initial : current;
+    });
   },
 );
 

@@ -6,6 +6,7 @@ import { connectorAccountsContract } from "@okouai/api-contracts/contracts/conne
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import AdmZip from "adm-zip";
 import { http, HttpResponse } from "msw";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -461,7 +462,7 @@ test(
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
 
     await connections.updateFeatureSwitches(scene.actor, {
-      _googleDriveOAuthRemediation: true,
+      _googleOAuthRemediation: true,
     });
     await runSelections.withThreadRun(
       scene.actor,
@@ -508,7 +509,7 @@ test(
     );
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
     await connections.updateFeatureSwitches(scene.actor, {
-      _googleDriveOAuthRemediation: false,
+      _googleOAuthRemediation: false,
     });
     const ownerUploaded = await accept(
       driveUploads.uploadFromChat({
@@ -634,9 +635,9 @@ test("stops before Drive when private file metadata fails and accepts a later ex
 
 async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
   const actor = bdd.user();
-  installSharedThreadStorage(context);
+  installArtifactStorageHttp(context);
   await connections.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
+    _googleOAuthRemediation: true,
   });
   const file = await upload(session(actor), {
     filename: "report.csv",
@@ -871,7 +872,10 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
   if (!secondId) {
     throw new Error("Expected table confirmation");
   }
-  expect(calls.at(-1)?.arguments.disableConversionToGoogleType).toBeFalsy();
+  const proposed = calls.at(-1)?.arguments;
+  expect(proposed?.disableConversionToGoogleType).toBeFalsy();
+  expect(proposed?.base64Content).toBeTypeOf("string");
+  mockNow(now() + 60_000);
   await accept(
     save(workspace, {
       mode: "google",
@@ -879,6 +883,7 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
     }),
     [200],
   );
+  expect(calls.at(-1)?.arguments.base64Content).toBe(proposed?.base64Content);
   expect(
     new Set(
       calls.map((call) => {
@@ -889,7 +894,7 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
   expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
   expect(rest.authorizationHeaders).toStrictEqual([]);
   await connections.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: false,
+    _googleOAuthRemediation: false,
   });
   await accept(save(workspace), [400]);
   await accept(save(legacy), [200]);

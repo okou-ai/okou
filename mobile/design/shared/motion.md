@@ -36,7 +36,7 @@ parallel animations with the same duration still drift apart.
   lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on Android,
   blocks read one shared clock in window coordinates so separate blocks shimmer
   as one; on iOS, each skeleton group runs a `1.6s` masked linear sweep).
-- **Utility intervals:** Dictation waveform samples every `50ms`; animated Okou
+- **Utility intervals:** Recording waveform samples every `50ms`; animated Okou
   avatar steps at `30 fps` on iOS (native display frame rate on Android over a
   conversation-owned `8s` cycle); "Copied" confirmations hold for `1.5s`.
 

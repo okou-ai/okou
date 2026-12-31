@@ -114,10 +114,6 @@ internal fun ChatListGroup?.actionRowIndex(
     return -1
 }
 
-/** Hidden and archived pins retain their canonical place within the group. */
-internal fun ChatListGroup.rankScope(state: ChatListUiState): List<ConfirmedChat> =
-    state.threads.filter { it.projectId == projectId }
-
 internal data class ChatListSection(
     val group: ChatListGroup,
     val firstRow: Int,
@@ -176,6 +172,19 @@ fun chatListGroups(
         provisionalProjectIds,
     )
 
+internal inline fun ConfirmedChat.matchesFilter(
+    filter: ChatListFilter,
+    projectArchived: Boolean,
+    unread: () -> Boolean,
+): Boolean =
+    hidden != true &&
+        when (filter) {
+            ChatListFilter.Inbox -> !archived && !projectArchived
+            ChatListFilter.Archived -> archived || projectArchived
+            ChatListFilter.Muted -> muted == true
+            ChatListFilter.Unread -> !projectArchived && muted != true && unread()
+        }
+
 /** The chat stream owns membership. Project metadata supplies the header when available. */
 internal fun chatListGroups(
     threads: List<ConfirmedChat>,
@@ -187,17 +196,10 @@ internal fun chatListGroups(
     val known = projects.associateBy { it.id }
     val byProject = linkedMapOf<String?, MutableList<ConfirmedChat>>()
     for (row in threads) {
-        if (row.hidden == true) continue
         val projectArchived = known[row.projectId]?.archived == true
-        val matches =
-            when (filter) {
-                ChatListFilter.Inbox -> !row.archived && !projectArchived
-                ChatListFilter.Archived -> row.archived || projectArchived
-                ChatListFilter.Muted -> row.muted == true
-                ChatListFilter.Unread ->
-                    !projectArchived && row.muted != true && row.id in unreadChatIds
-            }
-        if (matches) byProject.getOrPut(row.projectId) { mutableListOf() }.add(row)
+        if (row.matchesFilter(filter, projectArchived) { row.id in unreadChatIds }) {
+            byProject.getOrPut(row.projectId) { mutableListOf() }.add(row)
+        }
     }
     return buildList {
         for (project in projects) {

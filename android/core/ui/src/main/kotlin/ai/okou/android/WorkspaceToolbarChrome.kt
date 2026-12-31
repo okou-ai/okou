@@ -47,7 +47,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -100,10 +99,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
 
 val WorkspaceSearchFieldEdge = OkouSearchBarDefaults.HorizontalPadding
@@ -415,7 +410,10 @@ fun WorkspaceToolFilterButton(
     }
 }
 
-private val WorkspaceMenuOpenProperties = PopupProperties(focusable = true)
+// The surface already bounds both dimensions. Let the window wrap it throughout the animation
+// instead of measuring against the full display and updating the window size after layout.
+private val WorkspaceMenuOpenProperties =
+    PopupProperties(focusable = true, usePlatformDefaultWidth = true)
 
 private val WorkspaceMenuExitingProperties =
     PopupProperties(
@@ -424,6 +422,7 @@ private val WorkspaceMenuExitingProperties =
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
         dismissOnBackPress = false,
         dismissOnClickOutside = false,
+        usePlatformDefaultWidth = true,
     )
 
 private data class WorkspaceMenuSnapshot(
@@ -459,12 +458,13 @@ fun WorkspaceMenu(
     heading: String? = null,
     footer: (@Composable () -> Unit)? = null,
     alignment: Alignment.Horizontal = Alignment.End,
-    back: () -> Unit = close,
 ) {
+    val menuState = remember { WorkspaceMenuState() }
+    // An exiting popup still needs motion and lifecycle updates until it releases its snapshot.
+    if (!expanded && menuState.snapshot == null) return
     val resumed = rememberDestinationResumed()
     val reducedMotion = rememberReducedMotion()
     val open = resumed && expanded && items.isNotEmpty()
-    val menuState = remember { WorkspaceMenuState() }
     val latestOpen = rememberUpdatedState(open)
     if (!resumed || (reducedMotion && !open)) {
         SideEffect {
@@ -519,20 +519,6 @@ fun WorkspaceMenu(
                 }
             }
         }
-        // PopupLayout clears its ViewTreeNavigationEventDispatcherOwner while exiting as
-        // FLAG_NOT_FOCUSABLE and restores it in Popup's SideEffect after subcomposition.
-        // Retain the popup's dispatcher owner across its lifetime so mid-exit reopen can
-        // reattach NavigationBackHandler immediately.
-        val currentBackOwner = LocalNavigationEventDispatcherOwner.current
-        val popupBackOwner = remember { currentBackOwner } ?: currentBackOwner
-        if (open && popupBackOwner != null) {
-            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides popupBackOwner) {
-                NavigationBackHandler(
-                    rememberNavigationEventState(NavigationEventInfo.None),
-                    onBackCompleted = back,
-                )
-            }
-        }
         Surface(
             modifier =
                 Modifier.width((window.width - 24).coerceIn(1, 244).dp)
@@ -551,7 +537,6 @@ fun WorkspaceMenu(
                     rendered.items,
                     rendered.filter,
                     close,
-                    back,
                     rendered.separatorBefore,
                     rendered.separatorsBefore,
                     rendered.showSelectedOnOpen,
@@ -569,7 +554,6 @@ private fun WorkspaceMenuItems(
     items: List<WorkspaceMenuItem>,
     filter: Boolean,
     close: () -> Unit,
-    back: () -> Unit,
     separatorBefore: Int?,
     separatorsBefore: Set<Int>,
     showSelectedOnOpen: Boolean,
@@ -614,9 +598,11 @@ private fun WorkspaceMenuItems(
     val containerFocusable =
         interactive &&
             (inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement)
-    LaunchedEffect(interactive, selectedTop) {
-        if (interactive && selectedTop >= 0) {
-            // Position a long menu before asking its selected item to take keyboard focus.
+    if (interactive && openingKey != null) {
+        LaunchedEffect(selectedTop) {
+            // The first layout can place the row before this opening effect runs. Read its
+            // position here so scrolling can start before focus moves into the menu.
+            if (selectedTop < 0) return@LaunchedEffect
             scroll.scrollTo(selectedTop)
             selectionPositioned = true
         }
@@ -643,11 +629,7 @@ private fun WorkspaceMenuItems(
         Modifier.onPreviewKeyEvent { event ->
                 if (!interactive) return@onPreviewKeyEvent false
                 when (event.key) {
-                    Key.Escape -> {
-                        if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled)
-                            back()
-                        true
-                    }
+                    Key.Escape,
                     Key.Tab -> {
                         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled)
                             close()

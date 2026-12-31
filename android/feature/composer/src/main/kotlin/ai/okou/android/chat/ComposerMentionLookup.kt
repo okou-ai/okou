@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -62,7 +61,10 @@ class ComposerMentions(
     val authorized: () -> Boolean,
     val sessionFailure: (Exception) -> Unit,
     val chromeProfiles: ComposerChromeProfiles? = null,
-    val loadArtifacts: (suspend (String) -> List<ComposerArtifactMention>)? = null,
+    val rankArtifacts: Flow<Boolean> = emptyFlow(),
+    val loadArtifacts:
+        (suspend (String, MentionDestination, Boolean) -> List<ComposerArtifactMention>)? =
+        null,
 )
 
 internal class MentionChoices(
@@ -91,7 +93,6 @@ internal class MentionLookup<T>(
             onSuccess = { if (!request.pending) value = it },
             onFailure = { error, _ -> value = MentionSnapshot(Result.failure(error)) },
             onSessionFailure = sessionFailure,
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
         )
 
     fun resume(invalidations: Flow<Unit>) {
@@ -162,10 +163,12 @@ internal fun currentComposerMentionSource(
             inputs.loadArtifacts
                 ?.takeIf { query.length <= 500 }
                 ?.let { search ->
-                    key(query) {
+                    val ranked by
+                        inputs.rankArtifacts.collectAsStateWithLifecycle(initialValue = false)
+                    key(query, ranked) {
                         mentionRead(emptyFlow(), inputs.authorized, inputs.sessionFailure) {
-                            delay(180)
-                            search(query)
+                            if (!ranked) delay(180)
+                            search(query, destination, ranked)
                         }
                     }
                 }

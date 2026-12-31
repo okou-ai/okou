@@ -257,6 +257,47 @@ impl HomeEntryLock {
             identity: Arc::clone(&self.cache_key),
         })
     }
+
+    /// Retire the on-disk lock file after whole-entry removal, retaining both
+    /// the kernel flock and local owner registration until unlink completes.
+    async fn retire_unused_lock(self, lock_path: PathBuf) {
+        let dispatcher = tracing::dispatcher::get_default(Clone::clone);
+        let span = tracing::Span::current();
+        let result = tokio::task::spawn_blocking(move || {
+            tracing::dispatcher::with_default(&dispatcher, || {
+                span.in_scope(|| {
+                    if let Some(lock) = self.lock.as_ref() {
+                        match runner_host::lock::lock_matches_path(lock, &lock_path) {
+                            Ok(true) => match std::fs::remove_file(&lock_path) {
+                                Ok(()) => {}
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                                Err(e) => {
+                                    warn!(
+                                        path = %lock_path.display(),
+                                        error = %e,
+                                        "failed to remove unused home image cache lock"
+                                    );
+                                }
+                            },
+                            Ok(false) => {}
+                            Err(e) => {
+                                warn!(
+                                    path = %lock_path.display(),
+                                    error = %e,
+                                    "failed to validate home image cache lock before removal"
+                                );
+                            }
+                        }
+                    }
+                    drop(self);
+                })
+            })
+        })
+        .await;
+        if let Err(error) = result {
+            std::panic::resume_unwind(error.into_panic());
+        }
+    }
 }
 
 impl Drop for HomeEntryLockCustody {
@@ -1237,64 +1278,113 @@ impl HomeImageCache {
         collect_locked_commits: bool,
         mut reader: MetadataReader,
     ) -> HomeCacheInventory {
+        let owned_profiles: Option<BTreeMap<String, u64>> =
+            profile_image_sizes_bytes.map(|profiles| {
+                profiles
+                    .iter()
+                    .map(|(profile, size)| ((*profile).to_owned(), *size))
+                    .collect()
+            });
         let mut inventory = super::inventory::HomeCacheInventoryBuilder::default();
         let mut inspected_cache_keys = BTreeSet::new();
         if let Some(committed_cache_keys) = committed_cache_keys {
-            for cache_key in committed_cache_keys.iter().take(MAX_HELD_HOME_STATES) {
-                if !is_cache_key_name(cache_key) {
-                    continue;
-                }
+            let candidate_keys: Vec<String> = committed_cache_keys
+                .iter()
+                .take(MAX_HELD_HOME_STATES)
+                .filter(|key| is_cache_key_name(key))
+                .cloned()
+                .collect();
+            for cache_key in &candidate_keys {
                 // Retain hints whose publisher temporarily has no metadata
                 // for lock-free scope classification. Inspect each hint once.
                 inspected_cache_keys.insert(cache_key.clone());
-                let lock = match self.try_inventory_entry_lock(cache_key).await {
-                    Ok(runner_host::lock::TryLock::Acquired(lock)) => lock,
-                    Ok(runner_host::lock::TryLock::Busy) => {
-                        inventory.locked_keys.insert(cache_key.clone());
-                        continue;
+            }
+            if !candidate_keys.is_empty() {
+                let cache = self.clone();
+                let profiles = owned_profiles.clone();
+                let dispatcher = tracing::dispatcher::get_default(Clone::clone);
+                let span = tracing::Span::current();
+                let result = tokio::task::spawn_blocking(move || {
+                    tracing::dispatcher::with_default(&dispatcher, || {
+                        span.in_scope(|| {
+                            let mut lock_batch =
+                                runner_host::lock::ExistingSharedLockBatch::default();
+                            for cache_key in candidate_keys {
+                                match cache
+                                    .try_inventory_entry_lock_blocking(&mut lock_batch, &cache_key)
+                                {
+                                    Ok(runner_host::lock::ExistingTryLock::Acquired(lock)) => {
+                                        if let Some(state) = cache
+                                            .publishable_held_home_state_blocking(
+                                                &cache_key,
+                                                profiles.as_ref(),
+                                                &mut reader,
+                                            )
+                                        {
+                                            inventory.insert(cache_key, state);
+                                        }
+                                        drop(lock);
+                                    }
+                                    Ok(runner_host::lock::ExistingTryLock::Missing) => {
+                                        if let Some(state) = cache
+                                            .publishable_held_home_state_blocking(
+                                                &cache_key,
+                                                profiles.as_ref(),
+                                                &mut reader,
+                                            )
+                                        {
+                                            inventory.insert(cache_key, state);
+                                        }
+                                    }
+                                    Ok(runner_host::lock::ExistingTryLock::Busy) => {
+                                        inventory.locked_keys.insert(cache_key);
+                                    }
+                                    Err(_) => {}
+                                }
+                            }
+                            (inventory, reader)
+                        })
+                    })
+                })
+                .await;
+                match result {
+                    Ok((updated_inventory, updated_reader)) => {
+                        inventory = updated_inventory;
+                        reader = updated_reader;
                     }
-                    Err(_) => continue,
-                };
-                if let Some(state) = self
-                    .publishable_held_home_state(
-                        cache_key,
-                        profile_image_sizes_bytes,
-                        &lock,
-                        &mut reader,
-                    )
-                    .await
-                {
-                    inventory.insert(cache_key.clone(), state);
+                    Err(error) => std::panic::resume_unwind(error.into_panic()),
                 }
-                drop(lock);
             }
         }
 
-        self.scan_home_cache_inventory(
-            profile_image_sizes_bytes,
-            collect_locked_commits,
-            &inspected_cache_keys,
-            None,
-            &mut inventory,
-            &mut reader,
-        )
-        .await;
-        reader.report_missing_fingerprints();
+        let (updated_inventory, updated_reader) = self
+            .scan_home_cache_inventory(
+                owned_profiles.clone(),
+                collect_locked_commits,
+                inspected_cache_keys,
+                None,
+                inventory,
+                reader,
+            )
+            .await;
+        inventory = updated_inventory;
+        updated_reader.report_missing_fingerprints();
         if inventory.omitted_groups && !inventory.incomplete {
             // A group evicted early can become recent again later in arbitrary
             // directory order. Revisit the selected groups to recover their
             // earlier profiles without retaining an unbounded root inventory.
             let groups = inventory.selected_groups();
-            let mut refill = inventory.refill();
-            self.scan_home_cache_inventory(
-                profile_image_sizes_bytes,
-                collect_locked_commits,
-                &BTreeSet::new(),
-                Some(&groups),
-                &mut refill,
-                &mut MetadataReader::Recheck,
-            )
-            .await;
+            let refill = inventory.refill();
+            let (refill, _) = self
+                .scan_home_cache_inventory(
+                    owned_profiles,
+                    collect_locked_commits,
+                    BTreeSet::new(),
+                    Some(groups),
+                    refill,
+                    MetadataReader::Recheck,
+                )
+                .await;
             inventory = refill;
         }
         inventory.finish()
@@ -1302,13 +1392,13 @@ impl HomeImageCache {
 
     async fn scan_home_cache_inventory(
         &self,
-        profile_image_sizes_bytes: Option<&BTreeMap<&str, u64>>,
+        profile_image_sizes_bytes: Option<BTreeMap<String, u64>>,
         collect_locked_commits: bool,
-        inspected_cache_keys: &BTreeSet<String>,
-        groups: Option<&BTreeSet<String>>,
-        inventory: &mut super::inventory::HomeCacheInventoryBuilder,
-        reader: &mut MetadataReader,
-    ) {
+        inspected_cache_keys: BTreeSet<String>,
+        groups: Option<BTreeSet<String>>,
+        mut inventory: super::inventory::HomeCacheInventoryBuilder,
+        mut reader: MetadataReader,
+    ) -> (super::inventory::HomeCacheInventoryBuilder, MetadataReader) {
         #[cfg(any(test, feature = "test-support"))]
         self.inner
             .held_state_root_scan_count
@@ -1319,69 +1409,132 @@ impl HomeImageCache {
         if let Some(gate) = &self.inventory_test_gate {
             gate.enter_and_wait().await;
         }
-        let root = self.home_image_cache_dir().to_path_buf();
-        let mut entries = match fs::read_dir(&root).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return;
-            }
-            Err(e) => {
-                warn!(error = %e, "failed to scan home image cache");
-                inventory.incomplete = true;
-                return;
-            }
-        };
-        loop {
-            let entry = match entries.next_entry().await {
-                Ok(Some(entry)) => entry,
-                Ok(None) => break,
-                Err(_) => {
-                    inventory.incomplete = true;
-                    break;
-                }
-            };
-            let path = entry.path();
-            let Ok(file_type) = entry.file_type().await else {
-                continue;
-            };
-            if !file_type.is_dir() {
-                continue;
-            }
-            let Some(cache_key) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if !is_cache_key_name(cache_key) {
-                continue;
-            }
-            if inspected_cache_keys.contains(cache_key) {
-                continue;
-            }
-            let lock = match self.try_inventory_entry_lock(cache_key).await {
-                Ok(runner_host::lock::TryLock::Acquired(lock)) => lock,
-                Ok(runner_host::lock::TryLock::Busy) => {
-                    if collect_locked_commits && inventory.locked_keys.len() < MAX_HELD_HOME_STATES
-                    {
-                        let metadata_path = self.home_image_cache_metadata(cache_key);
-                        if self
-                            .classify_metadata_scope(cache_key, &metadata_path, reader)
-                            .await
-                            == HomeCacheScopeClassification::Relevant
+        let cache = self.clone();
+        let dispatcher = tracing::dispatcher::get_default(Clone::clone);
+        let span = tracing::Span::current();
+        let result = tokio::task::spawn_blocking(move || {
+            tracing::dispatcher::with_default(&dispatcher, || {
+                span.in_scope(|| {
+                    let root = cache.home_image_cache_dir().to_path_buf();
+                    let entries = match std::fs::read_dir(&root) {
+                        Ok(entries) => entries,
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            return (inventory, reader);
+                        }
+                        Err(e) => {
+                            warn!(error = %e, "failed to scan home image cache");
+                            inventory.incomplete = true;
+                            return (inventory, reader);
+                        }
+                    };
+                    let mut lock_batch = runner_host::lock::ExistingSharedLockBatch::default();
+                    for entry in entries {
+                        let entry = match entry {
+                            Ok(entry) => entry,
+                            Err(_) => {
+                                inventory.incomplete = true;
+                                break;
+                            }
+                        };
+                        let path = entry.path();
+                        let Ok(file_type) = entry.file_type() else {
+                            continue;
+                        };
+                        if !file_type.is_dir() {
+                            continue;
+                        }
+                        let Some(cache_key) = path.file_name().and_then(|name| name.to_str())
+                        else {
+                            continue;
+                        };
+                        if !is_cache_key_name(cache_key) || inspected_cache_keys.contains(cache_key)
                         {
-                            inventory.locked_keys.insert(cache_key.to_owned());
+                            continue;
+                        }
+
+                        // `cache_scope` is hashed into `cache_key` and `metadata.json` is
+                        // atomically renamed, so confirmed foreign-scope entries cannot belong
+                        // to this runner and need no lock syscalls.
+                        let metadata_path = cache.home_image_cache_metadata(cache_key);
+                        let preread = reader.read_blocking(&metadata_path).ok();
+                        let preread_scope = preread.as_ref().map(|metadata| {
+                            cache.classify_loaded_metadata_scope(cache_key, metadata)
+                        });
+                        if preread_scope == Some(HomeCacheScopeClassification::Foreign) {
+                            continue;
+                        }
+
+                        match cache.try_inventory_entry_lock_blocking(&mut lock_batch, cache_key) {
+                            Ok(runner_host::lock::ExistingTryLock::Acquired(lock)) => {
+                                // Re-read under the shared lock so a promotion between pre-read
+                                // and lock acquisition cannot advertise a stale generation.
+                                let mut recheck = MetadataReader::Recheck;
+                                let active_reader = if preread.is_none() {
+                                    &mut reader
+                                } else {
+                                    &mut recheck
+                                };
+                                if let Some(state) = cache.publishable_held_home_state_blocking(
+                                    cache_key,
+                                    profile_image_sizes_bytes.as_ref(),
+                                    active_reader,
+                                ) && groups
+                                    .as_ref()
+                                    .is_none_or(|groups| groups.contains(&state.reuse_key))
+                                {
+                                    inventory.insert(cache_key.to_owned(), state);
+                                }
+                                drop(lock);
+                            }
+                            Ok(runner_host::lock::ExistingTryLock::Missing) => {
+                                if let Some(metadata) = preread
+                                    && std::fs::symlink_metadata(&path)
+                                        .is_ok_and(|meta| meta.is_dir())
+                                    && let Some(state) = cache
+                                        .held_home_state_from_metadata_blocking(
+                                            cache_key,
+                                            metadata,
+                                            profile_image_sizes_bytes.as_ref(),
+                                        )
+                                    && groups
+                                        .as_ref()
+                                        .is_none_or(|groups| groups.contains(&state.reuse_key))
+                                {
+                                    inventory.insert(cache_key.to_owned(), state);
+                                }
+                            }
+                            Ok(runner_host::lock::ExistingTryLock::Busy) => {
+                                if collect_locked_commits
+                                    && inventory.locked_keys.len() < MAX_HELD_HOME_STATES
+                                {
+                                    let is_relevant = match preread_scope {
+                                        Some(HomeCacheScopeClassification::Relevant) => true,
+                                        Some(HomeCacheScopeClassification::Foreign) => false,
+                                        Some(HomeCacheScopeClassification::Unclassified) | None => {
+                                            cache.classify_metadata_scope_blocking(
+                                                cache_key,
+                                                &metadata_path,
+                                                &mut MetadataReader::Recheck,
+                                            ) == HomeCacheScopeClassification::Relevant
+                                        }
+                                    };
+                                    if is_relevant {
+                                        inventory.locked_keys.insert(cache_key.to_owned());
+                                    }
+                                }
+                            }
+                            Err(_) => {}
                         }
                     }
-                    continue;
-                }
-                Err(_) => continue,
-            };
-            if let Some(state) = self
-                .publishable_held_home_state(cache_key, profile_image_sizes_bytes, &lock, reader)
-                .await
-                && groups.is_none_or(|groups| groups.contains(&state.reuse_key))
-            {
-                inventory.insert(cache_key.to_owned(), state);
-            }
-            drop(lock);
+                    (inventory, reader)
+                })
+            })
+        })
+        .await;
+
+        match result {
+            Ok(done) => done,
+            Err(error) => std::panic::resume_unwind(error.into_panic()),
         }
     }
 
@@ -1429,31 +1582,40 @@ impl HomeImageCache {
         }
     }
 
-    pub(super) async fn publishable_held_home_state(
+    pub(super) fn publishable_held_home_state_blocking(
         &self,
         cache_key: &str,
-        profile_image_sizes_bytes: Option<&BTreeMap<&str, u64>>,
-        _lock: &Flock<std::fs::File>,
+        profile_image_sizes_bytes: Option<&BTreeMap<String, u64>>,
         reader: &mut MetadataReader,
     ) -> Option<HeldHomeState> {
-        if !fs::symlink_metadata(self.home_image_cache_entry_dir(cache_key))
-            .await
+        if !std::fs::symlink_metadata(self.home_image_cache_entry_dir(cache_key))
             .is_ok_and(|metadata| metadata.is_dir())
         {
             return None;
         }
         let metadata = reader
-            .read(&self.home_image_cache_metadata(cache_key))
-            .await
+            .read_blocking(&self.home_image_cache_metadata(cache_key))
             .ok()?;
+        self.held_home_state_from_metadata_blocking(cache_key, metadata, profile_image_sizes_bytes)
+    }
+
+    pub(super) fn held_home_state_from_metadata_blocking(
+        &self,
+        cache_key: &str,
+        metadata: HomeCacheMetadata,
+        profile_image_sizes_bytes: Option<&BTreeMap<String, u64>>,
+    ) -> Option<HeldHomeState> {
         let source_run_id = metadata.image_generation.parse().ok()?;
-        self.metadata_is_publishable_held_home_state(
-            cache_key,
-            &metadata,
-            profile_image_sizes_bytes,
-        )
-        .await
-        .then(|| HeldHomeState {
+        let publishable = metadata.format_version == CACHE_FORMAT_VERSION
+            && metadata.cache_scope == self.inner.cache_scope
+            && profile_image_sizes_bytes.is_none_or(|profile_image_sizes_bytes| {
+                profile_image_sizes_bytes
+                    .get(metadata.profile_name.as_str())
+                    .is_some_and(|size| *size == metadata.current_image.len)
+            })
+            && self.metadata_matches_cache_key(cache_key, &metadata)
+            && self.metadata_matches_current_image_blocking(cache_key, &metadata);
+        publishable.then(|| HeldHomeState {
             reuse_key: metadata.reuse_key,
             last_completed_at: metadata.last_completed_at,
             home_caches: vec![HomeCacheCapability {
@@ -1462,25 +1624,6 @@ impl HomeImageCache {
                 source_run_id,
             }],
         })
-    }
-
-    pub(super) async fn metadata_is_publishable_held_home_state(
-        &self,
-        cache_key: &str,
-        metadata: &HomeCacheMetadata,
-        profile_image_sizes_bytes: Option<&BTreeMap<&str, u64>>,
-    ) -> bool {
-        metadata.format_version == CACHE_FORMAT_VERSION
-            && metadata.cache_scope == self.inner.cache_scope
-            && profile_image_sizes_bytes.is_none_or(|profile_image_sizes_bytes| {
-                profile_image_sizes_bytes
-                    .get(metadata.profile_name.as_str())
-                    .is_some_and(|size| *size == metadata.current_image.len)
-            })
-            && self.metadata_matches_cache_key(cache_key, metadata)
-            && self
-                .metadata_matches_current_image(cache_key, metadata)
-                .await
     }
 
     async fn invalidate_cache_entry(
@@ -1936,7 +2079,7 @@ impl HomeImagePromotionContext {
             consumed_cache_hit,
             ..
         } = promotion;
-        let Some(_entry_lock) = entry_lock else {
+        let Some(entry_lock) = entry_lock else {
             info!(
                 run_id = %run_id,
                 sandbox_id = %sandbox_id,
@@ -1950,9 +2093,15 @@ impl HomeImagePromotionContext {
             return Ok(false);
         };
         if consumed_cache_hit {
-            return cache
+            let removed = cache
                 .invalidate_cache_entry(run_id, &cache_key, reason)
-                .await;
+                .await?;
+            if removed {
+                entry_lock
+                    .retire_unused_lock(cache.entry_lock_path(&cache_key))
+                    .await;
+            }
+            return Ok(removed);
         }
         // A miss did not consume the older committed baseline. Preserve it.
         Ok(false)
@@ -1973,16 +2122,16 @@ impl HomeImagePromotionContext {
             consumed_cache_hit,
             ..
         } = promotion;
-        let _late_entry_lock_guard = match entry_lock.as_ref() {
-            Some(_) => None,
+        let entry_lock = match entry_lock {
+            Some(lock) => lock,
             None => match runner_host::lock::try_acquire(cache.entry_lock_path(&cache_key)).await {
-                Ok(lock) => Some(HomeEntryLock::new(
+                Ok(lock) => HomeEntryLock::new(
                     &cache,
                     &cache_key,
                     lock,
                     HomeCacheLockOwner::Finalizing,
                     run_id,
-                )),
+                ),
                 Err(e) => {
                     warn!(
                         run_id = %run_id,
@@ -1998,9 +2147,15 @@ impl HomeImagePromotionContext {
             },
         };
         if consumed_cache_hit {
-            return cache
+            let removed = cache
                 .invalidate_cache_entry(run_id, &cache_key, reason)
-                .await;
+                .await?;
+            if removed {
+                entry_lock
+                    .retire_unused_lock(cache.entry_lock_path(&cache_key))
+                    .await;
+            }
+            return Ok(removed);
         }
         // A miss did not consume the older committed baseline. Preserve it.
         Ok(false)

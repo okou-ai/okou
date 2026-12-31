@@ -1,7 +1,4 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
-import { REMOTE_AGENT_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/remote-devices";
+import { authorizationRunId$ } from "../services/connector-native-return";
 import { command, computed, state, type Computed } from "ccstate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
@@ -25,14 +22,9 @@ import {
   verifyCliToken,
   verifySandboxToken,
   verifyOkouToken,
-  verifyRemoteAgentToken,
 } from "./tokens";
 import { clerkSessionAuth$, clerkSessionTokenExpired$ } from "./clerk-session";
-import {
-  clerkMcpEnabled,
-  DEBUG_MCP_RESOURCE,
-  mcpServerConfig,
-} from "../../lib/mcp-server-config";
+import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 import { RunAgentAuthContext, AuthContext, CliAuth } from "../../types/auth";
 import {
@@ -60,8 +52,6 @@ export interface AuthOptions {
   readonly oauthScope?: string | readonly string[];
   /** Opt into verified OKOU_TOKEN access, optionally requiring a conditional grant. */
   readonly agentAccess?: true | Capability;
-  /** Only the device directory, approval and device tunnel routes opt in. */
-  readonly remoteAgent?: true;
   /** Admit both Run and sandbox credentials, subject to the route's credential type filter. */
   readonly acceptAnySandboxCapability?: boolean;
   readonly requireOrganization?: boolean;
@@ -160,6 +150,7 @@ export const organizationAuthContext$: Computed<OrganizationAuthContext> =
 
 export const setAuthContext$ = command(({ set }, ctx: AuthContext): void => {
   set(innerAuthContext$, ctx);
+  set(authorizationRunId$, ctx.tokenType === "agent" ? ctx.runId : undefined);
 });
 
 const cliAuth$ = command(
@@ -301,26 +292,13 @@ const sandboxTokenAuth$ = command(
   },
 );
 
-async function legacyDebugGrant(authorization: string | undefined) {
-  const bearer = authorization?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
-  if (!bearer || !isClerkOAuthAccessToken(bearer)) {
-    return undefined;
-  }
-  return await verifyClerkOAuthAccessToken(bearer, {
-    resource: DEBUG_MCP_RESOURCE,
-    requireResourceBinding: true,
-  });
-}
-
 const debugMcpAuth$ = command(
   async (
     { get, set },
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const principal = clerkMcpEnabled()
-      ? get(clerkMcpGrant$)?.principal
-      : await legacyDebugGrant(get(authorization$));
+    const principal = get(clerkMcpGrant$)?.principal;
     signal.throwIfAborted();
     if (!principal || !isStaffOrg(principal.orgId)) {
       return null;
@@ -330,58 +308,6 @@ const debugMcpAuth$ = command(
       return resourceUnavailable("Insufficient scope");
     }
     return await readLiveOAuthContext(get(clerk$), principal, signal);
-  },
-);
-
-const remoteAgentAuth$ = command(
-  async (
-    { set },
-    token: string,
-    options: AuthOptions,
-    signal: AbortSignal,
-  ): Promise<AuthContext | null> => {
-    if (!options.remoteAgent || !options.agentAccess) {
-      return null;
-    }
-    const remote = verifyRemoteAgentToken(token);
-    if (remote) {
-      if (
-        typeof options.agentAccess === "string" &&
-        !remote.capabilities.includes(options.agentAccess)
-      ) {
-        return null;
-      }
-      const membership = await set(
-        getMemberRoleAndUpdateCache$,
-        remote.orgId,
-        remote.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (membership.kind !== "member") {
-        return null;
-      }
-      const flags = await set(
-        loadUserFeatureSwitchContext$,
-        remote.orgId,
-        remote.userId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!isFeatureEnabled(FeatureSwitchKey.RemoteAgentSessions, flags)) {
-        return null;
-      }
-      return {
-        tokenType: "remote-agent",
-        userId: remote.userId,
-        orgId: remote.orgId,
-        orgRole: membership.role,
-        capabilities: remote.capabilities,
-        browserSessionId: remote.browserSessionId,
-        expiresAt: remote.exp,
-      };
-    }
-    return null;
   },
 );
 
@@ -412,10 +338,6 @@ const resolvedAuthContext$ = command(
       return null;
     }
 
-    if (token.startsWith(REMOTE_AGENT_TOKEN_PREFIX)) {
-      return set(remoteAgentAuth$, token, options, signal);
-    }
-
     if (isSandboxToken(token)) {
       return await set(sandboxTokenAuth$, token, options, signal);
     }
@@ -428,7 +350,7 @@ const resolvedAuthContext$ = command(
         ? { resource: "https://admin.okou.ai/mcp" }
         : mcpServerConfig();
       const principal = config
-        ? await verifyClerkOAuthAccessToken(token, config)
+        ? await verifyClerkOAuthAccessToken(token, config.resource)
         : null;
       signal.throwIfAborted();
       if (principal) {

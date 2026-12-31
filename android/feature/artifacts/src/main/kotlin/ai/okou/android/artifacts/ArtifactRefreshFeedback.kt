@@ -6,6 +6,7 @@ import ai.okou.android.PaneReadNotice
 import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPaneReadFeedback
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -44,7 +45,13 @@ fun ResourcesRefreshFeedbackHost(
                     PaneReadNotice(it.order, R.string.artifact_catalog_refresh_failed)
                 },
                 workflowFailure?.let {
-                    PaneReadNotice(it.order, R.string.chat_resources_workflows_load_failed)
+                    PaneReadNotice(
+                        it.order,
+                        workflowLabel(
+                            R.string.chat_resources_workflows_load_failed,
+                            R.string.chat_resources_skills_load_failed,
+                        ),
+                    )
                 },
                 relatedFailure?.let {
                     PaneReadNotice(it.order, R.string.chat_resources_related_load_failed)

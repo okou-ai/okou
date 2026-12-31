@@ -5,59 +5,6 @@ import XCTest
 
 @MainActor
 final class TransferNegotiationTests: XCTestCase {
-  func testSilentTranscriptionReturnsAnEmptyEditAndBoundsTheSurroundingContext() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      try req.require("POST", "/api/voice-io/transcribe/segment")
-      return .init(status: 204, body: "")
-    }
-    let padding = String(repeating: "x", count: 1200)
-    let client = VoiceInputClient(client: api.client)
-    let result = try await client.transcribe(
-      pcm: Data(count: 32000), previousTranscript: padding + "last", overlapSeconds: 0,
-      totalSeconds: 1,
-      context: .init(before: padding + "near", selected: "here", after: "next" + padding))
-    XCTAssertEqual(result, "")
-    let upload = try FixtureVoiceSegment(trace.single())
-    XCTAssertEqual(upload.audioByteCount, 32000)
-    let context = try JSONDecoder().decode(
-      VoiceEditorContext.self, from: XCTUnwrap(upload.editorContext))
-    XCTAssertEqual(context.before, String(padding.prefix(996)) + "near")
-    XCTAssertEqual(context.after, "next" + String(padding.prefix(996)))
-    XCTAssertEqual(context.selected, "here")
-    let options = try JSONDecoder().decode(MessageJSON.self, from: upload.options)
-    XCTAssertEqual(options["previousTranscript"]?.string, String(padding.prefix(996)) + "last")
-  }
-
-  func testLongDictationKeepsTheFirstAndLastCheckpointInTheSamePolishRequest() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      try req.require("POST", "/api/voice-io/polish/segments")
-      return try .init(json: ["text": "done"])
-    }
-    let chunks = (1...257).map { "word\($0)" }
-    let text = try await VoiceInputClient(client: api.client).polish(["\n"] + chunks + [" "])
-    XCTAssertEqual(text, "done")
-    let transmitted = try XCTUnwrap(trace.single().fields()["segments"]?.elements)
-    XCTAssertLessThanOrEqual(transmitted.count, 128)
-    XCTAssertEqual(
-      transmitted.compactMap(\.string).joined(separator: " "), chunks.joined(separator: " "))
-  }
-
-  func testAQuotaErrorRetainsVoiceSpecificRecoveryInformation() async throws {
-    let api = ChatHTTPFixture.api { req in
-      try req.require("POST", "/api/voice-io/polish/segments")
-      return .init(status: 402, errorCode: "AUDIO_INPUT_QUOTA_EXCEEDED", message: "Limit")
-    }
-    do {
-      _ = try await VoiceInputClient(client: api.client).polish(["grocery list"])
-      XCTFail("Over-quota edit accepted")
-    } catch let error as APIClientError {
-      XCTAssertEqual(error.serverCode, "AUDIO_INPUT_QUOTA_EXCEEDED")
-      XCTAssertEqual(error.statusCode, 402)
-    }
-  }
-
   private func selectedFile(size: Int) throws -> URL {
     let files = CacheTestDirectory(owner: self)
     try FileManager.default.createDirectory(at: files.url, withIntermediateDirectories: true)

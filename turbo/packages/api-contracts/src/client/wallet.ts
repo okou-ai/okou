@@ -215,16 +215,6 @@ export const walletUserContract: ClientDescriptor<
       503: true,
     },
   },
-  spendStatus: {
-    method: "POST",
-    path: "/api/wallet/spend/status",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-    },
-  },
   activity: {
     method: "GET",
     path: "/api/wallet/connection/transactions",
@@ -289,16 +279,6 @@ export const walletUserContract: ClientDescriptor<
       409: true,
       502: true,
       503: true,
-    },
-  },
-  connectStatus: {
-    method: "POST",
-    path: "/api/wallet/connect/status",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
     },
   },
 };

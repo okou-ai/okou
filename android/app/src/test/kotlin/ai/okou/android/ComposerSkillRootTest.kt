@@ -18,7 +18,7 @@ private const val CATALOG =
     {"name":"review-mine","path":"~/mine/SKILL.md","scope":"personal","description":"Summarize changes","argumentHint":"[PR URL]"}
 ]}"""
 
-class SkillComposerApplication : ComposerRootApplication() {
+open class SkillComposerApplication : ComposerRootApplication() {
     internal lateinit var commands: ComposerWorkflowApiFixture
 
     override fun onCreate() {
@@ -33,6 +33,15 @@ class SkillComposerApplication : ComposerRootApplication() {
                 .toJsonResponse()
         }
         fixture.chats.interceptCommandPath(SKILLS, "GET") { CATALOG.toJsonResponse() }
+    }
+}
+
+class ProjectSkillComposerApplication : SkillComposerApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        fixture.chats.interceptCommandPath("/api/feature-switches/enabled", "GET") {
+            """{"enabled":["workflowAsSkills"]}""".toJsonResponse()
+        }
     }
 }
 
@@ -94,6 +103,22 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         assertEquals(height, popup.bounds().height)
         awaitLabel("Workflow").clickAndExpect { input().assertTextContains("/review ") }
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+    }
+
+    @Test
+    @Config(application = ProjectSkillComposerApplication::class)
+    fun sameNamedProjectAndOkouSkillsKeepDistinctSources() {
+        openProjectChat()
+        input().performClick().performTextInput("/review")
+        waitExists(hasText("Okou skill"))
+        waitExists(hasText("Personal skill"))
+        awaitLabel("Project skill").clickAndExpect {
+            assertEquals(
+                workspace,
+                checkNotNull(editor).uiState.value.mentions(target).single().target,
+            )
+        }
+        assertTrue(app.fixture.inputs.isEmpty())
     }
 
     @Test

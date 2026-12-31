@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.GeistFontFamily
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
@@ -141,7 +142,6 @@ fun ComputerDetailHost(
     modifier: Modifier = Modifier,
     onNewChat: (suspend (String, String) -> Boolean)? = null,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -199,8 +199,14 @@ fun ComputerDetailHost(
         val dates = rememberLocalActivityDates()
 
         val editor = model?.editor?.takeIf { it.availableFor(device) }
-        var deleteDialogOpen by remember(device?.id, phone?.link) { mutableStateOf(false) }
-        var deleteError by remember { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
+        val deleteTarget = displayedState.deleteTarget?.takeIf { it.deviceId == selectedId }
+        var deleteDialogOpen by
+            remember(device?.id, phone?.link, deleteTarget) { mutableStateOf(false) }
+        // A rename retires the confirmation, but an outstanding delete can still fail.
+        var deleteError by
+            remember(device?.id) {
+                mutableStateOf<FeedbackReceipt<RemoteDeviceFeedbackKind>?>(null)
+            }
         var updateDialogOpen by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf<DetailFocusTarget?>(null) }
         val updateFocus = remember { FocusRequester() }
@@ -237,7 +243,10 @@ fun ComputerDetailHost(
                 deviceActionsEnabled &&
                 (!device.software.supportsRemoteUpdate || !presenceChecking)
         val updateVisible = updateDialogOpen && showUpdateButton
-        val deleteVisible = deleteDialogOpen && device != null && device.canManage && canManagePhone
+        val deleteVisible =
+            deleteDialogOpen &&
+                if (phone == null) deleteTarget != null
+                else device?.canManage == true && canManagePhone
         val accessVisible = accessOpen && controlPolicy != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
@@ -297,20 +306,29 @@ fun ComputerDetailHost(
             @Composable
             (androidx.compose.material3.SnackbarHostState) -> List<PaneFeedbackError?> =
             { snackbar ->
+                fun failure(order: Long, kind: RemoteDeviceFeedbackKind, dismiss: () -> Unit) =
+                    PaneFeedbackError(order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            order,
+                            stringResource(remoteDeviceFeedbackMessageRes(kind)),
+                            dismiss,
+                        )
+                    }
                 val receipt =
                     displayedState.detailFeedback.firstOrNull { it.value.deviceId == device?.id }
-                if (receipt == null || model == null) {
-                    emptyList()
-                } else {
-                    val message = stringResource(remoteDeviceFeedbackMessageRes(receipt.value.kind))
-                    listOf(
-                        PaneFeedbackError(receipt.order) {
-                            PaneFeedbackFailure(snackbar, receipt, message) {
-                                model.dismissFeedback(receipt)
-                            }
+                listOf(
+                    if (receipt == null || model == null) null
+                    else
+                        failure(receipt.order, receipt.value.kind) {
+                            model.dismissFeedback(receipt)
                         },
-                    )
-                }
+                    deleteError
+                        ?.takeUnless { deleteVisible }
+                        ?.let {
+                            failure(it.order, it.value) { deleteError = null }
+                        },
+                )
             }
         val detailSnackbar =
             rememberPaneReadFeedback(
@@ -393,7 +411,6 @@ fun ComputerDetailHost(
                 if (device == null) {
                     val showSkeleton =
                         displayedState.directoryFailure == null &&
-                            startupRecovery == null &&
                             rememberContentPresentationSkeleton(
                                 displayedState.directoryStartedAt,
                                 preparing = model == null,
@@ -416,8 +433,6 @@ fun ComputerDetailHost(
                                 R.string.computers_load_failed,
                                 pane.padding(horizontal = inset),
                             )
-                        startupRecovery != null && !wide ->
-                            Box(pane.padding(horizontal = inset)) { startupRecovery() }
                         showSkeleton ->
                             ComputerDetailSkeleton(
                                 pane.padding(horizontal = inset).padding(top = OkouSpace.sm),
@@ -664,10 +679,13 @@ fun ComputerDetailHost(
                                 ),
                             )
                         }
-                    } else if (deleteVisible) {
+                    } else if (deleteVisible && deleteTarget != null) {
                         OkouConfirmationDialog(
                             title =
-                                stringResource(R.string.computers_delete_title, device.displayName),
+                                stringResource(
+                                    R.string.computers_delete_title,
+                                    deleteTarget.displayName,
+                                ),
                             confirm = stringResource(UiR.string.okou_action_delete),
                             onDismiss = {
                                 if (!deletePending) {
@@ -677,7 +695,7 @@ fun ComputerDetailHost(
                             },
                             onConfirm = {
                                 deleteError = null
-                                model?.deleteDevice(device.id) { result ->
+                                model?.deleteDevice(deleteTarget) { result ->
                                     when (result) {
                                         RemoteDeviceMutationResult.Succeeded -> {
                                             deleteDialogOpen = false
@@ -685,7 +703,7 @@ fun ComputerDetailHost(
                                             onDeleted(device.id)
                                         }
                                         is RemoteDeviceMutationResult.Failed -> {
-                                            deleteError = result.kind
+                                            deleteError = FeedbackReceipt(result.kind)
                                         }
                                         RemoteDeviceMutationResult.Cancelled -> Unit
                                     }
@@ -697,7 +715,7 @@ fun ComputerDetailHost(
                             pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
                             confirmPending = deletePending,
                             actionStatus =
-                                deleteError?.let { kind ->
+                                deleteError?.value?.let { kind ->
                                     {
                                         Text(
                                             stringResource(remoteDeviceFeedbackMessageRes(kind)),

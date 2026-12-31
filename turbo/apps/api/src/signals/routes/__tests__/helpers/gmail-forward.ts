@@ -1,3 +1,7 @@
+import { toolConfirmation } from "./tool-confirmation";
+import { captureSessionStorageMocks } from "./prepared-session-history";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../../chat-actions";
 import { randomUUID } from "node:crypto";
 import {
   mcpConnectorsContract,
@@ -98,12 +102,18 @@ async function setup(context: TestContext) {
     }),
   );
   const member = as(actor);
-  async function answer(requestId: string, selected: string) {
+  const actions = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  async function answer(
+    { requestId, actionUrl }: { requestId: string; actionUrl: string },
+    selected: string,
+  ) {
     const query = { threadId, requestId };
-    const form = await accept(api.toolForm({ headers: member, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Expected a pending confirmation");
-    }
+    const form = await accept(
+      toolConfirmation(context, member, query.requestId),
+      [200],
+    );
     expect(form.body).toMatchObject({
       source: "provider",
       payload: {
@@ -115,10 +125,13 @@ async function setup(context: TestContext) {
       },
     });
     expect(JSON.stringify(form.body)).not.toContain(challenge.requestState);
-    return api.answerToolForm({
+    const url = new URL(actionUrl);
+    expect(url.pathname).toMatch(/^\/actions\/[0-9a-f-]+$/);
+    return actions.decide({
       headers: member,
+      params: { actionId: url.pathname.slice("/actions/".length) },
       body: {
-        ...query,
+        choice: "respond",
         token: form.body.token,
         answer: { action: "accept", content: { approval_choice: selected } },
       },
@@ -226,42 +239,59 @@ async function checkForwardConfirmation(
     resume,
   } = await setup(context);
   responses.push(challenge, sent);
-  const id = await runs.withThreadRun(actor, threadId, async ({ headers }) => {
-    const result = await accept(api.tools({ headers, body }), [200]);
-    if (result.body.kind !== "approval") {
-      throw new Error("Expected a Google approval");
-    }
-    expect(result.body.source).toBe("provider");
-    expect(JSON.stringify(result.body)).not.toContain(challenge.requestState);
-    await accept(
-      api.tools({ headers, body: resume(result.body.requestId) }),
-      [409],
-    );
-    return result.body.requestId;
-  });
-  await accept(answer(id, "ALLOW_TOOL_ALWAYS"), [400]);
+  const approval = await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      const result = await accept(api.tools({ headers, body }), [200]);
+      if (result.body.kind !== "approval") {
+        throw new Error("Expected a Google approval");
+      }
+      expect(result.body.source).toBe("provider");
+      expect(JSON.stringify(result.body)).not.toContain(challenge.requestState);
+      await accept(
+        api.tools({ headers, body: resume(result.body.requestId) }),
+        [409],
+      );
+      return result.body;
+    },
+  );
+  await accept(answer(approval, "ALLOW_TOOL_ALWAYS"), [409]);
   const choice = "ALLOW_AUDIENCE_ALWAYS";
-  await accept(answer(id, choice), [200]);
-  catalog.publishWithout("notion");
-  expect((await catalog.sync()).body.outcome).toBe("accepted");
-  await runs.withThreadRun(actor, threadId, async ({ headers }) => {
-    const outcomes = await Promise.all(
-      [1, 2].map(() => {
-        return accept(api.tools({ headers, body: resume(id) }), [200, 409]);
-      }),
-    );
-    expect(
-      outcomes
-        .map((response) => {
-          return response.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 409]);
-    expect(outcomes).toContainEqual(
-      expect.objectContaining({ body: { kind: "forwarded", message } }),
-    );
-    await accept(api.tools({ headers, body }), [409]);
-  });
+  const restoreCatalog = captureSessionStorageMocks(context);
+  await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      const outcomes = await Promise.all(
+        [1, 2].map(() => {
+          return accept(
+            api.tools({ headers, body: resume(approval.requestId) }),
+            [200, 409],
+          );
+        }),
+      );
+      expect(
+        outcomes
+          .map((response) => {
+            return response.status;
+          })
+          .sort(),
+      ).toStrictEqual([200, 409]);
+      expect(outcomes).toContainEqual(
+        expect.objectContaining({ body: { kind: "forwarded", message } }),
+      );
+      await accept(api.tools({ headers, body }), [409]);
+    },
+    {
+      trigger: async () => {
+        await accept(answer(approval, choice), [200]);
+        restoreCatalog();
+        catalog.publishWithout("notion");
+        expect((await catalog.sync()).body.outcome).toBe("accepted");
+      },
+    },
+  );
   expect(calls).toHaveLength(2);
   expect(calls[1]).toStrictEqual({
     token,
@@ -328,11 +358,8 @@ async function checkTerminalDecisions(context: TestContext) {
     if (denied.body.kind !== "approval" || expired.body.kind !== "approval") {
       throw new Error("Expected approval");
     }
-    const decision = await accept(
-      answer(denied.body.requestId, "DENY_ONCE"),
-      [200],
-    );
-    expect(decision.body.refused).toBeTruthy();
+    const decision = await accept(answer(denied.body, "DENY_ONCE"), [200]);
+    expect(decision.body.status).toBe("denied");
     expect(
       (
         await accept(
@@ -351,7 +378,7 @@ async function checkTerminalDecisions(context: TestContext) {
     await accept(start("redirected"), [409]);
     await accept(start("lost"), [409]);
     await accept(start("lost"), [409]);
-    await accept(answer(expired.body.requestId, "ALLOW_ONCE"), [200]);
+    await accept(answer(expired.body, "ALLOW_ONCE"), [200]);
     mockNow(now() + 3_600_001);
     await bdd.requestReadOrg(actor, [200]);
     await accept(
@@ -379,74 +406,91 @@ async function checkRequestBoundary(context: TestContext) {
     resume,
   } = await setup(context);
   responses.push(challenge);
-  const id = await runs.withThreadRun(actor, threadId, async ({ headers }) => {
-    for (const name of [
-      "send_message",
-      "reply",
-      "forward",
-      "forward_message",
-    ]) {
+  const approval = await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      for (const name of [
+        "send_message",
+        "reply",
+        "forward",
+        "forward_message",
+      ]) {
+        await accept(
+          api.tools({
+            headers,
+            body: { ...body, action: "call", toolName: name },
+          }),
+          [404],
+        );
+      }
       await accept(
         api.tools({
           headers,
-          body: { ...body, action: "call", toolName: name },
+          body: {
+            ...body,
+            action: "confirm",
+            prompt: {
+              key: "approval_choice",
+              state: "fake",
+              payload: {
+                v: 1,
+                message: "Confirm",
+                requestedSchema: {
+                  type: "object",
+                  properties: {
+                    approval_choice: { type: "string", enum: ["ALLOW_ONCE"] },
+                  },
+                  required: ["approval_choice"],
+                },
+                source: slug,
+              },
+            },
+          },
         }),
         [404],
       );
-    }
-    await accept(
-      api.tools({
-        headers,
-        body: {
-          ...body,
-          action: "confirm",
-          prompt: {
-            key: "approval_choice",
-            state: "fake",
-            payload: {
-              v: 1,
-              message: "Confirm",
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  approval_choice: { type: "string", enum: ["ALLOW_ONCE"] },
-                },
-                required: ["approval_choice"],
-              },
-              source: slug,
-            },
-          },
-        },
-      }),
-      [404],
-    );
-    await accept(
-      api.tools({ headers, body: { ...body, connectionId: randomUUID() } }),
-      [404],
-    );
-    const nested = {
-      ...input,
-      attachments: [{ ...input.attachments[0], forward: "other@example.com" }],
-    };
-    await accept(
-      api.tools({ headers, body: { ...body, arguments: nested } }),
-      [400],
-    );
-    const result = await accept(api.tools({ headers, body }), [200]);
-    if (result.body.kind !== "approval") {
-      throw new Error("Expected approval");
-    }
-    return result.body.requestId;
-  });
-  await accept(answer(id, "ALLOW_ONCE"), [200]);
-  await access.setPolicy(
-    actor,
-    { target, connectionId: body.connectionId },
-    false,
+      await accept(
+        api.tools({ headers, body: { ...body, connectionId: randomUUID() } }),
+        [404],
+      );
+      const nested = {
+        ...input,
+        attachments: [
+          { ...input.attachments[0], forward: "other@example.com" },
+        ],
+      };
+      await accept(
+        api.tools({ headers, body: { ...body, arguments: nested } }),
+        [400],
+      );
+      const result = await accept(api.tools({ headers, body }), [200]);
+      if (result.body.kind !== "approval") {
+        throw new Error("Expected approval");
+      }
+      return result.body;
+    },
   );
-  await runs.withThreadRun(actor, threadId, async ({ headers }) => {
-    await accept(api.tools({ headers, body: resume(id) }), [404]);
-  });
+  await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      await accept(
+        api.tools({ headers, body: resume(approval.requestId) }),
+        [404],
+      );
+    },
+    {
+      trigger: async () => {
+        await accept(answer(approval, "ALLOW_ONCE"), [200]);
+        await access.setPolicy(
+          actor,
+          { target, connectionId: body.connectionId },
+          false,
+        );
+      },
+    },
+  );
   expect(calls).toHaveLength(1);
 }
 
@@ -482,7 +526,7 @@ async function checkStaleConfirmation(context: TestContext) {
     challenge,
   } = await setup(context);
   responses.push(challenge, challenge, challenge);
-  const pending = await runs.withThreadRun(
+  const initial = await runs.withThreadRun(
     actor,
     threadId,
     async ({ headers }) => {
@@ -490,13 +534,19 @@ async function checkStaleConfirmation(context: TestContext) {
       if (result.body.kind !== "approval") {
         throw new Error("Expected approval");
       }
-      await accept(answer(result.body.requestId, "ALLOW_ONCE"), [200]);
+      return result.body;
+    },
+  );
+  const pending = await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
       await accept(
-        api.tools({ headers, body: resume(result.body.requestId) }),
+        api.tools({ headers, body: resume(initial.requestId) }),
         [409],
       );
       await accept(
-        api.tools({ headers, body: resume(result.body.requestId) }),
+        api.tools({ headers, body: resume(initial.requestId) }),
         [409],
       );
       const other = await accept(
@@ -512,16 +562,32 @@ async function checkStaleConfirmation(context: TestContext) {
       if (other.body.kind !== "approval") {
         throw new Error("Expected approval");
       }
-      return other.body.requestId;
+      return other.body;
+    },
+    {
+      trigger: async () => {
+        await accept(answer(initial, "ALLOW_ONCE"), [200]);
+      },
     },
   );
-  await accept(answer(pending, "ALLOW_ONCE"), [200]);
-  await connectors.updateFeatureSwitches(actor, {
-    _googleOAuthRemediation: false,
-  });
-  await runs.withThreadRun(actor, threadId, async ({ headers }) => {
-    await accept(api.tools({ headers, body: resume(pending) }), [404]);
-  });
+  await runs.withThreadRun(
+    actor,
+    threadId,
+    async ({ headers }) => {
+      await accept(
+        api.tools({ headers, body: resume(pending.requestId) }),
+        [404],
+      );
+    },
+    {
+      trigger: async () => {
+        await accept(answer(pending, "ALLOW_ONCE"), [200]);
+        await connectors.updateFeatureSwitches(actor, {
+          _googleOAuthRemediation: false,
+        });
+      },
+    },
+  );
   expect(calls).toHaveLength(3);
 }
 

@@ -12,12 +12,21 @@ import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { clerk$ } from "../auth.ts";
 import { updatePage$ } from "../react-router.ts";
-import { setupAuthPageWrapper } from "../route.ts";
-import { readConfirmationId$ } from "./connector-oauth-continuation.ts";
 
 export const showConnectorRecovery$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(updatePage$, createElement(ConnectorRecoveryPage), "standalone");
+  async (
+    { set },
+    context: {
+      readonly threadId?: string | null;
+      readonly connectorSlug?: string | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    set(
+      updatePage$,
+      createElement(ConnectorRecoveryPage, context),
+      "standalone",
+    );
     await set(hideAppSkeleton$, signal);
   },
 );
@@ -64,13 +73,13 @@ async function readConfirmationAccount(
   return changes.status === 200 ? { selected, changes: changes.body } : null;
 }
 
-export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
-  command(async ({ get, set }, signal: AbortSignal) => {
-    const attemptId = set(readConfirmationId$);
-    if (!attemptId) {
-      await set(showConnectorRecovery$, signal);
-      return;
-    }
+export const setupConnectorAuthorizationPage$ = command(
+  async (
+    { get, set },
+    attemptId: string,
+    threadId: string | null,
+    signal: AbortSignal,
+  ) => {
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     const result = await accept(
@@ -85,7 +94,7 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
     const pending =
       result.status === 200 ? result.body.pendingAuthorization : undefined;
     if (!pending || !clerk.user || !clerk.organization) {
-      await set(showConnectorRecovery$, signal);
+      await set(showConnectorRecovery$, { threadId }, signal);
       return;
     }
     const account = await readConfirmationAccount(
@@ -95,13 +104,24 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
     );
     signal.throwIfAborted();
     if (!account) {
-      await set(showConnectorRecovery$, signal);
+      await set(
+        showConnectorRecovery$,
+        {
+          threadId,
+          connectorSlug:
+            pending.target.kind === "builtin"
+              ? pending.target.connectorSlug
+              : null,
+        },
+        signal,
+      );
       return;
     }
     set(
       updatePage$,
       createElement(ConnectorAuthorizationPage, {
         attemptId,
+        threadId,
         pending,
         ...account,
         workspace: clerk.organization.name,
@@ -113,5 +133,5 @@ export const setupConnectorAuthorizationPage$ = setupAuthPageWrapper(
       "standalone",
     );
     await set(hideAppSkeleton$, signal);
-  }),
+  },
 );

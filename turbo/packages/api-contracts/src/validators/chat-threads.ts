@@ -369,6 +369,17 @@ export const remoteDeviceMentionSchema = object({
   nameSnapshot: remoteDeviceNameSchema,
 }).strict();
 
+// The encrypted catalog owns the label, folder, status and viewer permit.
+// An explicit mention identifies only the computer and immutable session.
+const localAgentTarget = object({
+  connectionId: uuid(),
+  instanceId: uuid(),
+}).strict();
+
+export const localAgentMentionSchema = localAgentTarget.extend({
+  type: literal("local_agent"),
+});
+
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -409,6 +420,7 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   userMessageTextPartSchema,
   ...inlineReferences,
   remoteDeviceMentionSchema,
+  localAgentMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -533,6 +545,7 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   ...contextParts,
   remoteDeviceMentionSchema,
+  localAgentMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -546,6 +559,7 @@ export const userMessagePartSchema = discriminatedUnion("type", [
   userMessageModelPartSchema,
   ...contextParts,
   remoteDeviceMentionSchema,
+  localAgentMentionSchema,
 ]);
 
 function validContextCount(parts: readonly { type: string; runId?: string }[]) {
@@ -588,14 +602,20 @@ export const userMessageInputDocumentSchema = object({
 
 // Draft readers share a closed set of part types across Web and native.
 // Keep the readable label and attach the target ID to that exact text span.
-// Sends and stored documents retain the dedicated remote_device part.
+// Sends and stored documents retain the dedicated reference parts.
 const draftText = userMessageTextPartSchema
   .extend({
+    localAgent: localAgentTarget.optional(),
     remoteDeviceId: uuid().optional(),
     chromeProfiles: selectedChromeProfiles,
   })
   .refine(
     (part) => {
+      if (part.localAgent) {
+        return (
+          !part.remoteDeviceId && !part.chromeProfiles && part.text === "@Agent"
+        );
+      }
       return (
         (!part.remoteDeviceId && !part.chromeProfiles) ||
         (Boolean(part.remoteDeviceId) &&
@@ -620,6 +640,9 @@ const draftDocument = userMessageInputDocumentSchema.extend({
 function restoreDraftReference(
   part: zInfer<typeof draftNote>,
 ): zInfer<typeof feedbackNotePartSchema> {
+  if (part.type === "text" && part.localAgent) {
+    return { type: "local_agent", ...part.localAgent };
+  }
   if (part.type !== "text" || !part.remoteDeviceId) {
     return part;
   }
@@ -648,7 +671,20 @@ export function restoreDraftMessage(
   };
 }
 
-function draftReference(part: zInfer<typeof remoteDeviceMentionSchema>) {
+function draftReference(
+  part: zInfer<typeof feedbackNotePartSchema>,
+): zInfer<typeof draftNote> {
+  if (part.type === "local_agent") {
+    return {
+      type: "text",
+      text: "@Agent",
+      localAgent: {
+        connectionId: part.connectionId,
+        instanceId: part.instanceId,
+      },
+    };
+  }
+  if (part.type !== "remote_device") return part;
   return {
     type: "text" as const,
     text: "@" + part.nameSnapshot,
@@ -672,7 +708,7 @@ export function readStoredDraftMessage(value: unknown) {
   return {
     ...document,
     parts: document.parts.map((part): zInfer<typeof draftPart> => {
-      if (part.type === "remote_device") {
+      if (part.type === "remote_device" || part.type === "local_agent") {
         return draftReference(part);
       }
       if (part.type !== "feedback") {
@@ -680,9 +716,7 @@ export function readStoredDraftMessage(value: unknown) {
       }
       return {
         ...part,
-        note: part.note.map((note) => {
-          return note.type === "remote_device" ? draftReference(note) : note;
-        }),
+        note: part.note.map(draftReference),
       };
     }),
   };

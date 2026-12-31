@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { number, object, string } from "zod";
+import { connectorAccountsContract as fullAccounts } from "../../contracts/connector-accounts";
 import {
   initClient as initContractClient,
   initContract,
   validateResponse,
 } from "../../contracts/trpc-contract";
 import { initClient, trpcRestFetchApi } from "../transport";
+import { connectorAccountsContract } from "../connector-accounts";
 import type { ApiFetcherArgs, ClientDescriptor } from "../types";
 
 const c = initContract();
@@ -190,6 +194,23 @@ const validationDescriptor: ClientDescriptor<typeof validationContract> = {
 };
 
 describe("response validation compatibility", () => {
+  it("uses the default schema only for statuses without a specific response", () => {
+    const routes = c.router({
+      get: {
+        method: "GET",
+        path: "/result",
+        responses: { 200: number(), default: string().transform(Number) },
+      },
+    });
+    const appRoute = routes.get;
+    expect(
+      validateResponse({ appRoute, response: { status: 200, body: 7 } }).body,
+    ).toBe(7);
+    expect(
+      validateResponse({ appRoute, response: { status: 201, body: "8" } }).body,
+    ).toBe(8);
+  });
+
   it("requires a validation callback when descriptor validation is requested", () => {
     expect(() => {
       return initClient(validationDescriptor, {
@@ -287,14 +308,213 @@ describe("response validation compatibility", () => {
   });
 });
 
-function dataRequest(path: string): ApiFetcherArgs {
+function dataRequest(
+  path: string,
+  route: ApiFetcherArgs["route"] = {
+    method: "GET",
+    path,
+    statuses: { 200: true },
+  },
+): ApiFetcherArgs {
   return {
     path,
-    method: "GET",
+    method: route.method,
     headers: new Headers(),
-    route: { method: "GET", path, statuses: { 200: true } },
+    route,
   };
 }
+
+const ordinary = c.router({
+  get: {
+    method: "GET",
+    path: "/result",
+    responses: { default: c.type<unknown>() },
+  },
+});
+const ordinaryDescriptor: ClientDescriptor<typeof ordinary> = {
+  get: { method: "GET", path: "/result", statuses: { default: true } },
+};
+
+describe.each([
+  { name: "full contract", get: ordinary.get, proxy: fullAccounts.proxyPost },
+  {
+    name: "descriptor",
+    get: ordinaryDescriptor.get,
+    proxy: connectorAccountsContract.proxyPost,
+  },
+])("response handling with $name", ({ get, proxy }) => {
+  const baseUrl = "https://api.example.test";
+  const client = initClient(
+    { get, proxy },
+    { baseUrl, throwOnUnknownStatus: true },
+  );
+
+  const request = {
+    params: { connectionId: "00000000-0000-4000-8000-000000276861" },
+    query: { kind: "builtin", connectorSlug: "github" },
+    headers: { "x-okou-target-url": "https://api.github.com/user" },
+  } as const;
+
+  it("sends the target in a header and keeps native form and stream bodies", async () => {
+    const target = "https://api.example.org/upload?tag=a&tag=b";
+    const server = setupServer(
+      http.post(baseUrl + proxy.path, async ({ request }) => {
+        const url = new URL(request.url);
+        expect([...url.searchParams]).toStrictEqual([
+          ["kind", "builtin"],
+          ["connectorSlug", "github"],
+        ]);
+        expect(request.headers.get("x-okou-target-url")).toBe(target);
+        const type = request.headers.get("content-type");
+        if (type?.startsWith("multipart/form-data; boundary=")) {
+          const fields = await request.formData();
+          return HttpResponse.json(fields.getAll("name"));
+        }
+        expect(type).toBe("application/octet-stream");
+        return HttpResponse.json(
+          Array.from(new Uint8Array(await request.arrayBuffer())),
+        );
+      }),
+    );
+    server.listen({ onUnhandledRequest: "error" });
+    try {
+      const common = { ...request, headers: { "x-okou-target-url": target } };
+      const form = new FormData();
+      form.append("name", "a");
+      form.append("name", "b");
+      const fields = await client.proxy({ ...common, body: form });
+      await expect(fields.json()).resolves.toStrictEqual(["a", "b"]);
+      const bytes = new Uint8Array([0, 128, 255]);
+      const file = await client.proxy({
+        ...common,
+        headers: {
+          ...common.headers,
+          "content-type": "application/octet-stream",
+        },
+        body: new Blob([bytes]).stream(),
+      });
+      await expect(file.json()).resolves.toStrictEqual(Array.from(bytes));
+    } finally {
+      server.close();
+    }
+  });
+
+  it("follows redirects on ordinary routes with a default response", async () => {
+    const server = setupServer(
+      http.get(baseUrl + get.path, () => {
+        return HttpResponse.redirect(baseUrl + "/done");
+      }),
+      http.get(baseUrl + "/done", () => {
+        return HttpResponse.json({ done: true }, { status: 201 });
+      }),
+    );
+    server.listen({ onUnhandledRequest: "error" });
+    try {
+      await expect(client.get()).resolves.toMatchObject({
+        status: 201,
+        body: { done: true },
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("rejects empty JSON on ordinary routes with a default response", async () => {
+    await expect(
+      trpcRestFetchApi(dataRequest("data:application/json,", get)),
+    ).rejects.toThrow(SyntaxError);
+  });
+
+  it.each([
+    { status: 302, message: "Found" },
+    { status: 307, message: "Temporary Redirect" },
+    { status: 502, message: "Bad Gateway" },
+  ])(
+    "preserves provider status $status and its body through the strict proxy client",
+    async ({ status, message }) => {
+      const server = setupServer(
+        http.post(baseUrl + proxy.path, () => {
+          // The proxy strips Location, even for provider redirects.
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              const encoder = new TextEncoder();
+              controller.enqueue(encoder.encode('{"message":'));
+              controller.enqueue(encoder.encode(JSON.stringify(message) + "}"));
+              controller.close();
+            },
+          });
+          return new HttpResponse(stream, {
+            status,
+            headers: {
+              "Content-Type": "application/json",
+              "Cache-Control": "no-store",
+            },
+          });
+        }),
+      );
+      server.listen({ onUnhandledRequest: "error" });
+      try {
+        const response = await client.proxy(request);
+        expectTypeOf(response).toEqualTypeOf<Response>();
+        expect(response).toBeInstanceOf(Response);
+        expect(response.status).toBe(status);
+        await expect(response.json()).resolves.toStrictEqual({ message });
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it.each([
+    { status: 502, type: "application/json", payload: "partial response" },
+    { status: 200, type: "application/json", payload: "" },
+    {
+      status: 200,
+      type: "application/problem+json; charset=utf-8",
+      payload: '{"id":9007199254740993,"cost":1.00}',
+    },
+  ])(
+    "returns status and headers before reading $status $type ($payload)",
+    async ({ status, type, payload }) => {
+      const server = setupServer(
+        http.post(baseUrl + proxy.path, () => {
+          return new HttpResponse(payload, {
+            status,
+            headers: { "Content-Type": type, "Retry-After": "12" },
+          });
+        }),
+      );
+      server.listen({ onUnhandledRequest: "error" });
+      try {
+        const response = await client.proxy(request);
+        expect(response.status).toBe(status);
+        expect(response.headers.get("retry-after")).toBe("12");
+        expect(response.bodyUsed).toBeFalsy();
+        await expect(response.text()).resolves.toBe(payload);
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it.each([
+    "text/event-stream;charset=utf-8",
+    "application/x-ndjson",
+    "application/json-seq",
+    "application/octet-stream",
+  ])("leaves a provider %s stream readable", async (type) => {
+    const response = await trpcRestFetchApi(
+      dataRequest(`data:${type};base64,AP8B`, proxy),
+    );
+    if (!(response instanceof Response)) {
+      throw new Error("Expected a Fetch response");
+    }
+    expect(new Uint8Array(await response.arrayBuffer())).toStrictEqual(
+      new Uint8Array([0, 255, 1]),
+    );
+  });
+});
 
 describe("native fetch transport", () => {
   it.each([

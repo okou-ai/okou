@@ -4,7 +4,6 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
-import ai.okou.android.api.rerunWhileRetriesRemain
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -83,7 +82,6 @@ class CreditUsageSettings(
         CoalescedRead(
             scope = scope,
             canRead = { canReadMine() && mutable.value.timezone != null },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 pageRead.cancel()
                 val current = mutable.value
@@ -175,7 +173,6 @@ class CreditUsageSettings(
                     mutable.value.selectedTab == CreditUsageTab.Team &&
                     mutable.value.timezone != null
             },
-            rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             onStart = {
                 val current = mutable.value
                 val timezone = current.timezone

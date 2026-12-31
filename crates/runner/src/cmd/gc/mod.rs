@@ -254,10 +254,6 @@ async fn run_gc_with_operations(
         args.dry_run,
     );
 
-    // General lock GC preserves service locks needed by version cleanup.
-    let lock_report = operations.gc_orphaned_locks(home, args.dry_run).await?;
-    record_gc_phase(&mut report, "orphaned locks", lock_report, args.dry_run);
-
     let job_log_report = operations.gc_job_logs(home, args.dry_run).await?;
     record_gc_phase(&mut report, "job logs", job_log_report, args.dry_run);
 
@@ -289,6 +285,11 @@ async fn run_gc_with_operations(
 
     let storage_report = operations.gc_storage_cache(home, args.dry_run).await?;
     record_gc_phase(&mut report, "storage cache", storage_report, args.dry_run);
+
+    // Run after image, debootstrap, and storage cache GC so any lock files
+    // touched by earlier phases are swept in the same GC run.
+    let lock_report = operations.gc_orphaned_locks(home, args.dry_run).await?;
+    record_gc_phase(&mut report, "orphaned locks", lock_report, args.dry_run);
 
     let ingress_report = operations.gc_ingress(home, args.dry_run).await?;
     record_gc_phase(&mut report, "ingress sockets", ingress_report, args.dry_run);

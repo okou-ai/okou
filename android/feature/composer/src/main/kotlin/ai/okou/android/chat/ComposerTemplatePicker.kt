@@ -17,6 +17,7 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ComposerOptionsPresentation
+import ai.okou.android.workflowLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -130,7 +131,11 @@ internal fun ComposerTemplatePicker(
                             TemplateKind.Website -> R.string.visualization_website
                             TemplateKind.Document -> R.string.composer_template_document
                             TemplateKind.Illustration -> R.string.composer_template_illustration
-                            TemplateKind.Workflow -> UiR.string.chat_search_workflow_match
+                            TemplateKind.Workflow ->
+                                workflowLabel(
+                                    UiR.string.chat_search_workflow_match,
+                                    UiR.string.chat_search_skill_match,
+                                )
                         }
                     val source =
                         if (item.custom) R.string.composer_template_workspace

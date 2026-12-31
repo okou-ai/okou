@@ -12,7 +12,6 @@ import {
   handleChatThreadReadCursorUpdated$,
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
-import { logger } from "../log.ts";
 import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { syncProjects$ } from "../projects/projects.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
@@ -20,8 +19,6 @@ import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import { catchUpChatEventsInDatabase$ } from "./signals.ts";
-
-const L = logger("ChatDatabaseRealtime");
 
 const THREAD_LIST_SYNC_THROTTLE_MS = 1000;
 const RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT = 100;
@@ -235,10 +232,6 @@ export const setupChatDatabaseRealtime$ = command(
       return;
     }
 
-    const onError = (error: unknown) => {
-      L.warn("chat database realtime subscriptions failed", error);
-    };
-
     set(
       setAblyPayloadLoop$,
       {
@@ -246,7 +239,6 @@ export const setupChatDatabaseRealtime$ = command(
         topic: null,
         loopCommand$: handleChatDatabaseRealtimeMessage$,
         includeMessage: true,
-        options: { onError },
       },
       signal,
     );
@@ -256,7 +248,6 @@ export const setupChatDatabaseRealtime$ = command(
         scope: "credential",
         topic: "chatRunFinished",
         loopCommand$: handleChatRunFinished$,
-        options: { onError },
       },
       signal,
     );
@@ -267,7 +258,6 @@ export const setupChatDatabaseRealtime$ = command(
         topic: "chatIndicatorsChanged",
         loopCommand$: startChatThreadIndicatorsRefreshFromRealtime$,
         // Indicators load lazily on the first read.
-        options: { onError },
       },
       signal,
     );
@@ -277,7 +267,6 @@ export const setupChatDatabaseRealtime$ = command(
         scope: "credential",
         topic: "chatThreadReadCursorUpdated",
         loopCommand$: reloadChatIndicatorsFromReadCursor$,
-        options: { onError },
       },
       signal,
     );
@@ -287,7 +276,6 @@ export const setupChatDatabaseRealtime$ = command(
         scope: "member",
         topic: "billing:changed",
         loopCommand$: reloadQueueDataFromRealtime$,
-        options: { onError },
       },
       signal,
     );
@@ -297,7 +285,6 @@ export const setupChatDatabaseRealtime$ = command(
         scope: "org",
         topic: "runQueueChanged",
         loopCommand$: reloadQueueDataFromRealtime$,
-        options: { onError },
       },
       signal,
     );

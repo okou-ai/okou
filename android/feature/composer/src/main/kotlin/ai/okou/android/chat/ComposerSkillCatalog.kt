@@ -6,7 +6,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.ProjectSkills
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.rerunWhileRetriesRemain
 import ai.okou.android.api.targetUnavailable
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +52,6 @@ internal class ComposerSkillCatalog(
                     }
                 },
                 onSessionFailure = onFailure,
-                rerunPendingOnFailure = ::rerunWhileRetriesRemain,
             )
     }
 

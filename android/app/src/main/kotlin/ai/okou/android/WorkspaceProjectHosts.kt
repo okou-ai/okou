@@ -100,7 +100,8 @@ internal fun WorkspaceChatListPane(
     wide: Boolean,
     forYouVisible: Boolean,
     shareEpoch: Int,
-    startupRecovery: (@Composable () -> Unit)?,
+    startupFailed: Boolean = false,
+    retryStartup: () -> Unit = {},
     ground: () -> Color,
     snackbar: SnackbarHostState,
     onOpenChat: (ConfirmedChat) -> Unit,
@@ -178,10 +179,13 @@ internal fun WorkspaceChatListPane(
             newChatEnabled = composer != null,
             chatActionsEnabled = chats != null,
             cachedRowsOpen = cachedStartupChats != null,
-            startupPending = chats == null && startupRecovery == null,
-            startupRecovery = startupRecovery,
+            startupPending = chats == null && !startupFailed,
             ground = ground,
-            retryLoad = { chats?.retryListReads() },
+            startupFailed = chats == null && startupFailed,
+            retryLoad = {
+                if (startupFailed) retryStartup()
+                chats?.retryListReads()
+            },
             forYou = ForYouEntry(forYouUnreadCount ?: 0, wide && forYouVisible, onOpenForYou),
             barLeading = barLeading,
             barTrailing = barTrailing,

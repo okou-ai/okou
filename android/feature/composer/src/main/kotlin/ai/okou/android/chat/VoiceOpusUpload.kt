@@ -9,6 +9,7 @@ import java.io.IOException
 import java.nio.ByteOrder
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,8 @@ internal class VoicePackets(private val patch: suspend (VoicePacketRequest) -> V
     }
 
     suspend fun add(packet: String, stage: Boolean) {
+        // A lost receipt may need replay at send. Bound that backlog even with a fast codec.
+        if (paused && packets.size >= 2 * BatchPackets) throw IOException("Voice upload stalled")
         packets.add(packet)
         if (!stage || paused || packets.size < BatchPackets) return
         try {
@@ -71,8 +74,9 @@ internal class VoiceOpusUpload(
     patch: suspend (VoicePacketRequest) -> VoicePacketReceipt,
 ) {
     private val packets = VoicePackets(patch)
-    // A recording is bounded to sixty seconds. The channel never outlives its owning session.
-    private val chunks = Channel<ShortArray>(Channel.UNLIMITED)
+    // At most two five-second batches of 100 ms reads can wait behind codec or network work.
+    private val chunks = Channel<ShortArray>(100)
+    private val discarded = AtomicBoolean(false)
     private val encoded =
         scope.async(Dispatchers.IO) {
             try {
@@ -91,8 +95,9 @@ internal class VoiceOpusUpload(
             }
         }
 
-    fun push(samples: ShortArray, start: Int, count: Int) {
-        chunks.trySend(samples.copyOfRange(start, start + count))
+    fun push(samples: ShortArray, count: Int) {
+        // Never block AudioRecord or publish a stream with missing samples.
+        if (!discarded.get() && chunks.trySend(samples.copyOf(count)).isFailure) discard()
     }
 
     fun stop() {
@@ -100,6 +105,7 @@ internal class VoiceOpusUpload(
     }
 
     fun discard() {
+        if (!discarded.compareAndSet(false, true)) return
         encoded.cancel()
         scope.launch {
             try {
@@ -113,6 +119,7 @@ internal class VoiceOpusUpload(
     }
 
     suspend fun finish(size: Long): String? {
+        if (discarded.get()) return null
         val samples =
             try {
                 encoded.await()

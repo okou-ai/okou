@@ -13,7 +13,8 @@ import type { OrgCustomConnectorOAuthAuthorizationParams } from "@okouai/db/json
 
 import { orgCustomConnectors } from "./org-custom-connector";
 
-export type OrgCustomConnectorOAuthProviderAdapter = "standard" | "feishu";
+export type OrgCustomConnectorOAuthProviderAdapter =
+  "standard" | "feishu" | "teams";
 export type OrgCustomConnectorOAuthPkceMethod = "none" | "S256";
 export type OrgCustomConnectorOAuthTokenEndpointAuthMethod =
   "none" | "client_secret_basic" | "client_secret_post";
@@ -64,7 +65,7 @@ export const orgCustomConnectorOauthConfigs = pgTable(
       }).onDelete("cascade"),
       check(
         "chk_org_custom_connector_oauth_configs_provider_adapter",
-        sql`${table.providerAdapter} IN ('standard', 'feishu')`,
+        sql`${table.providerAdapter} IN ('standard', 'feishu', 'teams')`,
       ),
       check(
         "chk_org_custom_connector_oauth_configs_pkce_method",
@@ -73,7 +74,10 @@ export const orgCustomConnectorOauthConfigs = pgTable(
       check(
         "chk_org_custom_connector_oauth_configs_token_auth_method",
         sql`(
-          (
+          CASE WHEN ${table.providerAdapter} = 'teams' THEN
+            ${table.tokenEndpointAuthMethod} = 'client_secret_post'
+            AND ${table.encryptedClientSecret} IS NULL
+          ELSE (
             ${table.tokenEndpointAuthMethod} = 'none'
             AND ${table.encryptedClientSecret} IS NULL
             AND ${table.pkceMethod} = 'S256'
@@ -83,7 +87,7 @@ export const orgCustomConnectorOauthConfigs = pgTable(
               'client_secret_post'
             )
             AND ${table.encryptedClientSecret} IS NOT NULL
-          )
+          ) END
         )`,
       ),
     ];

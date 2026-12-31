@@ -19,16 +19,13 @@ import org.robolectric.annotation.Config
 class ArtifactRateLimitTest {
     private val resync = ArtifactCatalogChange(resync = true)
     private val artifactChange = ArtifactCatalogChange(artifactThreads = setOf(TEST_CHAT_PERSONAL))
-    private val catalogPath = "/api/artifacts/catalog"
     private val id = "10000000-1000-4000-8000-000000000010"
-    private val previewPath = "$catalogPath/$id"
+    private val previewPath = "/api/artifacts/catalog/$id"
     private val workflowPath = "/api/workflows"
     private val children = "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children"
     private val communications = "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications"
 
     @Test fun previewResyncRespectsTheRateLimit() = checkRead(previewPath, artifactChange)
-
-    @Test fun firstPageResyncRespectsTheRateLimit() = checkRead(catalogPath, artifactChange)
 
     @Test
     fun workflowResyncRespectsTheRateLimit() =
@@ -85,20 +82,13 @@ class ArtifactRateLimitTest {
             },
         ) { api, model, _ ->
             val query =
-                if (path == previewPath || path == catalogPath) ArtifactQuery()
+                if (path == previewPath) ArtifactQuery()
                 else ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
             val catalog = model.observeCatalog(query)
             val preview = model.observePreview(id)
-            // Favorite status and the other related-chat source also check authorization.
-            // Keep their responses out of the window used to detect the target's retry.
+            // The other related-chat source also checks authorization.
+            // Keep its responses out of the window used to detect the target's retry.
             val otherReads = RequestBarrier(8)
-            if (path == catalogPath) {
-                api.onPath(catalogPath) { singleArtifactCatalogJson(id).toJsonResponse() }
-                api.onPath("/api/artifact-favorites/status") {
-                    otherReads.hold()
-                    """{"favorites":{}}""".toJsonResponse()
-                }
-            }
             api.onPath(previewPath) { websiteDetail(id, "Launch", "fixture", TEST_CHAT_PERSONAL) }
             api.onPath("/api/host/sites/fixture/preview") {
                 sitePreviewResponse("https://pv-ok.okou.app/")
@@ -108,7 +98,6 @@ class ArtifactRateLimitTest {
                 when (path) {
                     previewPath ->
                         preview.map { it?.problem?.takeIf { p -> p == ArtifactProblem.Temporary } }
-                    catalogPath -> catalog.map { it.refreshFailure }
                     workflowPath -> catalog.map { it.workflows.refreshFailure }
                     else -> catalog.map { it.relatedChats.refreshFailure }
                 }
@@ -183,7 +172,6 @@ class ArtifactRateLimitTest {
                 assertEquals(listOf(18_000L), failures)
                 when (path) {
                     previewPath -> assertTrue(preview.value?.content is ArtifactContent.HostedWeb)
-                    catalogPath -> assertEquals(id, catalog.value.page?.items?.single()?.id)
                     workflowPath -> assertNotNull(catalog.value.workflows.confirmed)
                     else -> assertNotNull(catalog.value.relatedChats.confirmed)
                 }
@@ -204,10 +192,6 @@ class ArtifactRateLimitTest {
                         preview.value?.access,
                         preview.value?.info,
                     )
-                }
-                catalogPath -> {
-                    assertEquals(ArtifactCatalogFailure.Denied, state.failedRead)
-                    assertNull(state.page)
                 }
                 workflowPath -> {
                     assertTrue(state.workflows.denied)

@@ -1,23 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">遠端裝置存取</string>
-    <string name="chat_remote_approval_failed">無法允許存取。</string>
-    <string name="chat_remote_allowed">已授權存取</string>
-    <string name="chat_remote_mac_access_scope">授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。</string>
-    <string name="chat_remote_approving">正在授權…</string>
-    <string name="chat_remote_service_control">控制這台電腦</string>
-    <string name="chat_remote_service_exec">執行命令</string>
-    <string name="chat_remote_service_fs">存取檔案</string>
-    <string name="chat_remote_service_forward">轉送任意可連線的 TCP 連接埠</string>
     <string name="chat_remote_service_desktop">遠端桌面</string>
-    <string name="chat_remote_service_resources">資源</string>
-    <string name="chat_remote_fortnight">14 天</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="other">%1$d 部裝置</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="other">%1$d 項權限</item>
-    </plurals>
     <string name="computers_filter">篩選電腦</string>
     <string name="computers_scope_mine">我的電腦</string>
     <string name="computers_connect">連接</string>
@@ -171,7 +154,4 @@
     <string name="computers_help_no_sessions">這台電腦暫不支援桌面或終端機。</string>
     <string name="computer_viewer_desktop">桌面</string>
     <string name="computer_viewer_zoom">放大</string>
-    <string name="chat_remote_device">裝置</string>
-    <string name="chat_remote_scope">授權範圍</string>
-    <string name="chat_remote_all_chats">允許在你的所有聊天中使用。</string>
 </resources>

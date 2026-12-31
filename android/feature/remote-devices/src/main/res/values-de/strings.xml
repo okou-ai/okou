@@ -1,25 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">Fernzugriff auf Geräte</string>
-    <string name="chat_remote_approval_failed">Zugriff konnte nicht erlaubt werden.</string>
-    <string name="chat_remote_allowed">Zugriff erlaubt</string>
-    <string name="chat_remote_mac_access_scope">In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.</string>
-    <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
-    <string name="chat_remote_service_control">Diesen Computer steuern</string>
-    <string name="chat_remote_service_exec">Befehle ausführen</string>
-    <string name="chat_remote_service_fs">Dateizugriff</string>
-    <string name="chat_remote_service_forward">Alle erreichbaren TCP-Ports weiterleiten</string>
     <string name="chat_remote_service_desktop">Remotedesktop</string>
-    <string name="chat_remote_service_resources">Ressourcen</string>
-    <string name="chat_remote_fortnight">14 Tage</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d Gerät</item>
-        <item quantity="other">%1$d Geräte</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d Berechtigung</item>
-        <item quantity="other">%1$d Berechtigungen</item>
-    </plurals>
     <string name="computers_filter">Computer filtern</string>
     <string name="computers_scope_mine">Meine Computer</string>
     <string name="computers_connect">Verbinden</string>
@@ -174,7 +155,4 @@
     <string name="computers_help_no_sessions">Desktop und Terminal sind auf diesem Computer nicht verfügbar.</string>
     <string name="computer_viewer_desktop">Desktop</string>
     <string name="computer_viewer_zoom">Vergrößern</string>
-    <string name="chat_remote_device">Gerät</string>
-    <string name="chat_remote_scope">Zugriffsumfang</string>
-    <string name="chat_remote_all_chats">Für alle deine Chats zulassen.</string>
 </resources>

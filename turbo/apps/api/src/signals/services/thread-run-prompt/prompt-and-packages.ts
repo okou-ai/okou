@@ -146,6 +146,7 @@ function createIntegrationPrompts(
     automation: createAutomationThreadPrompt(
       threadContext.automationSnapshot$,
       threadContext.automationPayload$,
+      featureSwitches$,
     ),
   };
 }

@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
 import { getWorkflow } from "../../lib/api/domains/workflows";
@@ -6,15 +7,15 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 
 export const viewCommand = new Command()
   .name("view")
-  .description("View a workflow")
-  .argument("<workflow>", "Workflow ID or name")
+  .description(`View a ${workflowTerms.noun}`)
+  .argument(`<${workflowTerms.command}>`, `${workflowTerms.label} ID or name`)
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou workflow view tell-a-joke
-  okou workflow view <workflow-id>`,
+  okou ${workflowTerms.command} view tell-a-joke
+  okou ${workflowTerms.command} view <${workflowTerms.command}-id>`,
   )
   .action(
     withErrorHandler(async (workflowRef: string) => {

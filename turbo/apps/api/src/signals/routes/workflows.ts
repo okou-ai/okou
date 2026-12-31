@@ -53,6 +53,7 @@ import {
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { workflowRoute, workflowAsSkills$ } from "./workflow-route";
 import { setResHeader$ } from "../context/hono";
 import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
 import {
@@ -123,12 +124,6 @@ import {
   RETIRED_WORKFLOW_RUN_MESSAGE,
   OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE,
 } from "../services/official-workflow-constants";
-
-const workflowAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  agentAccess: true,
-} as const;
 
 function memberFromAuth(auth: {
   readonly userId: string;
@@ -1255,6 +1250,8 @@ const prepareWorkflowChatThreadInner$ = command(
     }
 
     const currentTime = nowDate();
+    const item = (await get(workflowAsSkills$)) ? "skill" : "workflow";
+    signal.throwIfAborted();
     const chatThreadId = await set(
       ensureWorkflowUserAutomationThread$,
       {
@@ -1272,7 +1269,7 @@ const prepareWorkflowChatThreadInner$ = command(
       status: 200 as const,
       body: {
         chatThreadId,
-        prompt: `Help me refine workflow ID ${workflow.id}. Use this exact ID when viewing or editing its definition.`,
+        prompt: `Help me refine ${item} ID ${workflow.id}. Use this exact ID when viewing or editing its definition.`,
       },
     };
   },
@@ -1602,19 +1599,19 @@ const updateWorkflowAccessInner$ = command(
 export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowVisibilityContract.getAccess,
-    handler: authRoute(workflowAuth, getWorkflowAccessInner$),
+    handler: workflowRoute(getWorkflowAccessInner$),
   },
   {
     route: workflowVisibilityContract.updateAccess,
-    handler: authRoute(workflowAuth, updateWorkflowAccessInner$),
+    handler: workflowRoute(updateWorkflowAccessInner$),
   },
   {
     route: workflowsDetailContract.ownerProfile,
-    handler: authRoute(workflowAuth, getWorkflowOwnerProfileInner$),
+    handler: workflowRoute(getWorkflowOwnerProfileInner$),
   },
   {
     route: workflowsCollectionContract.list,
-    handler: authRoute(workflowAuth, listWorkflowsInner$),
+    handler: workflowRoute(listWorkflowsInner$),
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
@@ -1631,42 +1628,42 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   },
   {
     route: workflowsCollectionContract.composer,
-    handler: authRoute(workflowAuth, listComposerWorkflowsInner$),
+    handler: workflowRoute(listComposerWorkflowsInner$),
   },
   {
     route: workflowsCollectionContract.create,
-    handler: authRoute(workflowAuth, createWorkflowInner$),
+    handler: workflowRoute(createWorkflowInner$),
   },
   {
     route: workflowsDetailContract.get,
-    handler: authRoute(workflowAuth, getWorkflowDetailInner$),
+    handler: workflowRoute(getWorkflowDetailInner$),
   },
   {
     route: workflowsDetailContract.update,
-    handler: authRoute(workflowAuth, updateWorkflowInner$),
+    handler: workflowRoute(updateWorkflowInner$),
   },
   {
     route: workflowsDetailContract.delete,
-    handler: authRoute(workflowAuth, deleteWorkflowInner$),
+    handler: workflowRoute(deleteWorkflowInner$),
   },
   {
     route: workflowsDetailContract.copy,
-    handler: authRoute(workflowAuth, copyWorkflowInner$),
+    handler: workflowRoute(copyWorkflowInner$),
   },
   {
     route: workflowsDetailContract.chatThread,
-    handler: authRoute(workflowAuth, prepareWorkflowChatThreadInner$),
+    handler: workflowRoute(prepareWorkflowChatThreadInner$),
   },
   {
     route: workflowsDetailContract.run,
-    handler: authRoute(workflowAuth, runWorkflowInner$),
+    handler: workflowRoute(runWorkflowInner$),
   },
   {
     route: workflowVisibilityContract.publish,
-    handler: authRoute(workflowAuth, publishInner$),
+    handler: workflowRoute(publishInner$),
   },
   {
     route: workflowVisibilityContract.demote,
-    handler: authRoute(workflowAuth, demoteInner$),
+    handler: workflowRoute(demoteInner$),
   },
 ];

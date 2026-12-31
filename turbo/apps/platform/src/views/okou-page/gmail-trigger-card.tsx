@@ -1,6 +1,6 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, Skeleton, cn } from "@okouai/ui";
+import { Button, Skeleton } from "@okouai/ui";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
@@ -21,23 +21,16 @@ import {
   ConnectorIcon,
   connectorCatalogIcon,
 } from "./components/settings/connector-icons.tsx";
-import { useCardReceiptLabel } from "./use-card-receipt.ts";
 
 export function GmailTriggerCard({
   signals,
 }: {
   readonly signals: GmailTriggerSignals;
 }) {
-  const receipt = useGet(signals.receipt$);
   const submitted = useGet(signals.sent$);
   return (
-    <ChatCard
-      className={cn(
-        "flex w-full min-w-0 flex-col justify-center gap-2 px-4 py-3 text-left text-sm",
-        !signals.initiallyComplete && "h-56 @[400px]:h-48 @[520px]:h-[152px]",
-      )}
-    >
-      {receipt || submitted ? (
+    <ChatCard className="flex h-56 w-full min-w-0 flex-col justify-center gap-2 px-4 py-3 text-left text-sm @[400px]:h-48 @[520px]:h-[152px]">
+      {submitted ? (
         <GmailTriggerReceipt signals={signals} />
       ) : (
         <GmailTriggerContent signals={signals} />
@@ -52,8 +45,6 @@ function GmailTriggerReceipt({
   readonly signals: GmailTriggerSignals;
 }) {
   const { t } = useTranslation();
-  const receipt = useGet(signals.receipt$);
-  const receiptLabel = useCardReceiptLabel(receipt);
   const preview = useLoadable(signals.review$);
   const summary =
     useGet(signals.created$) ??
@@ -70,7 +61,6 @@ function GmailTriggerReceipt({
           {t(($) => {
             return $.chat.gmailTrigger.created;
           })}
-          {receipt && receipt !== "sent" ? receiptLabel : null}
         </div>
       </div>
     </>
@@ -192,16 +182,7 @@ function GmailTriggerContent({
           pending={busy}
           disabled={busy || (!created && !selection)}
           onClick={() => {
-            detach(
-              submit(
-                selection,
-                t(($) => {
-                  return $.chat.gmailTrigger.followup;
-                }),
-                page,
-              ),
-              Reason.DomCallback,
-            );
+            detach(submit(selection, page), Reason.DomCallback);
           }}
         >
           {t(($) => {

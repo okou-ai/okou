@@ -1,45 +1,145 @@
 import { setThreeColumnSearchOpen$ } from "../okou-page/sidebar-state.ts";
-import { command } from "ccstate";
-import { currentChatThreadNavigationList$ } from "../chat-thread-list.ts";
-import { detachedNavigateTo$, pathname$ } from "../route.ts";
+import { command, computed, state } from "ccstate";
+import { activeRoute$ } from "../active-route.ts";
+import { desktopChatList$, showChatSidebar$ } from "../okou-page/nav.ts";
+import {
+  expandProject$,
+  restoreProjectExpansion$,
+} from "../projects/project-expansion.ts";
+import { selectedProjectId$ } from "../projects/project-navigation.ts";
+import {
+  desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
+} from "../okou-page/workspace-sidebar-mode.ts";
+import {
+  currentChatThreadId$,
+  currentChatThreadList$,
+  currentChatThreadNavigationList$,
+} from "../chat-thread-list.ts";
+import {
+  detachedNavigateTo$,
+  navigateSidebar$,
+  pathname$,
+  sidebarSection$,
+} from "../route.ts";
 import { sideChatId$ } from "./panel-location.ts";
 import { ROUTES } from "../route-paths.ts";
-import { resetSignal } from "../utils.ts";
-import { currentLeftThread$ } from "./chat-thread-panes.ts";
+import { resetSignal, waitForBrowserPaint } from "../utils.ts";
+import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-thread-panes.ts";
 import {
   loadLeftThread$,
   loadRightThread$,
 } from "./chat-thread-pane-navigation.ts";
 import {
   projectIdOfRowKey,
+  projectRowKey,
   threadIdOfRowKey,
   threadRowKey,
 } from "./chat-thread-list-rows.ts";
 import { scrollToChatListRow$ } from "./sidebar-chat-thread-scroll.ts";
+
+// Only a same-tab chat reference asks to override a saved Project fold.
+// Consume the request before loading the destination so Back cannot replay it.
+const linkedThreadId$ = state<string | null>(null);
+export const prepareChatLink$ = command(({ set }, threadId: string) => {
+  set(linkedThreadId$, threadId);
+});
+
+const revealLinkedChatThread$ = command(
+  async ({ get, set }, threadId: string, signal: AbortSignal) => {
+    const source = get(currentChatThreadList$);
+    const list = await source;
+    signal.throwIfAborted();
+    const [rows, projectThreads] = await Promise.all([
+      get(list.rows$),
+      get(list.projectThreads$),
+    ]);
+    signal.throwIfAborted();
+    if (
+      get(currentChatThreadList$) !== source ||
+      get(currentChatThreadId$) !== threadId
+    ) {
+      return;
+    }
+    // The filter applies to Project members even when the Project is folded.
+    // Its own row must also be present (e.g. the Project may be archived).
+    const projectId = projectThreads.find((thread) => {
+      return thread.id === threadId;
+    })?.projectId;
+    const key = projectId ? projectRowKey(projectId) : threadRowKey(threadId);
+    const target = rows.find((row) => {
+      return row.key === key;
+    });
+    if (!target) {
+      return;
+    }
+    const expanding = target.kind === "project" && !target.expanded;
+    if (expanding) {
+      set(expandProject$, target.projectId);
+    }
+    if (get(desktopChatList$)) {
+      set(navigateSidebar$, "chats");
+      set(showChatSidebar$, signal);
+      if (expanding) {
+        // Until the expanded rows commit the old scroll height can clamp the jump.
+        await waitForBrowserPaint(signal);
+        signal.throwIfAborted();
+      }
+      await set(
+        scrollToChatListRow$,
+        { key: threadRowKey(threadId), align: "bottom" },
+        signal,
+      );
+    }
+  },
+);
+
+export const restoreChatListOnVisit$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const linkedId = get(linkedThreadId$);
+    set(linkedThreadId$, null);
+    if (get(activeRoute$) === "project") {
+      return false;
+    }
+    await set(restoreProjectExpansion$, signal);
+    signal.throwIfAborted();
+    if (!linkedId || linkedId !== get(currentChatThreadId$)) {
+      return false;
+    }
+    await set(revealLinkedChatThread$, linkedId, signal);
+    return true;
+  },
+);
 
 export const openThreadFromSearch$ = command(({ set }, threadId: string) => {
   set(setThreeColumnSearchOpen$, false);
   set(detachedNavigateTo$, ROUTES.chat, { pathParams: { threadId } });
 });
 
-type ChatListNavigationDirection = "prev" | "next";
-
 /** My Okou's New chat entry, whose page is the chat page at `/`. */
-export const NEW_CHAT_ENTRY_KEY = "entry:new-chat";
+const NEW_CHAT_ENTRY_KEY = "entry:new-chat";
 /** The For you entry below New chat. */
-export const FOR_YOU_ENTRY_KEY = "entry:for-you";
+const FOR_YOU_ENTRY_KEY = "entry:for-you";
 
 /**
  * The entries above the list's scroll viewport, in the order they appear.
  * Keyboard navigation passes them like rows, and filters never hide them.
  */
-const entryKeys = Object.freeze([NEW_CHAT_ENTRY_KEY, FOR_YOU_ENTRY_KEY]);
+const entryKeys$ = computed((get) => {
+  // In Workspace, New chat lives in the toolbar, outside the list.
+  return get(desktopWorkspaceMode$)
+    ? [FOR_YOU_ENTRY_KEY]
+    : [NEW_CHAT_ENTRY_KEY, FOR_YOU_ENTRY_KEY];
+});
 
 /**
  * The nearest visible list item from the current position. A current item that
  * a fold, filter or archive hides keeps its place in the complete order, so
  * navigation continues from where it stood. Without a current item, moving
- * down enters the list at its first visible item.
+ * down enters at the first visible item and up enters at the last.
  */
 function findAdjacentListedKey({
   currentKey,
@@ -49,17 +149,18 @@ function findAdjacentListedKey({
   selectable,
 }: {
   currentKey: string | null;
-  direction: ChatListNavigationDirection;
+  direction: SidebarNavigationDirection;
   orderedKeys: readonly string[];
   listedKeys: readonly string[];
   selectable: (key: string) => boolean;
 }): string | undefined {
   const currentIndex =
-    currentKey === null ? -1 : orderedKeys.indexOf(currentKey);
+    currentKey === null
+      ? direction === "prev"
+        ? orderedKeys.length
+        : -1
+      : orderedKeys.indexOf(currentKey);
   if (currentKey !== null && currentIndex === -1) {
-    return undefined;
-  }
-  if (currentKey === null && direction === "prev") {
     return undefined;
   }
   const listed = new Set(listedKeys);
@@ -81,22 +182,50 @@ function findAdjacentListedKey({
   return undefined;
 }
 
+const currentChatListKey$ = computed((get) => {
+  const threadId = get(currentChatThreadId$);
+  if (threadId) {
+    return threadRowKey(threadId);
+  }
+  const projectId = get(selectedProjectId$);
+  if (projectId) {
+    return projectRowKey(projectId);
+  }
+  if (get(activeRoute$) === "forYou") {
+    return FOR_YOU_ENTRY_KEY;
+  }
+  return get(desktopWorkspaceMode$) ? null : NEW_CHAT_ENTRY_KEY;
+});
+
+// A split chat navigates the focused pane and skips the other pane's chat.
+const chatNavigationOrigin$ = command(({ get }) => {
+  const left = get(currentLeftThread$);
+  const right = get(currentRightThread$);
+  if (
+    left &&
+    right &&
+    get(right.containerEl$)?.contains(document.activeElement)
+  ) {
+    return {
+      side: true,
+      currentKey: threadRowKey(right.threadId),
+      excludedKey: threadRowKey(left.threadId),
+    };
+  }
+  return {
+    side: false,
+    currentKey: get(currentChatListKey$),
+    excludedKey: left && right ? threadRowKey(right.threadId) : null,
+  };
+});
+
 // One selection can outlive its page, but a newer shortcut supersedes it.
 export function createChatListNavigation(rootSignal: AbortSignal) {
   const resetSelection$ = resetSignal();
   return command(
     async (
       { get, set },
-      request: {
-        /**
-         * The key of the current entry, Project or chat, if the page has one.
-         */
-        readonly currentKey: string | null;
-        readonly direction: ChatListNavigationDirection;
-        readonly pane: "main" | "side";
-        /** The chat the other pane shows, which this pane cannot also open. */
-        readonly excludedThreadId: string | null;
-      },
+      direction: SidebarNavigationDirection,
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
@@ -104,27 +233,29 @@ export function createChatListNavigation(rootSignal: AbortSignal) {
       const selection = set(resetSelection$, rootSignal);
       const path = get(pathname$);
       const sideChat = get(sideChatId$);
+      const section = get(sidebarSection$);
+      const { side, currentKey, excludedKey } = set(chatNavigationOrigin$);
       const navigation = await get(currentChatThreadNavigationList$);
       signal.throwIfAborted();
       selection.throwIfAborted();
-      // The keyboard ref can stay mounted while either pane changes chats.
-      if (get(pathname$) !== path || get(sideChatId$) !== sideChat) {
+      // Either pane may have changed chats during the lookup.
+      if (
+        get(pathname$) !== path ||
+        get(sideChatId$) !== sideChat ||
+        get(sidebarSection$) !== section
+      ) {
         return;
       }
-      const excludedKey =
-        request.excludedThreadId === null
-          ? null
-          : threadRowKey(request.excludedThreadId);
+      const entryKeys = get(entryKeys$);
       const targetKey = findAdjacentListedKey({
-        currentKey: request.currentKey,
-        direction: request.direction,
+        currentKey,
+        direction,
         orderedKeys: [...entryKeys, ...navigation.orderedKeys],
         listedKeys: [...entryKeys, ...navigation.listedKeys],
         // The entry and Project pages only open in the main pane.
         selectable: (key) => {
           return (
-            key !== excludedKey &&
-            (request.pane === "main" || threadIdOfRowKey(key) !== null)
+            key !== excludedKey && (!side || threadIdOfRowKey(key) !== null)
           );
         },
       });
@@ -145,13 +276,9 @@ export function createChatListNavigation(rootSignal: AbortSignal) {
       const threadId = threadIdOfRowKey(targetKey);
       if (projectId) {
         set(detachedNavigateTo$, ROUTES.project, { pathParams: { projectId } });
-      } else if (
-        threadId &&
-        request.pane === "main" &&
-        get(currentLeftThread$)
-      ) {
+      } else if (threadId && !side && get(currentLeftThread$)) {
         set(loadLeftThread$, threadId);
-      } else if (threadId && request.pane === "main") {
+      } else if (threadId && !side) {
         // A page without chat panes, such as a Project, opens the chat plainly.
         set(detachedNavigateTo$, ROUTES.chat, { pathParams: { threadId } });
       } else if (threadId) {
@@ -163,7 +290,7 @@ export function createChatListNavigation(rootSignal: AbortSignal) {
         scrollToChatListRow$,
         {
           key: targetKey,
-          align: request.direction === "next" ? "bottom" : "top",
+          align: direction === "next" ? "bottom" : "top",
         },
         selection,
       );

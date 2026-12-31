@@ -1,27 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">Accès à un appareil distant</string>
-    <string name="chat_remote_approval_failed">Impossible d’autoriser l’accès.</string>
-    <string name="chat_remote_allowed">Accès autorisé</string>
-    <string name="chat_remote_mac_access_scope">Dans toutes vos discussions, l’agent peut exécuter des commandes, accéder aux fichiers et au réseau, contrôler ce Mac et consulter l’utilisation des ressources.</string>
-    <string name="chat_remote_approving">Autorisation en cours…</string>
-    <string name="chat_remote_service_control">Contrôler cet ordinateur</string>
-    <string name="chat_remote_service_exec">Exécuter des commandes</string>
-    <string name="chat_remote_service_fs">Accéder aux fichiers</string>
-    <string name="chat_remote_service_forward">Rediriger tout port TCP accessible</string>
     <string name="chat_remote_service_desktop">Bureau à distance</string>
-    <string name="chat_remote_service_resources">Ressources</string>
-    <string name="chat_remote_fortnight">14 jours</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d appareil</item>
-        <item quantity="many">%1$d appareils</item>
-        <item quantity="other">%1$d appareils</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d autorisation</item>
-        <item quantity="many">%1$d autorisations</item>
-        <item quantity="other">%1$d autorisations</item>
-    </plurals>
     <string name="computers_filter">Filtrer les ordinateurs</string>
     <string name="computers_scope_mine">Mes ordinateurs</string>
     <string name="computers_connect">Connecter</string>
@@ -177,7 +156,4 @@
     <string name="computers_help_no_sessions">Le bureau et le terminal ne sont pas disponibles sur cet ordinateur.</string>
     <string name="computer_viewer_desktop">Bureau</string>
     <string name="computer_viewer_zoom">Agrandir</string>
-    <string name="chat_remote_device">Appareil</string>
-    <string name="chat_remote_scope">Étendue de l’accès</string>
-    <string name="chat_remote_all_chats">Autoriser l’accès dans toutes vos conversations.</string>
 </resources>

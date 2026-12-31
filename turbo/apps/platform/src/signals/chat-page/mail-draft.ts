@@ -41,12 +41,10 @@ import {
 } from "../text-preview.ts";
 import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
-import {
-  parseMailDraftUrl,
-  type MailDraftDescriptor,
-} from "./mail-draft-url.ts";
 
-export { parseMailDraftUrl, type MailDraftDescriptor };
+interface MailDraftDescriptor {
+  readonly mailDraftId: string;
+}
 
 const MAX_CONCURRENT_DRAFT_READS = 8;
 const MAIL_DRAFT_CHANGED_PREFIX = "mailDraftChanged:";

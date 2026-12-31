@@ -463,7 +463,9 @@ class ConnectorApiFixture(
                     when (path) {
                         "/api/connector-account-access" ->
                             chatConnectorReads.add(
-                                path to url.queryParameter("threadId"),
+                                path to
+                                    (url.queryParameter("directorySlugs")
+                                        ?: url.queryParameter("threadId")),
                             )
                         "/api/connector-accounts/connections",
                         "/api/connector-account-access/policies" ->
@@ -1109,6 +1111,10 @@ class ConnectorApiFixture(
                             }
                             put("hasPermissions", customId == null)
                             putJsonArray("accounts") {
+                                if (
+                                    customId == null && url.queryParameter("directorySlugs") != null
+                                )
+                                    return@putJsonArray
                                 for ((id, account) in rows) {
                                     val enabled = memberPolicies[id]?.first ?: account.enabled
                                     add(account.overview(id, enabled))
@@ -1176,7 +1182,12 @@ class ConnectorApiFixture(
                             val id = selection.getValue("connectionId").jsonPrimitive.content
                             val account = accounts[id] ?: continue
                             if (selection["target"] == account.targetJson())
-                                add(account.inspection(id))
+                                add(
+                                    account.inspection(
+                                        id,
+                                        url.queryParameter("includeSetup") == "true",
+                                    ),
+                                )
                         }
                     }
                 }
@@ -1678,8 +1689,14 @@ class ConnectorApiFixture(
             put("enabled", allowed)
         }
 
-        fun inspection(id: String) = buildJsonObject {
+        fun inspection(id: String, includeSetup: Boolean = false) = buildJsonObject {
             putConnection()
+            if (includeSetup)
+                putJsonObject("setup") {
+                    put("scopeMismatch", scopeMismatch)
+                    put("oauthScopes", JsonNull)
+                    put("tokenExpiresAt", JsonNull)
+                }
             put("kind", "available")
             put("connectionId", id)
         }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -10,8 +10,7 @@ import {
   Search,
 } from "lucide-react";
 import { Button, cn, Input, ScrollArea, ScrollBar } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { localCodingAgentsEnabled$ } from "../../signals/external/feature-switch.ts";
 import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { pathname$ } from "../../signals/route.ts";
 import {
@@ -31,9 +30,8 @@ export function HomeAgentSessions({
 }: {
   readonly children: ReactNode;
 }) {
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.LocalCodingAgents] ===
-    true;
+  // Choose the wrapper on the first render so the capability cards stay mounted.
+  const enabled = useGet(localCodingAgentsEnabled$);
   const root = useGet(pathname$) === "/";
   const guide = useGet(developerGuideVisible$);
   if (!enabled || !root || guide) {
@@ -44,7 +42,7 @@ export function HomeAgentSessions({
 
 function SessionList({ children }: { readonly children: ReactNode }) {
   const { t } = useTranslation();
-  const directory = useLastResolved(homeCatalog$);
+  const directory = useGet(homeCatalog$);
   const query = useGet(catalogQuery$);
   const search = useSet(setCatalogSearch$);
   if (!directory) {
@@ -182,7 +180,6 @@ function SessionRows({
               <button
                 type="button"
                 key={row.key}
-                disabled={row.renewing}
                 className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60 focus-visible:bg-muted focus-visible:outline-hidden"
                 onClick={() => {
                   open(row);

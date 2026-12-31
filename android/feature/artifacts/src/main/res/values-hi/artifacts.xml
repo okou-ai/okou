@@ -19,7 +19,6 @@
     <string name="artifact_favorite">पसंदीदा में जोड़ें</string>
     <string name="artifact_unfavorite">पसंदीदा से हटाएँ</string>
     <string name="artifact_favorites_empty">अभी कोई पसंदीदा नहीं है</string>
-    <string name="artifact_unavailable">उपलब्ध नहीं है</string>
     <string name="artifact_actions">आर्टिफ़ैक्ट की कार्रवाइयाँ</string>
     <string name="artifact_actions_failed">आर्टिफ़ैक्ट के ऐक्सेस की जाँच नहीं हो सकी।</string>
     <string name="artifact_favorite_failed">पसंदीदा अपडेट नहीं हो सके।</string>
@@ -192,4 +191,6 @@
     <string name="artifact_details_kind">प्रकार</string>
     <string name="artifact_details_created">बनाया गया</string>
     <string name="artifact_details_source">मूल बातचीत</string>
+    <string name="chat_resources_skills">पहले ट्रिगर हुईं स्किल</string>
+    <string name="chat_resources_skills_load_failed">फ़िलहाल संबंधित स्किल लोड नहीं हो सकीं</string>
 </resources>

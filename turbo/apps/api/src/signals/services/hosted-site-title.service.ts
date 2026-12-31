@@ -1,3 +1,4 @@
+import { artifactMutation } from "./artifact-mutation";
 import { command } from "ccstate";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { hostedSites } from "@okouai/db/runtime/hosted-site";
@@ -74,6 +75,7 @@ export const updateHostedSiteTitle$ = command(
         ),
       )
       .returning({
+        streamSeq: artifactMutation(),
         id: artifacts.id,
         siteId: target.siteId,
         publicSlug: target.publicSlug,

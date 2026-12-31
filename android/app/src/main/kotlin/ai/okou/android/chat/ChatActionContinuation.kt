@@ -112,7 +112,6 @@ internal fun ElicitationActionModel(
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
-    memberConfirmations: ElicitationConfirmationClient? = null,
     featureSwitches: StateFlow<FeatureSwitchSnapshot> = MutableStateFlow(FeatureSwitchSnapshot()),
 ): ElicitationActionModel =
     ElicitationActionModel(
@@ -121,7 +120,6 @@ internal fun ElicitationActionModel(
         onAccepted = onAccepted,
         onSessionFailure = onSessionFailure,
         scope = scope,
-        memberConfirmations = memberConfirmations,
         featureSwitches = featureSwitches,
     )
 

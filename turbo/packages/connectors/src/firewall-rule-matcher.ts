@@ -1,5 +1,7 @@
 import {
+  type Firewall,
   type FirewallConfig,
+  type NetworkPolicy,
   hasUnsafeFirewallPath,
   hasBaseUrlParams,
   validateAuthBaseUrl,
@@ -136,6 +138,14 @@ export type FirewallRequestDecision =
       readonly reason: ConnectorRouteAmbiguityReason;
     };
 
+// Credential resolution must use the exact winning API. Two operations can
+// share a base URL and use different authentication templates.
+type FirewallRequestMatch =
+  | Exclude<FirewallRequestDecision, { kind: "allow" }>
+  | (Extract<FirewallRequestDecision, { kind: "allow" }> & {
+      readonly apiIndex: number;
+    });
+
 interface ApiMatchState {
   bestSpecificity: PathSpecificity | null;
   matched: string[];
@@ -179,6 +189,7 @@ interface DecisionRule {
 }
 
 interface DecisionApi {
+  readonly index: number;
   readonly rawBase: string;
   readonly baseMalformed: boolean;
   readonly authMalformed: boolean;
@@ -200,21 +211,13 @@ interface DecisionFirewall {
 interface DecisionBaseMatch {
   readonly firewallName: string;
   readonly base: string;
-  readonly allowBase: string;
+  readonly api: DecisionApi;
   readonly relativePath: string;
-}
-
-interface DecisionAllowedRuleMatch {
-  readonly firewallName: string;
-  readonly base: string;
-  readonly relativePath: string;
-  readonly permission: string;
-  readonly rule: string;
 }
 
 interface FirewallDecisionState {
   readonly baseMatch: DecisionBaseMatch | null;
-  allowedMatch: DecisionAllowedRuleMatch | null;
+  allowedMatch: CollectedRuleMatch | null;
   deniedMatch: DecisionBaseMatch | null;
   deniedPermissionNames: string[];
   malformedConfigMatch: DecisionBaseMatch | null;
@@ -1083,6 +1086,7 @@ function awsRuleNeedsMissingDiagnosticContext(
 
 function compileDecisionApi(
   api: Record<string, unknown>,
+  index: number,
   serviceName: string,
   nameMalformed: boolean,
   awsDiagnosticEnabled: boolean,
@@ -1161,6 +1165,7 @@ function compileDecisionApi(
   }
 
   return {
+    index,
     rawBase: api.base,
     baseMalformed,
     authMalformed,
@@ -1190,10 +1195,11 @@ function compileDecisionFirewall(
   if (!Array.isArray(rawApis)) return null;
 
   const apis: DecisionApi[] = [];
-  for (const rawApi of rawApis) {
+  for (const [index, rawApi] of rawApis.entries()) {
     if (!isObjectRecord(rawApi)) continue;
     const api = compileDecisionApi(
       rawApi,
+      index,
       name,
       nameMalformed,
       awsDiagnosticEnabled,
@@ -1441,7 +1447,7 @@ function rawBaseForDecisionMatch(rawBase: string): string | null {
   return stripRawUrlMalformedPort(stripRawUrlUserinfo(rawBase));
 }
 
-function rawPathFromUrl(url: string): string {
+export function rawPathFromUrl(url: string): string {
   const urlWithoutQuery = stripUrlQueryAndFragment(url);
   const schemeEnd = urlWithoutQuery.indexOf("://");
   const authorityStart = schemeEnd === -1 ? 0 : schemeEnd + 3;
@@ -1874,20 +1880,22 @@ function recordDeniedRule(
 function resolveFirewallDecision(
   state: FirewallDecisionState,
   networkPolicies: CompiledNetworkPolicies,
-): FirewallRequestDecision {
+): FirewallRequestMatch {
   const baseMatch = state.baseMatch;
   if (baseMatch === null) {
     return { kind: "no_match" };
   }
 
   if (state.allowedMatch !== null) {
+    const { apiMatch, rule } = state.allowedMatch;
     return {
       kind: "allow",
-      firewallName: state.allowedMatch.firewallName,
-      base: state.allowedMatch.base,
-      relativePath: state.allowedMatch.relativePath,
-      permission: state.allowedMatch.permission,
-      rule: state.allowedMatch.rule,
+      apiIndex: apiMatch.api.index,
+      firewallName: apiMatch.firewall.name,
+      base: apiMatch.api.rawBase,
+      relativePath: apiMatch.baseMatch.relativePath,
+      permission: rule.permission,
+      rule: rule.raw,
     };
   }
 
@@ -1925,15 +1933,7 @@ function resolveFirewallDecision(
   }
 
   const policy = networkPolicies.policies.get(baseMatch.firewallName);
-  if (policy === undefined) {
-    return {
-      kind: "allow",
-      firewallName: baseMatch.firewallName,
-      base: baseMatch.allowBase,
-      relativePath: baseMatch.relativePath,
-    };
-  }
-  if (policy.unknownPolicyMalformed) {
+  if (policy?.unknownPolicyMalformed) {
     return {
       kind: "block",
       firewallName: baseMatch.firewallName,
@@ -1943,11 +1943,12 @@ function resolveFirewallDecision(
       permissions: [],
     };
   }
-  if (policy.unknownPolicy === "allow") {
+  if (!policy || policy.unknownPolicy === "allow") {
     return {
       kind: "allow",
+      apiIndex: baseMatch.api.index,
       firewallName: baseMatch.firewallName,
-      base: baseMatch.allowBase,
+      base: baseMatch.api.rawBase,
       relativePath: baseMatch.relativePath,
     };
   }
@@ -2198,7 +2199,7 @@ function selectOwner(
 function conflictingSelectedApiDecision(
   collection: FirewallMatchCollection,
   selectedName: string,
-): FirewallRequestDecision | null {
+): FirewallRequestMatch | null {
   const [first, ...otherMatches] = selectedOwnerApiMatches(
     collection,
     selectedName,
@@ -2232,7 +2233,7 @@ function reduceSelectedOwner(
   collection: FirewallMatchCollection,
   selectedName: string | null,
   networkPolicies: CompiledNetworkPolicies,
-): FirewallRequestDecision {
+): FirewallRequestMatch {
   if (selectedName !== null) {
     const conflict = conflictingSelectedApiDecision(collection, selectedName);
     if (conflict !== null) return conflict;
@@ -2266,13 +2267,7 @@ function reduceSelectedOwner(
       recordDeniedRule(state, apiMatch.baseMatch, rule.permission);
       continue;
     }
-    state.allowedMatch ??= {
-      firewallName: apiMatch.baseMatch.firewallName,
-      base: apiMatch.baseMatch.allowBase,
-      relativePath: apiMatch.baseMatch.relativePath,
-      permission: rule.permission,
-      rule: rule.raw,
-    };
+    state.allowedMatch ??= ruleMatch;
   }
 
   return resolveFirewallDecision(state, networkPolicies);
@@ -2300,13 +2295,13 @@ function selectedAwsRulesNeedDiagnosticContext(
 }
 
 function annotateIncompleteAwsContext(
-  decision: FirewallRequestDecision,
+  decision: FirewallRequestMatch,
   collection: FirewallMatchCollection,
   selectedName: string | null,
   upperMethod: string,
   awsContext: FirewallAwsDiagnosticContext | undefined,
   awsDiagnosticEnabled: boolean,
-): FirewallRequestDecision {
+): FirewallRequestMatch {
   if (!awsDiagnosticEnabled) return decision;
   const unknownDecision =
     (decision.kind === "allow" && decision.permission === undefined) ||
@@ -2379,7 +2374,7 @@ function matchRequestApiBases(
       const decisionBaseMatch: DecisionBaseMatch = {
         firewallName: firewall.name,
         base: baseMatch.displayBase,
-        allowBase: api.rawBase,
+        api,
         relativePath: baseMatch.relativePath,
       };
       const apiMatch: CollectedApiMatch = {
@@ -2403,7 +2398,7 @@ function matchRawRequest(
   connectorIntent: FirewallConnectorIntent,
   options: FirewallRequestDecisionOptions,
   requestPath: string,
-): FirewallRequestDecision {
+): FirewallRequestMatch {
   const matchedApis = matchRequestApiBases(decisionFirewalls, url, requestPath);
   const upperMethod = method.toUpperCase();
   const earlySelection =
@@ -2493,6 +2488,27 @@ export function matchFirewallRequestDecision(
   connectorIntent: FirewallConnectorIntent = { status: "absent" },
   options: FirewallRequestDecisionOptions = {},
 ): FirewallRequestDecision {
+  const match = matchFirewallRequest(
+    firewalls,
+    method,
+    url,
+    networkPolicies,
+    connectorIntent,
+    options,
+  );
+  if (match.kind !== "allow") return match;
+  const { apiIndex: _apiIndex, ...decision } = match;
+  return decision;
+}
+
+function matchFirewallRequest(
+  firewalls: unknown,
+  method: string,
+  url: string,
+  networkPolicies: unknown,
+  connectorIntent: FirewallConnectorIntent,
+  options: FirewallRequestDecisionOptions,
+): FirewallRequestMatch {
   const compiled = compileDecisionFirewalls(
     firewalls,
     options.awsDiagnostic !== undefined,
@@ -2544,6 +2560,52 @@ export function matchFirewallRequestDecision(
     }
   }
   return decision;
+}
+
+/**
+ * Credentialed requests need an explicit allow on the selected API. A route
+ * match alone can succeed without a policy or with an unlisted permission.
+ */
+export function matchCredentialedFirewallRequest({
+  firewall,
+  policy,
+  method,
+  url,
+  aws,
+}: {
+  readonly firewall: Firewall;
+  readonly policy: NetworkPolicy | undefined;
+  readonly method: string;
+  readonly url: string;
+  readonly aws?: FirewallAwsDiagnosticContext;
+}) {
+  const denied = { kind: "denied" } as const;
+  if (!policy) return denied;
+  const decision = matchFirewallRequest(
+    [firewall],
+    method,
+    url,
+    { [firewall.name]: policy },
+    { status: "absent" },
+    aws ? { awsDiagnostic: { context: aws } } : {},
+  );
+  if (decision.kind === "no_match" || decision.kind === "invalid_input") {
+    return { kind: "invalid" } as const;
+  }
+  if (
+    decision.kind !== "allow" ||
+    decision.awsContextIncomplete ||
+    (decision.permission === undefined
+      ? policy.unknownPolicy !== "allow"
+      : !policy.allow.includes(decision.permission))
+  ) {
+    return denied;
+  }
+  const api = firewall.apis[decision.apiIndex];
+  if (!api || (api.auth.awsSigv4 && !isValidAwsDiagnosticContext(aws))) {
+    return denied;
+  }
+  return { kind: "allow" as const, api, relativePath: decision.relativePath };
 }
 
 function matchFirewallHostWithParser(

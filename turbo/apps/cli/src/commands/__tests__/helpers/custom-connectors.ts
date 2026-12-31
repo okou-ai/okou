@@ -42,6 +42,35 @@ export function customConnector(
   return connector;
 }
 
+export function managedCustomConnector(
+  providerAdapter: "feishu" | "teams",
+  connectedAccountId = crypto.randomUUID(),
+) {
+  const id = crypto.randomUUID();
+  return customConnector({
+    id,
+    slug: providerAdapter === "teams" ? "_teams-files" : `_feishu-${id}`,
+    displayName: providerAdapter === "teams" ? "Teams files" : "Feishu",
+    fields: [],
+    headerInjections: [],
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter,
+      clientId: "managed-client",
+      authorizationUrl: "https://provider.example/authorize",
+      tokenUrl: "https://provider.example/token",
+      tokenEndpointAuthMethod: "client_secret_post",
+      pkceMethod: "none",
+      scopes: [],
+      authorizationParams: {},
+    },
+    connected: true,
+    connectedAccountId,
+    missingRequiredFields: [],
+    configuredFieldKeys: [],
+  });
+}
+
 export function customMcpConnector(
   overrides: Partial<CustomConnectorMcpResponse> = {},
 ): CustomConnectorMcpResponse {

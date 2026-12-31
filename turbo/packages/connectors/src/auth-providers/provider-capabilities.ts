@@ -756,6 +756,16 @@ export const CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS = [
     contract: googleOAuthContract,
   },
   {
+    connectorSlug: "google-workspace-calendar-mcp",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
+    connectorSlug: "google-workspace-people-mcp",
+    authMethodId: "oauth",
+    contract: googleOAuthContract,
+  },
+  {
     connectorSlug: "google-forms",
     authMethodId: "oauth",
     contract: {

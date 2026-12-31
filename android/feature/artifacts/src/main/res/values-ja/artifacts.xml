@@ -19,7 +19,6 @@
     <string name="artifact_favorite">お気に入りに追加</string>
     <string name="artifact_unfavorite">お気に入りから削除</string>
     <string name="artifact_favorites_empty">お気に入りはまだありません</string>
-    <string name="artifact_unavailable">利用できません</string>
     <string name="artifact_actions">成果物の操作</string>
     <string name="artifact_actions_failed">成果物へのアクセス権を確認できませんでした。</string>
     <string name="artifact_favorite_failed">お気に入りを更新できませんでした。</string>
@@ -184,4 +183,6 @@
     <string name="artifact_details_kind">種類</string>
     <string name="artifact_details_created">作成日時</string>
     <string name="artifact_details_source">元の会話</string>
+    <string name="chat_resources_skills">過去に起動したスキル</string>
+    <string name="chat_resources_skills_load_failed">関連するスキルを一時的に読み込めません</string>
 </resources>

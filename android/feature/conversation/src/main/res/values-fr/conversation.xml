@@ -126,4 +126,5 @@
     <string name="conversation_load_failed">Impossible de charger la discussion</string>
     <string name="conversation_load_failed_detail">Vérifiez votre connexion et réessayez. Votre brouillon est toujours là.</string>
     <string name="conversation_share_chat">Partager le chat</string>
+    <string name="conversation_queue_skill_automation">Automatisation de skill</string>
 </resources>

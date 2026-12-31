@@ -23,6 +23,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,8 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Job
@@ -84,7 +87,7 @@ fun SettingsPageActions(
 fun WorkspaceSettingsContent(
     destination: SettingsDestination,
     progress: @Composable () -> Unit,
-    scroll: ScrollState,
+    developerOptionsPosition: ScrollState,
     settings: WorkspaceSettingsModel?,
     defaultModel: DefaultModelSettings?,
     preferences: MemberPreferencesModel?,
@@ -147,19 +150,70 @@ fun WorkspaceSettingsContent(
         returnFocus.actionFor(destination, pages) {
             pageHasFocus || focused != null || emailFocused
         }
-    // Back can reactivate the same settings page before its exit finishes.
-    LaunchedWhileInteractive(destination, focusAction) {
-        if (focusAction == null) return@LaunchedWhileInteractive
-        returnFocus.consume(destination)
-        when (focusAction) {
-            SettingsFocusAction.Discard -> Unit
-            SettingsFocusAction.Email ->
-                emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
-            is SettingsFocusAction.Row ->
-                rowFocus
-                    .getValue(focusAction.page)
-                    .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
+    // Personal instructions can close before the Settings window regains focus.
+    if (
+        focusAction != null &&
+            (focusAction == SettingsFocusAction.Discard || LocalWindowInfo.current.isWindowFocused)
+    ) {
+        LaunchedWhileInteractive(destination, focusAction) {
+            if (
+                destination == SettingsDestination.Overview &&
+                    inputMode.inputMode == InputMode.Keyboard
+            ) {
+                overview.revealForFocus(focusAction, pages)
+            }
+            returnFocus.consume(destination)
+            when (focusAction) {
+                SettingsFocusAction.Discard -> Unit
+                SettingsFocusAction.Email ->
+                    emailFocus.restoreOrClearFocus(inputMode, focusManager, emailFocused)
+                is SettingsFocusAction.Row ->
+                    rowFocus
+                        .getValue(focusAction.page)
+                        .restoreOrClearFocus(inputMode, focusManager, focused == focusAction.page)
+            }
         }
+    }
+    if (destination.screen == SettingsDestination.Overview) {
+        SettingsOverview(
+            modifier = Modifier.onFocusChanged { pageHasFocus = it.hasFocus },
+            progress = progress,
+            slots = overview,
+            pages = pages,
+            defaultModel = defaultModel,
+            preferences = preferences,
+            cachedPreferences = cachedPreferences,
+            snackbar = snackbar,
+            onFeedbackInOverlay = onFeedbackInOverlay,
+            modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
+            focusFor = ::focusFor,
+            openPage = ::openPage,
+            emailUpdates = {
+                EmailSubscriptionSetting(
+                    settings?.emailSubscription,
+                    modifier =
+                        Modifier.focusRequester(emailFocus).onFocusChanged {
+                            emailFocused = it.isFocused
+                        },
+                    actionsEnabled = actionsEnabled,
+                    startupReadFailed = startupReadFailed,
+                    openAccount = {
+                        if (emailFocused) focusManager.clearFocus()
+                        returnFocus.openedAccountFromEmail()
+                        open(SettingsDestination.Account)
+                    },
+                )
+            },
+        )
+        if (destination == SettingsDestination.Instructions) {
+            PersonalInstructionsSettings(
+                instructions,
+                close,
+                actionsEnabled = actionsEnabled,
+                startupReadFailed = startupReadFailed,
+            )
+        }
+        return
     }
     val readFailure = pages.showReadFailure(destination)
     if (destination == SettingsDestination.CreditUsage && !readFailure) {
@@ -191,6 +245,9 @@ fun WorkspaceSettingsContent(
             modelUsage?.state?.collectAsStateWithLifecycle()?.value
                 ?: remember { ModelUsageState() }
         } else null
+    val scroll =
+        if (destination == SettingsDestination.DeveloperOptions) developerOptionsPosition
+        else rememberScrollState()
     // Measuring a short placeholder or empty redirecting body against the saved ScrollState would
     // clamp its restored offset before access and content return.
     val holdSavedScroll =
@@ -209,6 +266,8 @@ fun WorkspaceSettingsContent(
             return@SettingsPage
         }
         when (destination) {
+            SettingsDestination.Overview,
+            SettingsDestination.Instructions,
             SettingsDestination.Account,
             SettingsDestination.OpenSourceLicenses,
             SettingsDestination.OpenSourceLicenseDetail,
@@ -286,6 +345,7 @@ fun WorkspaceSettingsContent(
                     workspaceName,
                     tools,
                     snackbar,
+                    qwenImage35 = settingsState?.conversationOptions?.value?.qwenImage35 == true,
                     actionsEnabled = actionsEnabled,
                     startupReadFailed = startupReadFailed,
                     onFeedbackInOverlay = onFeedbackInOverlay,
@@ -298,47 +358,6 @@ fun WorkspaceSettingsContent(
                     actionsEnabled,
                     startupReadFailed,
                 )
-            SettingsDestination.Overview,
-            SettingsDestination.Instructions -> {
-                SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
-                    SettingsOverview(
-                        slots = overview,
-                        pages = pages,
-                        defaultModel = defaultModel,
-                        preferences = preferences,
-                        cachedPreferences = cachedPreferences,
-                        snackbar = snackbar,
-                        onFeedbackInOverlay = onFeedbackInOverlay,
-                        modelAccountsFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
-                        focusFor = ::focusFor,
-                        openPage = ::openPage,
-                        emailUpdates = {
-                            EmailSubscriptionSetting(
-                                settings?.emailSubscription,
-                                modifier =
-                                    Modifier.focusRequester(emailFocus).onFocusChanged {
-                                        emailFocused = it.isFocused
-                                    },
-                                actionsEnabled = actionsEnabled,
-                                startupReadFailed = startupReadFailed,
-                                openAccount = {
-                                    if (emailFocused) focusManager.clearFocus()
-                                    returnFocus.openedAccountFromEmail()
-                                    open(SettingsDestination.Account)
-                                },
-                            )
-                        },
-                    )
-                }
-                if (destination == SettingsDestination.Instructions) {
-                    PersonalInstructionsSettings(
-                        instructions,
-                        close,
-                        actionsEnabled = actionsEnabled,
-                        startupReadFailed = startupReadFailed,
-                    )
-                }
-            }
         }
     }
 }

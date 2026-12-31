@@ -1,3 +1,4 @@
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { isDeepStrictEqual } from "node:util";
 import { formatLinkInstruction } from "../shared/action-link-instruction";
 
@@ -478,7 +479,7 @@ async function insufficientScopeError(
       "insufficient_scope",
       [
         "This MCP connector needs additional authorization for future runs:",
-        `[Authorize MCP connector](${authorization.authorizationUrl})`,
+        `[Authorize MCP connector](${await trustedActionUrl(authorization.authorizationUrl)})`,
         ...(authorization.kind === "oauth"
           ? [`This link expires at ${authorization.expiresAt}.`]
           : []),

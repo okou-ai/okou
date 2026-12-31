@@ -1,4 +1,6 @@
-import { randomUUID } from "node:crypto";
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
 import {
@@ -12,7 +14,6 @@ import {
   switchSubscription,
 } from "../../lib/api/domains/subscriptions";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
 
 const SWITCH_EFFECT =
@@ -168,47 +169,59 @@ const showCommand = new Command("show")
   );
 
 const resetLinkCommand = new Command("reset-link")
+  .addOption(approvalOption("subscription.reset"))
   .description(
     "Create a user-confirmed Codex Reset Card link; does not reset usage",
   )
   .argument("<subscription-id>", "Exact subscription ID", subscriptionId)
   .option("--json", "Output structured JSON")
   .action(
-    withErrorHandler(async (id: string, options: { json?: boolean }) => {
-      const account = await getSubscription(id);
-      if (
-        account.type !== "codex-oauth-token" ||
-        account.subscriptionResetSupported !== true
-      ) {
-        throw new Error(
-          "Manual reset is unavailable for this subscription. Use `okou subscription show` to check its natural reset time.",
+    withErrorHandler(
+      async (
+        id: string,
+        options: {
+          approval?: ApprovalPresentation;
+          json?: boolean;
+        },
+      ) => {
+        const account = await getSubscription(id);
+        if (
+          account.type !== "codex-oauth-token" ||
+          account.subscriptionResetSupported !== true
+        ) {
+          throw new Error(
+            "Manual reset is unavailable for this subscription. Use `okou subscription show` to check its natural reset time.",
+          );
+        }
+        const url = await requestChatAction(
+          {
+            actionType: "subscription.reset",
+            arguments: { accountId: id },
+          },
+          undefined,
+          options.approval,
         );
-      }
-      const url = new URL(
-        `/subscriptions/${id}/reset`,
-        await getPlatformOrigin(),
-      );
-      url.searchParams.set("idempotencyKey", randomUUID());
-      if (options.json) {
-        console.log(
-          JSON.stringify(
-            {
-              subscriptionId: id,
-              url: url.toString(),
-              requiresUserConfirmation: true,
-            },
-            null,
-            2,
-          ),
-        );
-      } else {
-        console.log(url.toString());
-        printLinkInstruction({
-          endTurn: true,
-          note: "Opening it does not reset usage; the user must click Reset.",
-        });
-      }
-    }),
+        if (options.json) {
+          console.log(
+            JSON.stringify(
+              {
+                subscriptionId: id,
+                url: url,
+                requiresUserConfirmation: true,
+              },
+              null,
+              2,
+            ),
+          );
+        } else {
+          console.log(url);
+          printLinkInstruction({
+            endTurn: true,
+            note: "The link opens a review. A reset uses one credit only after the user confirms.",
+          });
+        }
+      },
+    ),
   );
 
 const switchCommand = new Command("switch")

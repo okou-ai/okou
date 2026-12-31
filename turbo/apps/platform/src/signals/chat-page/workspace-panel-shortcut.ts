@@ -2,9 +2,9 @@ import { command, computed } from "ccstate";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import {
-  panelSearchParams$,
-  replacePanelParams$,
-  updatePanelParams$,
+  panelRouteParams$,
+  updatePanelSearchParams$,
+  navigatePanel$,
 } from "../route.ts";
 import {
   prepareNarrowPanelScroll$,
@@ -33,11 +33,15 @@ export const canToggleWorkspacePanel$ = computed((get) => {
   );
 });
 
+const panelExpanded$ = computed((get) => {
+  return !!get(panelSession$) && !get(panelCollapsed$);
+});
+
 export const chatPanelToggle$ = computed((get) => {
   if (!get(panelGuideAvailable$) || get(mobileChatViewport$)) {
     return null;
   }
-  return get(panelSession$) && !get(panelCollapsed$) ? "hide" : "show";
+  return get(panelExpanded$) ? "hide" : "show";
 });
 
 export const toggleWorkspacePanel$ = command(
@@ -48,7 +52,7 @@ export const toggleWorkspacePanel$ = command(
     if (!get(panelSession$)) {
       set(prepareNarrowPanelScroll$);
       if (get(panelGuideAvailable$)) {
-        set(updatePanelParams$, panelParams({ type: "start" }));
+        set(navigatePanel$, panelParams({ type: "start" }));
       } else {
         set(openThreadArtifacts$, get(currentChatThreadId$));
       }
@@ -57,9 +61,9 @@ export const toggleWorkspacePanel$ = command(
     if (get(panelCollapsed$)) {
       set(expandWorkspacePanel$);
     } else {
-      const params = new URLSearchParams(get(panelSearchParams$));
+      const params = new URLSearchParams(get(panelRouteParams$));
       params.set("pnl_collapsed", "1");
-      set(replacePanelParams$, params);
+      set(updatePanelSearchParams$, params);
       await set(restoreNarrowPanelScroll$, signal);
     }
     await set(refreshWorkspaceLayout$, signal);

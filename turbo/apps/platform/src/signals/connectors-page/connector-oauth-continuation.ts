@@ -17,7 +17,7 @@ import { ROUTES } from "../route-paths.ts";
 import { jsonParseOr } from "../utils.ts";
 
 const providerQuery$ = state<URLSearchParams | null>(null);
-const confirmation = sessionStorageSignals("connector_oauth_confirmation");
+
 const receipt = sessionStorageSignals("connector_oauth_return");
 const attempt = object({ attemptId: uuid(), expires: number() });
 const staged = attempt.extend({
@@ -33,22 +33,20 @@ export const captureConnectorOAuth$ = command(({ set }) => {
   const path = integrationPath(location.pathname);
   const params = new URLSearchParams(location.search);
   if (isConnectorOAuthPath(path)) {
-    const confirm = path === ROUTES.connectorOAuthConfirm;
-    if (confirm ? !params.has("attemptId") : !location.hash) {
+    if (!location.hash) {
       return;
     }
     const fragment = new URLSearchParams(location.hash.slice(1));
     window.history.replaceState(window.history.state, "", location.pathname);
-    const storage = confirm ? confirmation : receipt;
-    set(storage.clear$);
-    const parsed = (confirm ? attempt : staged).safeParse({
-      attemptId: (confirm ? params : fragment).get("attemptId"),
+    set(receipt.clear$);
+    const parsed = staged.safeParse({
+      attemptId: fragment.get("attemptId"),
       expires: now() + lifetime,
       ticket: fragment.get("ticket"),
       platform: fragment.get("platform") ?? undefined,
     });
     if (parsed.success) {
-      set(storage.set$, JSON.stringify(parsed.data));
+      set(receipt.set$, JSON.stringify(parsed.data));
     }
     return;
   }
@@ -68,18 +66,6 @@ export const takeConnectorProviderQuery$ = command(({ get, set }) => {
   set(providerQuery$, null);
   return query;
 });
-
-export const readConfirmationId$ = command(({ set }) => {
-  const value = attempt.safeParse(
-    jsonParseOr(set(confirmation.readFresh$) ?? "null", null),
-  );
-  if (value.success && value.data.expires > now()) {
-    return value.data.attemptId;
-  }
-  set(confirmation.clear$);
-  return null;
-});
-export const clearConfirmation$ = confirmation.clear$;
 
 export const readConnectorReturn$ = command(({ set }) => {
   const value = staged.safeParse(

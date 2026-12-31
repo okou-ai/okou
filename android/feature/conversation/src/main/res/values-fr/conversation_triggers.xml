@@ -23,4 +23,5 @@
     <string name="conversation_fork_title">Créer une branche</string>
     <string name="conversation_fork_from">Branche de %1$s</string>
     <string name="conversation_fork_created">Nouvelle discussion créée</string>
+    <string name="conversation_trigger_skill">Déclenchement de la skill</string>
 </resources>

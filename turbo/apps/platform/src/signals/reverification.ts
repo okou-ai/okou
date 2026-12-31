@@ -49,11 +49,11 @@ export const reverify$ = command(({ set }, signal: AbortSignal) => {
   return set(reverifyWithPrompt$, null, signal);
 });
 
-/** Runs `beforePrompt` only when the prompt is about to be shown. */
+/** Silent previews stop when verification would require a prompt. */
 export const reverifyWithPrompt$ = command(
   async (
     { get, set },
-    beforePrompt: (() => void) | null,
+    beforePrompt: (() => void) | null | "silent",
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
@@ -84,6 +84,9 @@ export const reverifyWithPrompt$ = command(
     set(policyEnabled$, policy.body.enabled);
     if (!policy.body.required) {
       return true;
+    }
+    if (beforePrompt === "silent") {
+      return false;
     }
     beforePrompt?.();
     await set(ensureClerkUiLoaded$, signal);

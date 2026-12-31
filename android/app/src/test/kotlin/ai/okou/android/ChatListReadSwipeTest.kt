@@ -32,8 +32,16 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun unreadMarkReadOnLastUnreadChatWaitsBeforeShowingEmptyState() {
-        val uiState = mutableStateOf(unreadList(chat(MENU_CHAT_A, "Only unread")))
+        val uiState =
+            mutableStateOf(
+                unreadList(
+                    chat(MENU_CHAT_A, "Only unread"),
+                    chat(MENU_CHAT_B, "At cutoff", projectId = MENU_PROJECT),
+                    cutoff = MENU_TEST_DATE,
+                ),
+            )
         setChatListContent(uiState, performRowAction = markReadOnSwipe(uiState))
+        text("Research").assertDoesNotExist()
         val empty = text("No unread chats")
         empty.assertDoesNotExist()
         compose.runWithManualClock {
@@ -70,7 +78,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 unreadList(
                     chat(MENU_CHAT_A, "Unread child", projectId = MENU_PROJECT),
                     chat(MENU_CHAT_B, "Next"),
-                    includeProject = true,
+                    cutoff = CHAT_DATE,
                 ),
             )
         setChatListContent(
@@ -90,9 +98,16 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         true
     }
 
-    private fun unreadList(vararg threads: ConfirmedChat, includeProject: Boolean = false) =
-        (if (includeProject) projectList(*threads) else networkList(*threads)).withUpdates(
-            filter = ChatListFilter.Unread,
-            indicators = threads.toList().unreadIndicators(),
-        )
+    private fun unreadList(vararg threads: ConfirmedChat, cutoff: String) =
+        networkList(*threads)
+            .withUpdates(
+                projectList =
+                    ProjectListUiState(
+                        rows = listOf(project().copy(lastArchivedAt = cutoff)),
+                        phase = ChatReadPhase.Ready,
+                        source = ChatListSource.Network,
+                    ),
+                filter = ChatListFilter.Unread,
+                indicators = threads.toList().unreadIndicators(),
+            )
 }

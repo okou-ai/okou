@@ -1,10 +1,12 @@
 import { slackOauthContract } from "@okouai/api-contracts/contracts/slack-oauth";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { slackOauthRoutes } from "../slack-oauth";
 
 const context = testContext();
@@ -125,6 +127,7 @@ describe("GET /api/slack/oauth/install", () => {
         "channels:history",
         "im:history",
         "im:read",
+        "mpim:history",
         "commands",
         "users:read",
         "files:read",
@@ -219,23 +222,30 @@ describe("GET /api/integrations/slack/oauth/callback", () => {
     expect(location.searchParams.get("u")).toBe("U_UNBOUND_INSTALLER");
   });
 
-  it("slack-oauth-018 sends a failed install exchange to the settings error page", async () => {
+  it.each([
+    "invalid_code",
+    "code_already_used",
+    "access_denied",
+    "bad_client_secret",
+  ])("slack-oauth-018 offers a retry when Slack returns %s", async (error) => {
     configureSlackOauth();
     const { authorization } = await startInstall();
-    context.mocks.slack.oauth.v2.access.mockResolvedValueOnce({
-      ok: false,
-      error: "invalid_code",
-    });
+    context.mocks.slack.useRealClient.mockReturnValue(true);
+    server.use(
+      http.post("https://slack.com/api/oauth.v2.access", () => {
+        return HttpResponse.json({ ok: false, error });
+      }),
+    );
 
     const response = await completeCallback({
-      code: "expired-code",
+      code: "slack-code",
       state: stateOf(authorization),
     });
 
     const location = locationOf(response);
     expect(`${location.origin}${location.pathname}`).toBe(APP_SETTINGS);
-    expect(location.searchParams.get("error")).toContain(
-      "Failed to complete Slack installation",
+    expect(location.searchParams.get("error")).toBe(
+      "Failed to complete Slack installation. Please try again.",
     );
   });
 

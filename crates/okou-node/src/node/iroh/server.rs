@@ -11,7 +11,7 @@ use tokio_util::task::TaskTracker;
 
 use super::TUNNEL_V3_ALPN;
 use super::endpoint::describe_connection_path;
-use crate::node::context::NodeContext;
+use crate::node::context::{NodeContext, SandboxStop};
 use crate::node::session;
 
 /// Handle to a running inbound `iroh` QUIC accept loop.
@@ -79,9 +79,20 @@ pub fn spawn_server(
             let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
             loop_connections.spawn(async move {
+                let mut handshake = incoming.into_future();
                 let accepted = tokio::select! {
-                    _ = ctx_conn.shutdown.cancelled() => return,
-                    result = incoming => result,
+                    biased;
+                    _ = ctx_conn.shutdown.cancelled() => {
+                        // QUIC strips the application reason before the handshake
+                        // completes. Run exit keeps the endpoint alive to drain.
+                        if ctx_conn.sandbox_stop() == Some(SandboxStop::RunExit)
+                            && let Ok(conn) = handshake.await
+                        {
+                            conn.close(VarInt::from_u32(403), b"shutdown");
+                        }
+                        return;
+                    }
+                    result = &mut handshake => result,
                 };
                 let conn = match accepted {
                     Ok(conn) => conn,

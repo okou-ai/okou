@@ -1,3 +1,8 @@
+import {
+  connectionFields,
+  ownedConnection,
+  type RemoteDeviceOwner,
+} from "./remote-device-access";
 import { sharedConnection } from "./remote-audience";
 import {
   remoteShares,
@@ -18,10 +23,13 @@ import {
   auditEvents,
   successfulComputerAccess,
 } from "@okouai/db/schema/audit-event";
-import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
-import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
@@ -31,8 +39,6 @@ import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/comput
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
-  NODE_AGENT_CATALOG,
-  NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_AGENT_PTY_CAPABILITY,
   NODE_CHROME_CAPABILITY,
@@ -42,26 +48,6 @@ import {
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-
-import type { RemoteDeviceOwner } from "./remote-device-access";
-
-export function connectionFields() {
-  return {
-    id: computerUseHosts.id,
-    displayName: computerUseHosts.displayName,
-    accessAllowed: computerUseHosts.accessAllowed,
-    accessExpiresAt: computerUseHosts.accessExpiresAt,
-  };
-}
-
-export function ownedConnection(owner: RemoteDeviceOwner, id?: string) {
-  return and(
-    eq(computerUseHosts.orgId, owner.orgId),
-    eq(computerUseHosts.userId, owner.userId),
-    id ? eq(computerUseHosts.id, id) : undefined,
-    isNull(computerUseHosts.revokedAt),
-  );
-}
 
 export function remoteDeviceView(
   row: Pick<
@@ -238,15 +224,8 @@ function sessionFeatures(
   };
 }
 
-function catalogFeatures(
-  capabilities: readonly string[],
-  agentGuard: SQL | undefined,
-  share: unknown,
-) {
-  return !share && !agentGuard && capabilities.includes(NODE_AGENT_CATALOG)
-    ? { supportsAgentCatalog: true }
-    : {};
-}
+// Installed clients use these booleans to offer an entry point. They
+// describe which requests may be attempted, never the host's installed tools.
 function terminalFeatures(
   capabilities: readonly string[],
   agentGuard: SQL | undefined,
@@ -258,9 +237,7 @@ function terminalFeatures(
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
     ? {
         supportsTerminal: true,
-        ...(capabilities.includes(NODE_AGENT_CAPABILITY)
-          ? { supportsAgent: true }
-          : {}),
+        supportsAgent: true,
       }
     : {};
 }
@@ -403,7 +380,6 @@ function directoryDevice(
         ...connection,
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, agentGuard, dialer),
-        ...catalogFeatures(row.capabilities, agentGuard, share),
         ...(dialer
           ? {
               supportsBrowser:
@@ -419,9 +395,11 @@ function directoryDevice(
   };
 }
 
-function directoryFields(includeStatus: boolean) {
+function directoryFields(includeStatus: boolean, liveOnly: boolean) {
   return {
     ...connectionFields(),
+    // The live wire projection omits both names. Do not read them from hosts.
+    ...(liveOnly ? { displayName: sql`''`.mapWith(pgTextDecoder) } : {}),
     hostKind: computerUseHosts.hostKind,
     permissions: computerUseHosts.permissions,
     lastSeenAt: computerUseHosts.lastSeenAt,
@@ -445,6 +423,7 @@ export const readRemoteDeviceDirectory$ = command(
         }
       | undefined,
     signal: AbortSignal,
+    liveOnly?: boolean,
   ): Promise<RemoteDirectoryDevice[]> => {
     const { active: agentGuard, inspect } = agent ?? {};
     const db = get(db$);
@@ -485,7 +464,7 @@ export const readRemoteDeviceDirectory$ = command(
     const includeStatus = inspect !== undefined;
     const rows = await db
       .select({
-        ...directoryFields(includeStatus),
+        ...directoryFields(includeStatus, liveOnly === true),
         ...accessFields(owner, agentGuard),
       })
       .from(computerUseHosts)

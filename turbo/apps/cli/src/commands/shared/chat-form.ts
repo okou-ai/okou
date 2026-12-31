@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   buildElicitationActionUrl,
+  isChatQuestion,
   mcpElicitationPayloadSchema,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -137,6 +138,13 @@ elicitationId, action (accept, decline or cancel) and accepted content.`,
         if (!parsed.success) {
           throw new Error(
             `Invalid form: ${parsed.error.issues[0]?.message ?? "schema validation failed"}`,
+          );
+        }
+        if (!isChatQuestion(parsed.data)) {
+          throw new Error(
+            Object.keys(parsed.data.requestedSchema.properties).length === 0
+              ? "A chat form requires at least one field."
+              : "A Google Workspace approval must come from the pending MCP call.",
           );
         }
         const elicitationId = randomUUID();

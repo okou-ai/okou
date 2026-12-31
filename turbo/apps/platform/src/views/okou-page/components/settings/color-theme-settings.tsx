@@ -1,10 +1,12 @@
 import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import type { ITheme } from "ghostty-web";
 import { Check, SwatchBook } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "@okouai/ui";
+import { Card, cn } from "@okouai/ui";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import { terminalThemes } from "../../../../signals/terminal-themes.ts";
 import {
   colorTheme$,
   type ColorTheme,
@@ -70,6 +72,86 @@ function useColorThemeOptions(): readonly ColorThemeOption[] {
       }),
     },
   ];
+}
+
+// Keep the same shell output in both windows so only the palette changes.
+const sample = Object.freeze({
+  directory: "~/okou",
+  branch: "main",
+  command: "git diff",
+  file: "config.toml",
+  removed: "-port = 3000",
+  added: "+port = 8080",
+});
+
+function TerminalPreview({
+  palette,
+  mode,
+}: {
+  palette: Required<ITheme>;
+  mode: string;
+}) {
+  const { t } = useTranslation();
+  const terminal = t(($) => {
+    return $.webTerminal.title;
+  });
+  return (
+    <Card
+      role="img"
+      aria-label={`${terminal} · ${mode}`}
+      className="@container min-w-0 rounded-lg"
+      style={{ backgroundColor: palette.background, color: palette.foreground }}
+    >
+      <div className="relative flex h-8 items-center justify-center border-b border-current/10 bg-current/5 text-xs font-medium">
+        <span className="absolute left-3 hidden gap-1 @[156px]:flex">
+          {[palette.red, palette.yellow, palette.green].map((color) => {
+            return (
+              <span
+                key={color}
+                className="size-2 rounded-full"
+                style={{ backgroundColor: color }}
+              />
+            );
+          })}
+        </span>
+        <span className="hidden whitespace-pre @[240px]:inline">
+          {terminal} ·{" "}
+        </span>
+        {mode}
+      </div>
+      <div
+        dir="ltr"
+        className="p-2 font-mono text-xs leading-5 @[240px]:px-4 @[240px]:py-3 @[260px]:text-sm"
+      >
+        <div>
+          <span className="hidden @[240px]:inline">
+            <span style={{ color: palette.cyan }}>{sample.directory}</span>{" "}
+            <span style={{ color: palette.magenta }}>{sample.branch}</span>{" "}
+          </span>
+          $ {sample.command}
+        </div>
+        <div>
+          <span style={{ color: palette.blue }}>@@ -1 +1 @@</span>
+          <span
+            className="hidden @[240px]:inline"
+            style={{ color: palette.yellow }}
+          >
+            {" "}
+            {sample.file}
+          </span>
+        </div>
+        <div style={{ color: palette.red }}>{sample.removed}</div>
+        <div style={{ color: palette.green }}>{sample.added}</div>
+        <div className="flex items-center gap-[1ch]">
+          $
+          <span
+            className="h-[1.1em] w-[1ch]"
+            style={{ backgroundColor: palette.cursor }}
+          />
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 export function ColorThemeSettings() {
@@ -145,6 +227,20 @@ export function ColorThemeSettings() {
             </button>
           );
         })}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <TerminalPreview
+          palette={terminalThemes[colorTheme].light}
+          mode={t(($) => {
+            return $.settings.preferences.appearance.theme.light;
+          })}
+        />
+        <TerminalPreview
+          palette={terminalThemes[colorTheme].dark}
+          mode={t(($) => {
+            return $.settings.preferences.appearance.theme.dark;
+          })}
+        />
       </div>
     </div>
   );

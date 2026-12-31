@@ -51,6 +51,9 @@ function projectRoutes(source: AppRouter) {
           ...(route.contentType === undefined
             ? {}
             : { contentType: route.contentType }),
+          ...(route.responseMode === undefined
+            ? {}
+            : { responseMode: route.responseMode }),
           statuses: Object.fromEntries(
             Object.keys(route.responses).map((status) => {
               return [status, true];

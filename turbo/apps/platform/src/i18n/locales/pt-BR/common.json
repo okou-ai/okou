@@ -71,13 +71,20 @@
     "total": "Total de tokens"
   },
   "appShell": {
-    "keepPanelOpen": "Manter o painel aberto ao trocar de conversa ou página",
+    "closeMainTab": "Fechar aba",
+    "homeTab": "Início",
+    "mainTabs": "Abas principais",
     "panelStart": {
       "allArtifacts": "Todos os artefatos",
       "gitChanges": "Alterações do Git",
       "openChat": "Mantenha {{modifier}} pressionado e clique em uma conversa na barra lateral para abri-la aqui.",
+      "sidebarDescription": "Clique em um dispositivo ou artefato para vê-lo aqui.",
+      "sidebarOpenChat": "Para chats, segure {{modifier}} ao clicar.",
+      "sidebarTitle": "Abrir pela barra lateral",
       "title": "Abrir no painel direito"
     },
+    "panelTabClosed": "«{{title}}» foi fechado",
+    "panelTabs": "Abas do painel",
     "pwaNavigation": {
       "back": "Voltar",
       "backToChats": "Voltar aos chats",
@@ -86,6 +93,7 @@
       "me": "Eu",
       "navigation": "Navegação principal"
     },
+    "reopenTab": "Reabrir aba fechada",
     "shortcutHelp": {
       "close": "Fechar atalhos de teclado",
       "description": "Atalhos disponíveis nesta página",
@@ -101,8 +109,10 @@
         "collapseProject": "Recolher projeto",
         "expandProject": "Expandir projeto",
         "newChat": "Novo chat",
+        "nextSidebarItem": "Selecionar o próximo item da barra lateral",
         "nextThread": "Próxima conversa",
         "openFirstThread": "Abrir primeira conversa",
+        "previousSidebarItem": "Selecionar o item anterior da barra lateral",
         "previousThread": "Conversa anterior",
         "renameChat": "Renomear chat",
         "scrollBottom": "Rolar para o final",
@@ -110,6 +120,10 @@
         "sendMessage": "Enviar mensagem",
         "setIcon": "Definir ícone (Ctrl+Shift+1-9)",
         "showShortcuts": "Mostrar atalhos",
+        "switchToNextPanel": "Próximo painel",
+        "switchToNextTab": "Próxima aba",
+        "switchToPreviousPanel": "Painel anterior",
+        "switchToPreviousTab": "Aba anterior",
         "togglePanel": "Mostrar ou ocultar o painel direito",
         "togglePin": "Fixar / desafixar conversa",
         "toggleSidebar": "Alternar barra lateral"
@@ -140,6 +154,26 @@
       "resizeRecents": "Redimensionar conversas recentes",
       "searchWorkspace": "Buscar no espaço de trabalho",
       "showChatList": "Mostrar lista de conversas",
+      "workspace": {
+        "addConnector": "Adicionar conector",
+        "attention": "Requer atenção",
+        "createMenu": "Mais opções de criação",
+        "earlier": "Anteriores",
+        "hide": "Ocultar barra lateral",
+        "more": "Mais opções para {{name}}",
+        "newConnector": "Novo conector",
+        "newDevice": "Novo dispositivo",
+        "newProject": "Novo projeto",
+        "open": "Mostrar barra lateral",
+        "openInNewTab": "Abrir em nova guia",
+        "searchAgents": "Pesquisar agentes",
+        "searchChats": "Pesquisar chats",
+        "searchConnectors": "Pesquisar conectores",
+        "skills": "Habilidades",
+        "unavailable": "Indisponível",
+        "unpaired": "Não pareado",
+        "updates": "Atualizações"
+      },
       "workspaceSwitcher": {
         "create": "Criar espaço de trabalho",
         "creating": "Criando…",
@@ -193,7 +227,6 @@
       "markdownExportFailed": "Falha na exportação. Selecione um formato para tentar novamente.",
       "more": "Mais ações do artefato",
       "nextImage": "Próximo artefato de imagem",
-      "openInSidebar": "Abrir na barra lateral",
       "openNewWindow": "Abrir em uma nova janela",
       "openSplitView": "Abrir em visualização dividida",
       "previousImage": "Artefato de imagem anterior",
@@ -291,14 +324,12 @@
     "favorites": {
       "add": "Adicionar aos favoritos",
       "added": "Adicionado aos favoritos",
-      "continueBrowsing": "Carregue mais para continuar navegando pelos seus favoritos.",
       "emptyDescription": "Salve artefatos nos favoritos pelo menu de mais opções para encontrá-los aqui.",
       "emptyTitle": "Ainda não há favoritos",
       "favorited": "Salvo nos favoritos",
       "remove": "Remover dos favoritos",
       "removed": "Removido dos favoritos",
       "title": "Favoritos",
-      "unavailable": "Artefato indisponível",
       "view": "Ver favoritos"
     },
     "fileBadges": {
@@ -749,6 +780,41 @@
     },
     "homeLink": "Ir para a página inicial do {{brandName}}",
     "loading": "Carregando autenticação",
+    "mcp": {
+      "agents": {
+        "prompt": "Use o Okou para conectar meu Mac mini e ver no que o agente de programação está trabalhando no projeto da minha loja.",
+        "tab": "Agentes",
+        "target": "Agente remoto",
+        "title": "Acompanhe um agente remoto"
+      },
+      "apps": {
+        "prompt": "Use o Okou para conectar a Vercel e verificar se minha última implantação em produção foi concluída com sucesso.",
+        "tab": "6.000+ apps",
+        "target": "Seus apps",
+        "title": "Trabalhe com mais de 6.000 apps"
+      },
+      "client": "seu cliente MCP",
+      "computer": {
+        "prompt": "Use o Okou para conectar meu Mac mini e mostrar os três processos que mais consomem CPU.",
+        "tab": "Computador",
+        "target": "Mac mini",
+        "title": "Controle seu outro computador"
+      },
+      "examples": "Exemplos de tarefas",
+      "files": {
+        "prompt": "Use o Okou para conectar meu Mac mini e listar as três capturas de tela mais recentes na mesa.",
+        "tab": "Arquivos",
+        "target": "Arquivos remotos",
+        "title": "Encontre arquivos em outro computador"
+      },
+      "leave": "Continuar pela web",
+      "leaveDescription": "A solicitação de conexão será encerrada. Você pode configurar o Okou pela web sem dar acesso ao app.",
+      "leaveTitle": "Continuar pela web?",
+      "paste": "Cole em {{client}} após autorizar",
+      "service": "{{brandName}} MCP",
+      "stay": "Ficar aqui",
+      "web": "Continuar no Okou pela web"
+    },
     "theme": {
       "darkEnabled": "Tema escuro ativado",
       "lightEnabled": "Tema claro ativado"
@@ -756,24 +822,8 @@
     "toggleTheme": "Alternar tema"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "Não foi possível continuar.",
-      "allow": "Permitir",
-      "cardDescription": "Use um navegador na nuvem para este chat. Isso desconecta o Computer Use.",
-      "cardTitle": "Permitir que o Okou use um navegador na nuvem?",
-      "description": "O {{assistantName}} compartilha o estado de login nos sites entre as conversas. Cada conversa tem sua própria janela do navegador e suas próprias abas. Ativar o navegador desconecta o Computer Use desta conversa.",
-      "enable": "Ativar para esta conversa",
-      "enabled": "Navegador na nuvem ativado",
-      "linkExpires": "O link expira em {{date}}.",
-      "title": "Ativar navegador na nuvem",
-      "unavailableDescription": "Este link de autorização do navegador na nuvem é inválido, expirou ou não está disponível para este workspace.",
-      "unavailableTitle": "Link de autorização indisponível"
-    },
-    "callbackFailed": "Acesso ativado, mas não foi possível continuar a conversa. Tente novamente.",
     "permission": {
-      "confirm": "Confirmar",
       "duration": "Duração",
-      "durationLabel": "Duração da permissão",
       "durationOptions": {
         "always": "Sempre",
         "oneHour": "1 hora",
@@ -781,13 +831,6 @@
         "twoHours": "2 horas"
       },
       "errors": {
-        "loadGrants": "Não foi possível carregar as concessões de permissão",
-        "loadMember": "Não foi possível carregar o membro do espaço de trabalho.",
-        "loadMetadata": "Não foi possível carregar os metadados de permissão",
-        "missingPermission": "A permissão não está nos parâmetros da URL",
-        "unknownAction": "Ação de permissão desconhecida: {{action}}",
-        "unknownConnector": "Conector desconhecido: {{connector}}",
-        "unknownPermission": "Permissão desconhecida: {{permission}}",
         "updateFailed": "Não foi possível atualizar as permissões"
       },
       "expiration": {
@@ -801,47 +844,11 @@
         "lessThanHour": "Expira em menos de 1 hora",
         "lessThanHourShort": "< 1 hora",
         "prefix": "Expira em "
-      },
-      "greeting": "Olá, {{userName}}. Você está atualizando suas permissões para {{targetName}}.",
-      "result": {
-        "alreadyAllowedDescription": "Sua concessão de permissão do conector já está permitida",
-        "alreadyAllowedTitle": "Já permitido",
-        "alreadyDeniedDescription": "Sua concessão de permissão do conector já está negada",
-        "alreadyDeniedTitle": "Já negado",
-        "deniedDescription": "Sua concessão de permissão do conector foi negada",
-        "deniedTitle": "Permissões negadas",
-        "updatedDescription": "Sua concessão de permissão do conector foi atualizada",
-        "updatedTitle": "Permissões atualizadas"
-      },
-      "saving": "Salvando...",
-      "userFallback": "você",
-      "wouldLike": "Gostaria de"
+      }
     },
     "permissionBatch": {
-      "allowAll_one": "Conceder {{count}} permissão",
-      "allowAll_many": "Conceder todas as {{count}} permissões",
-      "allowAll_other": "Conceder todas as {{count}} permissões",
-      "allowed": "Permissões concedidas",
-      "allowedCount": "{{allowed}} de {{total}} permissões concedidas",
-      "alreadyAllowed_one": "{{count}} já permitida",
-      "alreadyAllowed_many": "{{count}} já permitidas",
-      "alreadyAllowed_other": "{{count}} já permitidas",
-      "alwaysNote": "Estas permissões continuam concedidas até que você as altere ou revogue.",
-      "continued": "A conversa foi retomada.",
-      "continuedShort": "Conversa retomada",
-      "continueFailed": "As permissões foram concedidas, mas não foi possível retomar a conversa.",
       "details": "Ver detalhes das permissões",
-      "dismissed": "Nenhuma permissão foi alterada.",
-      "invalid": "Este link de permissão é inválido ou está indisponível.",
-      "loadFailed": "Não foi possível verificar todas as permissões solicitadas. Nenhuma permissão pode ser alterada.",
-      "loading": "Carregando permissões",
-      "myOkouSharedScopeNote": "Aplica-se a este conector nos seus chats deste espaço de trabalho. Seus colegas têm suas próprias permissões.",
-      "notNow": "Agora não",
-      "pending_one": "{{count}} permissão a permitir",
-      "pending_many": "{{count}} permissões a permitir",
-      "pending_other": "{{count}} permissões a permitir",
-      "review": "Revisar permissões",
-      "title": "Conceder as seguintes permissões"
+      "review": "Revisar permissões"
     }
   },
   "billing": {
@@ -1019,8 +1026,7 @@
         "sharedWorkflows": "Workflows de equipe e webhooks",
         "supportPriority": "Suporte prioritário",
         "teamCompliance": "SOC 2 Type II em andamento · Em conformidade com GDPR e CCPA/CPRA",
-        "templates": "Modelos prontos ou próprios",
-        "voiceInput": "Voz: {{requests}} solicitações, {{minutes}} min/dia"
+        "templates": "Modelos prontos ou próprios"
       },
       "legacy": "Legado",
       "loadError": "Não foi possível carregar o status de cobrança.",
@@ -1388,6 +1394,37 @@
       "wontDo": "Não vou fazer",
       "wontDoRecorded": "Anotado, você não vai fazer isso"
     },
+    "approval": {
+      "allow": "Permitir",
+      "approved": "Aprovado",
+      "backToChat": "Voltar ao chat",
+      "cancelled": "Cancelado",
+      "changed": "As opções mudaram. Revise novamente.",
+      "checkStatus": "Verificar status",
+      "completed": "Concluído",
+      "deferred": "Nenhum arquivo solicitado. Você pode reabrir este link.",
+      "denied": "Negado",
+      "deny": "Negar",
+      "details": "Detalhes",
+      "device": "este dispositivo",
+      "deviceBoth": "Controle e acesso à rede permitidos em {{device}}",
+      "deviceControl": "Controle de {{device}} permitido",
+      "deviceNetwork": "Acesso à rede permitido em {{device}}",
+      "devicesAllowed": "Acesso permitido a {{total}} dispositivos",
+      "devicesOffline": "Nenhum acesso concedido · Offline",
+      "devicesPartial": "Acesso permitido a {{granted}} de {{total}} dispositivos · Demais offline",
+      "expired": "Expirado",
+      "linkReview": "Revisar no Link",
+      "loading": "Carregando…",
+      "notNow": "Agora não",
+      "queued": "Tarefa na fila",
+      "resetCredit": "Usar 1 redefinição",
+      "review": "Revisar",
+      "settings": "Abrir configurações",
+      "title": "Pedido de aprovação",
+      "unavailable": "Pedido indisponível.",
+      "uncertain": "Decisão não confirmada. Verifique o status."
+    },
     "attachments": {
       "attach": "Anexar",
       "fileTooLarge": "{{filename}} excede o limite de 5 GB",
@@ -1474,6 +1511,7 @@
       },
       "lastRun": "Última execução",
       "loadFailed": "Não foi possível carregar as automações",
+      "manualStart": "Foi solicitada uma execução manual desta skill.",
       "match": "Correspondência",
       "matchSummary": {
         "allInboundMessages": "Todas as mensagens recebidas",
@@ -1507,6 +1545,7 @@
       "runsIn": "Executa em {{timezone}}",
       "save": "Salvar automação",
       "schedule": "Agendamento",
+      "scheduledStart": "Esta skill foi iniciada no horário agendado.",
       "starting": "Iniciando...",
       "status": "Status",
       "title": "Automações",
@@ -1636,7 +1675,7 @@
       },
       "capabilities": "O que o Okou pode fazer?",
       "create": {
-        "challengeTemplates": "Modelos de concursos",
+        "campaign": "Campanha",
         "description": "Dê forma às suas ideias e compartilhe o resultado.",
         "documentFormats": "Documento · PDF · Planilha",
         "title": "Criar"
@@ -1797,8 +1836,7 @@
         "unpin": "Desafixar conversa"
       },
       "slashPanel": {
-        "hint": "Buscar ações e fluxos…",
-        "useTemplate": "Usar o modelo {{title}}"
+        "hint": "Buscar ações e fluxos…"
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
       "thisChatOnly": "Só neste chat",
@@ -1809,6 +1847,9 @@
         "loading": "Carregando fluxos de trabalho...",
         "manage": "Gerenciar fluxos de trabalho",
         "newWorkflow": "Novo fluxo de trabalho",
+        "okouSkill": "Skill do Okou",
+        "personalSkill": "Skill pessoal",
+        "projectSkill": "Habilidade do projeto",
         "showMore": "Mostrar mais {{total}}",
         "title": "Fluxos de trabalho"
       }
@@ -1818,16 +1859,9 @@
       "downloadMacos": "Baixar para macOS",
       "unsupportedIntelMac": "Requer um Mac com chip da Apple"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "Conta do conector",
-      "actionFailed": "Não foi possível confirmar o acesso à conta.",
-      "continue": "Continuar",
-      "customConnector": "Conector personalizado",
-      "loadFailed": "Não foi possível carregar esta conta do conector.",
-      "memberScope": "Todos os seus chats",
-      "reconnectRequired": "É necessário reconectar. Execuções posteriores podem usar a alternativa existente.",
-      "unavailableDescription": "Esta conta não existe ou não está disponível para este conector.",
-      "unavailableTitle": "Conta indisponível"
+    "connectorConfirmation": {
+      "description": "Confira a conta e as permissões antes de continuar.",
+      "title": "Conectar conta"
     },
     "connectors": {
       "directory": {
@@ -1850,8 +1884,6 @@
       "cancelRequest": "Cancelar solicitação",
       "clear": "Limpar resposta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Aprovei esta solicitação.",
-      "decisionDeclined": "Recusei esta solicitação.",
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
       "gmail": {
@@ -1892,8 +1924,6 @@
         "trashEmail": "Mover um e-mail para a lixeira"
       },
       "grantAnswered": "Solicitação respondida",
-      "grantDetailsUnavailable": "Detalhes da solicitação indisponíveis",
-      "grantHistory": "Permissão da ferramenta",
       "grantScope": "Isso se aplica a todas as ações com este nome em todas as suas contas e conversas neste espaço de trabalho.",
       "grantScopeSummary": "Todas as suas contas e conversas",
       "loadFailed": "Não foi possível carregar esta solicitação.",
@@ -1902,9 +1932,6 @@
       "multi": "Selecione quantas quiser",
       "nextQuestion": "Avançar",
       "no": "Não",
-      "notifyApproval": "Informar minha aprovação ao Okou",
-      "notifyRefusal": "Informar minha recusa ao Okou",
-      "notifyRefusalFailed": "A recusa foi salva, mas não foi enviada ao chat.",
       "openConversation": "Abrir conversa",
       "previous": "Voltar",
       "savedApprovalNote": "Expira após 90 dias. Você pode revogar no Google a qualquer momento.",
@@ -1945,21 +1972,21 @@
       "providerIncompatibleAction": "Iniciar uma nova sessão",
       "providerIncompatiblePrefix": "Esta sessão foi iniciada com um provedor de modelo diferente e não pode continuar com o atual.",
       "recovery": {
-        "accessProgramDescription": "Tente novamente daqui a pouco. Você pode manter este chat aberto.",
+        "accessProgramDescription": "Tente de novo em instantes. Pode deixar a conversa aberta.",
         "accessProgramTitle": "O acesso ao Codex está temporariamente indisponível",
         "accountVerificationDescription": "Sua conta do Claude não pode receber respostas no momento. Consulte o portal de verificação da Anthropic para saber o próximo passo.",
         "accountVerificationTitle": "É necessário verificar a conta do Claude",
         "autonomyLimitDescription": "O limite de execuções automáticas consecutivas foi atingido. Confirme para continuar.",
         "autonomyLimitTitle": "Limite de execuções automáticas atingido",
         "capacityDescription": "Tente novamente em instantes ou escolha outro modelo para continuar.",
-        "capacityTitle": "Este modelo está ocupado no momento",
+        "capacityTitle": "O modelo está ocupado",
         "claudeCode": "Claude Code",
         "codex": "Codex",
         "connectionLostTitle": "A resposta foi interrompida",
-        "contextWindowTitle": "Este chat é longo demais",
+        "contextWindowTitle": "Esta conversa ficou longa demais",
         "continue": "Continuar",
-        "filesystemFullDescription": "Esta execução não conseguiu salvar mais arquivos. Tente novamente para continuar.",
-        "filesystemFullTitle": "Esta execução ficou sem espaço",
+        "filesystemFullDescription": "Não foi possível salvar mais arquivos. Tente de novo.",
+        "filesystemFullTitle": "Espaço de armazenamento esgotado",
         "fiveHourReset": "O limite de 5 h será redefinido em {{time}}",
         "googleAccountVerificationDescription": "Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo.",
         "googleAccountVerificationTitle": "É preciso verificar sua conta do Google",
@@ -1967,31 +1994,31 @@
         "inputTooLargeTitle": "Sua mensagem é grande demais",
         "interruptedDescription": "Não se preocupe, nossa conversa continua aqui. É só dizer “continuar” e a gente retoma de onde parou.",
         "interruptedTitle": "Algo deu errado",
-        "invalidApiKeyTitle": "O login da sua assinatura precisa ser atualizado",
-        "invalidCredentialsTitle": "Sua conexão com o modelo precisa de atenção",
-        "newChat": "Novo chat",
-        "newChatDescription": "Inicie um novo chat e inclua as informações importantes que deseja levar adiante.",
+        "invalidApiKeyTitle": "Entre de novo na conta da assinatura",
+        "invalidCredentialsTitle": "Verifique a conexão com o modelo",
+        "newChat": "Nova conversa",
+        "newChatDescription": "Inclua os dados essenciais na nova conversa.",
         "openClaude": "Abrir Claude",
-        "outputLimitDescription": "A resposta parou antes de terminar. Selecione Continuar para retomar.",
-        "outputLimitTitle": "A resposta chegou ao limite de tamanho",
+        "outputLimitDescription": "Selecione “Continuar” para prosseguir.",
+        "outputLimitTitle": "Limite de tamanho atingido",
         "personalAccount": "Assinatura pessoal {{account}}",
         "personalAccountDisconnected": "Assinatura pessoal desconectada",
         "providerBadRequestDescription": "Tente novamente ou mude para outro modelo para continuar.",
         "providerBadRequestTitle": "O provedor do modelo retornou um erro",
-        "providerBalanceDescription": "Verifique o uso ou o saldo de créditos da sua conta de assinatura e tente novamente.",
-        "providerBalanceTitle": "Sua conta de assinatura precisa de mais crédito",
-        "providerConnectionDescription": "Abra Configurações > Modelos para reconectar ou atualizar sua conta e tente novamente.",
+        "providerBalanceDescription": "Confira o consumo ou o saldo de créditos da assinatura e tente de novo.",
+        "providerBalanceTitle": "Saldo insuficiente na assinatura",
+        "providerConnectionDescription": "Em Configurações > Modelos, reconecte ou atualize sua conta e tente de novo.",
         "providerQueueTimeoutTitle": "O modelo não iniciou a tempo",
         "providerRateLimitedTitle": "Há solicitações demais ao modelo no momento",
         "providerServerErrorTitle": "O provedor de modelos teve um erro temporário",
         "providerStreamTimeoutTitle": "A resposta do modelo expirou",
-        "reconnectTitle": "Reconecte sua conta de modelo",
-        "resetsAt": "Redefine {{time}}",
-        "resetUsageRemaining": "Redefinir · restam {{value}}",
+        "reconnectTitle": "Reconecte a conta do modelo",
+        "resetsAt": "Redefinição · {{time}}",
+        "resetUsageRemaining": "Redefinir · {{value}} disp.",
         "safetyDescription": "Esta solicitação não passou pelas verificações de segurança do modelo. Tente reformulá-la ou escolher outro modelo.",
         "safetyTitle": "O modelo não pôde ajudar com esta solicitação",
         "selectModel": "Trocar modelo",
-        "sessionHistoryTitle": "Este chat chegou ao limite",
+        "sessionHistoryTitle": "Esta conversa atingiu o limite",
         "termsDescription": "Aceite os termos mais recentes no Claude, depois volte e tente novamente.",
         "termsTitle": "Os termos do Claude precisam ser aceitos",
         "timeoutDescription": "Você pode continuar de onde esta execução parou.",
@@ -1999,8 +2026,8 @@
         "tryAgain": "Tentar novamente",
         "unavailableDescription": "Escolha outro modelo compatível com sua conta no provedor.",
         "unavailableTitle": "O modelo selecionado não está disponível",
-        "usageDescription": "Você pode continuar quando o limite de uso for redefinido ou trocar de modelo agora.",
-        "usageFallbackTitle": "Limite do provedor de modelos atingido",
+        "usageDescription": "Aguarde a redefinição do limite ou troque de modelo.",
+        "usageFallbackTitle": "Limite do provedor atingido",
         "usageTitle": "Limite do {{framework}} atingido",
         "weeklyReset": "O limite semanal será redefinido em {{time}}"
       },
@@ -2034,15 +2061,14 @@
     },
     "forward": {
       "composerPlaceholder": "Adicionar uma mensagem",
-      "title": "Encaminhar para"
+      "title": "Nova conversa"
     },
     "gmailAttachment": {
       "approve": "Permitir uma vez e continuar",
-      "closed": "Esta solicitação foi encerrada.",
       "connect": "Conecte o Gmail de {{email}}. A conta continuará conectada. Só a próxima execução poderá acessar estes arquivos, por até 24 horas.",
-      "failed": "Não foi possível confirmar o envio. Confira o chat antes de tentar novamente.",
+      "failed": "Não foi possível confirmar o envio dos anexos. Confira esta conversa antes de tentar de novo.",
       "review": "A autorização de uso único permite que o Okou baixe apenas estes anexos do Gmail. As cópias privadas ficam disponíveis apenas para a próxima execução nesta conversa, por até 24 horas.",
-      "submitted": "Arquivos enviados para uma única execução.",
+      "submitted": "Anexos enviados para uso único.",
       "title": "Anexos do Gmail",
       "unavailable": "Não foi possível baixar os arquivos. Confira a conta do Gmail, o remetente, os nomes e o tamanho (25 MB no total)."
     },
@@ -2050,7 +2076,6 @@
       "authorize": "Conectar e monitorar",
       "create": "Monitorar esta caixa",
       "created": "Monitoramento configurado",
-      "followup": "O gatilho do Gmail foi criado. Confira se está ativo e continue.",
       "inbox": "Caixa de entrada",
       "inboxAddress": "o endereço desta caixa",
       "runOnMatch": "Executar “{{workflow}}” para e-mails correspondentes",
@@ -2092,7 +2117,6 @@
           "title": "Midnight Pinball 2027"
         }
       },
-      "newYearTitle": "Oficina de Ano Novo",
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
@@ -2102,7 +2126,6 @@
         "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
         "title": "Espelhos cintilantes"
       },
-      "title": "Oficina de Natal",
       "together": {
         "description": "Escrevam na neve e iluminem a árvore juntos.",
         "sample": "Crie um parque de neve para mim e minha irmã. Quando mantivermos o botão pressionado ao mesmo tempo, ilumine a casa da nossa infância.",
@@ -2240,14 +2263,6 @@
         "whatsTheMove": "Qual é o plano, {{userName}}?"
       }
     },
-    "integrationConnected": {
-      "bot": "Envie uma mensagem ao bot para conversar.",
-      "direct": "Envie uma mensagem ao {{assistantName}} para conversar.",
-      "email": "Envie ou encaminhe e-mails ao {{assistantName}}.",
-      "github": "Mencione o {{assistantName}} em uma issue ou pull request.",
-      "phone": "Receba alertas do {{assistantName}} por SMS e responda diretamente.",
-      "team": "Mencione o {{assistantName}} em um canal ou envie uma mensagem direta."
-    },
     "mail": {
       "attachmentAccessAction": "Permitir e continuar",
       "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
@@ -2339,7 +2354,7 @@
         "reason": "A confirmação de envio expirou ou o rascunho foi alterado.",
         "refreshed": "O e-mail não foi enviado. O rascunho foi atualizado automaticamente.",
         "refreshing": "O e-mail não foi enviado. Atualizando o rascunho…",
-        "retry": "Atualizar"
+        "retry": "Atualizar rascunho"
       },
       "gmailTimeout": "O Gmail demorou muito para responder.",
       "gmailTrash": "Mover para a lixeira",
@@ -2404,7 +2419,7 @@
       "refreshDraft": "Atualizar rascunho",
       "refreshStatus": "Atualizar status",
       "reviewUnavailable": "Esta revisão não está disponível neste espaço de trabalho.",
-      "sendingDescription": "Não foi possível confirmar o envio. Confira o Outlook antes de tentar novamente.",
+      "sendingDescription": "Não foi possível confirmar o envio. Confira o {{provider}} antes de tentar novamente.",
       "sentToast": "E-mail enviado",
       "status": {
         "bounced": "Devolvido",
@@ -2461,29 +2476,11 @@
       "allowFile": "Sempre permitir para este arquivo",
       "allowRecipient": "Sempre permitir para este destinatário",
       "allowTool": "Sempre permitir esta ferramenta",
-      "alreadyAllowed": "Já permitido",
-      "block": "Bloquear",
-      "blocked": "Bloqueado",
-      "cancelled": "Cancelada",
-      "checking": "Verificando status da permissão...",
       "connectorDenyTitle": "Bloquear esta ação em {{connectorName}}?",
-      "connectorTitle": "Permitir que o Okou use {{connectorName}}?",
       "denied": "Negado",
       "deny": "Negar",
-      "expired": "Expirado",
-      "expiresInDays_one": "Expira em {{count}} dia",
-      "expiresInDays_many": "Expira em {{count}} dias",
-      "expiresInDays_other": "Expira em {{count}} dias",
-      "expiresInHours_one": "Expira em {{count}} hora",
-      "expiresInHours_many": "Expira em {{count}} horas",
-      "expiresInHours_other": "Expira em {{count}} horas",
-      "loadFailed": "Não foi possível carregar o status da permissão",
-      "memberNotFound": "Membro do espaço de trabalho indisponível.",
       "operationTitle": "Permitir esta ação em {{connectorName}}?",
-      "otherEndpoints": "outros endpoints",
-      "toolTitle": "Permitir esta ferramenta MCP em {{connectorName}}?",
-      "unknown": "Permissão desconhecida",
-      "updateFailed": "Não foi possível atualizar as permissões"
+      "toolTitle": "Permitir esta ferramenta MCP em {{connectorName}}?"
     },
     "presentationActions": {
       "animation": "Adicionar animações",
@@ -2668,30 +2665,8 @@
       "unreadOnly": "Não lida"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "Esta solicitação de redefinição já foi processada.",
-      "confirm_one": "{{count}} redefinição",
-      "confirm_many": "{{count}} redefinições",
-      "confirm_other": "{{count}} redefinições",
-      "confirmation": "Redefinir o uso consome um crédito de redefinição. A solicitação só é enviada quando você clica no botão.",
-      "confirmUnknown": "— redefinições",
-      "credits_one": "Redefinições restantes: {{count}}",
-      "credits_many": "Redefinições restantes: {{count}}",
-      "credits_other": "Redefinições restantes: {{count}}",
-      "creditsUnknown": "Redefinições restantes: desconhecidas",
-      "error": "Não foi possível confirmar a redefinição.",
       "expiresAt": "Os créditos expiram: {{time}}",
-      "loadFailed": "Não foi possível ler o uso da assinatura.",
-      "loading": "Carregando assinatura…",
-      "noCredit": "Não há créditos de redefinição disponíveis.",
-      "nothingToReset": "Você ainda não atingiu nenhum limite de uso. Não há nada para redefinir.",
-      "reconnect": "Reconecte esta assinatura em Configurações > Modelos.",
-      "reset": "Uso redefinido com sucesso.",
-      "resetting": "Redefinindo…",
-      "title": "Redefinir uso da assinatura",
-      "unavailable": "Esta assinatura não está disponível no espaço de trabalho atual.",
-      "unknown": "Desconhecido",
-      "unsupported": "O uso é redefinido automaticamente. A redefinição manual não está disponível."
+      "unknown": "Desconhecido"
     },
     "taskChips": {
       "colorPlay": "Jogo de cores",
@@ -2843,6 +2818,8 @@
       },
       "workflows": {
         "browse": "Explorar workflows",
+        "inboxSkillPrompt": "Organize os e-mails que chegam ao Gmail por urgência e prepare rascunhos para os que precisam de resposta. Eu vou revisar e enviar as respostas. Antes de ativar o fluxo, confirme comigo quais e-mails incluir e quais regras de classificação usar.",
+        "invoicesSkillPrompt": "Quando eu aplicar o marcador de fatura a um e-mail no Gmail, arquive a fatura no Google Drive. Pergunte se também quero manter um registro no Google Sheets. Antes de ativar o fluxo, confirme comigo o marcador, a pasta de destino e as regras para nomear os arquivos.",
         "items": {
           "competitors": {
             "description": "Compare mudanças em preços, recursos e comunicação com links para as fontes.",
@@ -3288,22 +3265,12 @@
       "unmuted": "Notificações da conversa reativadas"
     },
     "voice": {
-      "cleanupFailed": "O texto foi adicionado, mas não foi possível remover a gravação salva.",
-      "createRecordingFailed": "Não foi possível criar o rascunho de voz.",
-      "detectionFailed": "A detecção de fala está indisponível. Sua gravação foi preservada.",
       "discarding": "Removendo rascunho de voz...",
       "discardRecording": "Descartar gravação",
       "discardRecordingFailed": "Não foi possível descartar o rascunho de voz.",
       "finishRecordingFailed": "Não foi possível finalizar a gravação.",
       "input": "Entrada de voz",
-      "inputLimitReached": "Limite de entrada de voz atingido. Faça upgrade para Pro ou Team para aumentar os limites.",
-      "inputLimitReachedMember": "Limite de entrada de voz atingido. Peça a um administrador do workspace para fazer upgrade e aumentar os limites.",
-      "inputLimitReachedPro": "Limite de entrada de voz atingido. Faça upgrade para Team para aumentar os limites.",
-      "inputLimitReachedProMember": "Limite de entrada de voz atingido. Peça a um administrador do workspace para fazer upgrade para Team e aumentar os limites.",
-      "inputLimitReachedReset": "Limite de entrada de voz atingido. Aguarde até que seu limite seja redefinido.",
-      "insertVoiceRecording": "Anexar à sua mensagem como áudio",
       "microphoneAccessDenied": "O acesso ao microfone foi negado. Permita o acesso e tente novamente.",
-      "noSpeechDetected": "Nenhuma fala detectada. Grave novamente.",
       "openingMicrophone": "Abrindo microfone...",
       "recordingSaved": "Sua gravação foi salva.",
       "removeDraft": "Remover rascunho de voz",
@@ -3313,32 +3280,7 @@
       "starting": "Iniciando entrada de voz",
       "startRecordingFailed": "Não foi possível iniciar a gravação.",
       "storageFailed": "Não foi possível salvar o áudio. Somente o áudio já salvo neste dispositivo está disponível.",
-      "textOption": "Transcrever",
-      "timeLeft": "Faltam {{time}}",
-      "transcribeToText": "Converter em texto editável",
-      "transcribing": "Transcrevendo",
-      "uploadingRecording": "Enviando a gravação…",
-      "voiceOption": "Anexar áudio"
-    },
-    "walletAction": {
-      "approvalApproved": "Aprovado; aguardando para continuar",
-      "approvalContinued": "Solicitação de compra retomada",
-      "approvalStopped": "A espera automática terminou.",
-      "approvalWaiting": "Aguardando aprovação da compra",
-      "approveButton": "Revisar",
-      "approveTitle": "Permitir esta compra?",
-      "authorized": "Autorizado",
-      "callbackFailed": "Autorizado. Não foi possível enviar sua mensagem.",
-      "callbackPrompt": "A autorização da carteira Link foi concluída. Continue a tarefa anterior.",
-      "checkFailed": "Não foi possível verificar a autorização.",
-      "connectButton": "Autorizar",
-      "connectTitle": "Permitir que o Okou use sua carteira Link?",
-      "continueButton": "Continuar",
-      "continueTitle": "Continuar no Link",
-      "expired": "Autorização expirada",
-      "failed": "Autorização não concluída",
-      "unavailable": "Autorização indisponível",
-      "waiting": "Aguardando autorização"
+      "timeLeft": "Faltam {{time}}"
     },
     "websiteExamples": {
       "categories": {
@@ -3541,7 +3483,6 @@
           "title": "Vantagens do produto"
         }
       },
-      "reset": "Ver todos os exemplos",
       "search": "Buscar exemplos",
       "title": "Exemplos de sites",
       "use": "Usar este exemplo"
@@ -3662,7 +3603,6 @@
       "apply": "Aplicar",
       "cancel": "Cancelar",
       "close": "Fechar",
-      "closeWindow": "Fechar janela",
       "connect": "Conectar",
       "connecting": "Conectando...",
       "create": "Criar",
@@ -3683,6 +3623,7 @@
     "authorizationWindow": {
       "blocked": "Não foi possível abrir a janela de autorização. Permita pop-ups neste site e tente novamente.",
       "description": "{{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "oauth": "OAuth",
       "open": "Abrir {{connector}}",
       "source": {
         "agent": "Solicitação de um agente",
@@ -3694,13 +3635,12 @@
     },
     "callback": {
       "connected": "{{connector}} conectado",
-      "connectedAs": "Conectado como {{username}}. Feche esta janela e volte à página original para continuar.",
-      "connectedDescription": "Sua conta foi conectada. Feche esta janela e volte à página original para continuar.",
+      "connectedAs": "Conectado como {{username}}.",
+      "connectedDescription": "Sua conta está conectada.",
       "connecting": "Conectando {{connector}}…",
       "connectingDescription": "Aguarde enquanto terminamos de conectar sua conta.",
       "customConnectorLabel": "Conector personalizado",
       "documentTitle": "Conectar {{connector}}",
-      "errorDescription": "{{error}} Feche esta janela e tente novamente.",
       "errorFallback": "Ocorreu um erro durante a conexão.",
       "failed": "Falha na conexão",
       "failedTitle": "Não foi possível conectar {{connector}}",
@@ -3718,8 +3658,7 @@
       "nativeErrorDescription": "{{error}} Volte ao Okou para tentar novamente.",
       "oauthConfirm": "Continue apenas se solicitou esta conexão para {{workspace}} como {{user}}.",
       "oauthRecovery": "O link pode ter expirado. Confira a conta e o espaço de trabalho usados no início.",
-      "oauthReturn": "Abra o aplicativo em que você iniciou a conexão para concluir.",
-      "success": "Conectado"
+      "oauthReturn": "Abra o aplicativo em que você iniciou a conexão para concluir."
     },
     "card": {
       "connectAria": "Conectar {{connector}}",
@@ -4024,8 +3963,10 @@
     "directed": {
       "connectDocumentTitle": "Conectar {{connector}}",
       "connected": "{{connector}} conectado",
-      "needsConnector": "{{assistantName}} precisa de {{connector}} para continuar",
-      "reconnecting": "Reconectando..."
+      "reconnecting": "Reconectando...",
+      "requestCancelled": "Solicitação de conexão cancelada",
+      "requestCompleted": "Solicitação de conexão concluída",
+      "requestExpired": "Solicitação de conexão expirada"
     },
     "expiration": {
       "inDays_one": "Expira em {{count}} dia",
@@ -4390,12 +4331,9 @@
       }
     },
     "redirect": {
-      "back": "Voltar para {{brandName}}",
       "errorDescription": "Volte para {{brandName}} e tente conectar novamente.",
-      "errorStatus": "Não foi possível iniciar a conexão",
       "errorTitle": "Não foi possível abrir {{connector}}",
       "mobileWarning": "O app {{connector}} pode não aceitar este link OAuth. Conclua esta conexão no app web do {{brandName}} em um computador.",
-      "preparing": "Preparando uma conexão segura",
       "redirectDescription": "Você continuará no {{connector}} para autorizar o {{brandName}}.",
       "redirectTitle": "Redirecionando para {{connector}}…"
     },
@@ -4999,19 +4937,12 @@
       "all": "Ver tudo",
       "explore": "Explorar recursos",
       "failed": "Não sincronizado",
-      "forget": "Esquecer computador",
       "hide": "Ocultar recursos",
-      "instructions": "Execute o comando no computador indicado e cole a chave pública exibida.",
-      "invalid": "Confira a chave pública e tente novamente.",
-      "key": "Chave pública do computador",
       "less": "Recolher",
-      "manage": "Gerenciar pareamento",
       "noResults": "Nenhuma sessão encontrada",
       "offline": "Offline",
-      "pair": "Parear navegador",
       "pending": "{{n}} pendentes",
       "retry": "Tentar de novo",
-      "revokeHelp": "Execute este comando no computador para revogar o acesso. Esquecer o computador só apaga as chaves deste navegador.",
       "search": "Buscar sessões, computadores, pastas ou ferramentas",
       "syncing": "Sincronizando…",
       "title": "Sessões de agentes",
@@ -6022,14 +5953,7 @@
     "alwaysAllowed": "Sempre permitido",
     "androidPhone": "Celular Android",
     "applyProfiles": "Aplicar seleção",
-    "approval": "Acesso a dispositivo remoto",
-    "approvalTitle": "Permitir que o Okou acesse {{device}}?",
     "ask": "Perguntar sempre",
-    "batchDevices_one": "Dispositivos: {{count}}",
-    "batchDevices_many": "Dispositivos: {{count}}",
-    "batchDevices_other": "Dispositivos: {{count}}",
-    "batchScope": "Vale para todas as conversas. As permissões existentes mantêm a validade.",
-    "batchTitle": "Permitir que o Okou acesse seus dispositivos?",
     "blockAccess": "Bloquear acesso",
     "blocked": "Bloqueado",
     "cancel": "Cancelar",
@@ -6037,14 +5961,13 @@
     "chromeUnavailable": "Conecte um perfil do Chrome no Okou Desktop e tente novamente.",
     "confirmUpdate": "Atualizar agora",
     "connections": "Conexões",
-    "continuationFailed": "O acesso ao dispositivo foi concedido. Não foi possível continuar a tarefa.",
-    "continueTask": "Continuar tarefa",
     "copyCommand": "Copiar comando",
     "dashboard": "Painel",
     "deleteDescription": "O dispositivo e todas as suas conexões serão excluídos permanentemente.",
     "deleteDevice": "Excluir dispositivo",
     "deleteTitle": "Excluir {{device}}?",
     "devicePermissions": "Permissões do dispositivo",
+    "disk": "Disco",
     "empty": "Ainda não há dispositivos remotos.",
     "extendAccess": "Estender acesso",
     "find": "Pesquisar dispositivos",
@@ -6052,10 +5975,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Não foi possível carregar os dispositivos remotos.",
+    "localAgents": "Agentes locais",
     "mac": "Mac",
+    "memory": "Memória",
     "minutesLeft": "Restam {{minutes}} min",
     "moreOptions": "Mais opções para {{name}}",
     "name": "Nome do dispositivo",
+    "newDesktop": "Nova área de trabalho",
+    "noAgents": "Nenhum agente local",
     "noConnections": "Sem conexões",
     "noConnectionsHelp": "Adicione uma conexão para acessar este dispositivo.",
     "noMatches": "Nenhum dispositivo correspondente",
@@ -6072,7 +5999,6 @@
     "revoke": "Revogar acesso",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
-    "serviceControl": "Controle",
     "serviceLabels": {
       "desktop": "Área de trabalho remota",
       "exec": "Executar comandos",
@@ -6086,14 +6012,25 @@
     "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste dispositivo. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões atuais podem continuar abertas.",
     "sharingScope": "Compartilhado com",
     "specificMembers": "Membros específicos",
+    "staleUsage": "Dados desatualizados",
     "stopAndAsk": "Parar e perguntar da próxima vez",
     "stopNetworkAccess": "Parar o acesso à rede",
+    "systemUsage": "Uso do sistema",
     "taskHint": "O que devo fazer neste dispositivo?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo está indisponível.",
+    "updateCount_one": "{{count}} atualização",
+    "updateCount_many": "{{count}} atualizações",
+    "updateCount_other": "{{count}} atualizações",
     "updateDesktopManually": "Neste Mac, abra o Okou e escolha Okou → Check for Updates…",
+    "updateDevices": "Atualizar dispositivos",
+    "updateLimit": "Selecione até {{limit}} dispositivos por vez.",
     "updateNodeManually": "Execute okou-node update neste dispositivo. Se o comando não estiver disponível, reinstale a versão mais recente.",
     "updateOffline": "Aguarde até que este dispositivo esteja online para atualizar.",
+    "updateSent_one": "Comando de atualização enviado para {{count}} dispositivo",
+    "updateSent_many": "Comando de atualização enviado para {{count}} dispositivos",
+    "updateSent_other": "Comando de atualização enviado para {{count}} dispositivos",
+    "updatesUnconfirmed": "Não foi possível confirmar a entrega para {{names}}. Confira a versão do dispositivo antes de tentar de novo.",
     "updateTitle": "Atualizar {{name}}?",
     "updateUnconfirmed": "Atualização não confirmada. Confira a versão no dispositivo.",
     "updateWarning": "O aplicativo será reiniciado. As conexões remotas podem ser interrompidas por alguns instantes.",
@@ -6345,12 +6282,10 @@
           "accountHint": "Autorize o acesso com sua conta pessoal do Google AI Pro ou Ultra.",
           "address": "Endereço do navegador",
           "addressPlaceholder": "Cole o URL completo aqui",
-          "approve": "Autorize o acesso no Google",
           "clipboardBlocked": "Acesso à área de transferência bloqueado. Cole o URL manualmente no campo.",
           "connectedToast": "Conta do Google AI conectada",
           "connectTitle": "Conecte seu plano do Gemini",
           "copyHint": "Após a autorização, é normal que a página localhost não abra. Copie o URL inteiro, inclusive tudo o que vem depois do ponto de interrogação.",
-          "copyStep": "Copie o URL completo da barra de endereço",
           "example": "Exemplo",
           "expired": "O login expirou. Comece novamente.",
           "failed": "Falha no login do Google. Tente novamente.",
@@ -6360,20 +6295,16 @@
           "macShortcut": "Mac　⌘ L → ⌘ C",
           "notApproved": "O acesso não foi autorizado. Abra o Google novamente e permita o acesso.",
           "openApproval": "Continuar com o Google",
-          "pasteStep": "Volte para o Okou e cole o URL",
           "pasteSubmit": "Colar e conectar o Gemini",
           "phoneShortcut": "No celular, toque na barra de endereço → Selecionar tudo → Copiar",
-          "preparing": "Preparando o login do Google…",
           "privacy": "Este URL é privado. Cole-o apenas aqui.",
           "reconnectAction": "Entrar novamente",
           "reconnectHint": "Autorize o acesso com a mesma conta do Google usada na última vez.",
           "reconnectTitle": "Reconectar o Gemini",
           "reopen": "Abrir de novo",
           "signIn": "Entrar com o Google",
-          "signInStep": "Faça login no Google em uma nova guia",
           "submit": "Conectar o Gemini",
           "unreachable": "Não é possível acessar esse site",
-          "usageNotice": "Piloto interno da equipe. O Google pode restringir contas usadas por clientes de terceiros.",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "Este URL é de outro login. Abra o Google novamente por esta janela e copie o novo URL."
         },
@@ -6386,12 +6317,10 @@
           "expired": "A sessão de conexão com o Claude expirou. Inicie novamente para tentar de novo.",
           "instructions": "Primeiro, clique em Abrir página de aprovação do Claude. Depois, aprove o {{brandName}} no Claude e copie o código de autorização exibido após a aprovação. Por fim, cole o código aqui e clique em Conectar.",
           "openApproval": "Abrir página de aprovação do Claude",
-          "preparing": "Preparando...",
           "reconnectAction": "Reconectar o Claude",
           "reconnectTitle": "Reconectar o Claude",
           "signIn": "Entrar com o Claude",
-          "submit": "Conectar",
-          "usageNotice": "Entre com sua assinatura Claude para usar modelos Claude com agentes baseados no Claude Code."
+          "submit": "Conectar"
         },
         "codex": {
           "connectedToast": "ChatGPT conectado",
@@ -6402,19 +6331,23 @@
           "instructions": "Primeiro, copie o código do dispositivo com o botão de copiar e abra a página de aprovação. Depois, cole o código do dispositivo na OpenAI quando solicitado. Por fim, aprove o acesso e mantenha esta caixa de diálogo aberta enquanto o {{brandName}} conclui a conexão.",
           "invalidTokenFormat": "O Codex gerou um formato de token de login que o {{brandName}} não reconhece. Atualize o Codex e tente de novo.",
           "openApproval": "Abrir página de aprovação",
-          "preparing": "Preparando...",
           "reconnectAction": "Reconectar o ChatGPT",
           "reconnectTitle": "Reconectar o Codex",
+          "regionUnavailable": "Esta assinatura não está disponível na sua região atual.",
           "signIn": "Entrar com o ChatGPT"
         },
-        "planUsageNotice": "As tarefas executadas com esse plano contam para o limite de uso dele e não consomem créditos do Okou."
+        "planUsageNotice": "As tarefas executadas com esse plano contam para o limite de uso dele e não consomem créditos do Okou.",
+        "subscriptionScopeNotice": "Sua assinatura é usada apenas para executar suas tarefas no seu computador na nuvem do Okou.",
+        "terminalStarting": "starting cloud sandbox",
+        "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {
         "accountFallback": "Conta {{number}}",
         "activeAccount": "Ativa",
         "antigravityGroup": "Seu plano do Google AI",
+        "antigravityPlans": "Pro ou Ultra",
         "autoCredits": "Usa créditos Okou",
-        "autoDescription": "Conecte sua conta ChatGPT ou Claude para usar mais modelos.",
+        "autoDescription": "Conecte uma assinatura existente para usar mais modelos.",
         "autoTitle": "Use mais modelos",
         "claudeGroup": "Seu plano do Claude",
         "claudePlans": "Pro ou Max",
@@ -6525,10 +6458,16 @@
       }
     },
     "paidTools": {
-      "description": "Estas ferramentas consomem créditos integrados, e o Okou as usa automaticamente enquanto trabalha nas suas tarefas. Desative uma ferramenta para que o Okou não a use.",
-      "descriptionWithNativeFallback": "Estas ferramentas consomem créditos integrados automaticamente quando necessário. Desative uma para parar de usar a ferramenta do Okou; assinaturas compatíveis ainda podem usar a própria.",
+      "catalogError": "Não foi possível carregar algumas ferramentas.",
+      "covers": "Inclui {{platforms}}",
+      "description": "O Okou usa estas ferramentas automaticamente quando uma tarefa precisa delas. Elas consomem seus créditos.",
       "disabledForCreation": "{{tool}} está desativado para você",
-      "imageGenerationDescription": "Gere imagens com créditos do Okou. Quando desativado, assinaturas compatíveis usam sua própria ferramenta de imagem.",
+      "groups": {
+        "customers": "Clientes e mercados",
+        "everyday": "Dia a dia",
+        "growth": "Crescimento e concorrentes",
+        "more": "Mais ferramentas"
+      },
       "imageModel": {
         "flux": "Fotos de produtos e texturas detalhadas",
         "gptImage": "Layouts complexos e instruções precisas",
@@ -6546,19 +6485,23 @@
       "loadError": "Não foi possível carregar suas configurações.",
       "loading": "Carregando suas configurações…",
       "openSettings": "Abrir configurações",
+      "retry": "Tentar novamente",
       "saveError": "Sua alteração não foi salva.",
       "saving": "Salvando…",
       "title": "Ferramentas integradas",
       "tools": {
         "image-generation": {
           "description": "Crie imagens com modelos integrados.",
-          "name": "Geração de imagens"
+          "name": "Geração de imagens",
+          "offDescription": "Assinaturas compatíveis continuam usando a própria ferramenta de imagem."
         },
         "web-search": {
           "description": "Encontre informações atuais na web.",
-          "name": "Pesquisa na web"
+          "name": "Pesquisa na web",
+          "offDescription": "Assinaturas compatíveis continuam usando a própria pesquisa na web."
         }
-      }
+      },
+      "viewUsage": "Ver uso"
     },
     "preferences": {
       "appearance": {
@@ -6592,6 +6535,12 @@
           "title": "Modelo padrão"
         },
         "description": "Escolha os padrões para novos chats e como as mensagens são enviadas.",
+        "imagePreview": {
+          "description": "Escolha como abrir imagens ao clicar nelas nas mensagens do chat.",
+          "dialog": "Caixa de diálogo",
+          "sidebar": "Barra lateral",
+          "title": "Prévia de imagens"
+        },
         "sectionTitle": "Chat"
       },
       "debug": {
@@ -6728,6 +6677,27 @@
       "save": "Salvar",
       "saveChanges": "Salvar alterações",
       "saving": "Salvando..."
+    },
+    "shortcuts": {
+      "archive": "Arquivar ou desarquivar conversa",
+      "conflict": "Já usado por “{{action}}”. Tente outro atalho.",
+      "description": "Escolha como enviar mensagens. Os atalhos personalizados só se aplicam ao aplicativo para {{system}}.",
+      "invalid": "Atalho reservado ou incompatível. Tente outra combinação.",
+      "modified": "Modificados",
+      "navigation": "Navegação",
+      "record": "Pressione o novo atalho",
+      "remove": "Remover atalho",
+      "rename": "Renomear conversa ou projeto",
+      "reset": "Restaurar {{binding}} para {{action}}",
+      "resetAll": "Redefinir tudo",
+      "resetBody": "Os atalhos padrão serão restaurados em todos os seus dispositivos com {{system}}.",
+      "resetTitle": "Redefinir todos os atalhos do {{system}}?",
+      "search": "Pesquisar atalhos",
+      "sidebar": "Pesquisar na barra lateral",
+      "title": "Teclado",
+      "unassigned": "Não atribuído",
+      "unread": "Mostrar apenas conversas não lidas",
+      "web": "Escolha como enviar mensagens. Instale o Okou no computador para personalizar os outros atalhos."
     },
     "wallet": {
       "actionError": "Não foi possível concluir a ação. Verifique sua conexão, permita pop-ups e tente novamente.",
@@ -7156,6 +7126,233 @@
     "retry": "Reconectar",
     "title": "Terminal",
     "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso."
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "Skills"
+        },
+        "rail": {
+          "workflows": "Skills"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "Skills de equipe e webhooks"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "Edite esta automação."
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "Skills avançadas"
+          },
+          "summary": "Reutilize ou automatize uma tarefa",
+          "triggers": {
+            "eventPrompt": "Ajude-me a configurar {{task}} com {{source}}. Etapas: {{event}} → {{action}} → {{result}}. Pergunte a fonte, os filtros e o destino dos resultados. Prepare um rascunho da skill e confirme a configuração antes de ativar."
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "Buscar ações e skills…"
+        },
+        "workflows": {
+          "loading": "Carregando skills...",
+          "manage": "Gerenciar skills",
+          "newWorkflow": "Nova skill",
+          "title": "Skills"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "Skill"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "Skill"
+        },
+        "removeWorkflow": "Remover template de skill {{title}}"
+      },
+      "workflows": {
+        "named": "Skill {{title}}",
+        "open": "Abrir skill {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "Outros membros perderão o acesso e suas skills poderão parar."
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "Voltar para skills"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "Voltar às skills"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Pipeline de pesquisa web com Tavily"
+            }
+          }
+        }
+      },
+      "description": "Clique em qualquer cartão para iniciar uma conversa. Ela pode virar uma tarefa sob demanda, uma skill recorrente ou um subagente."
+    },
+    "settings": {
+      "export": {
+        "description": "Baixe suas conversas, memória, instruções e instruções de skills acessíveis no {{assistantName}}.",
+        "scope": {
+          "filesExcluded": "Artefatos, anexos e arquivos de apoio das skills não estão incluídos.",
+          "workflowInstructions": "Instruções das skills às quais você tem acesso"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "Explorar skills"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "Execute esta skill quando um evento do Google Calendar for cancelado.",
+          "addDescriptionCreated": "Execute esta skill quando um novo evento do Google Calendar for criado.",
+          "addDescriptionUpdated": "Execute esta skill quando um evento do Google Calendar for atualizado."
+        },
+        "chat": {
+          "addDescription": "Execute esta skill quando uma execução na thread de chat monitorada terminar.",
+          "runFinishedDescription": "Executar quando uma execução em uma de suas threads de chat terminar."
+        },
+        "common": {
+          "chooseAutomation": "Escolha uma automação para iniciar esta skill.",
+          "noAutomationsDescription": "Adicione uma automação para executar esta skill em horários definidos ou quando ocorrer um evento."
+        },
+        "forms": {
+          "addDescription": "Execute esta skill quando o formulário Google selecionado receber uma nova resposta."
+        },
+        "github": {
+          "addWebhookDescription": "Execute esta skill quando chegar um evento de webhook correspondente do GitHub.",
+          "addWorkflowDescription": "Execute esta skill quando uma execução correspondente do GitHub Actions for concluída."
+        },
+        "gmail": {
+          "addLabelDescription": "Execute esta skill quando um rótulo específico do Gmail for aplicado.",
+          "addMessageDescription": "Execute esta skill quando chegar uma mensagem correspondente.",
+          "newMessageDescription": "Execute esta skill a partir de um e-mail correspondente."
+        },
+        "meet": {
+          "addDescription": "Execute esta skill quando o Google Meet terminar de gerar a transcrição de uma reunião organizada pela conta conectada do Google Meet."
+        },
+        "notion": {
+          "childPageDialogDescription": "Execute esta skill quando uma página filha direta for criada em uma página do Notion.",
+          "contentUpdatedDialogDescription": "Execute esta skill quando uma atualização de conteúdo de página do Notion for concluída.",
+          "databaseItemDialogDescription": "Execute esta skill quando uma página for adicionada a um banco de dados do Notion."
+        },
+        "schedule": {
+          "addIntervalDescription": "Escolha com que frequência esta skill deve ser executada.",
+          "addOnceDescription": "Escolha a data e a hora para executar esta skill uma vez.",
+          "addScheduleDescription": "Escolha quando esta skill deve ser executada.",
+          "frequencyIntervalDescription": "Execute esta skill em um intervalo fixo.",
+          "frequencyOnceDescription": "Execute esta skill uma vez em uma data e hora.",
+          "frequencyScheduleDescription": "Execute esta skill a partir de uma regra de horário."
+        },
+        "webhook": {
+          "addDescription": "Crie um endpoint assinado para esta skill.",
+          "createDescription": "Execute esta skill a partir de uma solicitação POST assinada.",
+          "upgrade": {
+            "benefitDescription": "Crie endpoints assinados que iniciam skills a partir de sistemas externos.",
+            "benefitTitle": "Automações seguras por webhook"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "Excluir skill",
+        "workflow": "Skill",
+        "workflows": "Skills"
+      },
+      "detail": {
+        "access": {
+          "help": "Escolha quem pode usar e editar esta skill.",
+          "ownerHelp": "Somente você pode alterar o acesso ou excluir esta skill.",
+          "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir esta skill."
+        },
+        "delete": {
+          "dangerDescription": "Exclua esta skill e suas automações. Esta ação não pode ser desfeita.",
+          "description": "Esta é uma operação perigosa. Excluir esta skill também exclui todas as automações vinculadas a ela, inclusive as criadas por outros usuários.",
+          "title": "Excluir skill"
+        },
+        "files": {
+          "aria": "Arquivos da skill",
+          "fileContent": "Conteúdo do arquivo da skill",
+          "instruction": "Instrução da skill",
+          "instructionPlaceholder": "Escreva as instruções da skill...",
+          "uploadAria": "Enviar arquivos da skill"
+        },
+        "metadata": {
+          "aria": "Metadados da skill",
+          "nameHelp": "Exibido nas listas e ao escolher uma skill.",
+          "namePlaceholder": "Nome da skill",
+          "saved": "Skill salva",
+          "slugHelp": "Use apenas letras minúsculas, números e -. Use {{command}} no chat para usar esta skill.",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "Skill não encontrada.",
+        "sectionNavigation": "Seção de detalhes da skill",
+        "visibility": {
+          "confirmDescription": "Esta é uma operação perigosa. Enquanto esta skill estiver privada, as automações criadas por outros membros deixarão de ser executadas.",
+          "confirmTitle": "Tornar esta skill privada?"
+        }
+      },
+      "editor": {
+        "footer": "Edite as instruções desta skill.",
+        "placeholder": "Escreva instruções para esta skill…"
+      },
+      "list": {
+        "directoryDescription": "Uma skill ensina o Okou a realizar uma tarefa. Execute-a quando quiser ou adicione uma automação para definir quando ela será executada.",
+        "empty": {
+          "all": "Descreva uma tarefa no chat ou peça ao Okou para salvar os passos como uma skill."
+        },
+        "filter": "Filtrar skills",
+        "noResults": "Nenhuma skill correspondente",
+        "noWorkflows": "Nenhuma skill",
+        "search": "Buscar skills…",
+        "sort": {
+          "label": "Ordenar skills"
+        },
+        "title": "Skills"
+      },
+      "skillImport": {
+        "description": "Execute este prompt onde você guarda suas skills. As skills importadas são privadas por padrão.",
+        "viewWorkflows": "Ver skills"
+      },
+      "workspace": {
+        "copyDescription": "Crie sua própria skill privada neste espaço de trabalho. Apenas suas automações são copiadas.",
+        "copyExists": "Você já tem uma skill privada com este nome. Abra-a para continuar.",
+        "descriptionHelp": "Diga ao Okou quando usar esta skill."
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "Quando um pull request for aberto, inicie uma skill para preparar uma lista de revisão."
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7717,6 +7914,7 @@
       },
       "filter": "Filtrar fluxos de trabalho",
       "filters": "Filtros",
+      "importedSkillCopy": "Importada como skill privada.",
       "noResults": "Nenhum fluxo de trabalho correspondente",
       "noWorkflows": "Nenhum fluxo de trabalho",
       "open": "Abrir {{title}}",
@@ -7724,6 +7922,7 @@
       "ownerLoading": "Carregando autor…",
       "ownerUnavailable": "Autor indisponível",
       "search": "Buscar fluxos de trabalho…",
+      "skillsIntroduction": "Os fluxos de trabalho agora se chamam skills. Suas instruções e automações continuam iguais. Execute uma skill quando quiser ou automatize a execução por horário ou evento.",
       "sort": {
         "alphabetical": "Ordem alfabética",
         "created": "Criados recentemente",

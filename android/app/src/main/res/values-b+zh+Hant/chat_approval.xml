@@ -1,0 +1,21 @@
+<resources>
+    <string name="chat_approval_title">審批請求</string>
+    <string name="chat_approval_loading">載入中…</string>
+    <string name="chat_approval_review">核對</string>
+    <string name="chat_approval_allow">允許</string>
+    <string name="chat_approval_deny">拒絕</string>
+    <string name="chat_approval_approved">已允許</string>
+    <string name="chat_approval_denied">已拒絕</string>
+    <string name="chat_approval_expired">已過期</string>
+    <string name="chat_approval_completed">已完成</string>
+    <string name="chat_approval_cancelled">已取消</string>
+    <string name="chat_approval_unavailable">無法載入此請求。</string>
+    <string name="chat_approval_failed">目前無法確認結果，請查看請求狀態。</string>
+    <string name="chat_approval_check">查看狀態</string>
+    <string name="chat_approval_reset">使用 1 次重設額度</string>
+    <string name="chat_approval_changed">選項已更新，請重新核對。</string>
+    <string name="chat_approval_queued">工作已排入佇列</string>
+    <string name="chat_approval_details">詳情</string>
+    <string name="chat_approval_more">顯示更多</string>
+    <string name="chat_approval_less">收合</string>
+</resources>

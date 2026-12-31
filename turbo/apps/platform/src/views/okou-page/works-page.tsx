@@ -26,7 +26,9 @@ import type { TelegramBot } from "@okouai/api-contracts/contracts/integrations-t
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Popover,
+  PopoverClose,
   PopoverContent,
+  PopoverItem,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
 import {
@@ -85,14 +87,15 @@ import { DiscordMark } from "./components/discord-mark.tsx";
 import {
   discordDescription,
   DiscordAuthorizationActions,
+  DiscordAuthorizationError,
 } from "./discord-authorization-actions.tsx";
 import {
   discordOrgData$,
   disconnectDiscordOrg$,
   selectDiscordDmBinding$,
+  startDiscordAuthorization$,
 } from "../../signals/okou-page/discord.ts";
 import { useTranslation } from "react-i18next";
-import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connect-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { ChannelAppDownloads } from "./channel-app-downloads.tsx";
 
@@ -183,6 +186,19 @@ function ProviderCardActions({
           onDisconnect={onDisconnect}
           onUninstall={isAdmin && isInstalled ? onUninstall : undefined}
         >
+          {independentIdentity && connectUrl ? (
+            <PopoverClose
+              render={<PopoverItem />}
+              disabled={disconnecting}
+              onClick={() => {
+                openFreshOAuth(connectUrl);
+              }}
+            >
+              {t(($) => {
+                return $.connectors.card.updatePermissions;
+              })}
+            </PopoverClose>
+          ) : null}
           {needsInstallation && installUrl ? (
             <button
               type="button"
@@ -494,7 +510,7 @@ function DiscordCard() {
   });
   const status = useLastLoadable(discordOrgData$);
   const [disconnectState, disconnect] = useLoadableSet(disconnectDiscordOrg$);
-  const [installation, install] = useLoadableSet(connectDiscordFromWorks$);
+  const [installation, install] = useLoadableSet(startDiscordAuthorization$);
   const [selectionState, selectBinding] = useLoadableSet(
     selectDiscordDmBinding$,
   );
@@ -571,6 +587,9 @@ function DiscordCard() {
             </>
           }
         />
+        {installation.state === "hasError" && (
+          <DiscordAuthorizationError error={installation.error} />
+        )}
         {data?.isConnected && data.dmBindings.length > 1 ? (
           <DiscordDmSelection
             data={data}
@@ -1007,14 +1026,56 @@ function TelegramCard() {
   );
 }
 
-export function WorksPage() {
-  const { t } = useTranslation();
+function ChannelCards({ className }: { readonly className: string }) {
   const assistantName = useGet(assistantName$);
   // Owner-scoped cards remount per account so retained statuses never carry
   // over to a newly selected organization or user.
   const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
   const larkEnabled = features?.[FeatureSwitchKey.LarkIntegration] ?? false;
+
+  // Reserve two-line setup space before the first statuses arrive.
+  return (
+    <div
+      className={cn(
+        "grid auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3",
+        className,
+      )}
+    >
+      <SlackCard displayName={assistantName} />
+      <TeamsCard key={`teams:${owner}`} displayName={assistantName} />
+      <DiscordCard />
+      <GithubCard />
+      {features?.[FeatureSwitchKey.FeishuIntegration] ? <FeishuCard /> : null}
+      {larkEnabled ? <FeishuCard platform="lark" /> : null}
+      <TelegramCard key={`telegram:${owner}`} />
+      <AgentPhoneCard />
+      <EmailCard />
+      <WhatsappCard />
+      {features?.[FeatureSwitchKey.WechatIntegration] ? <WechatCard /> : null}
+    </div>
+  );
+}
+
+/** The channels inside Settings, whose dialog supplies title and scrolling. */
+export function ChannelsSection() {
+  const { t } = useTranslation();
+  return (
+    <div className="@container">
+      <ChannelAppDownloads />
+      <h3 className="mb-3 mt-5 border-t border-border pt-5 text-sm font-medium">
+        {t(($) => {
+          return $.works.apps.otherChannels;
+        })}
+      </h3>
+      <ChannelCards className="@xl:grid-cols-2 @3xl:grid-cols-3" />
+    </div>
+  );
+}
+
+export function WorksPage() {
+  const { t } = useTranslation();
+  const assistantName = useGet(assistantName$);
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
@@ -1049,24 +1110,7 @@ export function WorksPage() {
               return $.works.apps.otherChannels;
             })}
           </h2>
-          {/* Reserve two-line setup space before the first statuses arrive. */}
-          <div className="mx-auto grid max-w-[900px] auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <SlackCard displayName={assistantName} />
-            <TeamsCard key={`teams:${owner}`} displayName={assistantName} />
-            <DiscordCard />
-            <GithubCard />
-            {features?.[FeatureSwitchKey.FeishuIntegration] ? (
-              <FeishuCard />
-            ) : null}
-            {larkEnabled ? <FeishuCard platform="lark" /> : null}
-            <TelegramCard key={`telegram:${owner}`} />
-            <AgentPhoneCard />
-            <EmailCard />
-            <WhatsappCard />
-            {features?.[FeatureSwitchKey.WechatIntegration] ? (
-              <WechatCard />
-            ) : null}
-          </div>
+          <ChannelCards className="mx-auto max-w-[900px] sm:grid-cols-2 lg:grid-cols-3" />
         </PageScrollArea>
       </main>
     </div>

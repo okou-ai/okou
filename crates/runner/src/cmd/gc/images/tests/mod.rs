@@ -1229,3 +1229,72 @@ async fn gc_nested_images_many_candidates_low_fd_child() {
     assert_eq!(remaining_snapshots, keep_count);
     assert!(freed > 0, "low-FD image GC must remove old artifacts");
 }
+
+#[tokio::test]
+async fn gc_nested_images_preserves_missing_locks_for_retained_images_and_retires_deleted_locks() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = test_home(dir.path());
+    let images_dir = home.images_dir();
+    std::fs::create_dir_all(home.locks_dir()).unwrap();
+
+    let kept_rootfs = images_dir.join("rootfs_kept");
+    let kept_snap = kept_rootfs.join("snapshots").join("snap_kept");
+    std::fs::create_dir_all(&kept_snap).unwrap();
+    std::fs::write(kept_rootfs.join("rootfs.ext4"), b"kept").unwrap();
+    std::fs::write(kept_snap.join("snapshot.bin"), b"kept").unwrap();
+    set_mtime(&kept_rootfs, old_gc_time());
+    set_mtime(
+        &kept_snap,
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000),
+    );
+
+    let old_rootfs = images_dir.join("rootfs_old");
+    let old_snap = old_rootfs.join("snapshots").join("snap_old");
+    std::fs::create_dir_all(&old_snap).unwrap();
+    std::fs::write(old_rootfs.join("rootfs.ext4"), b"old").unwrap();
+    std::fs::write(old_snap.join("snapshot.bin"), b"old").unwrap();
+    set_mtime(&old_rootfs, old_gc_time());
+    set_mtime(&old_snap, old_gc_time());
+
+    let orphan_rootfs = images_dir.join("rootfs_orphan");
+    std::fs::create_dir_all(&orphan_rootfs).unwrap();
+    std::fs::write(orphan_rootfs.join("rootfs.ext4"), b"orphan").unwrap();
+    set_mtime(&orphan_rootfs, old_gc_time());
+
+    let warm_dir = images_dir.join("template-warm-tmpl_old");
+    std::fs::create_dir_all(&warm_dir).unwrap();
+    std::fs::write(warm_dir.join("rootfs.ext4"), b"warm").unwrap();
+    set_mtime(&warm_dir, old_gc_time());
+
+    let freed = gc_nested_images(&home, Some(1), false).await.unwrap();
+    assert!(freed > 0);
+    assert!(kept_snap.exists());
+    assert!(!old_rootfs.exists());
+    assert!(!orphan_rootfs.exists());
+    assert!(!warm_dir.exists());
+
+    assert!(
+        !home.rootfs_lock("rootfs_kept").exists(),
+        "retained rootfs must not have a lock created during GC"
+    );
+    assert!(
+        !home.snapshot_lock("snap_kept").exists(),
+        "retained snapshot must not have a lock created during GC"
+    );
+    assert!(
+        !home.rootfs_lock("rootfs_old").exists(),
+        "deleted rootfs lock must be retired"
+    );
+    assert!(
+        !home.snapshot_lock("snap_old").exists(),
+        "deleted snapshot lock must be retired"
+    );
+    assert!(
+        !home.rootfs_lock("rootfs_orphan").exists(),
+        "deleted orphan rootfs lock must be retired"
+    );
+    assert!(
+        !home.template_lock("tmpl_old").exists(),
+        "deleted template warm lock must be retired"
+    );
+}

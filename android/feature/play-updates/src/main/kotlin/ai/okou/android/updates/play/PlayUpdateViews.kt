@@ -5,6 +5,7 @@ import ai.okou.android.UpdateControl
 import ai.okou.android.UpdateDetails
 import ai.okou.android.UpdateFeedback
 import ai.okou.android.UpdatePanel
+import ai.okou.android.UpdateSettings
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +67,7 @@ fun PlayUpdateHost(
     content:
         @Composable
         (
-            settings: @Composable (SnackbarHostState) -> Unit,
+            settings: UpdateSettings,
             available: Boolean,
             dismiss: () -> Unit,
         ) -> Unit,
@@ -123,7 +123,7 @@ internal fun PlayUpdateContent(
     content:
         @Composable
         (
-            settings: @Composable (SnackbarHostState) -> Unit,
+            settings: UpdateSettings,
             available: Boolean,
             dismiss: () -> Unit,
         ) -> Unit,
@@ -159,34 +159,40 @@ internal fun PlayUpdateContent(
         // Each page insets its own content, so its ground reaches the window's edges.
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             content(
-                {
-                    UpdateSettingsRow(
-                        installedVersion,
-                        percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) },
-                        status.hasUpdate,
-                        details,
-                        open,
-                    )
-                    val install = ui.onClick.takeIf { status.delivery == PlayDelivery.Downloaded }
-                    val feedback =
-                        if (install != null || status.deliveryFailed)
-                            ui.message?.let { stringResource(it) }
-                        else null
-                    UpdateFeedback(
-                        it,
-                        details,
-                        status.delivery == PlayDelivery.Waiting ||
-                            status.delivery == PlayDelivery.Downloading,
-                        feedback,
-                        stringResource(
-                            if (install != null) ui.label else UiR.string.okou_action_open,
-                        ),
-                        ready = install != null,
-                    ) {
-                        // Show the recovery action before another check can replace it.
-                        if (install != null) install() else details = true
-                    }
-                },
+                UpdateSettings(
+                    row = {
+                        UpdateSettingsRow(
+                            installedVersion,
+                            percent?.let { updatePercent(it) }
+                                ?: ui.row?.let { stringResource(it) },
+                            status.hasUpdate,
+                            details,
+                            open,
+                        )
+                    },
+                    feedback = { snackbar ->
+                        val install =
+                            ui.onClick.takeIf { status.delivery == PlayDelivery.Downloaded }
+                        val feedback =
+                            if (install != null || status.deliveryFailed)
+                                ui.message?.let { stringResource(it) }
+                            else null
+                        UpdateFeedback(
+                            snackbar,
+                            details,
+                            status.delivery == PlayDelivery.Waiting ||
+                                status.delivery == PlayDelivery.Downloading,
+                            feedback,
+                            stringResource(
+                                if (install != null) ui.label else UiR.string.okou_action_open,
+                            ),
+                            ready = install != null,
+                        ) {
+                            // Show the recovery action before another check can replace it.
+                            if (install != null) install() else details = true
+                        }
+                    },
+                ),
                 status.hasUpdate,
                 { details = false },
             )

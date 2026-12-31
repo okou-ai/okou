@@ -9,7 +9,7 @@ import { fetchPreviewText } from "../text-preview.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client.ts";
 import { closeArtifactPanelMenu$ } from "../artifact-preview-actions.ts";
-import { panelSession$ } from "../chat-page/panel-location.ts";
+import { panelRouter } from "../route.ts";
 import {
   resolveArtifactSiteSidebarPreview,
   resolveSidebarPreview,
@@ -36,7 +36,7 @@ interface ArtifactDetailPreview {
 /** Both sidebars subscribe to the selected artifact for the life of the panel. */
 export function createCatalogPreviewSetup$(catalog: ArtifactCatalogSelection) {
   const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const ownerSignal = get(panelSession$)?.signal;
+    const ownerSignal = set(panelRouter.readSignal$);
     if (!ownerSignal || ownerSignal.aborted) {
       return;
     }

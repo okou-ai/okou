@@ -28,9 +28,6 @@ class ComposerApiFixture(
     @Volatile var beforeHistoryReturn: (String) -> Unit = {}
 
     init {
-        chats.interceptCommandPath("/api/artifact-mention-candidates", "GET") {
-            """{"artifacts":[]}""".toJsonResponse()
-        }
         chats.events = { request ->
             val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
             val rows = mutableListOf<JsonObject>()

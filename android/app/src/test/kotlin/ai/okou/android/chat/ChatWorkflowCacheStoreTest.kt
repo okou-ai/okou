@@ -21,8 +21,6 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
     fun workspaceWorkflowCacheInvalidatesAcrossChatsAndPreservesUnrelatedSectionsAndAccounts() =
         runTest {
             val root = temporary.newFolder()
-            val artifact = ArtifactItem("art-1", "Summary", ArtifactKind.File, 2_000)
-            val catalog = ConfirmedArtifactCatalog(ArtifactPage(listOf(artifact), null), 3_000)
             val related =
                 ConfirmedRelatedChats(
                     created =
@@ -40,8 +38,6 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
             val differentRole = identity.copy(authorizationScope = "admin")
 
             withArtifactCache(root) { artifacts ->
-                artifacts.saveArtifactCatalog(CHAT_PERSONAL, catalog, appendedTo = null)
-                artifacts.saveArtifactCatalog(CHAT_PROJECT, catalog, appendedTo = null)
                 artifacts.saveRelatedResources(CHAT_PERSONAL, related)
                 artifacts.saveRelatedResources(CHAT_PROJECT, related)
                 artifacts.saveWorkflowResources(launch)
@@ -59,10 +55,8 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
             // Deleting one chat's related resources preserves workspace workflows for other chats.
             withArtifactCache(root) { artifacts ->
                 artifacts.deleteRelatedResources(CHAT_PERSONAL)
-                artifacts.deleteArtifactCatalog(CHAT_PERSONAL)
                 assertEquals(launch, artifacts.loadWorkflowResources())
                 assertEquals(related, artifacts.loadRelatedResources(CHAT_PROJECT))
-                assertEquals(catalog, artifacts.loadArtifactCatalog(CHAT_PROJECT))
             }
 
             // Clearing workflows on 403 leaves unrelated sections and other accounts untouched.
@@ -70,7 +64,6 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
             withArtifactCache(root) { artifacts ->
                 assertNull(artifacts.loadWorkflowResources())
                 assertEquals(related, artifacts.loadRelatedResources(CHAT_PROJECT))
-                assertEquals(catalog, artifacts.loadArtifactCatalog(CHAT_PROJECT))
             }
             for (owner in isolatedWorkspaces) {
                 withArtifactCache(root, owner) { artifacts ->

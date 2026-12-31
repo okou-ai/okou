@@ -3,9 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.generated.browser.ApplyBrowserAuthorizationRequest
 import ai.okou.android.api.generated.browser.BrowserApi
-import ai.okou.android.api.generated.browser.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.browser.BrowserSessionQuery
 import ai.okou.android.api.generated.browser.BrowserSessionResponseBrowserVariant1
 import ai.okou.android.api.generated.browser.BrowserSessionResponseBrowserVariant2
@@ -34,28 +32,6 @@ import ai.okou.android.api.generated.browser.BrowserUserActionResponseFieldsItem
 import ai.okou.android.api.generated.browser.BrowserUserActionResponseKind
 import ai.okou.android.api.generated.browser.BrowserUserActionResponseState
 import ai.okou.android.api.generated.browser.browserSession
-
-data class BrowserAuthorizationTarget(
-    val token: String,
-    val threadId: String,
-    val prompt: String?,
-) : BrowserAuthorizationLink {
-    override fun toString() = "BrowserAuthorizationTarget"
-}
-
-data class BrowserAuthorizationSnapshot(
-    val id: String,
-    val chatThreadId: String,
-    val expiresAt: String,
-    val completedAt: String?,
-    val cloudBrowserEnabled: Boolean,
-)
-
-interface BrowserAuthorizationService {
-    suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot
-
-    suspend fun allowBrowser(token: String)
-}
 
 enum class BrowserSessionStatus {
     Live,
@@ -289,8 +265,6 @@ class CanonicalBrowserServices(
     allowLoopbackCleartext: Boolean = false,
 ) {
     private val service = transport.createService<BrowserApi>()
-    val authorizations: BrowserAuthorizationService =
-        CanonicalBrowserAuthorizationService(transport, service)
     val sessions: BrowserSessionService = CanonicalBrowserSessionService(transport, service)
     val userActions: BrowserUserActionService =
         CanonicalBrowserUserActionService(
@@ -300,23 +274,6 @@ class CanonicalBrowserServices(
             files,
             allowLoopbackCleartext,
         )
-}
-
-class CanonicalBrowserAuthorizationService
-internal constructor(
-    private val transport: ApiTransport,
-    private val service: ApiTransport.Service<BrowserApi>,
-) : BrowserAuthorizationService {
-    constructor(transport: ApiTransport) : this(transport, transport.createService<BrowserApi>())
-
-    override suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot =
-        transport.read(service) { browserAuthorizationRequest(it, token) }.toDomain()
-
-    override suspend fun allowBrowser(token: String) {
-        transport.write(service) {
-            applyBrowserAuthorizationRequest(it, token, ApplyBrowserAuthorizationRequest)
-        }
-    }
 }
 
 class CanonicalBrowserSessionService
@@ -356,15 +313,6 @@ internal constructor(
             }
         }
 }
-
-private fun BrowserAuthorizationRequest.toDomain(): BrowserAuthorizationSnapshot =
-    BrowserAuthorizationSnapshot(
-        id = id,
-        chatThreadId = chatThreadId,
-        expiresAt = expiresAt,
-        completedAt = completedAt,
-        cloudBrowserEnabled = cloudBrowserEnabled,
-    )
 
 internal fun BrowserUserActionResponse.toDomain(): BrowserUserAction =
     BrowserUserAction(

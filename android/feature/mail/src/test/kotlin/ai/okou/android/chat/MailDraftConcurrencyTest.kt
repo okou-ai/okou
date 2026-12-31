@@ -37,7 +37,11 @@ class MailRefreshConcurrencyTest {
 
     @Test
     fun resyncDoesNotRestartAnExhaustedRetryAfterBudget() = mailTest {
-        beforeEachRead { throw httpError(429, retryAfter = 9) }
+        val last = CompletableDeferred<Unit>()
+        beforeEachRead { attempt ->
+            if (attempt == 3) last.await()
+            throw httpError(429, retryAfter = 9)
+        }
         activateWithBatch(firstMailId)
         advanceTimeBy(1_000)
         resync()
@@ -49,6 +53,9 @@ class MailRefreshConcurrencyTest {
         advanceTimeBy(9_000)
         assertEquals(2 to 2, readCounts())
         runCurrent()
+        assertEquals(3 to 3, readCounts())
+        resync()
+        step { last.complete(Unit) }
         assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
         assertTrue(model.batches.value.getValue(mailBatchId).failed)
         advanceUntilIdle()
@@ -162,10 +169,10 @@ class MailRefreshConcurrencyTest {
         val draft = mailDraft().copy(attachments = listOf(attachment))
         fixture[firstMailId] = draft
         activateReviewing(firstMailId)
-        model.openDeleteConfirmation(firstMailId, draft)
+        model.openDraftConfirmation(firstMailId, draft, MailDraftModel.Write.Delete)
         fixture.readFailure = ApiFailure.Network(IOException())
         refreshIdle(firstMailId)
-        assertEquals(draft, model.draftReviews.value[firstMailId]?.deleteConfirmation?.draft)
+        assertEquals(draft, model.draftReviews.value[firstMailId]?.confirmation?.draft)
 
         fixture.readFailure = httpError(404)
         refreshIdle(firstMailId)
@@ -190,7 +197,7 @@ class MailRefreshConcurrencyTest {
         fixture.readFailure = httpError(403)
         refreshIdle(firstMailId)
         assertTrue(entryOf(firstMailId).unavailable)
-        model.openDeleteConfirmation(firstMailId, shown)
+        model.openDraftConfirmation(firstMailId, shown, MailDraftModel.Write.Delete)
         model.openAttachmentPreview(firstMailId, attachment)
         assertNull(model.draftReviews.value[firstMailId])
 
@@ -206,9 +213,9 @@ class MailRefreshConcurrencyTest {
         val shown = outlookDraft()
         fixture[firstMailId] = shown
         activateReviewing(firstMailId)
-        fun openDialog(): MailDraftModel.DeleteConfirmation {
-            model.openDeleteConfirmation(firstMailId, shown)
-            return checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        fun openDialog(): MailDraftModel.DraftConfirmation {
+            model.openDraftConfirmation(firstMailId, shown, MailDraftModel.Write.Delete)
+            return checkNotNull(model.draftReviews.value[firstMailId]?.confirmation)
         }
 
         val old = openDialog()
@@ -216,15 +223,15 @@ class MailRefreshConcurrencyTest {
         refreshIdle(firstMailId)
         fixture.readFailure = null
         refreshIdle(firstMailId)
-        idle { model.answerDeleteConfirmation(firstMailId, old, confirmed = true) }
+        idle { model.answerDraftConfirmation(firstMailId, old, confirmed = true) }
         assertTrue(fixture.deletes.isEmpty())
 
         val current = openDialog()
-        model.answerDeleteConfirmation(firstMailId, old, confirmed = false)
-        idle { model.answerDeleteConfirmation(firstMailId, old, confirmed = true) }
-        assertSame(current, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        model.answerDraftConfirmation(firstMailId, old, confirmed = false)
+        idle { model.answerDraftConfirmation(firstMailId, old, confirmed = true) }
+        assertSame(current, model.draftReviews.value[firstMailId]?.confirmation)
         assertTrue(fixture.deletes.isEmpty())
-        idle { model.answerDeleteConfirmation(firstMailId, current, confirmed = true) }
+        idle { model.answerDraftConfirmation(firstMailId, current, confirmed = true) }
         assertEquals(listOf(firstMailId), fixture.deletes)
         assertNull(model.draftReviews.value[firstMailId])
     }
@@ -296,13 +303,13 @@ class MailRefreshConcurrencyTest {
     fun failedMemberKeepsDetailButMissingMemberClearsItAcrossBatches() = mailTest {
         activateWithBatch(firstMailId, reviewingBatch = true)
         val original = fixture[firstMailId]
-        model.openDeleteConfirmation(firstMailId, original)
+        model.openDraftConfirmation(firstMailId, original, MailDraftModel.Write.Delete)
         fixture.reviewStreamHandler = {
             flow { emit(MailReviewItem(firstMailId, draft = null, failed = true)) }
         }
         idle { model.activateBatch("failed", reviewing = true) }
         assertEquals(original, entryOf(firstMailId).draft)
-        assertEquals(original, model.draftReviews.value[firstMailId]?.deleteConfirmation?.draft)
+        assertEquals(original, model.draftReviews.value[firstMailId]?.confirmation?.draft)
 
         val ids = listOf(firstMailId, secondMailId)
         model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)

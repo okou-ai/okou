@@ -1,0 +1,21 @@
+<resources>
+    <string name="chat_approval_title">Permintaan persetujuan</string>
+    <string name="chat_approval_loading">Memuat…</string>
+    <string name="chat_approval_review">Tinjau</string>
+    <string name="chat_approval_allow">Izinkan</string>
+    <string name="chat_approval_deny">Tolak</string>
+    <string name="chat_approval_approved">Disetujui</string>
+    <string name="chat_approval_denied">Ditolak</string>
+    <string name="chat_approval_expired">Kedaluwarsa</string>
+    <string name="chat_approval_completed">Selesai</string>
+    <string name="chat_approval_cancelled">Dibatalkan</string>
+    <string name="chat_approval_unavailable">Permintaan tidak tersedia.</string>
+    <string name="chat_approval_failed">Keputusan belum dikonfirmasi. Periksa status.</string>
+    <string name="chat_approval_check">Periksa status</string>
+    <string name="chat_approval_reset">Gunakan 1 kredit reset</string>
+    <string name="chat_approval_changed">Opsi berubah. Tinjau kembali.</string>
+    <string name="chat_approval_queued">Tugas dalam antrean</string>
+    <string name="chat_approval_details">Detail</string>
+    <string name="chat_approval_more">Tampilkan lebih banyak</string>
+    <string name="chat_approval_less">Tampilkan lebih sedikit</string>
+</resources>

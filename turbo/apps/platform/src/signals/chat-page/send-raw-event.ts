@@ -5,7 +5,11 @@ import { command, type Command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import type { SuggestionDirection } from "../../lib/posthog.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { confirmThreadCreation$ } from "./chat-thread-creation.ts";
+import {
+  confirmThreadCreation$,
+  startThreadCreation$,
+  finishPinWait$,
+} from "./chat-thread-creation.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   markUserMessageFailed$,
@@ -58,6 +62,17 @@ export const sendRawEvent$ = command(
     const { body, direction, creation } = request;
     const client = get(apiClient$);
     if (creation || clearDraft) {
+      let persisted = false;
+      if (creation) {
+        set(startThreadCreation$, body.threadId);
+      }
+      using _pin = {
+        [Symbol.dispose]() {
+          if (creation) {
+            set(finishPinWait$, body.threadId, persisted);
+          }
+        },
+      };
       // Draft clearing belongs to the initial submission only. A retry must
       // never clear anything the user typed after the failure.
       const [created, cleared] = await Promise.allSettled([
@@ -70,6 +85,7 @@ export const sendRawEvent$ = command(
         throw created.reason;
       }
       if (creation) {
+        persisted = true;
         set(creation.confirm$, body.threadId);
         set(confirmThreadCreation$, body.threadId);
       }

@@ -159,7 +159,7 @@ private actor MarkdownWorker {
       runID = message.runID
       guard message.role == .assistant, message.text.contains("/elicitation/") else { continue }
       let blocks = MessageActionBody.blocks(
-        parse(message.text), webURL: baseURL, threadID: threadID, permissionMember: nil)
+        parse(message.text), webURL: baseURL, threadID: threadID)
       result.include(message, blocks: blocks)
     }
     return result
@@ -197,11 +197,6 @@ private actor MarkdownWorker {
     }
     if tracksTimes { content = MessageTime.recognizingElements(in: content, source: text) }
     if !tracksVisuals { content.markdownSourcePosition = nil }
-    for (link, range) in content.runs[\.link] {
-      if let link, ChatComputerAuthorizationAction.isRetiredLink(link, webURL: baseURL) {
-        content[range].link = nil
-      }
-    }
     return content.repairingEmphasizedAutolinks()
   }
 }

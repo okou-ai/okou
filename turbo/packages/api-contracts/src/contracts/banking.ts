@@ -242,6 +242,7 @@ export const bankingWorkspaceContract = c.router({
     method: "GET",
     path: "/api/banking/access-requests/current",
     headers: authHeadersSchema,
+    query: object({ actionId: uuid().optional() }),
     responses: {
       401: apiErrorSchema,
       403: apiErrorSchema,

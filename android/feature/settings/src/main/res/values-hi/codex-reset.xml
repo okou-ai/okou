@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">मूल रीसेट का नतीजा अभी पक्का नहीं है।</string>
+    <string name="recovery_reset_retry">मूल रीसेट की जाँच करें</string>
+    <string name="recovery_checking_reset">मूल अनुरोध की जाँच हो रही है…</string>
+    <string name="recovery_no_credit">पिछली रीसेट कोशिश में कोई क्रेडिट उपलब्ध नहीं था।</string>
+    <string name="recovery_account">मॉडल खाता</string>
+    <string name="recovery_reset_time">उपयोग रीसेट का समय</string>
+    <string name="recovery_reset_title">उपयोग रीसेट करें</string>
+</resources>

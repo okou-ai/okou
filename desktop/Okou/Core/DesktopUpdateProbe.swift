@@ -16,7 +16,7 @@ public struct DesktopUpdateProbe: Sendable {
     guard !isProbing else { return false }
     if let nextCheck, now < nextCheck { return false }
     // ContinuousClock includes sleep. One late wake starts a fresh interval.
-    nextCheck = now + .seconds(6 * 60 * 60)
+    nextCheck = now + .seconds(24 * 60 * 60)
     isProbing = true
     return true
   }

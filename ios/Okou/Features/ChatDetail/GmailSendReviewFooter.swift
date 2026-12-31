@@ -6,8 +6,8 @@ struct GmailSendReviewFooter: View {
   let card: MailDraftCardStore
   private var approval: ChatGmailApproval { prompt.approval }
 
-  private var action: WorkspaceApprovalAction? {
-    WorkspaceApprovalAction(sendQuestion: approval.title)
+  private var action: GmailSendAction? {
+    GmailSendAction(sendQuestion: approval.title)
   }
 
   var body: some View {

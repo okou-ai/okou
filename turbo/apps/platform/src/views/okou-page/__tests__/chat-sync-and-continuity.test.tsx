@@ -174,6 +174,60 @@ test("Interrupted catch-up resumes at the last saved message and displays the fu
   expect(screen.getByText("While offline")).toBeInTheDocument();
 });
 
+test.each(["readonly", "readwrite"] as const)(
+  "A failed %s transcript transaction stops history warming without rebuilding other chats",
+  async (mode) => {
+    const updated = continuityThread(944, 1, "Updated notes");
+    const missing = continuityThread(944, 2, "Older notes");
+    const { pageOptions } = installContinuityWorkspace(context, {
+      caseId: 944,
+      threads: [updated, missing],
+    });
+    const sentry = context.mocks.sentry();
+    initSentry();
+    const failure = new DOMException(
+      "Archive unavailable",
+      "QuotaExceededError",
+    );
+    const transaction = IDBDatabase.prototype.transaction;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+      this: IDBDatabase,
+      stores,
+      access,
+      options,
+    ) {
+      if (access === mode && [stores].flat().includes("chat_event_cursors")) {
+        throw failure;
+      }
+      return transaction.call(this, stores, access, options);
+    });
+    const requests: string[] = [];
+    context.mocks.api(chatThreadEventsContract.catchUp, ({ respond }) => {
+      requests.push("catch-up");
+      return respond(200, {
+        events: {
+          [updated.id]: createUserRows(updated.id, [
+            { seqId: 1, content: "New note" },
+          ]),
+        },
+        notFoundThreads: [missing.id],
+      });
+    });
+    context.mocks.api(chatThreadEventsContract.snapshot, ({ never }) => {
+      requests.push("snapshot");
+      return never();
+    });
+    await setupPage({ ...pageOptions, context, path: "/" });
+    await screen.findByText("Older notes");
+    await waitFor(() => {
+      expect(sentry.reports).toContainEqual(
+        expect.objectContaining({ type: "exception", error: failure }),
+      );
+    });
+    expect(requests).toStrictEqual(mode === "readonly" ? [] : ["catch-up"]);
+  },
+);
+
 test("Cold-start catch-up recovers notFoundThreads sequentially and caches each transcript after one tail read", async () => {
   const active = continuityThread(941, 1, "Active dispatch");
   const warmThreads = [

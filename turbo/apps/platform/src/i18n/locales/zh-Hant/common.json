@@ -70,13 +70,20 @@
     "total": "Token 總數"
   },
   "appShell": {
-    "keepPanelOpen": "切換對話或頁面時保留面板",
+    "closeMainTab": "關閉分頁",
+    "homeTab": "首頁",
+    "mainTabs": "主內容區分頁",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 變更",
       "openChat": "按住 {{modifier}} 點選左側的對話，即可在這裡開啟。",
+      "sidebarDescription": "點選側邊欄中的裝置或成果，即可在這裡查看。",
+      "sidebarOpenChat": "要開啟對話，請按住 {{modifier}} 再點選。",
+      "sidebarTitle": "從側邊欄開啟",
       "title": "在右側開啟"
     },
+    "panelTabClosed": "已關閉「{{title}}」",
+    "panelTabs": "面板分頁",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -85,6 +92,7 @@
       "me": "我",
       "navigation": "主導覽"
     },
+    "reopenTab": "重新開啟已關閉的分頁",
     "shortcutHelp": {
       "close": "關閉快捷鍵面板",
       "description": "當前頁面可用的快捷鍵",
@@ -100,8 +108,10 @@
         "collapseProject": "收合專案",
         "expandProject": "展開專案",
         "newChat": "新建聊天",
+        "nextSidebarItem": "選取側邊欄的下一項",
         "nextThread": "下一個對話",
         "openFirstThread": "開啟第一個對話",
+        "previousSidebarItem": "選取側邊欄的上一項",
         "previousThread": "上一個對話",
         "renameChat": "重新命名聊天",
         "scrollBottom": "滾動到底部",
@@ -109,6 +119,10 @@
         "sendMessage": "傳送訊息",
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
+        "switchToNextPanel": "下一個面板",
+        "switchToNextTab": "下一個分頁",
+        "switchToPreviousPanel": "上一個面板",
+        "switchToPreviousTab": "上一個分頁",
         "togglePanel": "展開或收合右側面板",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"
@@ -139,6 +153,26 @@
       "resizeRecents": "調整最近開啟區域的高度",
       "searchWorkspace": "搜尋工作區",
       "showChatList": "顯示聊天列表",
+      "workspace": {
+        "addConnector": "新增連接器",
+        "attention": "需要處理",
+        "createMenu": "更多新增選項",
+        "earlier": "更早",
+        "hide": "收合側邊欄",
+        "more": "{{name}} 的更多選項",
+        "newConnector": "新增連接器",
+        "newDevice": "新增裝置",
+        "newProject": "新增專案",
+        "open": "展開側邊欄",
+        "openInNewTab": "在新分頁開啟",
+        "searchAgents": "搜尋 Agent",
+        "searchChats": "搜尋聊天",
+        "searchConnectors": "搜尋連接器",
+        "skills": "技能",
+        "unavailable": "暫時無法使用",
+        "unpaired": "未配對",
+        "updates": "有更新"
+      },
       "workspaceSwitcher": {
         "create": "建立工作區",
         "creating": "建立中…",
@@ -192,7 +226,6 @@
       "markdownExportFailed": "匯出失敗。選擇一種格式即可重試。",
       "more": "更多成果操作",
       "nextImage": "下一張圖片成果",
-      "openInSidebar": "在側邊欄中開啟",
       "openNewWindow": "在新視窗開啟",
       "openSplitView": "在分屏中開啟",
       "previousImage": "上一張圖片成果",
@@ -290,14 +323,12 @@
     "favorites": {
       "add": "收藏",
       "added": "已收藏",
-      "continueBrowsing": "載入更多，繼續瀏覽收藏。",
       "emptyDescription": "在成果的「⋯」選單中收藏，即可在這裡找到。",
       "emptyTitle": "暫無收藏",
       "favorited": "已收藏",
       "remove": "取消收藏",
       "removed": "已取消收藏",
       "title": "已收藏",
-      "unavailable": "已失效",
       "view": "查看收藏"
     },
     "fileBadges": {
@@ -746,6 +777,41 @@
     },
     "homeLink": "前往 {{brandName}} 首頁",
     "loading": "正在載入身份驗證",
+    "mcp": {
+      "agents": {
+        "prompt": "用 Okou 連接我的 Mac mini，看看商店專案裡的程式設計代理正在做什麼。",
+        "tab": "代理程式",
+        "target": "遠端代理程式",
+        "title": "查看遠端代理程式的進度"
+      },
+      "apps": {
+        "prompt": "用 Okou 連接 Vercel，看看最近一次正式環境部署是否成功。",
+        "tab": "6,000+ 應用",
+        "target": "你的應用程式",
+        "title": "串接超過 6,000 款應用程式"
+      },
+      "client": "你的 MCP 用戶端",
+      "computer": {
+        "prompt": "用 Okou 連接我的 Mac mini，看看哪三個程序占用最多 CPU。",
+        "tab": "電腦",
+        "target": "Mac mini",
+        "title": "遠端控制另一台電腦"
+      },
+      "examples": "任務範例",
+      "files": {
+        "prompt": "用 Okou 連接我的 Mac mini，列出桌面上最新的三張螢幕截圖。",
+        "tab": "檔案",
+        "target": "遠端檔案",
+        "title": "在另一台電腦上找檔案"
+      },
+      "leave": "繼續使用網頁版",
+      "leaveDescription": "這次連線要求將結束。你可以直接在網頁版設定 Okou，無需授權給這個應用程式。",
+      "leaveTitle": "繼續使用網頁版？",
+      "paste": "授權後，貼到 {{client}}",
+      "service": "{{brandName}} MCP",
+      "stay": "留在此頁",
+      "web": "繼續使用 Okou 網頁版"
+    },
     "theme": {
       "darkEnabled": "已開啟深色主題",
       "lightEnabled": "已開啟淺色主題"
@@ -753,24 +819,8 @@
     "toggleTheme": "切換主題"
   },
   "authorization": {
-    "browser": {
-      "actionFailed": "無法繼續。",
-      "allow": "允許",
-      "cardDescription": "在此聊天中使用雲端瀏覽器。這將中斷 Computer Use。",
-      "cardTitle": "允許 Okou 使用雲端瀏覽器？",
-      "description": "{{assistantName}} 會在不同對話間共用網站登入狀態，每個對話使用獨立的瀏覽器視窗和分頁。啟用瀏覽器後，此對話的 Computer Use 會中斷。",
-      "enable": "為這個對話啟用",
-      "enabled": "雲端瀏覽器已啟用",
-      "linkExpires": "連結將於{{date}}過期。",
-      "title": "啟用雲端瀏覽器",
-      "unavailableDescription": "這個雲端瀏覽器授權連結無效、已過期，或不適用於當前工作區。",
-      "unavailableTitle": "授權連結不可用"
-    },
-    "callbackFailed": "存取已啟用，但對話未能繼續。請重試。",
     "permission": {
-      "confirm": "確認",
       "duration": "有效期",
-      "durationLabel": "權限有效期",
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小時",
@@ -778,13 +828,6 @@
         "twoHours": "2 小時"
       },
       "errors": {
-        "loadGrants": "載入權限授予失敗",
-        "loadMember": "無法載入工作區成員資料。",
-        "loadMetadata": "載入權限資訊失敗",
-        "missingPermission": "URL 參數中缺少權限",
-        "unknownAction": "未知的權限操作：{{action}}",
-        "unknownConnector": "未知的連接器：{{connector}}",
-        "unknownPermission": "未知的權限：{{permission}}",
         "updateFailed": "無法更新權限"
       },
       "expiration": {
@@ -796,41 +839,11 @@
         "lessThanHour": "不到 1 小時後過期",
         "lessThanHourShort": "< 1 小時",
         "prefix": "剩餘 "
-      },
-      "greeting": "你好，{{userName}}，你正在更新{{targetName}}的權限。",
-      "result": {
-        "alreadyAllowedDescription": "你的連接器權限已經是允許狀態",
-        "alreadyAllowedTitle": "已允許",
-        "alreadyDeniedDescription": "你的連接器權限已經是拒絕狀態",
-        "alreadyDeniedTitle": "已拒絕",
-        "deniedDescription": "你的連接器權限已被拒絕",
-        "deniedTitle": "權限已拒絕",
-        "updatedDescription": "你的連接器權限已更新",
-        "updatedTitle": "權限已更新"
-      },
-      "saving": "儲存中…",
-      "userFallback": "朋友",
-      "wouldLike": "希望進行以下操作"
+      }
     },
     "permissionBatch": {
-      "allowAll_other": "允許全部 {{count}} 項權限",
-      "allowed": "權限已允許",
-      "allowedCount": "已允許 {{allowed}} / {{total}} 項權限",
-      "alreadyAllowed_other": "已允許 {{count}} 項",
-      "alwaysNote": "這些權限會持續允許，直到你變更或撤銷為止。",
-      "continued": "對話已繼續。",
-      "continuedShort": "對話已繼續",
-      "continueFailed": "權限已允許，但無法繼續對話。",
       "details": "查看權限詳情",
-      "dismissed": "未變更任何權限。",
-      "invalid": "此權限連結無效或無法使用。",
-      "loadFailed": "無法驗證所有請求的權限，因此無法變更任何權限。",
-      "loading": "正在載入權限",
-      "myOkouSharedScopeNote": "適用於你在本工作區所有聊天中使用此連接器。同事的授權各自獨立。",
-      "notNow": "暫不允許",
-      "pending_other": "待允許 {{count}} 項權限",
-      "review": "檢視並授權",
-      "title": "允許以下權限"
+      "review": "檢視並授權"
     }
   },
   "billing": {
@@ -1008,8 +1021,7 @@
         "sharedWorkflows": "團隊共用工作流程與 Webhook 觸發",
         "supportPriority": "優先支援",
         "teamCompliance": "SOC 2 Type II 進行中 · 符合 GDPR 和 CCPA/CPRA 要求",
-        "templates": "現成與自訂範本",
-        "voiceInput": "語音：每天 {{requests}} 次、{{minutes}} 分鐘"
+        "templates": "現成與自訂範本"
       },
       "legacy": "舊版",
       "loadError": "無法載入帳單狀態。",
@@ -1376,6 +1388,37 @@
       "wontDo": "不做了",
       "wontDoRecorded": "已記下，這件事不做了"
     },
+    "approval": {
+      "allow": "允許",
+      "approved": "已允許",
+      "backToChat": "返回聊天",
+      "cancelled": "已取消",
+      "changed": "選項已更新，請重新核對。",
+      "checkStatus": "查看狀態",
+      "completed": "已完成",
+      "deferred": "未要求檔案。可重新開啟此連結。",
+      "denied": "已拒絕",
+      "deny": "拒絕",
+      "details": "詳情",
+      "device": "該裝置",
+      "deviceBoth": "已允許控制 {{device}} 並存取其網路",
+      "deviceControl": "已允許控制 {{device}}",
+      "deviceNetwork": "已允許存取 {{device}} 的網路",
+      "devicesAllowed": "已授權 {{total}} 台裝置",
+      "devicesOffline": "裝置離線，未授權",
+      "devicesPartial": "已授權 {{granted}} 台裝置，共 {{total}} 台，其餘離線",
+      "expired": "已過期",
+      "linkReview": "前往 Link 確認",
+      "loading": "載入中…",
+      "notNow": "稍後處理",
+      "queued": "工作已排入佇列",
+      "resetCredit": "使用 1 次重設額度",
+      "review": "核對",
+      "settings": "前往設定",
+      "title": "審批請求",
+      "unavailable": "無法載入此請求。",
+      "uncertain": "目前無法確認結果，請查看請求狀態。"
+    },
     "attachments": {
       "attach": "新增附件",
       "fileTooLarge": "{{filename}} 超過 5 GB 上限",
@@ -1394,8 +1437,8 @@
       "previewFile": "預覽 {{filename}}",
       "remove": "移除 {{filename}}",
       "title": "附件",
-      "unavailable": "{{filename}} 已不可用。重新上傳後才能傳送。",
-      "unavailableCount_other": "有 {{count}} 個附件已不可用。重新上傳後才能傳送。",
+      "unavailable": "{{filename}} 已無法使用，請重新上傳後再傳送。",
+      "unavailableCount_other": "有 {{count}} 個附件已無法使用，請重新上傳後再傳送。",
       "uploadFailed": "{{filename}} 上傳失敗。"
     },
     "automations": {
@@ -1457,6 +1500,7 @@
       },
       "lastRun": "上次執行",
       "loadFailed": "無法載入自動化",
+      "manualStart": "已要求手動執行此技能。",
       "match": "匹配條件",
       "matchSummary": {
         "allInboundMessages": "所有收到的郵件",
@@ -1490,6 +1534,7 @@
       "runsIn": "按 {{timezone}} 執行",
       "save": "儲存自動化",
       "schedule": "定時任務",
+      "scheduledStart": "此技能已依排程開始執行。",
       "starting": "正在啟動…",
       "status": "狀態",
       "title": "自動化",
@@ -1617,7 +1662,7 @@
       },
       "capabilities": "Okou 能做什麼",
       "create": {
-        "challengeTemplates": "競賽範本",
+        "campaign": "行銷活動",
         "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"
@@ -1778,8 +1823,7 @@
         "unpin": "取消置頂"
       },
       "slashPanel": {
-        "hint": "搜尋操作或工作流程…",
-        "useTemplate": "使用模板 {{title}}"
+        "hint": "搜尋操作或工作流程…"
       },
       "temporarilySwitchTo": "臨時切換到",
       "thisChatOnly": "僅限本次對話",
@@ -1790,6 +1834,9 @@
         "loading": "正在載入工作流…",
         "manage": "管理工作流",
         "newWorkflow": "新增工作流",
+        "okouSkill": "Okou 技能",
+        "personalSkill": "個人技能",
+        "projectSkill": "專案技能",
         "showMore": "再顯示 {{total}} 個",
         "title": "工作流"
       }
@@ -1799,16 +1846,9 @@
       "downloadMacos": "下載 macOS 版",
       "unsupportedIntelMac": "需要搭載 Apple 晶片的 Mac"
     },
-    "connectorAccountApproval": {
-      "accountFallback": "連接器帳戶",
-      "actionFailed": "無法確認帳號權限。",
-      "continue": "繼續",
-      "customConnector": "自定義連接器",
-      "loadFailed": "無法載入這個連接器帳戶。",
-      "memberScope": "你的所有對話",
-      "reconnectRequired": "需要重新連線。之後的執行可能會繼續使用現有的備用帳戶。",
-      "unavailableDescription": "這個帳戶不存在，或者在這個連接器下不可用。",
-      "unavailableTitle": "帳戶不可用"
+    "connectorConfirmation": {
+      "description": "繼續前，請確認帳號和權限。",
+      "title": "連結帳號"
     },
     "connectors": {
       "directory": {
@@ -1831,8 +1871,6 @@
       "cancelRequest": "取消請求",
       "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "我已允許這項要求。",
-      "decisionDeclined": "我已拒絕這項要求。",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
       "gmail": {
@@ -1873,8 +1911,6 @@
         "trashEmail": "將郵件移至垃圾桶"
       },
       "grantAnswered": "已處理要求",
-      "grantDetailsUnavailable": "無法查看原始請求詳情",
-      "grantHistory": "工具授權",
       "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
       "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
@@ -1883,9 +1919,6 @@
       "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
-      "notifyApproval": "告知 Okou 我已允許",
-      "notifyRefusal": "告知 Okou 我已拒絕",
-      "notifyRefusalFailed": "拒絕已儲存，未能通知聊天。",
       "openConversation": "開啟對話",
       "previous": "上一題",
       "savedApprovalNote": "90 天後失效，也可以隨時在 Google 裡撤銷。",
@@ -1926,61 +1959,61 @@
       "providerIncompatibleAction": "開始新會話",
       "providerIncompatiblePrefix": "這個會話是用另一個模型提供方開始的，無法用當前的提供方繼續。",
       "recovery": {
-        "accessProgramDescription": "稍後再試，仍可在這段聊天中繼續。",
+        "accessProgramDescription": "請稍後再試，無須關閉對話視窗。",
         "accessProgramTitle": "Codex 暫時無法存取",
         "accountVerificationDescription": "你的 Claude 帳號目前無法接收回覆。請前往 Anthropic 驗證入口查看下一步操作。",
         "accountVerificationTitle": "Claude 帳號需要驗證",
         "autonomyLimitDescription": "連續自動執行的次數已達上限。確認後可以繼續。",
         "autonomyLimitTitle": "已達自動執行上限",
         "capacityDescription": "可以稍等片刻再試，或換個模型繼續。",
-        "capacityTitle": "這個模型現在很忙",
+        "capacityTitle": "模型忙碌中",
         "claudeCode": "Claude Code",
         "codex": "Codex",
-        "connectionLostTitle": "回覆中途斷開了",
-        "contextWindowTitle": "這個聊天太長了",
+        "connectionLostTitle": "回覆中斷了",
+        "contextWindowTitle": "這段對話太長了",
         "continue": "繼續",
-        "filesystemFullDescription": "這次執行無法再儲存檔案。請重試後繼續。",
-        "filesystemFullTitle": "這次執行的儲存空間用完了",
+        "filesystemFullDescription": "無法再儲存檔案。請再試一次。",
+        "filesystemFullTitle": "本次執行的儲存空間已用完",
         "fiveHourReset": "5 小時額度將於 {{time}} 重設",
         "googleAccountVerificationDescription": "請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。",
         "googleAccountVerificationTitle": "Google 帳戶需要驗證",
-        "inputTooLargeDescription": "請縮短訊息內容後重新傳送。",
-        "inputTooLargeTitle": "你的訊息太大",
+        "inputTooLargeDescription": "請縮短訊息後重新傳送。",
+        "inputTooLargeTitle": "訊息過大",
         "interruptedDescription": "別擔心，我們之前聊的都還在。說聲「繼續」，我們就接著聊。",
         "interruptedTitle": "出了點小問題",
-        "invalidApiKeyTitle": "你的訂閱登入需要更新",
-        "invalidCredentialsTitle": "模型連線需要更新",
-        "newChat": "新聊天",
-        "newChatDescription": "開啟新聊天，並帶上想繼續使用的重要資訊。",
+        "invalidApiKeyTitle": "請重新登入訂閱帳號",
+        "invalidCredentialsTitle": "請檢查模型連線",
+        "newChat": "新建聊天",
+        "newChatDescription": "請開啟新對話，補上接下來需要的資訊。",
         "openClaude": "開啟 Claude",
-        "outputLimitDescription": "回覆還沒完成就停止了。點選「繼續」可以接著生成。",
-        "outputLimitTitle": "回覆達到了長度上限",
+        "outputLimitDescription": "點選「繼續」即可接著產生回覆。",
+        "outputLimitTitle": "回覆已達長度上限",
         "personalAccount": "個人訂閱 {{account}}",
-        "personalAccountDisconnected": "個人訂閱已中斷",
+        "personalAccountDisconnected": "個人訂閱帳號已中斷連線",
         "providerBadRequestDescription": "可以重試，或切換模型繼續。",
-        "providerBadRequestTitle": "模型服務商傳回錯誤",
-        "providerBalanceDescription": "請檢查訂閱帳號的用量或額度餘額，然後重試。",
-        "providerBalanceTitle": "你的訂閱帳號需要更多額度",
-        "providerConnectionDescription": "到「設定 > 模型」中重新連線或更新帳戶，然後再試。",
+        "providerBadRequestTitle": "模型服務商傳回錯誤訊息",
+        "providerBalanceDescription": "請查看訂閱帳號的用量或剩餘額度後再試。",
+        "providerBalanceTitle": "訂閱帳號的可用額度不足",
+        "providerConnectionDescription": "請到「設定 > 模型」重新連結或更新帳號後再試。",
         "providerQueueTimeoutTitle": "模型等待啟動的時間過長",
         "providerRateLimitedTitle": "目前模型請求過多",
         "providerServerErrorTitle": "模型服務商暫時出錯",
         "providerStreamTimeoutTitle": "模型回應已逾時",
-        "reconnectTitle": "重新連接模型帳戶",
+        "reconnectTitle": "請重新連結模型帳號",
         "resetsAt": "{{time}} 重設",
-        "resetUsageRemaining": "重置 · 剩 {{value}} 次",
+        "resetUsageRemaining": "重設 · 剩 {{value}} 次",
         "safetyDescription": "這個請求未通過模型的安全檢查。可以換個說法，或選擇其他模型。",
         "safetyTitle": "模型無法處理這個請求",
         "selectModel": "切換模型",
-        "sessionHistoryTitle": "這段聊天已達到上限",
+        "sessionHistoryTitle": "這段對話已達上限",
         "termsDescription": "先在 Claude 接受最新條款，再回來重試。",
         "termsTitle": "需要接受 Claude 新條款",
         "timeoutDescription": "可以從上次停止的地方繼續。",
         "timeoutTitle": "已達時間上限",
         "tryAgain": "重試",
-        "unavailableDescription": "請選擇目前服務商帳戶支援的其他模型。",
+        "unavailableDescription": "請改選目前服務商帳號支援的其他模型。",
         "unavailableTitle": "所選模型不可用",
-        "usageDescription": "等用量額度重置後可以繼續，也可以現在換個模型。",
+        "usageDescription": "等額度重設後繼續，或立即切換模型。",
         "usageFallbackTitle": "模型服務商用量已達上限",
         "usageTitle": "{{framework}} 已達用量上限",
         "weeklyReset": "每週額度將於 {{time}} 重設"
@@ -2012,23 +2045,21 @@
     },
     "forward": {
       "composerPlaceholder": "新增留言",
-      "title": "轉發到"
+      "title": "新建聊天"
     },
     "gmailAttachment": {
-      "approve": "允許一次並繼續",
-      "closed": "請求已關閉",
-      "connect": "請連接 {{email}} 的 Gmail。帳號會保持連接，僅下一次執行可讀取這些附件，最長 24 小時。",
-      "failed": "無法確認是否已提交。請先查看對話再重試。",
-      "review": "單次授權僅允許 Okou 從 Gmail 下載上述附件。私人副本僅供目前對話的下一輪任務讀取，最長 24 小時。",
-      "submitted": "檔案已提交",
+      "approve": "僅允許一次並繼續",
+      "connect": "請連結 Gmail 帳號 {{email}}。帳號會保持連結，但只有這段對話的下一個任務能讀取這些附件，最長可用 24 小時。",
+      "failed": "無法確認附件是否已送出。請先查看這段對話，再決定是否重試。",
+      "review": "這次授權僅允許 Okou 從 Gmail 下載上方列出的附件。附件副本不公開，只有這段對話的下一個任務能使用，最長可用 24 小時。",
+      "submitted": "附件已送出，僅供下一個任務使用",
       "title": "Gmail 附件",
-      "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
+      "unavailable": "無法取得附件。請核對 Gmail 帳號、寄件者和檔名，並確認附件總大小未超過 25 MB。"
     },
     "gmailTrigger": {
       "authorize": "連接並監控",
       "create": "監控此收件匣",
       "created": "已設定收件匣監控",
-      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
       "inbox": "收件匣",
       "inboxAddress": "此收件匣地址",
       "runOnMatch": "郵件符合條件時執行「{{workflow}}」",
@@ -2070,7 +2101,6 @@
           "title": "午夜彈珠台 2027"
         }
       },
-      "newYearTitle": "新年創作工廠",
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
@@ -2080,7 +2110,6 @@
         "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
         "title": "彩帶魔鏡"
       },
-      "title": "聖誕創作工廠",
       "together": {
         "description": "在雪地留言，和朋友一起點亮聖誕樹。",
         "sample": "做一個我和妹妹的雪地樂園。兩人一起長按時，點亮我們小時候住過的小屋。",
@@ -2218,14 +2247,6 @@
         "whatsTheMove": "下一步怎麼走，{{userName}}？"
       }
     },
-    "integrationConnected": {
-      "bot": "開啟與機器人的對話，直接向 {{assistantName}} 提問。",
-      "direct": "直接傳訊息給 {{assistantName}}，提問或安排工作。",
-      "email": "可以寄信或轉寄郵件給 {{assistantName}}。",
-      "github": "在 Issue 或 PR 中提及 {{assistantName}} 即可。",
-      "phone": "可接收 {{assistantName}} 的簡訊提醒，也能直接回覆。",
-      "team": "可以在頻道中 @{{assistantName}}，也可以傳私訊。"
-    },
     "mail": {
       "attachmentAccessAction": "授權並繼續",
       "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",
@@ -2290,12 +2311,12 @@
       "gmailRead": "查看授權要求",
       "gmailReadRequired": "Google 需要你的授權才能顯示這封郵件。",
       "gmailSendStale": {
-        "failed": "郵件尚未傳送，無法重新整理草稿。",
-        "permission": "郵件尚未傳送，需要 Google 授權才能重新整理草稿。",
-        "reason": "傳送確認已過期或草稿已變更。",
-        "refreshed": "郵件尚未傳送，草稿已自動重新整理。",
-        "refreshing": "郵件尚未傳送，正在重新整理草稿…",
-        "retry": "重試"
+        "failed": "郵件尚未寄出，無法重新整理草稿。",
+        "permission": "郵件尚未寄出。請依照 Google 的提示授權，才能重新整理草稿。",
+        "reason": "寄送確認已過期，或草稿內容已變更。",
+        "refreshed": "郵件尚未寄出，草稿已自動更新。",
+        "refreshing": "郵件尚未寄出，正在重新整理草稿…",
+        "retry": "重新整理草稿"
       },
       "gmailTimeout": "Gmail 回應逾時。",
       "gmailTrash": "移至垃圾桶",
@@ -2360,7 +2381,7 @@
       "refreshDraft": "重新整理草稿",
       "refreshStatus": "重新整理狀態",
       "reviewUnavailable": "目前的工作區無法開啟這個審核連結。",
-      "sendingDescription": "無法確認是否已傳送，請先在 Outlook 中核實。",
+      "sendingDescription": "無法確認是否已傳送，請先在 {{provider}} 中核實。",
       "sentToast": "郵件已傳送",
       "status": {
         "bounced": "已退信",
@@ -2417,27 +2438,11 @@
       "allowFile": "一律允許存取此檔案",
       "allowRecipient": "一律允許寄給此收件人",
       "allowTool": "一律允許使用此工具",
-      "alreadyAllowed": "已允許",
-      "block": "禁止",
-      "blocked": "已禁止",
-      "cancelled": "已取消",
-      "checking": "正在檢查權限狀態…",
       "connectorDenyTitle": "禁止這項 {{connectorName}} 操作？",
-      "connectorTitle": "允許 Okou 使用 {{connectorName}}？",
       "denied": "已拒絕",
       "deny": "拒絕",
-      "expired": "已過期",
-      "expiresInDays_one": "{{count}} 天后過期",
-      "expiresInDays_other": "{{count}} 天后過期",
-      "expiresInHours_one": "{{count}} 小時後過期",
-      "expiresInHours_other": "{{count}} 小時後過期",
-      "loadFailed": "無法載入權限狀態",
-      "memberNotFound": "工作區成員無法使用。",
       "operationTitle": "允許在 {{connectorName}} 中執行此操作嗎？",
-      "otherEndpoints": "其他介面",
-      "toolTitle": "允許在 {{connectorName}} 中使用此 MCP 工具嗎？",
-      "unknown": "未知權限",
-      "updateFailed": "無法更新權限"
+      "toolTitle": "允許在 {{connectorName}} 中使用此 MCP 工具嗎？"
     },
     "presentationActions": {
       "animation": "新增動畫",
@@ -2613,26 +2618,8 @@
       "unreadOnly": "未讀"
     },
     "subscriptionReset": {
-      "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "這次重設要求已處理。",
-      "confirm_other": "{{count}} 次重設",
-      "confirmation": "重設用量會消耗 1 次重設額度。按下按鈕後才會送出要求。",
-      "confirmUnknown": "— 次重設",
-      "credits_other": "剩餘重設次數：{{count}}",
-      "creditsUnknown": "剩餘重設次數：未知",
-      "error": "無法確認重設結果。",
       "expiresAt": "重設額度將於 {{time}} 到期",
-      "loadFailed": "無法讀取訂閱用量。",
-      "loading": "正在讀取訂閱…",
-      "noCredit": "沒有可用的重設次數。",
-      "nothingToReset": "用量尚未達到上限，目前無需重設。",
-      "reconnect": "請在「設定 > 模型」中重新連線此訂閱。",
-      "reset": "用量已成功重設。",
-      "resetting": "正在重設…",
-      "title": "重設訂閱用量",
-      "unavailable": "目前工作區無法存取此訂閱。",
-      "unknown": "未知",
-      "unsupported": "可用額度會自動恢復，不支援手動重設。"
+      "unknown": "未知"
     },
     "taskChips": {
       "colorPlay": "隨心換色",
@@ -2783,6 +2770,8 @@
       },
       "workflows": {
         "browse": "瀏覽工作流",
+        "inboxSkillPrompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
+        "invoicesSkillPrompt": "當我給 Gmail 郵件打上發票標籤時，幫我把發票歸檔到 Google Drive，並可選在 Google Sheets 裡記錄。開啟之前，幫我確定標籤、目標資料夾和檔案命名規則。",
         "items": {
           "competitors": {
             "description": "追蹤定價、產品和對外表述的變化，並附上來源連結。",
@@ -3228,22 +3217,12 @@
       "unmuted": "已取消靜音"
     },
     "voice": {
-      "cleanupFailed": "文字已新增，但儲存的錄音沒能刪除。",
-      "createRecordingFailed": "無法建立語音草稿。",
-      "detectionFailed": "語音偵測暫時無法使用。",
       "discarding": "正在刪除語音草稿…",
       "discardRecording": "放棄錄音",
       "discardRecordingFailed": "無法捨棄語音草稿。",
       "finishRecordingFailed": "無法結束錄音。",
       "input": "語音輸入",
-      "inputLimitReached": "語音輸入額度已用完。升級到 Pro 或 Team 可獲得更高額度。",
-      "inputLimitReachedMember": "語音輸入額度已用完。請讓工作區管理員升級以獲得更高額度。",
-      "inputLimitReachedPro": "語音輸入額度已用完。升級到 Team 可獲得更高額度。",
-      "inputLimitReachedProMember": "語音輸入額度已用完。請讓工作區管理員升級到 Team 以獲得更高額度。",
-      "inputLimitReachedReset": "語音輸入額度已用完。請等待額度重置。",
-      "insertVoiceRecording": "以語音形式附在訊息中",
       "microphoneAccessDenied": "麥克風權限被拒絕。請允許使用麥克風後重試。",
-      "noSpeechDetected": "未偵測到語音，請重新錄音。",
       "openingMicrophone": "正在開啟麥克風…",
       "recordingSaved": "錄音已儲存。",
       "removeDraft": "刪除語音草稿",
@@ -3253,32 +3232,7 @@
       "starting": "正在啟動語音輸入",
       "startRecordingFailed": "無法開始錄音。",
       "storageFailed": "音訊未能儲存。只能使用已儲存在此裝置上的音訊。",
-      "textOption": "轉成文字",
-      "timeLeft": "剩餘 {{time}}",
-      "transcribeToText": "轉成可編輯的文字",
-      "transcribing": "正在轉寫",
-      "uploadingRecording": "正在上傳錄音…",
-      "voiceOption": "附上語音"
-    },
-    "walletAction": {
-      "approvalApproved": "審批已通過，等待接續",
-      "approvalContinued": "已接續此購買請求",
-      "approvalStopped": "自動等待已結束。",
-      "approvalWaiting": "等待購買審批",
-      "approveButton": "審核",
-      "approveTitle": "允許這筆購買？",
-      "authorized": "已授權",
-      "callbackFailed": "已授權，但未能傳送你的訊息。",
-      "callbackPrompt": "Link 錢包授權已完成，請繼續先前的任務。",
-      "checkFailed": "無法檢查授權狀態。",
-      "connectButton": "授權",
-      "connectTitle": "允許 Okou 使用你的 Link 錢包？",
-      "continueButton": "繼續",
-      "continueTitle": "繼續 Link 錢包操作",
-      "expired": "授權已過期",
-      "failed": "授權未完成",
-      "unavailable": "授權無法使用",
-      "waiting": "等待授權"
+      "timeLeft": "剩餘 {{time}}"
     },
     "websiteExamples": {
       "categories": {
@@ -3481,7 +3435,6 @@
           "title": "產品賣點一覽"
         }
       },
-      "reset": "顯示所有範例",
       "search": "搜尋網站範例",
       "title": "網站範例",
       "use": "使用這個範例"
@@ -3555,7 +3508,7 @@
   "connectors": {
     "accounts": {
       "accountName": "帳號名稱",
-      "accountsUnavailable": "這個連接器不支援帳號管理。",
+      "accountsUnavailable": "請在「管理帳號」中檢查已連線的帳號或選擇預設帳號。",
       "actions": "帳號操作",
       "addAccount": "新增帳號",
       "connected": "已連線",
@@ -3598,7 +3551,6 @@
       "apply": "應用",
       "cancel": "取消",
       "close": "關閉",
-      "closeWindow": "關閉視窗",
       "connect": "連線",
       "connecting": "正在連線…",
       "create": "建立",
@@ -3619,31 +3571,31 @@
     "authorizationWindow": {
       "blocked": "無法開啟授權視窗。請允許此網站開啟彈出式視窗，然後再試一次。",
       "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "oauth": "OAuth",
       "open": "開啟 {{connector}}",
       "source": {
         "agent": "由智慧體發起",
         "cli": "由 CLI 發起",
         "ios": "由 iOS 應用程式發起"
       },
-      "titleConnect": "繼續連接 {{connector}}",
-      "titleReconnect": "繼續重新連接 {{connector}}"
+      "titleConnect": "確認連線至 {{connector}}",
+      "titleReconnect": "重新連線至 {{connector}}"
     },
     "callback": {
-      "connected": "{{connector}}已連線",
-      "connectedAs": "已以 {{username}} 身份連線。關閉此視窗並返回原頁面繼續。",
-      "connectedDescription": "你的帳號已連線。關閉此視窗並返回原頁面繼續。",
-      "connecting": "正在連線{{connector}}…",
+      "connected": "已連線至 {{connector}}",
+      "connectedAs": "已連線至帳號 {{username}}",
+      "connectedDescription": "帳號已連線。",
+      "connecting": "正在連線至 {{connector}}…",
       "connectingDescription": "正在完成帳號連線，請稍候。",
       "customConnectorLabel": "自定義連接器",
       "documentTitle": "連線{{connector}}",
-      "errorDescription": "{{error}} 關閉此視窗後重試。",
       "errorFallback": "連線過程中出現錯誤。",
       "failed": "連線失敗",
-      "failedTitle": "無法連線{{connector}}",
+      "failedTitle": "無法連線至 {{connector}}",
       "finishing": "正在完成安全連線",
       "genericLabel": "連接器",
       "githubLabel": "GitHub",
-      "invalidUrl": "連接器回呼 URL 無效。",
+      "invalidUrl": "此授權連結無效，請從 Okou 重新發起連線。",
       "linkLabel": "Link",
       "mercuryAttribution": "由 Mercury 提供支援",
       "mercuryDisclosure": "Mercury 是一家金融科技公司，不是受 FDIC 承保的銀行。銀行服務由 Choice Financial Group 和 Column N.A. 提供，兩者均為 FDIC 成員。",
@@ -3652,10 +3604,9 @@
       "nativeConnectedAs": "已連接為 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "帳號已連接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 後重試。",
-      "oauthConfirm": "僅當你以 {{user}} 的身分為工作區「{{workspace}}」發起此連線時，才繼續。",
+      "oauthConfirm": "僅在你使用 {{user}} 為工作區「{{workspace}}」發起連線時，才繼續。",
       "oauthRecovery": "連結可能已過期。請確認使用的是發起連線時的帳號和工作區。",
-      "oauthReturn": "請回到發起連線的 App 完成授權。",
-      "success": "已連線"
+      "oauthReturn": "請回到發起連線的 App 完成授權。"
     },
     "card": {
       "connectAria": "連線{{connector}}",
@@ -3957,10 +3908,12 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "連線{{connector}}",
-      "connected": "{{connector}}已連線",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能繼續",
-      "reconnecting": "正在重新連線…"
+      "connectDocumentTitle": "連線 {{connector}}",
+      "connected": "已連線 {{connector}}",
+      "reconnecting": "正在重新連線…",
+      "requestCancelled": "連線請求已取消",
+      "requestCompleted": "連線請求已完成",
+      "requestExpired": "連線請求已過期"
     },
     "expiration": {
       "inDays_one": "{{count}} 天后過期",
@@ -4322,14 +4275,11 @@
       }
     },
     "redirect": {
-      "back": "返回 {{brandName}}",
       "errorDescription": "請返回 {{brandName}} 後重新連線。",
-      "errorStatus": "無法發起連線",
-      "errorTitle": "無法開啟{{connector}}",
+      "errorTitle": "無法開啟 {{connector}}",
       "mobileWarning": "{{connector}}應用可能不支援這個 OAuth 連結。請在電腦上用 {{brandName}} 網頁版完成連線。",
-      "preparing": "正在準備安全連線",
-      "redirectDescription": "接下來你將在{{connector}}上授權 {{brandName}}。",
-      "redirectTitle": "正在跳轉到{{connector}}…"
+      "redirectDescription": "請在 {{connector}} 中完成對 {{brandName}} 的授權。",
+      "redirectTitle": "正在前往 {{connector}}…"
     },
     "setupGuide": {
       "backToFields": "返回填寫",
@@ -4930,19 +4880,12 @@
       "all": "查看全部",
       "explore": "探索功能",
       "failed": "尚未同步",
-      "forget": "忘記這台電腦",
       "hide": "收起功能",
-      "instructions": "在上方這台電腦上執行以下指令，將輸出的公開金鑰貼到這裡即可完成配對。",
-      "invalid": "請檢查公開金鑰後重試。",
-      "key": "電腦的公開金鑰",
       "less": "收起",
-      "manage": "管理配對",
       "noResults": "沒有相符的工作階段",
       "offline": "離線",
-      "pair": "配對此瀏覽器",
       "pending": "{{n}} 個待處理",
       "retry": "重試",
-      "revokeHelp": "在這台電腦上執行以下指令以撤銷授權。「忘記這台電腦」只會清除此瀏覽器的金鑰。",
       "search": "搜尋工作階段、電腦、資料夾或工具",
       "syncing": "同步中…",
       "title": "Agent 工作階段",
@@ -5943,12 +5886,7 @@
     "alwaysAllowed": "一律允許",
     "androidPhone": "Android 手機",
     "applyProfiles": "套用選擇",
-    "approval": "遠端裝置存取",
-    "approvalTitle": "允許 Okou 存取 {{device}}？",
     "ask": "每次先詢問我",
-    "batchDevices_other": "{{count}} 部裝置",
-    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
-    "batchTitle": "允許 Okou 存取你的裝置？",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",
@@ -5956,14 +5894,13 @@
     "chromeUnavailable": "在 Okou Desktop 中連接 Chrome 設定檔後再試一次。",
     "confirmUpdate": "確認升級",
     "connections": "連線",
-    "continuationFailed": "已授權存取裝置。任務未能繼續。",
-    "continueTask": "繼續任務",
     "copyCommand": "複製指令",
     "dashboard": "儀表板",
     "deleteDescription": "此操作將永久刪除這部裝置及其所有連線。",
     "deleteDevice": "刪除裝置",
     "deleteTitle": "刪除「{{device}}」？",
     "devicePermissions": "裝置權限",
+    "disk": "磁碟",
     "empty": "目前沒有遠端裝置。",
     "extendAccess": "延長授權",
     "find": "搜尋裝置",
@@ -5971,10 +5908,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
+    "localAgents": "本機 Agent",
     "mac": "Mac",
+    "memory": "記憶體",
     "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
     "name": "裝置名稱",
+    "newDesktop": "新增桌面",
+    "noAgents": "尚無本機 Agent",
     "noConnections": "沒有連線",
     "noConnectionsHelp": "新增連線即可存取此裝置。",
     "noMatches": "沒有符合的裝置",
@@ -5991,7 +5932,6 @@
     "revoke": "撤銷存取權",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
-    "serviceControl": "控制",
     "serviceLabels": {
       "desktop": "遠端桌面",
       "exec": "執行命令",
@@ -6005,14 +5945,21 @@
     "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "sharingScope": "分享範圍",
     "specificMembers": "指定成員",
+    "staleUsage": "資料未更新",
     "stopAndAsk": "停止存取，之後每次先詢問我",
     "stopNetworkAccess": "停止網路存取",
+    "systemUsage": "系統用量",
     "taskHint": "想在這台裝置上做什麼？",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
+    "updateCount_other": "{{count}} 部可升級",
     "updateDesktopManually": "請在這台 Mac 上開啟 Okou，點選選單列的 Okou → Check for Updates… 手動升級。",
+    "updateDevices": "升級裝置",
+    "updateLimit": "一次最多選擇 {{limit}} 部裝置。",
     "updateNodeManually": "請在這台裝置上執行 okou-node update 手動升級。若沒有此指令，請重新安裝最新版。",
     "updateOffline": "請等這台裝置上線後再升級。",
+    "updateSent_other": "已向 {{count}} 部裝置傳送升級指令",
+    "updatesUnconfirmed": "無法確認 {{names}} 是否收到升級指令。重試前請先檢查裝置版本。",
     "updateTitle": "要升級「{{name}}」嗎？",
     "updateUnconfirmed": "尚未確認升級結果，請在裝置上查看版本。",
     "updateWarning": "升級會重新啟動應用程式，遠端連線可能會短暫中斷。",
@@ -6263,12 +6210,10 @@
           "accountHint": "選擇已訂閱 Google AI Pro 或 Ultra 的個人帳戶。",
           "address": "瀏覽器中的網址",
           "addressPlaceholder": "在這裡貼上完整網址",
-          "approve": "在 Google 完成授權",
           "clipboardBlocked": "無法讀取剪貼簿。請點選輸入框，手動貼上網址。",
           "connectedToast": "已連接 Google AI 帳號",
           "connectTitle": "連接 Gemini 訂閱",
           "copyHint": "授權後，localhost 頁面無法開啟是正常的。\n點選網址列，全選並複製，包含問號後的內容。",
-          "copyStep": "複製網址列中的完整網址",
           "example": "示意圖",
           "expired": "登入已過期，請重新開始。",
           "failed": "Google 登入失敗，請再試一次。",
@@ -6278,20 +6223,16 @@
           "macShortcut": "Mac　⌘ L → ⌘ C",
           "notApproved": "未取得授權。請重新開啟 Google 並允許存取。",
           "openApproval": "前往 Google 授權",
-          "pasteStep": "回到 Okou，貼上網址",
           "pasteSubmit": "貼上並連接 Gemini",
           "phoneShortcut": "在手機上點選網址列 → 全選 → 複製",
-          "preparing": "正在準備 Google 登入…",
           "privacy": "網址包含授權資訊，請只貼在這個視窗。",
           "reconnectAction": "重新登入",
           "reconnectHint": "選擇上次連接的 Google 帳戶，重新授權。",
           "reconnectTitle": "重新連接 Gemini",
           "reopen": "重新開啟",
           "signIn": "使用 Google 登入",
-          "signInStep": "在新分頁登入 Google 並授權",
           "submit": "連接 Gemini",
           "unreachable": "無法連上這個網站",
-          "usageNotice": "內部員工試點。Google 可能會限制透過第三方用戶端使用的帳號。",
           "windowsShortcut": "Windows　Ctrl L → Ctrl C",
           "wrongSession": "這不是本次授權的網址。請從此視窗重新開啟 Google，授權後複製新網址。"
         },
@@ -6304,12 +6245,10 @@
           "expired": "Claude 連線會話已過期。請重新開始並重試。",
           "instructions": "先點選「開啟 Claude 授權頁面」。然後在 Claude 中為 {{brandName}} 授權，並複製授權後顯示的授權碼。最後把授權碼貼上到這裡，點選「連線」。",
           "openApproval": "開啟 Claude 授權頁面",
-          "preparing": "準備中…",
           "reconnectAction": "重新連線 Claude",
           "reconnectTitle": "重新連線 Claude",
           "signIn": "使用 Claude 登入",
-          "submit": "連線",
-          "usageNotice": "使用你的 Claude 訂閱登入，透過 Claude Code 驅動的智慧代理使用 Claude 系列模型。"
+          "submit": "連線"
         },
         "codex": {
           "connectedToast": "ChatGPT 已連線",
@@ -6320,19 +6259,23 @@
           "instructions": "先使用複製按鈕複製裝置碼，再開啟授權頁面。然後按 OpenAI 的提示貼上裝置碼。最後確認授權，並在 {{brandName}} 完成連線前保持這個對話方塊開啟。",
           "invalidTokenFormat": "Codex 返回的登入令牌格式 {{brandName}} 無法識別。請更新 Codex 後重試。",
           "openApproval": "開啟授權頁面",
-          "preparing": "準備中…",
           "reconnectAction": "重新連線 ChatGPT",
           "reconnectTitle": "重新連線 Codex",
+          "regionUnavailable": "你所在的地區無法使用此訂閱。",
           "signIn": "使用 ChatGPT 登入"
         },
-        "planUsageNotice": "使用此訂閱執行任務會占用訂閱額度，不會消耗 Okou 點數。"
+        "planUsageNotice": "使用此訂閱執行任務會占用訂閱額度，不會消耗 Okou 點數。",
+        "subscriptionScopeNotice": "這份訂閱僅用於在你的 Okou 雲電腦上執行你自己的任務。",
+        "terminalStarting": "starting cloud sandbox",
+        "terminalTitle": "signin to okou cloud sandbox"
       },
       "personal": {
         "accountFallback": "帳號 {{number}}",
         "activeAccount": "使用中",
         "antigravityGroup": "你的 Google AI 方案",
+        "antigravityPlans": "Pro 或 Ultra",
         "autoCredits": "消耗 Okou 點數",
-        "autoDescription": "連接你的 ChatGPT 或 Claude 帳號，即可使用更多模型。",
+        "autoDescription": "連結現有訂閱，即可使用更多模型。",
         "autoTitle": "使用更多模型",
         "claudeGroup": "你的 Claude 方案",
         "claudePlans": "Pro 或 Max",
@@ -6440,10 +6383,16 @@
       }
     },
     "paidTools": {
-      "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
-      "descriptionWithNativeFallback": "這些工具會在需要時自動消耗內建積分。關閉後不再使用 Okou 託管工具；支援的個人訂閱仍可使用其內建能力。",
+      "catalogError": "部分工具未能載入。",
+      "covers": "涵蓋 {{platforms}}",
+      "description": "Okou 會在任務需要時自動使用這些工具，並消耗你的積分。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
-      "imageGenerationDescription": "使用 Okou 積分生成圖片。關閉後，支援的個人訂閱會改用內建生圖工具。",
+      "groups": {
+        "customers": "客戶與市場",
+        "everyday": "日常",
+        "growth": "行銷與競品",
+        "more": "更多工具"
+      },
       "imageModel": {
         "flux": "產品攝影、材質細節與商業視覺",
         "gptImage": "複雜構圖、精細排版與指令還原",
@@ -6461,19 +6410,23 @@
       "loadError": "無法載入你的工具設定。",
       "loading": "正在載入你的工具設定…",
       "openSettings": "開啟內建工具設定",
+      "retry": "重試",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
       "title": "內建工具",
       "tools": {
         "image-generation": {
           "description": "用內建模型生成圖片。",
-          "name": "圖片生成"
+          "name": "圖片生成",
+          "offDescription": "支援的個人訂閱仍會使用內建的生圖工具。"
         },
         "web-search": {
           "description": "在網上查詢最新資訊。",
-          "name": "網頁搜尋"
+          "name": "網頁搜尋",
+          "offDescription": "支援的個人訂閱仍會使用內建的網頁搜尋。"
         }
-      }
+      },
+      "viewUsage": "查看用量"
     },
     "preferences": {
       "appearance": {
@@ -6507,6 +6460,12 @@
           "title": "預設模型"
         },
         "description": "設定新聊天的預設項和訊息傳送方式。",
+        "imagePreview": {
+          "description": "點選聊天訊息中的圖片時，在彈出視窗或側邊欄中預覽。",
+          "dialog": "彈出視窗",
+          "sidebar": "側邊欄",
+          "title": "圖片預覽方式"
+        },
         "sectionTitle": "聊天"
       },
       "debug": {
@@ -6643,6 +6602,27 @@
       "save": "儲存",
       "saveChanges": "儲存更改",
       "saving": "儲存中…"
+    },
+    "shortcuts": {
+      "archive": "封存對話或取消封存",
+      "conflict": "「{{action}}」已使用此快速鍵，請換一個。",
+      "description": "選擇傳送訊息的按鍵。自訂快速鍵只適用於 {{system}} 版 Okou。",
+      "invalid": "此組合鍵已保留或尚不支援，請換一個。",
+      "modified": "已修改",
+      "navigation": "導覽",
+      "record": "按下新的快速鍵",
+      "remove": "移除快速鍵",
+      "rename": "重新命名對話或專案",
+      "reset": "將「{{action}}」還原為 {{binding}}",
+      "resetAll": "全部重設",
+      "resetBody": "你所有的 {{system}} 裝置都會還原為預設快速鍵。",
+      "resetTitle": "重設 {{system}} 的所有快速鍵？",
+      "search": "搜尋快速鍵",
+      "sidebar": "搜尋側邊欄",
+      "title": "鍵盤",
+      "unassigned": "未設定",
+      "unread": "只顯示未讀對話",
+      "web": "選擇傳送訊息的按鍵。如需自訂其他快速鍵，請在電腦上安裝 Okou。"
     },
     "wallet": {
       "actionError": "操作未完成。請檢查網路、允許彈出視窗後重試。",
@@ -7067,6 +7047,233 @@
     "retry": "重新連線",
     "title": "終端機",
     "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。"
+  },
+  "workflowAsSkills": {
+    "appShell": {
+      "sidebar": {
+        "navigation": {
+          "workflows": "技能"
+        },
+        "rail": {
+          "workflows": "技能"
+        }
+      }
+    },
+    "billing": {
+      "plans": {
+        "highlights": {
+          "sharedWorkflows": "團隊共用技能與 Webhook 觸發"
+        }
+      }
+    },
+    "chat": {
+      "automations": {
+        "editDescription": "編輯此自動化。"
+      },
+      "capabilityHome": {
+        "workflow": {
+          "advanced": {
+            "title": "進階技能"
+          },
+          "summary": "重複使用，或讓它自動執行",
+          "triggers": {
+            "eventPrompt": "請幫我用 {{source}} 設定{{task}}。步驟為 {{event}} → {{action}} → {{result}}。先問我使用哪個來源、篩選條件和輸出位置。建立技能草稿，啟用自動化前先跟我確認設定。"
+          }
+        }
+      },
+      "composer": {
+        "slashPanel": {
+          "hint": "搜尋操作或技能…"
+        },
+        "workflows": {
+          "loading": "正在載入技能…",
+          "manage": "管理技能",
+          "newWorkflow": "新增技能",
+          "title": "技能"
+        }
+      },
+      "taskChips": {
+        "tasks": {
+          "workflow": "技能"
+        }
+      },
+      "templates": {
+        "categories": {
+          "workflow": "技能"
+        },
+        "removeWorkflow": "移除技能模板 {{title}}"
+      },
+      "workflows": {
+        "named": "技能 {{title}}",
+        "open": "開啟技能 {{title}}"
+      }
+    },
+    "connectors": {
+      "custom": {
+        "sharing": {
+          "revoke": "其他成員將失去存取權限，相關技能可能無法執行。"
+        }
+      },
+      "providerConnect": {
+        "github": {
+          "back": "返回技能"
+        }
+      }
+    },
+    "feedEvents": {
+      "automationDisabled": {
+        "backToWorkflows": "返回技能"
+      }
+    },
+    "ideation": {
+      "catalog": {
+        "everyone": {
+          "cases": {
+            "tavily-web-research-pipeline": {
+              "title": "Tavily 網頁調研流水線"
+            }
+          }
+        }
+      },
+      "description": "點選任意卡片即可開始對話。它可以變成一次性任務、定期執行的技能，或者一個子智能體。"
+    },
+    "settings": {
+      "export": {
+        "description": "下載你在 {{assistantName}} 中的聊天、記憶、指令及可存取的技能指令。",
+        "scope": {
+          "filesExcluded": "不包含成果、附件和技能的相關檔案。",
+          "workflowInstructions": "你可訪問的技能指令"
+        }
+      }
+    },
+    "shared": {
+      "notFound": {
+        "browse": "瀏覽技能"
+      }
+    },
+    "workflows": {
+      "automations": {
+        "calendar": {
+          "addDescriptionCancelled": "當 Google Calendar 日程被取消時執行此技能。",
+          "addDescriptionCreated": "當 Google Calendar 建立新日程時執行此技能。",
+          "addDescriptionUpdated": "當 Google Calendar 日程更新時執行此技能。"
+        },
+        "chat": {
+          "addDescription": "指定對話中的任務結束後，自動執行此技能。",
+          "runFinishedDescription": "指定對話中的任務結束後，自動執行此技能。"
+        },
+        "common": {
+          "chooseAutomation": "選擇一個用於啟動此技能的自動化。",
+          "noAutomationsDescription": "新增自動化，讓技能依排程執行，或在特定事件發生時執行。"
+        },
+        "forms": {
+          "addDescription": "當所選 Google Forms 表單收到新回覆時執行此技能。"
+        },
+        "github": {
+          "addWebhookDescription": "當收到匹配的 GitHub webhook 事件時執行此技能。",
+          "addWorkflowDescription": "當符合條件的 GitHub Actions 工作流執行完畢時，執行此技能。"
+        },
+        "gmail": {
+          "addLabelDescription": "當指定的 Gmail 標籤被新增時執行此技能。",
+          "addMessageDescription": "當收到匹配的郵件時執行此技能。",
+          "newMessageDescription": "由匹配的郵件觸發此技能。"
+        },
+        "meet": {
+          "addDescription": "當 Google Meet 為所連線帳號組織的會議生成好轉錄時執行此技能。"
+        },
+        "notion": {
+          "childPageDialogDescription": "當某個 Notion 頁面下建立下一級子頁面時執行此技能。",
+          "contentUpdatedDialogDescription": "當 Notion 頁面內容更新完成後執行此技能。",
+          "databaseItemDialogDescription": "當有頁面被新增到 Notion 資料庫時執行此技能。"
+        },
+        "schedule": {
+          "addIntervalDescription": "選擇此技能的執行頻率。",
+          "addOnceDescription": "選擇此技能單次執行的日期和時間。",
+          "addScheduleDescription": "選擇此技能的執行時間。",
+          "frequencyIntervalDescription": "按固定間隔執行此技能。",
+          "frequencyOnceDescription": "在指定的日期和時間執行此技能一次。",
+          "frequencyScheduleDescription": "按時間規則執行此技能。"
+        },
+        "webhook": {
+          "addDescription": "為此技能建立一個帶簽名的接入地址。",
+          "createDescription": "透過帶簽名的 POST 請求執行此技能。",
+          "upgrade": {
+            "benefitDescription": "建立帶簽名的介面地址，讓外部系統觸發技能。",
+            "benefitTitle": "安全地從外部觸發技能"
+          }
+        }
+      },
+      "common": {
+        "deleteWorkflow": "刪除技能",
+        "workflow": "技能",
+        "workflows": "技能"
+      },
+      "detail": {
+        "access": {
+          "help": "選擇誰可以使用和編輯此技能。",
+          "ownerHelp": "只有你可以變更存取權限或刪除此技能。",
+          "sharedHelp": "只有擁有者可以變更存取權限或刪除此技能。"
+        },
+        "delete": {
+          "dangerDescription": "刪除這個技能及其自動化。此操作無法撤銷。",
+          "description": "這是危險操作。刪除這個技能，會同時刪除綁定在它上面的所有自動化，包括其他使用者建立的自動化。",
+          "title": "刪除技能"
+        },
+        "files": {
+          "aria": "技能檔案",
+          "fileContent": "技能檔案內容",
+          "instruction": "技能指令",
+          "instructionPlaceholder": "寫下技能指令…",
+          "uploadAria": "上傳技能檔案"
+        },
+        "metadata": {
+          "aria": "技能資訊",
+          "nameHelp": "會顯示在技能列表中，以及選擇技能時。",
+          "namePlaceholder": "技能名稱",
+          "saved": "技能已儲存",
+          "slugHelp": "只能包含小寫字母、數字和連字元 -。在對話中輸入{{command}}就能使用這個技能。",
+          "slugPlaceholder": "skill-slug"
+        },
+        "notFound": "未找到該技能。",
+        "sectionNavigation": "技能詳情欄目",
+        "visibility": {
+          "confirmDescription": "這是危險操作。技能設為私有後，其他成員基於它建立的自動化會停止執行。",
+          "confirmTitle": "把這個技能設為私有？"
+        }
+      },
+      "editor": {
+        "footer": "編輯這個技能的指令。",
+        "placeholder": "為這個技能撰寫指令…"
+      },
+      "list": {
+        "directoryDescription": "技能告訴 Okou 如何完成一項任務。你可以隨時使用，也可以新增自動化，讓它定時執行或在特定事件發生時執行。",
+        "empty": {
+          "all": "在對話中描述任務，或請 Okou 把這次的做法儲存為技能。"
+        },
+        "filter": "篩選技能",
+        "noResults": "沒有符合的技能",
+        "noWorkflows": "沒有技能",
+        "search": "搜尋技能…",
+        "sort": {
+          "label": "技能排序"
+        },
+        "title": "技能"
+      },
+      "skillImport": {
+        "description": "在儲存技能的應用程式中執行這段提示詞。匯入的技能預設只有你能查看。",
+        "viewWorkflows": "查看技能"
+      },
+      "workspace": {
+        "copyDescription": "在此工作區建立你自己的私有技能。只會複製你自己的自動化。",
+        "copyExists": "你已有同名私有技能，可開啟它繼續編輯。",
+        "descriptionHelp": "告訴 Okou 何時使用這個技能。"
+      }
+    },
+    "works": {
+      "channelExamples": {
+        "github": "有人建立提取要求時，執行技能，準備一份程式碼審查清單。"
+      }
+    }
   },
   "workflows": {
     "automations": {
@@ -7625,6 +7832,7 @@
       },
       "filter": "篩選工作流程",
       "filters": "篩選",
+      "importedSkillCopy": "已匯入為私人技能。",
       "noResults": "沒有符合的工作流程",
       "noWorkflows": "沒有工作流",
       "open": "開啟{{title}}",
@@ -7632,6 +7840,7 @@
       "ownerLoading": "正在載入作者…",
       "ownerUnavailable": "無法獲取作者",
       "search": "搜尋工作流程…",
+      "skillsIntroduction": "工作流程已更名為技能，既有內容和自動化保持不變。你可以隨時執行技能，也可以新增自動化，依時間或事件觸發。",
       "sort": {
         "alphabetical": "按名稱",
         "created": "最近建立",

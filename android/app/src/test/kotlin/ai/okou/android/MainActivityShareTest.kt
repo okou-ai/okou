@@ -155,10 +155,10 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainText("New Message", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
             waitMainNode(hasContentDescription("Settings"), 5_000)
-            desc("Settings").clickAndExpect { text("Appearance").assertExists() }
+            desc("Settings").clickAndExpect { text("Credit balance").assertIsDisplayed() }
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
-            assertMissing("Appearance")
+            assertMissing("Credit balance")
             assertSame(initialSession, scenario.sessionModel())
         }
 

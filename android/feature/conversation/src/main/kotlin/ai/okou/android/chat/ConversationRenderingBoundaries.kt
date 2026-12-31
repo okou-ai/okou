@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import okio.ByteString.Companion.encodeUtf8
-import org.commonmark.node.Node
 
 val LocalConversationAttachmentPicker = compositionLocalOf<(() -> Unit)?> { null }
 
@@ -125,9 +124,6 @@ interface ConversationArtifactPresentation {
     val hasInlineImages: Boolean
         get() = visualSource != null
 
-    val mediaGalleryEnabled: Boolean
-        get() = false
-
     val canOpenPreview: Boolean
         get() = false
 
@@ -201,24 +197,11 @@ interface ConversationArtifactPresentation {
     ) {}
 }
 
-/** Per-reply single-link matcher for external actions that inspect a full reply body. */
-fun interface ConversationReplyExternalAction {
-    fun match(blockText: String, destination: String, node: Node): ConversationActionBlock.External?
-}
-
 /** Host-supplied classification and rendering for external feature action links and cards. */
 @Stable
 interface ConversationExternalActions {
     /** Value-equal key embedded in [ReplyMarkdownCache.Key] when external capabilities change. */
     val cacheKey: Any
-
-    fun prepareReply(
-        blocks: List<HistoryBlock>,
-        context: ConversationActionContext,
-        messageId: String,
-        isOutputReply: Boolean,
-        hasSourceSeqId: Boolean,
-    ): ConversationReplyExternalAction? = null
 
     fun classifyUrl(
         destination: PlatformUrlCandidate,

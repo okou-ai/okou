@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
@@ -598,14 +599,11 @@ function referenceFromArtifactUrl(url: string): {
 }
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
-  const listed = await accept(
-    catalog.list({
-      headers: signIn(member),
-      query: { kind: "shared-thread", chatThreadId: threadId },
-    }),
-    [200],
-  );
-  return listed.body.artifacts;
+  const listed = await readPersonalArtifacts(context, signIn(member), {
+    kind: "shared-thread",
+    chatThreadId: threadId,
+  });
+  return listed.artifacts;
 }
 
 async function turnWithDelayedConfirmation() {
@@ -1006,9 +1004,8 @@ describe("optional shared-thread titles", () => {
 
       expect(titleRequests).toHaveLength(1);
       const titleRequest = titleRequests[0];
-      expect(titleRequest?.model).toBe("google/gemini-3.1-flash-lite");
+      expect(titleRequest?.model).toBe("@preset/okou-flash");
       expect(titleRequest?.max_tokens).toBe(2048);
-      expect(titleRequest?.reasoning.effort).toBe("minimal");
       const serializedTitlePrompt = JSON.stringify(titleRequest?.messages);
       expect(serializedTitlePrompt).toContain(selectedContent);
       expect(serializedTitlePrompt).not.toContain(privateTitle);

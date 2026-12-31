@@ -603,12 +603,12 @@
   ],
   "classDependencies": [
     {
-      "file": "apps/platform/src/views/okou-page/agent-session-pairing.tsx",
+      "file": "apps/platform/src/views/okou-page/agent-session-menu.tsx",
       "token": "ph-no-capture",
-      "count": 2,
+      "count": 1,
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
-      "rationale": "PostHog checks this marker to exclude the Agent pairing menu and the pairing dialog from autocapture.",
+      "rationale": "PostHog checks this marker to exclude the Agent sessions menu from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },
@@ -629,6 +629,46 @@
       "kind": "third-party-dom-adapter",
       "owner": "frontend-platform",
       "rationale": "PostHog checks this marker to exclude the remote framebuffer from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
+      "file": "apps/platform/src/views/okou-page/chat-thread-suggestion.tsx",
+      "token": "ph-no-capture",
+      "count": 1,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude local Agent mention suggestions from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
+      "file": "apps/platform/src/views/okou-page/local-agent-reference.tsx",
+      "token": "ph-no-capture",
+      "count": 1,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude the selected Agent and computer names in drafts and messages from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
+      "file": "apps/platform/src/views/okou-page/workspace-directory.tsx",
+      "token": "ph-no-capture",
+      "count": 1,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude decrypted Agent directory rows from autocapture.",
+      "upstream": "posthog-js autocapture opt-out",
+      "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
+    },
+    {
+      "file": "apps/platform/src/views/okou-page/workspace-sidebar.tsx",
+      "token": "ph-no-capture",
+      "count": 1,
+      "kind": "third-party-dom-adapter",
+      "owner": "frontend-platform",
+      "rationale": "PostHog checks this marker to exclude local Agent search text from autocapture.",
       "upstream": "posthog-js autocapture opt-out",
       "removal": "Remove when PostHog is retired or no longer uses this opt-out marker."
     },

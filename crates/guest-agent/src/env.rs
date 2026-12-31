@@ -606,7 +606,7 @@ impl GuestConfig {
             framework: framework_from_cli_agent_type(&raw.cli_agent_type),
             cli_agent_type: raw.cli_agent_type,
             user_env,
-            use_mock_codex: bool_true_or_one_value(Some(&raw.use_mock_codex)),
+            use_mock_codex: guest_contracts::env::mock_codex_enabled(&raw.use_mock_codex),
             mock_codex_path: default_mock_path(
                 raw.mock_codex_path.as_deref(),
                 DEFAULT_MOCK_CODEX_PATH,
@@ -668,10 +668,6 @@ fn non_empty(value: &str) -> Option<&str> {
 
 fn bool_true_value(value: Option<&str>) -> bool {
     matches!(value, Some("true"))
-}
-
-fn bool_true_or_one_value(value: Option<&str>) -> bool {
-    matches!(value, Some("true" | "1"))
 }
 
 fn default_mock_path(value: Option<&str>, default: &str) -> String {

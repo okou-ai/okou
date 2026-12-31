@@ -18,7 +18,6 @@ import { command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { reverify$ } from "../reverification.ts";
-import { clearConfirmation$ } from "./connector-oauth-continuation.ts";
 
 export interface ConnectorConfirmation {
   readonly attemptId: string;
@@ -100,7 +99,6 @@ export const confirmConnectorAuthorization$ = command(
       ) {
         throw new Error("Unexpected connector confirmation");
       }
-      set(clearConfirmation$);
       if (window.okouDesktop?.connector) {
         const connectionId = await authorizeDesktopConnector(
           get(apiClient$),
@@ -109,7 +107,8 @@ export const confirmConnectorAuthorization$ = command(
           details.pending.account,
           signal,
         );
-        return connectionId ? ("connected" as const) : ("expired" as const);
+        // Starting the native sheet already consumed the confirmation ID.
+        return connectionId ? ("connected" as const) : ("cancelled" as const);
       }
       if (!pendingWindow) {
         window.location.assign(body.authorizationUrl);

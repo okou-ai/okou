@@ -18,6 +18,16 @@ function isOrgScopedFeatureSwitchKey(key: string): boolean {
   return ORG_SCOPED_FEATURE_SWITCH_KEYS.includes(key);
 }
 
+// Lab uses the public key for released features. Keep the original storage
+// key so members' explicit choices survive the rollout and rolling deploys.
+const ANTIGRAVITY_STORAGE_KEY = "_geminiAntigravity";
+
+export function featureSwitchStorageKey(key: string): string {
+  return key === FeatureSwitchKey.GeminiAntigravity
+    ? ANTIGRAVITY_STORAGE_KEY
+    : key;
+}
+
 export function splitFeatureSwitchesByScope(
   switches: Record<string, boolean>,
 ): {
@@ -32,7 +42,7 @@ export function splitFeatureSwitchesByScope(
     if (isOrgScopedFeatureSwitchKey(key)) {
       orgSwitches[key] = value;
     } else {
-      userSwitches[key] = value;
+      userSwitches[featureSwitchStorageKey(key)] = value;
     }
   }
 
@@ -74,6 +84,10 @@ export function userFeatureSwitchOverridesFromRows(
     const switches = filterFeatureSwitchOverrides(row.switches);
     if (row.userId === userId) {
       userSwitches = switches;
+      const antigravity = row.switches[ANTIGRAVITY_STORAGE_KEY];
+      if (typeof antigravity === "boolean") {
+        userSwitches[FeatureSwitchKey.GeminiAntigravity] = antigravity;
+      }
     }
     if (row.userId === ORG_SENTINEL_USER_ID) {
       orgSwitches = switches;

@@ -512,6 +512,33 @@ describe("Browser user-action contracts", () => {
     ).toBe(false);
   });
 
+  it("counts distinct controls across single and grouped fields", () => {
+    const field = {
+      key: "pair",
+      label: "Pair",
+      fieldKind: "text",
+      required: true,
+    };
+    const request = {
+      kind: "input",
+      title: "Enter code",
+      reason: "Complete verification",
+      callbackPrompt: "Continue",
+      pageTargetId: "page",
+    };
+    const single = { ...field, key: "other", backendNodeId: 8 };
+    const parse = (backendNodeIds: number[]) => {
+      return browserUserActionCreateRequestSchema.safeParse({
+        ...request,
+        fields: [{ ...field, backendNodeIds }, single],
+      }).success;
+    };
+    expect(parse([1, 2, 3, 4, 5, 6, 7])).toBe(true);
+    expect(parse([1, 2, 3, 4, 5, 6, 7, 9])).toBe(false);
+    expect(parse([1, 8])).toBe(false);
+    expect(parse([1, 1])).toBe(false);
+  });
+
   it("rejects duplicate field and submitted-value keys", () => {
     const field = {
       key: "username",

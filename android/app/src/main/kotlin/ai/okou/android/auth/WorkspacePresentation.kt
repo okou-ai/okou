@@ -7,6 +7,7 @@ import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.PreferenceChange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -29,14 +30,14 @@ internal fun ViewModelStore.workspaceProjectExpansion(
 ) = workspaceModel { ProjectExpansionModel(store, identity) }
 
 internal fun ViewModelStore.workspacePreferences(
-    owner: WorkspaceSession,
+    service: MemberPreferencesService,
     initial: MemberPreferences,
     pending: PreferenceChange?,
     foreground: Boolean,
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
 ) = workspaceModel {
-    MemberPreferencesModel(initial, owner, authorized, onFailure, initialPending = pending).also {
+    MemberPreferencesModel(initial, service, authorized, onFailure, initialPending = pending).also {
         it.foreground(foreground)
     }
 }

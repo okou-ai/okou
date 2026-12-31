@@ -4,6 +4,7 @@ import { object, uuid } from "zod";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { wechatConnections, wechatMessages } from "@okouai/db/schema/wechat";
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
@@ -16,8 +17,11 @@ import { wechatEnabled$ } from "./wechat-config";
 import { isWechatOwnerMessage, wechatEventId } from "./wechat-message-identity";
 import { settle } from "../utils";
 import { buildWechatConnectUrl } from "./wechat-connect-token";
+import { enqueuedChatQueueWaitReason$ } from "./chat-thread-queue-drain.service";
+import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 
 type Connection = typeof wechatConnections.$inferSelect;
+const log = logger("api:wechat:notice");
 
 /** Claim before sending: failed or ambiguous system notices are never retried. */
 const sendNotice$ = command(
@@ -39,7 +43,6 @@ const sendNotice$ = command(
       eq(wechatConnections.status, connection.status),
     );
     const db = set(writeDb$);
-    // One welcome per binding, or one reconnect reply per incoming message.
     // Claim before the provider call: an ambiguous result must never be resent.
     const noticeClaimQuery = sql`INSERT INTO ${wechatMessages} (id,connection_id,generation,direction,status,content)
         SELECT ${id}::uuid,id,generation,'outbound','unknown',${text}
@@ -169,6 +172,57 @@ export const sendWechatReconnectNotice$ = command(
       },
       signal,
     );
+  },
+);
+
+export const sendWechatQueueWaitNotice$ = command(
+  async (
+    { set },
+    args: {
+      readonly connection: Connection;
+      readonly message: WechatMessage;
+      readonly chatThreadId: string;
+      readonly eventId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { connection, message, chatThreadId, eventId } = args;
+    if (
+      connection.status !== "active" ||
+      !isWechatOwnerMessage(connection, message)
+    ) {
+      return;
+    }
+    const reason = await set(
+      enqueuedChatQueueWaitReason$,
+      { chatThreadId, eventId },
+      signal,
+    );
+    const notice = chatQueueWaitNotice(reason);
+    if (!notice) {
+      return;
+    }
+    // The input is already queued. A failed status message must not retry its admission.
+    const sent = await settle(
+      set(
+        sendNotice$,
+        {
+          connection,
+          id: wechatEventId(
+            connection.id,
+            connection.generation,
+            `queued:${message.message_id}`,
+          ),
+          text: notice,
+          contextToken: message.context_token,
+        },
+        signal,
+      ),
+      signal,
+    );
+    if (!sent.ok) {
+      log.warn("WeChat queue notice failed", { error: sent.error });
+    }
   },
 );
 

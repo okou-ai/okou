@@ -24,8 +24,6 @@ import {
 const L = logger("ChatEventRowIndexedDb");
 
 const TRANSACTION_TEMPLATES = {
-  clearThread:
-    "chat_event_rows.get_all_keys_by_order+delete_many+chat_event_cursor.delete",
   readCursor: "chat_event_cursor.get",
   readCursors: "chat_event_cursor.get_many",
   readEvent: "chat_event_cursor.get+chat_event_rows.get",
@@ -88,7 +86,6 @@ interface ChatEventRowWriteStore {
     cursor: ChatEventCursor,
     signal?: AbortSignal,
   ): Promise<void>;
-  clearThread(threadId: string, signal?: AbortSignal): Promise<void>;
 }
 
 // The store persists only strict canonical rows. Its introducing schema
@@ -426,38 +423,6 @@ function createRowWriteStore(
         deletedCount,
         count: rows.length,
       });
-    },
-    async clearThread(threadId, signal) {
-      const db = await getDb();
-      signal?.throwIfAborted();
-      let deletedCount = 0;
-      await runIndexedDbTransaction(
-        {
-          database: "chat",
-          template: TRANSACTION_TEMPLATES.clearThread,
-          transaction_mode: "readwrite",
-        },
-        () => {
-          return db.transaction([storeName, cursorStoreName], "readwrite");
-        },
-        async (tx, trackRequest) => {
-          const rowStore = tx.objectStore(storeName);
-          const index = rowStore.index(CHAT_EVENT_ROWS_ORDER_INDEX);
-          const keys = await trackRequest(
-            index.getAllKeys(threadRowRange(threadId, null)),
-          );
-          signal?.throwIfAborted();
-          deletedCount = keys.length;
-          const requests = keys.map((key) => {
-            return trackRequest(rowStore.delete(key));
-          });
-          requests.push(
-            trackRequest(tx.objectStore(cursorStoreName).delete(threadId)),
-          );
-          await Promise.all(requests);
-        },
-      );
-      L.debug("clearThread:done", { threadId, count: deletedCount });
     },
   };
 }

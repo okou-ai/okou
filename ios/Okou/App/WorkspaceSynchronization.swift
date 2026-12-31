@@ -228,7 +228,10 @@ final class WorkspaceSynchronization {
       pending[resource, default: []].insert(change)
     }
     switch change {
+    case .artifactDirectory:
+      workspace?.settingsResources.artifactDirectory.refresh()
     case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
+      workspace?.settingsResources.artifactDirectory.refresh()
       for resource in Resource.allCases { add(resource) }
     case .realtimeResume:
       add(.models)
@@ -342,6 +345,23 @@ final class WorkspaceSynchronization {
       || !batch.isDisjoint(with: [.foregroundResume, .realtimeGap, .reconnected])
     {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
+    }
+    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts)
+      || batch.contains(.realtimeResume)
+    {
+      do {
+        // Join the shared feature read on cold start. Refresh visible readers only
+        // after the new checkpoint is available, never from the invalidation alone.
+        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
+          let conversation = selectedConversation
+        {
+          let connectors = conversation.modelSelection?.connectors
+          await connectors?.refresh()
+          await connectors?.permissions?.refresh()
+        }
+      } catch {
+        if !Task.isCancelled { didFail(error) }
+      }
     }
     await accessRefresh
     await mailRefresh

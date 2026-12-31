@@ -27,18 +27,22 @@ use tokio_util::task::AbortOnDropHandle;
 #[derive(Clone, Debug, Default)]
 pub struct HeartbeatOptions {
     integration_heartbeat: Option<IntegrationHeartbeatConfig>,
-    framework: Option<Framework>,
+    subscription_framework: Option<Framework>,
 }
 
 impl HeartbeatOptions {
     /// Derive the control heartbeat policy from the CLI launched for this Run.
     pub fn new(
         framework: Framework,
+        use_mock_codex: bool,
         integration_heartbeat: Option<IntegrationHeartbeatConfig>,
     ) -> Self {
         Self {
             integration_heartbeat,
-            framework: Some(framework),
+            subscription_framework: match framework {
+                Framework::Codex if use_mock_codex => None,
+                _ => Some(framework),
+            },
         }
     }
 }
@@ -198,7 +202,7 @@ pub async fn heartbeat_loop_for_run_with_options(
         heartbeat_url,
         &run_id,
         interval,
-        options.framework,
+        options.subscription_framework,
         subscription_usage::fetch,
     );
 

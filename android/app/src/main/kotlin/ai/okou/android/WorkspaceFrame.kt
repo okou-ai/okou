@@ -38,7 +38,6 @@ internal data class WorkspaceFrameSnapshot(
     val showList: Boolean,
     val showDetail: Boolean,
     val phoneHubDetailVisible: Boolean,
-    val recoveryAbovePanes: Boolean,
     val animateNavigation: Boolean,
     val animateDetail: Boolean,
     val panePredictiveBack: WorkspacePaneBack?,
@@ -190,7 +189,6 @@ internal fun snapshotWorkspaceFrame(
                 (!hub.workspaceSearchOpen && target != WorkspaceTarget.List) ||
                 (inputs.models.chats != null && wide),
         phoneHubDetailVisible = hub.phoneHubDetailVisible,
-        recoveryAbovePanes = !showList && !(hub.workspaceSearchOpen && hub.phoneHubDetailVisible),
         animateNavigation = animateNavigation,
         animateDetail =
             animateNavigation &&

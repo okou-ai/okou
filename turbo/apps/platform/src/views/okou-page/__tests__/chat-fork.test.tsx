@@ -60,7 +60,7 @@ test("Fork from here sends the chosen reply and preserves the source draft", asy
   const original = await findComposerEditor();
   await fill(original, "Keep this draft");
   click(await findFastControl("button", "Fork from here"));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", { name: "New Chat" });
   const source = await findFastControl(
     "link",
     "Forked from Launch planning",

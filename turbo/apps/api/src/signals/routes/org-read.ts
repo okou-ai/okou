@@ -23,6 +23,8 @@ import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-r
 import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
+import { recordMcpSignup$ } from "../services/mcp-attribution.service";
 import { setResHeader$ } from "../context/hono";
 import {
   badRequestMessage,
@@ -326,7 +328,20 @@ export const orgReadRoutes: readonly RouteEntry[] = [
     route: orgContract.verifyConsent,
     handler: authRoute(
       { accept: ["session"], reverify: "oauthConsent" },
-      command(() => {
+      command(async ({ get, set }, signal: AbortSignal) => {
+        // A signup redirect is only a hint. Clerk still owns the consent decision.
+        const body = await get(bodyResultOf(orgContract.verifyConsent));
+        signal.throwIfAborted();
+        if (body.ok && body.data.mcpSignupClientId) {
+          requestIO().telemetry(
+            set(
+              recordMcpSignup$,
+              get(authContext$).userId,
+              body.data.mcpSignupClientId,
+              signal,
+            ),
+          );
+        }
         return { status: 200 as const, body: { ok: true as const } };
       }),
     ),

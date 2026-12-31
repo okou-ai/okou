@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -16,7 +17,13 @@ export const acme = workspace("org_acme", "Acme"),
 export async function directory(
   context: TestContext,
   accept: () => Promise<void>,
-  hasImage = true,
+  {
+    hasImage = true,
+    workspaceMode = false,
+  }: {
+    hasImage?: boolean;
+    workspaceMode?: boolean;
+  } = {},
 ) {
   const memberships = [acme, design].map((org) => {
     return {
@@ -59,6 +66,9 @@ export async function directory(
     return setupPage({
       context: runtime,
       path,
+      featureSwitches: {
+        [FeatureSwitchKey.WorkspaceMode]: workspaceMode,
+      },
       auth: {
         user: {
           id: "taylor",

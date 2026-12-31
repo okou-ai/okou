@@ -46,6 +46,7 @@ interface ComputerUseHostStartOptions {
   readonly hostName?: string;
   readonly appVersion?: string;
   readonly osVersion?: string;
+  readonly hasLocalAgentSession?: boolean;
   readonly supportedCapabilities?: readonly string[];
   readonly irohTransport?: ServerInferRequest<
     typeof deviceNodeContract.register
@@ -72,6 +73,7 @@ function hostRuntimeBody(
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
     osVersion: options.osVersion ?? "macOS 15",
+    hasLocalAgentSession: options.hasLocalAgentSession,
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
         DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES),

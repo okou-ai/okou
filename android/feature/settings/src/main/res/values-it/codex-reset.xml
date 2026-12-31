@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">L’esito della reimpostazione originale è ancora da confermare.</string>
+    <string name="recovery_reset_retry">Verifica la reimpostazione originale</string>
+    <string name="recovery_checking_reset">Verifica della richiesta originale…</string>
+    <string name="recovery_no_credit">Nessun credito disponibile durante la reimpostazione precedente.</string>
+    <string name="recovery_account">Account del modello</string>
+    <string name="recovery_reset_time">Ripristino dell’utilizzo</string>
+    <string name="recovery_reset_title">Reimposta l’utilizzo</string>
+</resources>

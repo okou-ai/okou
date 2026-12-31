@@ -92,7 +92,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
+        val cache = testChatCacheStore(temporary.newFolder(), dispatcher)
         val journal = ComposerJournalStore(context, temporary.newFolder(), dispatcher)
         val store = ViewModelStore()
         val chatsStore = ViewModelStore()

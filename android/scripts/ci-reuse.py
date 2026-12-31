@@ -62,6 +62,7 @@ LS_TREE_PATHS = (
     ".github/scripts/artifacts",
     ".github/scripts/download-verified.sh",
     ".github/scripts/r2_cache_core.py",
+    ".github/scripts/runner/runner-binary-build/stabilize-ci-versions.py",
     ".github/scripts/report-sccache-stats.sh",
     ".github/scripts/checks/changed-base-ref.sh",
     ".github/scripts/checks/android_launcher.py",
@@ -85,10 +86,9 @@ NODE_MATRIX_STEPS = ("Validate immutable source",)
 
 REQUIRED_SINGLETON_JOBS = {
     "detect": (
-        "Verify change detection and scripts",
         "Verify generated Android palette",
         "Select Android checks",
-        "Verify Android CI reuse script",
+        "Verify Android CI scripts",
         "Validate Gradle Wrapper",
     ),
     "module-tests": (

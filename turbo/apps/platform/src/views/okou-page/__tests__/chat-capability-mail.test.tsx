@@ -1,4 +1,16 @@
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import {
+  confirmMailAction,
+  action,
+  closeMail,
+  createChatCapabilityMailHelpers,
+  gmailDraft,
+  labelledButton,
+  mailCard,
+  mailUrl,
+  openMail,
+  TIMESTAMP,
+} from "./chat-capability-mail-test-helpers.ts";
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
   mailContract,
@@ -38,17 +50,6 @@ import {
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { batchOutlookDraft, mailResponse } from "./mail-batch-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  action,
-  closeMail,
-  createChatCapabilityMailHelpers,
-  gmailDraft,
-  labelledButton,
-  mailCard,
-  mailUrl,
-  openMail,
-  TIMESTAMP,
-} from "./chat-capability-mail-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -78,7 +79,9 @@ test("A delivery failure updates the single email chat card and its details", as
   });
   const drafts = new Map([[id, draft]]);
   mockMailDrafts(drafts);
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   const card = await screen.findByTestId("mail-draft-card-shell");
@@ -144,13 +147,13 @@ test("the Gmail sidebar keeps files on the original when a reply is sent and reo
     drafts.set(replyId, sent);
     return respond(200, {
       mailDraftId: replyId,
-      mailDraftUrl: mailUrl(replyId),
+      mailDraftUrl: mailUrl(context, replyId),
       mailDraft: sent,
     });
   });
   installCapabilityChat({
     events: completedConversation(
-      mailUrl(originalId) + "\n\n" + mailUrl(replyId),
+      mailUrl(context, originalId) + "\n\n" + mailUrl(context, replyId),
     ),
   });
   await setupPage({
@@ -163,6 +166,7 @@ test("the Gmail sidebar keeps files on the original when a reply is sent and reo
   const panel = await openMail("Open draft email: Re: Budget");
   await within(panel).findByText("Approved, thank you.");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Sent");
   expect(within(panel).queryByText("Load attachments")).not.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -187,7 +191,9 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   const id = crypto.randomUUID();
   const draft = gmailDraft({ gmailReview: "ready", subject: "Budget" });
   mockMailDrafts(new Map([[id, draft]]));
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   const popup = Object.assign(context.mocks.browser.authWindow(), {
     location: { href: "about:blank" },
   });
@@ -296,7 +302,9 @@ test("Switching drafts ignores a late attachment read and opens the new draft’
     },
   );
   installCapabilityChat({
-    events: completedConversation(`${mailUrl(first)}\n\n${mailUrl(second)}`),
+    events: completedConversation(
+      `${mailUrl(context, first)}\n\n${mailUrl(context, second)}`,
+    ),
   });
   await setupPage({
     context,
@@ -356,7 +364,9 @@ test("Closing a mail detail discards its late MIME preview while the chat card r
       return new HttpResponse(new Blob(["%PDF-1.4"]));
     },
   );
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   const details = await openMail("Open draft email: Statement");
@@ -420,7 +430,9 @@ test("Open a trusted email card with safe, complete details", async () => {
     "3": "Launch notes for Q3",
     "4": new Uint8Array([137, 80, 78, 71]),
   });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
 
@@ -506,14 +518,9 @@ test("A draft opens over Artifacts without loading its source chat and closes in
     body: "Ready for a final read",
   });
   mockMailDrafts(new Map([[id, draft]]));
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, {
-      artifacts: [
-        artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [
+    artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
+  ]);
   await setupPage({
     context,
     path: "/artifacts?pnl_type=mail&pnl_mailId=" + id,
@@ -570,11 +577,13 @@ test("The card and the mail panel read independently and both receive credential
     reads++;
     return respond(200, {
       mailDraftId: id,
-      mailDraftUrl: mailUrl(id),
+      mailDraftUrl: mailUrl(context, id),
       mailDraft: draft,
     });
   });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   await waitFor(() => {
@@ -626,7 +635,7 @@ test("A Gmail preview opened from an uppercase UUID link shows a confirmed revis
     activeRunIds: [SECOND_CAPABILITY_RUN_ID],
     chatEvents: [
       ...completedConversation(
-        `${mailUrl(id.toUpperCase())}\n\n${mailUrl(otherId)}`,
+        `${mailUrl(context, id.toUpperCase())}\n\n${mailUrl(context, otherId)}`,
       ),
       promptEvent({
         id: "revise-launch",
@@ -739,11 +748,13 @@ test("a confirmed draft stays locked when history reopens the panel before the p
     drafts.set(id, sent);
     return respond(200, {
       mailDraftId: id,
-      mailDraftUrl: mailUrl(id),
+      mailDraftUrl: mailUrl(context, id),
       mailDraft: sent,
     });
   });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   const details = await openMail("Open draft email: " + draft.subject);
@@ -751,6 +762,7 @@ test("a confirmed draft stays locked when history reopens the panel before the p
     expect(action("Send", details)).toBeEnabled();
   });
   click(action("Send", details));
+  await confirmMailAction();
   const request = await started.promise;
   try {
     window.history.back();
@@ -787,7 +799,7 @@ test("switching Outlook drafts hides the previous message and its actions until 
   });
   installCapabilityChat({
     events: completedConversation(
-      `${mailUrl(firstId)}\n\n${mailUrl(secondId)}`,
+      `${mailUrl(context, firstId)}\n\n${mailUrl(context, secondId)}`,
     ),
   });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
@@ -849,7 +861,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
     drafts.set(params.mailDraftId, sent);
     return respond(200, {
       mailDraftId: params.mailDraftId,
-      mailDraftUrl: mailUrl(params.mailDraftId),
+      mailDraftUrl: mailUrl(context, params.mailDraftId),
       mailDraft: sent,
     });
   });
@@ -859,7 +871,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   });
   installCapabilityChat({
     events: completedConversation(
-      `${mailUrl(launchId)}\n\n${mailUrl(vendorId)}`,
+      `${mailUrl(context, launchId)}\n\n${mailUrl(context, vendorId)}`,
     ),
   });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
@@ -867,6 +879,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const launch = await openMail("Open draft email: Launch approval");
 
   click(action("Send", launch));
+  await confirmMailAction();
 
   await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
   context.mocks.ably.triggerOnChannel(
@@ -892,6 +905,7 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   const vendorAgain = await openMail("Open draft email: Vendor follow-up");
 
   click(action("Delete", vendorAgain));
+  await confirmMailAction(false);
 
   await waitFor(() => {
     expect(vendorAgain).not.toBeInTheDocument();
@@ -928,11 +942,13 @@ test.each(["cc", "bcc"] as const)(
       drafts.set(id, sent);
       return respond(200, {
         mailDraftId: id,
-        mailDraftUrl: mailUrl(id),
+        mailDraftUrl: mailUrl(context, id),
         mailDraft: sent,
       });
     });
-    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    installCapabilityChat({
+      events: completedConversation(mailUrl(context, id)),
+    });
     await setupPage({
       context,
       path: RUN_PATH,
@@ -943,6 +959,7 @@ test.each(["cc", "bcc"] as const)(
     const send = action("Send", panel);
     expect(send).toBeEnabled();
     click(send);
+    await confirmMailAction();
     await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
     context.mocks.ably.triggerOnChannel(
       "user-org:test-user-123:org_default",
@@ -978,15 +995,15 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   installCapabilityChat({
     events: completedConversation(
       [
-        mailUrl(id(41)),
-        `Please review [the launch draft](${mailUrl(id(42))}) and **[the vendor note](${mailUrl(id(43))})**.`,
+        mailUrl(context, id(41)),
+        `Please review [the launch draft](${mailUrl(context, id(42))}) and **[the vendor note](${mailUrl(context, id(43))})**.`,
         "| Mail | Owner |\n| --- | --- |",
-        `| [Budget mail](${mailUrl(id(44))}) | Finance |`,
-        `- Follow up with [the list mail](/mail/drafts/${id(45)})`,
-        `> Quoted: ${mailUrl(id(46))}`,
-        `Bare: ${mailUrl(id(47))} done`,
-        `请查看 ${mailUrl(id(48))}。然后确认内容。`,
-        `\`${mailUrl(id(49))}\``,
+        `| [Budget mail](${mailUrl(context, id(44))}) | Finance |`,
+        `- Follow up with [the list mail](${mailUrl(context, id(45))})`,
+        `> Quoted: ${mailUrl(context, id(46))}`,
+        `Bare: ${mailUrl(context, id(47))} done`,
+        `请查看 ${mailUrl(context, id(48))}。然后确认内容。`,
+        `\`${mailUrl(context, id(49))}\``,
         `[Untrusted mail](https://mail.example.org/mail/drafts/${id(50)})`,
       ]
         .join("\n\n")
@@ -998,31 +1015,31 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   await waitFor(() => {
     expect(mailCard("Open draft email: Launch approval")).toBeDefined();
   });
-  // Only the standalone URL becomes a card; inline links stay links.
-  expect(
-    queryAllByRoleFast("button").filter((button) => {
-      return button.getAttribute("aria-label")?.startsWith("Open draft email:");
-    }),
-  ).toHaveLength(1);
   const chatPath = location.pathname;
-
-  for (const [label, subject] of [
-    ["the launch draft", "Launch draft"],
-    ["the vendor note", "Vendor note"],
-    ["Budget mail", "Budget review"],
-    ["the list mail", "List follow-up"],
-    [mailUrl(id(46)), "Quoted reply"],
-    [mailUrl(id(47)), "Bare link mail"],
-    [mailUrl(id(48)), "Chinese sentence mail"],
-  ] as const) {
-    const link = queryAllByRoleFast("link", transcript).find((candidate) => {
-      return candidate.textContent?.trim() === label;
-    });
-    if (!link) {
-      throw new Error(`Expected the mail link ${label}`);
-    }
-    click(link);
-    const details = await screen.findByTestId("mail-draft-sidebar");
+  // Table cells keep ordinary action links. Elsewhere the user's label
+  // precedes a dedicated review and bare addresses are suppressed.
+  expect(
+    within(transcript).getByText("Budget mail").closest("a"),
+  ).toHaveAttribute("href", mailUrl(context, id(44)));
+  expect(
+    within(transcript).getByText("the vendor note", { selector: "strong" }),
+  ).toBeInTheDocument();
+  expect(transcript).toHaveTextContent("the launch draft");
+  expect(transcript).toHaveTextContent("the list mail");
+  expect(transcript).toHaveTextContent("。然后确认内容。");
+  for (const n of [46, 47, 48]) {
+    expect(transcript).not.toHaveTextContent(mailUrl(context, id(n)));
+  }
+  for (const subject of [
+    "Launch approval",
+    "Launch draft",
+    "Vendor note",
+    "List follow-up",
+    "Quoted reply",
+    "Bare link mail",
+    "Chinese sentence mail",
+  ]) {
+    const details = await openMail("Open draft email: " + subject);
     await expect(
       within(details).findByRole("heading", { name: subject }),
     ).resolves.toBeInTheDocument();
@@ -1115,11 +1132,13 @@ test.each([
       drafts.set(id, sent);
       return respond(200, {
         mailDraftId: id,
-        mailDraftUrl: mailUrl(id),
+        mailDraftUrl: mailUrl(context, id),
         mailDraft: sent,
       });
     });
-    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    installCapabilityChat({
+      events: completedConversation(mailUrl(context, id)),
+    });
     await setupPage({
       context,
       path: RUN_PATH,
@@ -1129,6 +1148,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText(
       choice === "DENY_ONCE" ? message : "Send email?",
     );
@@ -1146,6 +1166,7 @@ test.each([
     ]);
     expect(within(panel).getByText("Draft")).toBeInTheDocument();
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Sent");
     expect(calls).toHaveLength(3);
   },
@@ -1203,7 +1224,9 @@ test.each([
         },
       });
     });
-    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    installCapabilityChat({
+      events: completedConversation(mailUrl(context, id)),
+    });
     await setupPage({
       context,
       path: RUN_PATH,
@@ -1213,6 +1236,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     for (const text of expected) {
       expect(within(panel).getByText(text)).toBeInTheDocument();
@@ -1278,11 +1302,13 @@ test.each([
       drafts.set(id, sent);
       return respond(200, {
         mailDraftId: id,
-        mailDraftUrl: mailUrl(id),
+        mailDraftUrl: mailUrl(context, id),
         mailDraft: sent,
       });
     });
-    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    installCapabilityChat({
+      events: completedConversation(mailUrl(context, id)),
+    });
     await setupPage({
       context,
       path: RUN_PATH,
@@ -1292,6 +1318,7 @@ test.each([
     await readyChat();
     const panel = await openMail("Open draft email: Release notes");
     click(action("Send", panel));
+    await confirmMailAction();
     await within(panel).findByText("Allow Okou to send this email via Gmail?");
     expect(
       within(panel).getByText(
@@ -1340,7 +1367,9 @@ test("Gmail can ask for draft read access before any send approval", async () =>
       },
     });
   });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({
     context,
     path: RUN_PATH,
@@ -1350,6 +1379,7 @@ test("Gmail can ask for draft read access before any send approval", async () =>
   await readyChat();
   const panel = await openMail("Open draft email: Release notes");
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Read an email draft");
   click(labelledButton("More options", panel));
   const list = within(await screen.findByRole("menu"));
@@ -1372,7 +1402,9 @@ test.each([true, false])(
         ? respond(200, mailResponse(id, draft))
         : respond(409, { error: { code: "CONFLICT", message } });
     });
-    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    installCapabilityChat({
+      events: completedConversation(mailUrl(context, id)),
+    });
     await setupPage({
       context,
       path: RUN_PATH,
@@ -1466,11 +1498,13 @@ test("A Gmail connection timeout lets the user retry the read in place", async (
     }
     return respond(200, {
       mailDraftId: id,
-      mailDraftUrl: mailUrl(id),
+      mailDraftUrl: mailUrl(context, id),
       mailDraft: gmailDraft({ subject: "Recovered draft" }),
     });
   });
-  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  installCapabilityChat({
+    events: completedConversation(mailUrl(context, id)),
+  });
   await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
   await readyChat();
   for (const expected of [1, 2]) {

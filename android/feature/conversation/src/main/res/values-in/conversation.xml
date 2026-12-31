@@ -116,4 +116,5 @@
     <string name="conversation_load_failed">Tidak dapat memuat chat</string>
     <string name="conversation_load_failed_detail">Periksa koneksi Anda lalu coba lagi. Draf Anda masih ada.</string>
     <string name="conversation_share_chat">Bagikan chat</string>
+    <string name="conversation_queue_skill_automation">Otomatisasi skill</string>
 </resources>

@@ -41,6 +41,8 @@ final class WorkspaceResources {
   let reloadProjects: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
+  let connectorAccess: ChatComposerAccess
+  let artifactDirectory: WorkspaceArtifactDirectory
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
@@ -73,14 +75,23 @@ final class WorkspaceResources {
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
-    remoteDevices = RemoteDeviceResources(
-      client: client, graph: store,
-      lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
+    let graph = store
+    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
+      if let current = featureSnapshot.current { return current.isEnabled("connectorLocalSync") }
+      let switches = try await featureSnapshot.available(whileRefreshing: graph.get(features.value))
+      return switches.isEnabled("connectorLocalSync")
+    }
+    remoteDevices = RemoteDeviceResources(
+      client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      sleep: sleep,
+      savedDirectory: SavedComputerDirectory(sync: sync, graph: store))
     self.userModels = userModels
     self.features = features
+    artifactDirectory = WorkspaceArtifactDirectory(
+      store: store, sync: sync, lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
       "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -180,6 +191,7 @@ final class WorkspaceResources {
     feedSummary.close()
     feedItems.close()
     userModels.close()
+    artifactDirectory.close()
     features.close()
     remoteDevices.close()
     featureSnapshot.close()
@@ -210,6 +222,7 @@ final class RemoteDeviceResources {
   var didRequireUpgrade: (@MainActor (Error) -> Void)? {
     didSet { read.didRequireUpgrade = didRequireUpgrade }
   }
+  let savedComputers: Computed<[SavedComputer]>
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
   private let accesses = CCState.State([UUID: Int]())
@@ -228,8 +241,13 @@ final class RemoteDeviceResources {
   init(
     client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
-    sleep: @escaping @Sendable (Duration) async throws -> Void
+    sleep: @escaping @Sendable (Duration) async throws -> Void,
+    savedDirectory: SavedComputerDirectory? = nil
   ) {
+    savedComputers = Computed { get in
+      guard let savedDirectory else { return [] }
+      return try get(savedDirectory.value)
+    }
     self.graph = graph
     self.lifecycleTasks = lifecycleTasks
     #if DEBUG || STAGING
@@ -241,7 +259,11 @@ final class RemoteDeviceResources {
     self.service = service
     let read = WorkspaceRead(
       "remote devices", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: service.list)
+      read: {
+        if let devices = try await savedDirectory?.list() { return devices }
+        try Task.checkCancellation()
+        return try await service.list()
+      })
     self.read = read
     let directory = read.value
     self.directory = directory
@@ -407,23 +429,6 @@ final class RemoteDeviceResources {
       }
       return false
     }
-  }
-
-  func approve(
-    _ action: ChatRemoteDeviceApprovalAction, duration: ChatRemoteDevices.Policy
-  ) async throws {
-    guard !closed else { throw CancellationError() }
-    let devices = try await graph.get(directory).value
-    guard let device = devices.first(where: { $0.id == action.deviceID }) else {
-      throw CancellationError()
-    }
-    if action.batch != nil {
-      try await service.approveBatch(action, duration: duration, devices: devices)
-    } else {
-      try await service.approve(action, on: device, duration: duration)
-    }
-    try Task.checkCancellation()
-    refresh()
   }
 
   func close() {

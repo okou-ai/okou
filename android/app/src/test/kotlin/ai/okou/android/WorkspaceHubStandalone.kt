@@ -47,7 +47,6 @@ internal fun WorkspaceHubStandalone(
     isWorkspaceAdmin: Boolean = false,
     onManageCloudLimit: (() -> Boolean)? = { false },
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
 ) {
@@ -158,7 +157,7 @@ internal fun WorkspaceHubStandalone(
             if (changed) {
                 artifactReturnFocus.cancel()
                 artifactPosition.requestScrollToItem(0)
-                artifacts?.query(artifactsQuery, debounce = artifactsQuery.keyword.isNotEmpty())
+                artifacts?.query(artifactsQuery)
             }
         }
     }
@@ -270,7 +269,7 @@ internal fun WorkspaceHubStandalone(
             previousArtifactQuery = it
             artifactPage.filter = it.filter
             if (searchState.keyword != it.keyword) searchState.restoreQuery(it.keyword)
-            artifacts?.query(it, debounce = false)
+            artifacts?.query(it)
         }
         artifactReturnFocus.returningFrom(
             current,
@@ -482,7 +481,6 @@ internal fun WorkspaceHubStandalone(
                     searchInputFocus = searchInputFocus,
                     wide = wide,
                     workspaceReady = actionsEnabled,
-                    startupRecovery = startupRecovery,
                     searchWorkflowsAvailable = workflows != null,
                     searchArtifactsAvailable = artifacts != null,
                     searchConnectorsAvailable = connectors != null,
@@ -519,7 +517,7 @@ internal fun WorkspaceHubStandalone(
                             artifactPage.filter = next
                             artifactReturnFocus.cancel()
                             artifactPosition.requestScrollToItem(0)
-                            artifacts?.query(Query(next, searchState.keyword), debounce = false)
+                            artifacts?.query(Query(next, searchState.keyword))
                         }
                     },
                     onSelectArtifactItem = { item, visit ->
@@ -608,7 +606,6 @@ internal fun WorkspaceHubStandalone(
                                 model = null,
                                 state = null,
                                 actionsEnabled = actionsEnabled,
-                                startupRecovery = startupRecovery,
                                 workflowId = workflowRoute.id,
                                 tab = workflowRoute.tab,
                                 draftReturn = workflowRoute.draftReturn,
@@ -657,7 +654,6 @@ internal fun WorkspaceHubStandalone(
                             wide = wide,
                             detailAnnouncements = connectorDetailAnnouncements,
                             actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
                             onBack = ::closeConnectorDetail,
                             pendingEditorExit = pendingConnectorEditorExit,
                             dismissEditorExit = { pendingConnectorEditorExit = null },
@@ -681,7 +677,6 @@ internal fun WorkspaceHubStandalone(
                             wide = wide,
                             detailAnnouncements = computersDetailAnnouncements,
                             actionsEnabled = actionsEnabled,
-                            startupRecovery = startupRecovery,
                             onBack = ::closeComputerDetail,
                             onNewChat = onNewComputerChat,
                             onDeleted = { deletedId ->
@@ -707,7 +702,6 @@ internal fun WorkspaceHubStandalone(
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
                                 onBack = ::closeArtifactDetail,
-                                startupRecovery = startupRecovery,
                                 actions = rememberArtifactPreviewActions(onSource = {}),
                             )
                         }

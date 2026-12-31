@@ -62,25 +62,8 @@ class ArtifactsApiModelsTest {
     }
 
     @Test
-    fun artifactQueryHelpersEncodeCatalogDetailAndReferenceParameters() {
+    fun artifactQueryHelpersEncodeDetailAndReferenceParameters() {
         val threadId = "40000000-0000-4000-8000-000000000001"
-        val catalogQuery =
-            ArtifactCatalogQuery(
-                limit = 24,
-                kind = ArtifactCatalogQueryKind.HOSTED_SITE,
-                chatThreadId = threadId,
-                direction = ArtifactCatalogQueryDirection.DESC,
-            )
-        assertEquals(
-            mapOf(
-                "limit" to "24",
-                "kind" to "hosted-site",
-                "chatThreadId" to threadId,
-                "direction" to "desc",
-            ),
-            catalogQuery.toQueryParameters(),
-        )
-
         val detailQuery =
             ArtifactDetailQuery(
                 sourceKind = ArtifactDetailQuerySourceKind.SHARED_THREAD,
@@ -102,18 +85,14 @@ class ArtifactsApiModelsTest {
     }
 
     @Test
-    fun catalogAndFavoritesValidateKeywordLengthInCodePoints() {
+    fun favoritesValidateKeywordLengthInCodePoints() {
         val atLimit = listOf("a".repeat(256), "a".repeat(255) + "🚀", "a".repeat(254) + "e\u0301")
         val valid = listOf("a", "🚀", "e\u0301") + atLimit.map { it.drop(1) } + atLimit
         for (keyword in valid) {
             val expected = mapOf("keyword" to keyword)
-            assertEquals(expected, ArtifactCatalogQuery(keyword = keyword).toQueryParameters())
             assertEquals(expected, ArtifactFavoritesQuery(keyword = keyword).toQueryParameters())
         }
         for (keyword in listOf("") + atLimit.map { it + "a" }) {
-            assertThrows(IllegalArgumentException::class.java) {
-                ArtifactCatalogQuery(keyword = keyword).toQueryParameters()
-            }
             assertThrows(IllegalArgumentException::class.java) {
                 ArtifactFavoritesQuery(keyword = keyword).toQueryParameters()
             }

@@ -1,3 +1,5 @@
+import { notifyArtifactCatalogChanged$ } from "./artifact-catalog.service";
+import { artifactMutation } from "./artifact-mutation";
 import { openRouterKey$ } from "./openrouter-key";
 import { privateArtifactRecords$ } from "./private-artifact-storage.service";
 import {
@@ -279,6 +281,7 @@ const insertSharedThreadIdentity$ = command(
     } else {
       // The ordinary share and its catalog entry are one SQL statement.
       // The CTE gates catalog creation on this request's actual insert.
+      const artifactId = randomUUID();
       await database.execute(sql`
         WITH "created_shared_thread" AS ${insertion}
         INSERT INTO ${artifacts} (
@@ -297,7 +300,7 @@ const insertSharedThreadIdentity$ = command(
           "updated_at"
         )
         SELECT
-          ${randomUUID()}::uuid,
+          ${artifactId}::uuid,
           ${args.orgId},
           ${sharedThreadArtifactAuthorUserId(args.userId)},
           'file',
@@ -311,7 +314,15 @@ const insertSharedThreadIdentity$ = command(
           ${createdAt}::timestamp,
           ${createdAt}::timestamp
         FROM "created_shared_thread"
+        RETURNING ${artifactMutation()}
       `);
+      signal.throwIfAborted();
+      await set(notifyArtifactCatalogChanged$, {
+        id: artifactId,
+        authorUserId: args.userId,
+        orgId: args.orgId,
+        chatThreadId: args.threadId,
+      });
     }
     signal.throwIfAborted();
   },
@@ -410,7 +421,8 @@ const persistSharedThread$ = command(
                   ),
                   eq(artifacts.orgId, args.orgId),
                 ),
-              );
+              )
+              .returning({ streamSeq: artifactMutation(true) });
             cleanup.signal.throwIfAborted();
           }
         })().finally(() => {

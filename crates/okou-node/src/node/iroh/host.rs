@@ -9,13 +9,16 @@ use iroh::{Endpoint, Watcher};
 use tokio_util::sync::CancellationToken;
 
 use super::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
-    normalized_relay_urls, ordered_host_relay_urls, validate_relay_url, wait_relay_auth_failure,
-    wait_relay_online,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, connected_relay_index,
+    endpoint_direct_addrs, normalized_relay_urls, ordered_host_relay_urls, validate_relay_url,
+    wait_relay_auth_failure, wait_relay_online,
 };
-use super::identity::{IrohIdentity, IrohTransportRegistration};
+use super::identity::{IrohIdentity, IrohTransportRegistration, RelayStatus};
 use super::server::{IrohServerHandle, spawn_server};
-use crate::node::context::NodeContext;
+use crate::node::context::{NodeContext, NodeKind, SandboxStop};
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) enum HostEvent {
     AddressChanged,
@@ -26,6 +29,7 @@ pub(crate) struct IrohHost {
     identity: IrohIdentity,
     node: Arc<NodeContext>,
     server: IrohServerHandle,
+    loopback: Option<tokio_util::task::AbortOnDropHandle<()>>,
     shutdown: CancellationToken,
     config: IrohEndpointConfig,
     refresh_pending: bool,
@@ -57,12 +61,13 @@ impl IrohHost {
         node: Arc<NodeContext>,
         shutdown: CancellationToken,
     ) -> Result<Self, String> {
-        let host = Self::bind(IrohIdentity::ephemeral(), node, shutdown).await?;
-        super::loopback::start(
+        let mut host = Self::bind(IrohIdentity::ephemeral(), node, shutdown).await?;
+        host.loopback = super::loopback::start(
             host.node.clone(),
             host.identity.clone(),
             host.shutdown.clone(),
-        );
+        )
+        .await;
         Ok(host)
     }
 
@@ -92,6 +97,7 @@ impl IrohHost {
             identity,
             node,
             server,
+            loopback: None,
             shutdown,
             config,
             refresh_pending: false,
@@ -113,8 +119,12 @@ impl IrohHost {
     ) -> IrohTransportRegistration {
         let endpoint = self.server.endpoint();
         let direct_addrs = endpoint_direct_addrs(&endpoint).await;
+        let relay_urls = ordered_host_relay_urls(&endpoint, &self.config.relay_urls);
         IrohTransportRegistration {
-            relay_urls: ordered_host_relay_urls(&endpoint, &self.config.relay_urls),
+            relay_status: (self.node.kind == NodeKind::Sandbox).then(|| RelayStatus {
+                connected_index: connected_relay_index(&endpoint, &relay_urls),
+            }),
+            relay_urls,
             direct_addrs,
             ..self.identity.registration(installation_id)
         }
@@ -193,17 +203,28 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown_and_wait(self) {
+        self.shutdown.cancel();
         self.node.shutdown();
         let tasks = &self.node.tunnel_tasks;
         self.server.retire(tasks);
+        if let Some(loopback) = self.loopback {
+            let _ = loopback.await;
+        }
         tasks.close();
         tasks.wait().await;
     }
 
     pub(crate) async fn shutdown(self) {
+        // Only Run exit has an outer one-second deadline for draining handshakes.
+        if self.node.sandbox_stop() == Some(SandboxStop::RunExit) {
+            return self.shutdown_and_wait().await;
+        }
         self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;
+        if let Some(loopback) = self.loopback {
+            let _ = loopback.await;
+        }
         let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     }
 }

@@ -26,7 +26,8 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
         waitIdle { stops.size > sent }
 
         fixture.setChatHistory(prompt, settled)
-        compose.runOnIdle { history.refresh() }
+        // A stop retry can still be reading the pre-settlement history. Queue a catch-up behind it.
+        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
         waitIdle { history.uiState.value.transcript?.execution != HistoryExecution.Running }
         compose.onNodeWithTag("conversation_stop_notice").assertDoesNotExist()
     }

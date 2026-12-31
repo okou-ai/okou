@@ -2,3 +2,8 @@
 @tailwind utilities source(none);
 @source "../../projects/project-row.tsx";
 @source "../sidebar.tsx";
+@source "../sidebar-list.tsx";
+@source "../sidebar-surface.ts";
+@source "../sidebar-threads.tsx";
+@source "../thread-recents.tsx";
+@source "../workspace-sidebar.tsx";

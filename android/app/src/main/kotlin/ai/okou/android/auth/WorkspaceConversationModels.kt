@@ -61,7 +61,7 @@ internal fun ViewModelStore.workspaceRuns(
     }
     val recovery = workspaceModel {
         AssistantRecoveryModel(
-            owner,
+            owner.settings,
             history,
             controls,
             authorized,
@@ -112,8 +112,9 @@ internal fun ViewModelStore.workspaceConversation(
                 mentionSource =
                     composerMentions(
                         chats.uiState,
-                        owner.remoteDeviceDirectory,
+                        entries.computers,
                         owner.artifacts,
+                        entries.featureSwitches,
                         changes,
                         authorized = authorized,
                         sessionFailure = onFailure,
@@ -145,9 +146,6 @@ internal fun ViewModelStore.workspaceConversation(
                     },
                 skillWorkspaces = chats.uiState.composerSkillWorkspaces(),
                 skillInvalidations = changes,
-                templateImageCategories = {
-                    "composerImageCategories" in entries.featureSwitches.read()
-                },
             )
             .also { model ->
                 model.viewModelScope.reconcileWorkspaceProjectChildren(
@@ -181,17 +179,11 @@ internal fun ViewModelStore.workspaceConversation(
             changes = changes,
             featureSwitches = entries.featureSwitches,
             connectorAuthorization = connectorAuthorization,
-            permissionInvalidations = entries.connectorPermissions.invalidations,
-            onPermissionsChanged = entries.connectorPermissions::cardApplied,
             onSessionFailure = onFailure,
             onPlanChanged = {
                 recovery.refresh()
                 entries.settings.defaultModel.evictCatalogOptions()
                 entries.settings.defaultModel.foreground(foreground.value)
-            },
-            onConnectorChanged = onConnectorChanged,
-            onRemoteDeviceChanged = {
-                entries.computers?.onExternalChange()
             },
             recovery = recovery,
             composer = composer,

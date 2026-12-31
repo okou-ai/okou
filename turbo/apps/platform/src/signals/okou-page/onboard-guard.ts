@@ -3,21 +3,22 @@ import { match } from "path-to-regexp";
 import { clerk$, clerkUser$, resolveAppAuthUrl } from "../auth.ts";
 import { ROUTES } from "../route-paths.ts";
 import { isLegacyDiscordCallback } from "../integration-continuation.ts";
-import { detachedNavigateTo$, pathname$, searchParams$ } from "../route.ts";
+import {
+  detachedNavigateTo$,
+  routeMatchPathname$,
+  searchParams$,
+} from "../route.ts";
 import { onboardingStatus$ } from "./onboarding.ts";
 import { clearSourcesFirstDraft$ } from "../onboarding/onboarding-sources-first-state.ts";
 
 const ONBOARDING_GUARDED_PATHS = [
   ROUTES.artifacts,
   ROUTES.browser,
-  ROUTES.browserAuthorize,
+  ROUTES.action,
   ROUTES.browserUserAction,
   ROUTES.chat,
   ROUTES.connectors,
   ROUTES.computers,
-  ROUTES.directedAuthorize,
-  ROUTES.directedConnect,
-  ROUTES.directedReconnect,
   ROUTES.exportData,
   ROUTES.githubConnect,
   ROUTES.home,
@@ -89,7 +90,9 @@ export const redirectToConfiguredOnboarding$ = command(
  */
 export const bootstrapOnboardingGuard$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    if (!isOnboardingGuardedPath(get(pathname$), get(searchParams$))) {
+    if (
+      !isOnboardingGuardedPath(get(routeMatchPathname$), get(searchParams$))
+    ) {
       return;
     }
     const onboardingSearchParams = new URLSearchParams(get(searchParams$));
@@ -110,7 +113,7 @@ export const bootstrapOnboardingGuard$ = command(
       clerk.session?.id !== session.id ||
       clerk.user?.id !== user.id ||
       clerk.organization?.id !== organization.id ||
-      !isOnboardingGuardedPath(get(pathname$), get(searchParams$))
+      !isOnboardingGuardedPath(get(routeMatchPathname$), get(searchParams$))
     ) {
       return;
     }

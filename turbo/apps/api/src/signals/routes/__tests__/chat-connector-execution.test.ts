@@ -196,15 +196,15 @@ describe("Chat connector execution", () => {
     });
 
     await accept(
-      accessApi.approveAccount({
+      accessApi.updateAccountPolicy({
         headers: signIn(otherId, setup.orgId),
         params: { connectionId: setup.requestedConnectionId },
-        body: { target: setup.target },
+        body: { target: setup.target, policy: "allow-1h" },
       }),
       [404],
     );
     await accept(
-      accessApi.approveAccount({
+      accessApi.updateAccountPolicy({
         headers: signIn(setup.ownerId, setup.orgId),
         params: { connectionId: setup.requestedConnectionId },
         body: {
@@ -212,6 +212,7 @@ describe("Chat connector execution", () => {
             kind: "custom",
             customConnectorId: mismatchedConnector.body.id,
           },
+          policy: "allow-1h",
         },
       }),
       [404],
@@ -232,10 +233,10 @@ describe("Chat connector execution", () => {
 
     const beforeApproveMs = now();
     const approved = await accept(
-      accessApi.approveAccount({
+      accessApi.updateAccountPolicy({
         headers: authHeaders,
         params: { connectionId: setup.requestedConnectionId },
-        body: { target: setup.target },
+        body: { target: setup.target, policy: "allow-1h" },
       }),
       [200],
     );
@@ -307,39 +308,6 @@ describe("Chat connector execution", () => {
     const expiresMs = Date.parse(oneHourPolicy?.expiresAt ?? "");
     expect(expiresMs - beforeApproveMs).toBeGreaterThanOrEqual(3_590_000);
     expect(expiresMs - beforeApproveMs).toBeLessThanOrEqual(3_610_000);
-  });
-
-  it("chat-connector-execution-002 (3/3) preserves an existing 24-hour policy on subsequent approval", async () => {
-    const setup = await setupMcpAccounts(false);
-    const authHeaders = signIn(setup.ownerId, setup.orgId);
-
-    const allow24h = await accept(
-      accessApi.updateAccountPolicy({
-        headers: authHeaders,
-        params: { connectionId: setup.requestedConnectionId },
-        body: { target: setup.target, policy: "allow-24h" },
-      }),
-      [200],
-    );
-    await accept(
-      accessApi.approveAccount({
-        headers: authHeaders,
-        params: { connectionId: setup.requestedConnectionId },
-        body: { target: setup.target },
-      }),
-      [200],
-    );
-    const policiesAfter24h = await accept(
-      accessApi.accountPolicies({
-        headers: authHeaders,
-        query: setup.target,
-      }),
-      [200],
-    );
-    const persisted24h = policiesAfter24h.body.find((entry) => {
-      return entry.connectionId === setup.requestedConnectionId;
-    });
-    expect(persisted24h).toStrictEqual(allow24h.body);
   });
 
   it("chat-thread-connector-selection.ownership-001 (1/6) selects both accounts and rejects mismatched accounts and targets", async () => {

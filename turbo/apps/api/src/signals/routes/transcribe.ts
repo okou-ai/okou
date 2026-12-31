@@ -1,4 +1,5 @@
-import { deviceVoiceContentTypeSchema } from "@okouai/api-contracts/contracts/voice-clips";
+import { enum as zEnum } from "zod";
+import { deviceVoiceContentTypes } from "@okouai/api-contracts/contracts/voice-clips";
 import { command } from "ccstate";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import {
@@ -48,6 +49,7 @@ const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
 });
+const playbackType = zEnum([...deviceVoiceContentTypes, "audio/ogg"]);
 const playback$ = authRoute(
   {
     requireOrganization: true,
@@ -71,8 +73,8 @@ const playback$ = authRoute(
     if (!clip) {
       return notFound("Voice clip unavailable");
     }
-    if (!deviceVoiceContentTypeSchema.safeParse(clip.mimeType).success) {
-      return badRequestMessage("Only WAV and FLAC playback are supported");
+    if (!playbackType.safeParse(clip.mimeType).success) {
+      return badRequestMessage("Only Ogg, WAV and FLAC playback are supported");
     }
     const { url } = await set(
       resolveArtifactPreviewUrl$,

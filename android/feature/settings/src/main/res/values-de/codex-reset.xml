@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recovery_reset_unknown">Das Ergebnis der ursprünglichen Zurücksetzung ist noch unbestätigt.</string>
+    <string name="recovery_reset_retry">Ursprüngliche Zurücksetzung prüfen</string>
+    <string name="recovery_checking_reset">Ursprüngliche Anfrage wird geprüft…</string>
+    <string name="recovery_no_credit">Beim letzten Zurücksetzen war kein Guthaben verfügbar.</string>
+    <string name="recovery_account">Modellkonto</string>
+    <string name="recovery_reset_time">Nutzung wird zurückgesetzt</string>
+    <string name="recovery_reset_title">Nutzung zurücksetzen</string>
+</resources>

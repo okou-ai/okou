@@ -26,6 +26,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedKey
 import android.content.Context
 import android.text.format.Formatter
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -313,13 +314,7 @@ private fun ChatDraftAttachmentCard(
                     Formatter.formatShortFileSize(LocalContext.current, it)
                 } ?: attachmentSummary(attachment.resolvedContentType(), null, attachment.filename)
         }
-    val failure =
-        when (attachment.failure) {
-            AttachmentFailure.TooLarge -> stringResource(MediaR.string.chat_attachment_too_large)
-            AttachmentFailure.SourceUnavailable,
-            AttachmentFailure.UploadFailed -> stringResource(R.string.chat_attachment_failed)
-            null -> null
-        }
+    val failure = attachment.failure?.let { stringResource(it.messageRes()) }
     val focus = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     val previewFocus =
@@ -431,6 +426,14 @@ private fun ChatDraftAttachmentCard(
 
 /** 240 at the default text size; it grows with the text beside the picture. */
 private val ChipWidth = 240.sp
+
+@StringRes
+internal fun AttachmentFailure.messageRes(): Int =
+    when (this) {
+        AttachmentFailure.TooLarge -> MediaR.string.chat_attachment_too_large
+        AttachmentFailure.SourceUnavailable -> R.string.chat_attachment_unavailable
+        AttachmentFailure.UploadFailed -> R.string.chat_attachment_failed
+    }
 
 /** The chip's 40 dp square: the picture cropped, a video's first frame, or the file's icon. */
 @Composable

@@ -1,3 +1,7 @@
+import {
+  actionPath,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +39,8 @@ import {
   writeRunConnectorAccountContext,
 } from "../../__tests__/helpers/run-connector-accounts";
 import { checkConnectorCommand } from "../check";
+
+stubChatActions();
 
 const ORIGIN = "http://localhost:3000";
 const CUSTOM_ID = "33333333-3333-4333-8333-333333333333";
@@ -618,7 +624,7 @@ describe("custom connector URL diagnostics", () => {
 
     await expect(check()).rejects.toThrow("process.exit called");
     expect(output()).toContain(
-      `[Connect Feishu-Okou](http://localhost:3000/connectors/${managed.slug}/connect)`,
+      `[Connect Feishu-Okou](http://localhost:3000${actionPath})`,
     );
 
     log.mockClear();
@@ -629,7 +635,7 @@ describe("custom connector URL diagnostics", () => {
       actions: [
         {
           kind: "link",
-          url: `http://localhost:3000/connectors/${managed.slug}/connect`,
+          url: `http://localhost:3000${actionPath}`,
           supportsCallback: true,
         },
         {
@@ -682,7 +688,7 @@ describe("custom connector URL diagnostics", () => {
       "Reconnect reason: authorization_expired_or_revoked",
     );
     expect(output()).toContain(
-      `[Reconnect Feishu-Okou (@Ethan)](http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID})`,
+      `[Reconnect Feishu-Okou (@Ethan)](http://localhost:3000${actionPath})`,
     );
 
     log.mockClear();
@@ -692,7 +698,7 @@ describe("custom connector URL diagnostics", () => {
       actions: [
         {
           kind: "link",
-          url: `http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}`,
+          url: `http://localhost:3000${actionPath}`,
           supportsCallback: true,
         },
         {
@@ -936,10 +942,7 @@ describe("custom connector URL diagnostics", () => {
 
       await check("--connector", `custom:${CUSTOM_ID}`, "--json");
 
-      const url = new URL(
-        `/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}`,
-        ORIGIN,
-      );
+      const url = new URL(actionPath, ORIGIN);
 
       const result: unknown = JSON.parse(output());
       expect(result).toMatchObject({

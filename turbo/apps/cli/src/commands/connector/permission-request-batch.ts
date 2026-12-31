@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { readFile } from "node:fs/promises";
 import { array, strictObject, string, url as zUrl } from "zod";
 import {
@@ -5,10 +6,7 @@ import {
   userPermissionGrantBatchItemsSchema,
   type UserPermissionGrantBatchItem,
 } from "@okouai/api-contracts/validators/user-permission-grants";
-import {
-  finalizePermissionActionUrl,
-  permissionActionUrl,
-} from "./permission-action-url";
+import { permissionActionUrl } from "./permission-action-url";
 import { diagnosePermissionRequest } from "./permission-request-diagnostic";
 
 const nonemptyString = string().trim().min(1);
@@ -30,6 +28,7 @@ const batchFileSchema = array(
 
 export async function resolvePermissionRequestBatch(args: {
   readonly batchFile: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }) {
   let input: unknown;
@@ -73,17 +72,10 @@ export async function resolvePermissionRequestBatch(args: {
     }
   }
   if (items.length === 0) return { items, summaries, hasAws, url: undefined };
-  const actionUrl = await permissionActionUrl("batch");
-  actionUrl.searchParams.set(
-    "items",
-    JSON.stringify(userPermissionGrantBatchItemsSchema.parse(items)),
+  const url = await permissionActionUrl(
+    userPermissionGrantBatchItemsSchema.parse(items),
+    args.callbackPrompt,
+    args.approval,
   );
-  actionUrl.searchParams.set("action", "allow");
-  const url = finalizePermissionActionUrl(actionUrl, args.callbackPrompt);
-  if (Buffer.byteLength(url, "utf8") > 8192) {
-    throw new Error(
-      "Batch permission URL exceeds 8192 UTF-8 bytes. Split the batch into smaller files or shorten the callback prompt.",
-    );
-  }
   return { items, summaries, hasAws, url };
 }
