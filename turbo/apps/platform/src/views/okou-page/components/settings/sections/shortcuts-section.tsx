@@ -65,6 +65,12 @@ function useActionLabels(): Record<KeyboardAction, string> {
     toggleWorkspacePanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
     }),
+    switchToPreviousPanel: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
+    }),
+    switchToNextPanel: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextPanel;
+    }),
     showShortcuts: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.showShortcuts;
     }),
@@ -503,6 +509,8 @@ function useShortcutGroups() {
         "searchWorkspace",
         "toggleChatList",
         "toggleWorkspacePanel",
+        "switchToPreviousPanel",
+        "switchToNextPanel",
         "showShortcuts",
       ],
     },

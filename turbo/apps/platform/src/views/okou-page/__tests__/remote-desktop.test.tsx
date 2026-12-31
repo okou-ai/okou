@@ -1825,7 +1825,7 @@ test("the desktop toolbar folds and restores the panel in view-only mode without
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   const input = await within(panel).findByLabelText("Remote input");
   expect(input).toHaveAttribute("aria-pressed", "true");
-  click(await findFastControl("button", "Toggle right panel", panel));
+  click(await findFastControl("button", "Toggle right panel"));
   await waitFor(() => {
     expect(panel).not.toBeVisible();
   });
@@ -4076,8 +4076,9 @@ test("quick switches between an Agent session and another computer’s dashboard
   await findFastControl("tab", /Agent.*two/);
   click(await findFastControl("button", "Desk"));
   await findFastControl("tab", "Desk · Dashboard");
-  const agent = await findFastControl("tab", "Build Mac");
-  const dashboard = await findFastControl("tab", "Desk");
+  const rail = await screen.findByRole("tablist", { name: "Panel tabs" });
+  const agent = await findFastControl("tab", "Build Mac", rail);
+  const dashboard = await findFastControl("tab", "Desk", rail);
   click(agent);
   click(dashboard);
   expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
@@ -4114,6 +4115,10 @@ test("the terminal keeps its selected shell across pages and new chats", async (
   click(await findFastControl("button", "Build Mac"));
   click(await findFastControl("tab", "Terminal"));
   const input = await screen.findByLabelText("Terminal input");
+  input.focus();
+  expect(
+    fireEvent.keyDown(input, { key: "{", ctrlKey: true, shiftKey: true }),
+  ).toBeTruthy();
   await waitFor(() => {
     expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(
       shell,

@@ -314,6 +314,28 @@ export const activatePanelTab$ = command(({ set }, tab: PanelTab) => {
   set(panelRouter.navigate$, new URLSearchParams(tab.query));
 });
 
+export const switchPanelTab$ = command(
+  async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
+    const snapshot = get(panelTabs$);
+    const { active, tabs } = await snapshot;
+    signal.throwIfAborted();
+    // A click or another shortcut can change the list while its saved tabs load.
+    if (get(panelTabs$) !== snapshot || !tabs.length) {
+      return;
+    }
+    if (!active || get(panelCollapsed$)) {
+      const index = direction === "prev" ? 0 : tabs.length - 1;
+      set(activatePanelTab$, tabs[index]);
+      return;
+    }
+    if (tabs.length > 1) {
+      const step = direction === "prev" ? -1 : 1;
+      const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
+      set(activatePanelTab$, tabs[index]);
+    }
+  },
+);
+
 export const closePanelTab$ = command(
   (
     { get, set },

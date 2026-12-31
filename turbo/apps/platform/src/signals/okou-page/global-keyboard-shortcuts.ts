@@ -24,6 +24,7 @@ import {
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
+import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
@@ -81,6 +82,13 @@ export const setupChatListShortcut$ = command(
         };
       }
     }
+    const canSwitchPanel = (event: KeyboardEvent) => {
+      return (
+        canSwitch(event) &&
+        !sessionOwnsKeyboard(event) &&
+        get(canToggleWorkspacePanel$)
+      );
+    };
     setupGlobalShortcut(
       {
         ...sectionBindings,
@@ -100,6 +108,20 @@ export const setupChatListShortcut$ = command(
             );
             search?.focus();
             search?.select();
+          },
+        },
+        switchToPreviousPanel: {
+          allowInEditableTarget: true,
+          shouldHandle: canSwitchPanel,
+          run: () => {
+            return set(switchPanelTab$, "prev", signal);
+          },
+        },
+        switchToNextPanel: {
+          allowInEditableTarget: true,
+          shouldHandle: canSwitchPanel,
+          run: () => {
+            return set(switchPanelTab$, "next", signal);
           },
         },
         toggleChatList: {

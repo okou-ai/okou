@@ -12,6 +12,8 @@ export const installedShortcutDefaults = {
   searchWorkspace: "mod+shift+f",
   toggleChatList: "mod+b",
   toggleWorkspacePanel: "mod+shift+b",
+  switchToPreviousPanel: "mod+shift+[",
+  switchToNextPanel: "mod+shift+]",
   showShortcuts: "shift+/",
   newChat: "mod+n",
   copyLink: "mod+l",
@@ -40,7 +42,7 @@ export type ShortcutPlatform = zInfer<typeof platformSchema>;
 export const bindingSchema = string()
   .max(48)
   .regex(
-    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
+    /^(?:(?:mod\+(?:ctrl\+)?(?:alt\+)?|ctrl\+(?:alt\+)?|alt\+)(?:shift\+)?(?:[a-z0-9/]|\[|\]|arrow(?:up|down|left|right)|f(?:[1-9]|1[0-9]|2[0-4]))|shift\+\/|f(?:[1-9]|1[0-9]|2[0-4]))$/u,
   );
 
 const overridesSchema = partialRecord(

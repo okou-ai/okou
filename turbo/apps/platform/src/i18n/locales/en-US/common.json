@@ -112,6 +112,8 @@
         "sendMessage": "Send message",
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
+        "switchToNextPanel": "Next panel",
+        "switchToPreviousPanel": "Previous panel",
         "togglePanel": "Toggle right panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
