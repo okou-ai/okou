@@ -180,28 +180,34 @@ with a localized announcement for inline actions, mail and actions awaiting
 workspace readiness. [Browser previews](conversation-interactive-cards.md#cloud-browser-session-preview)
 show an immediate loading summary.
 
-Recheck pending approvals on return, access changes and resync. A final
-decision stays read-only even if [payment status](conversation-approvals.md#link-wallet)
-can still change.
 Use [bounded reads](../shared/state-and-feedback.md#automatic-retries)
 without polling. Follow [read failure guidance](../shared/state-and-feedback.md#content-reads)
 for first load and refresh. A temporary failure preserves valid selections
-and details the user may still see. On confirmed loss of access or a missing
-request, close review, clear protected details and edits and show
-`Action unavailable`. Follow [access recovery](workspace.md#access-recovery)
+and details the user may still see.
+
+For approvals, Options and ordinary questions, close review on confirmed
+loss of access or a missing request. Clear protected details and unsent
+input. Keep `Action unavailable` until a check confirms access or a
+recorded result arrives. Follow [access recovery](workspace.md#access-recovery)
 if the session ends.
 
+Recheck pending approvals on return, access changes and resync. A final
+decision stays read-only even if [payment status](conversation-approvals.md#link-wallet)
+can still change.
+
 After an uncertain decision, check the original request before allowing
-another choice. If a check fails, show `Unable to load this request.` with
-`Check status` for reconciliation. If still pending, show
+another choice. For a temporary read failure, show
+`Unable to load this request.` with `Check status`. If still pending, show
 `Options changed. Review before approving.` for changed options or
 `Decision unconfirmed. Check the request status.` otherwise. Require fresh
 review. A status check never repeats a decision.
 
 Recheck unanswered Options and ordinary chat questions on activation and
-resync. If checks fail after automatic retries, keep choices and edits and
-announce `Couldn’t check this request. You can still submit.` Missing access
-or a missing request still closes review.
+resync. If a temporary failure persists after automatic retries, keep edits.
+On Android, keep submission available for authorized requests and announce
+`Couldn’t check this request. You can still submit.` For
+[questions on iOS](conversation-interactive-cards.md#chat-questions-and-form-controls),
+offer `Check status` before accepting an answer.
 
 ### Follow-ups
 

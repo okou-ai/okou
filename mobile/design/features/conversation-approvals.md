@@ -170,8 +170,10 @@ selection, `Change`, revocation and `Continue` belong to that page. Apply the
    and expiry. Confirm `Revoke` before removing access. Recheck changed,
    expired or revoked grants before proceeding. Only an explicit `Continue`
    on the web asks the server to queue the original task. The server checks
-   for an active grant made for this request, with the same purpose and at
-   least one account. On return show the recorded result and queue status.
+   that the bank connection is active and the same member has an active
+   grant in this workspace. The grant must have been saved since the request,
+   cover the same purpose and include at least one account. On return show
+   the recorded result and queue status.
 
 **iOS** offers the card on App Store builds. In the dedicated banking review,
 show `Purpose`, `Needs repair` with `Repair`, `Accounts` and `View on Web`.
