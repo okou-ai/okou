@@ -1,5 +1,4 @@
 import type { FriendReferralStatus } from "@okouai/api-contracts/contracts/friend-referrals";
-import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -223,15 +222,11 @@ function FriendReferralContent({
   );
 }
 
-export function FriendReferralDialog({
-  trigger,
-  ...content
-}: FriendReferralContentProps & { readonly trigger?: ReactNode }) {
+export function FriendReferralDialog(content: FriendReferralContentProps) {
   const open = useGet(friendReferralOpen$);
   const setOpen = useSet(setFriendReferralOpen$);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {trigger}
       <DialogContent smMaxWidth="lg" contentClassName="gap-5">
         <FriendReferralContent {...content} />
       </DialogContent>

@@ -120,5 +120,3 @@ export const discordInteractionsContract = c.router({
     summary: "Handle signed Discord commands and preference interactions",
   },
 });
-
-export type DiscordInteractionsContract = typeof discordInteractionsContract;

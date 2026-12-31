@@ -150,32 +150,6 @@ export function createUserConfigBddApi(context: TestContext) {
       return response.body;
     },
 
-    async readModelPreference(
-      actor: ApiTestUser,
-    ): Promise<UserModelPreferenceResponse> {
-      const client = setupAppWithRoutes({ context, routes: userConfigRoutes })(
-        userModelPreferenceContract,
-      );
-      const response = await accept(
-        client.get({ headers: authenticate(actor) }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async requestReadModelPreference(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-    ) {
-      const client = setupAppWithRoutes({ context, routes: userConfigRoutes })(
-        userModelPreferenceContract,
-      );
-      return await accept(
-        client.get({ headers: authenticate(actor) }),
-        statuses,
-      );
-    },
-
     async updateModelPreference(
       actor: ApiTestUser,
       body: UpdateUserModelPreferenceRequest,
@@ -188,20 +162,6 @@ export function createUserConfigBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async requestUpdateModelPreference(
-      actor: ApiTestUser | null,
-      body: UpdateUserModelPreferenceRequest,
-      statuses: readonly (200 | 400 | 401)[],
-    ) {
-      const client = setupAppWithRoutes({ context, routes: userConfigRoutes })(
-        userModelPreferenceContract,
-      );
-      return await accept(
-        client.update({ headers: authenticate(actor), body }),
-        statuses,
-      );
     },
 
     async updateImageModelPreference(

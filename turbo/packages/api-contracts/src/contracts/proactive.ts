@@ -8,8 +8,6 @@ export const proactiveTasks = [
 ] as const;
 export type ProactiveTask = (typeof proactiveTasks)[number];
 
-export type ProactiveWorkflowKind = "suggestions" | "learning";
-
 export const proactivePreferenceSchema = object({
   enabled: boolean(),
   status: zEnum(["preparing", "enabled", "paused", "error"]),

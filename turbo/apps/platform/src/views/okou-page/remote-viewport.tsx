@@ -29,6 +29,7 @@ export function RemoteViewport({
       className={cn(
         "@container",
         !sidebar && "flex-1",
+        embedded && "bg-transparent",
         fullscreen &&
           "fixed inset-0 z-40 h-viewport p-safe mac-window:pt-0 mac-window:[app-region:no-drag] mac-window:[&_[data-slot=panel-header]]:pl-[max(1rem,env(titlebar-area-x,0px))]",
       )}

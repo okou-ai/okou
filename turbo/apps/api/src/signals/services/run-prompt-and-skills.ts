@@ -1,6 +1,9 @@
 import type { chatEvents } from "@okouai/db/schema/chat-event";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 
+export const WEB_MAIL_REVIEW_INSTRUCTIONS =
+  "For each review, link the same draft IDs. Return the command's exact /actions/ URL on its own line.";
+
 export const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
   "Upload local images via okou web upload-file -f <path>.";
 
@@ -89,10 +92,10 @@ export function surfaceInstructions(
     }
     case "web":
     case "agent_run": {
-      if (mcpOnly) {
-        return "# Current Integration\nYou are currently running inside: Web. Only explicit Gmail forwards use MCP forward. All other email stays draft-only. Read provider skill and okou mail link --help before drafting; for multiple drafts use okou mail batch-send --help. Reuse draft and review URL. User sends drafts. Project, thread and files: okou run context.";
-      }
-      return "# Current Integration\nYou are currently running inside: Web. Web email is draft-only. Never send directly. Read provider skill and okou mail link --help before drafting; for multiple drafts use okou mail batch-send --help. Reuse draft and review URL. User sends. Project, thread and files: okou run context.";
+      const mailPolicy = mcpOnly
+        ? "Only explicit Gmail forwards use MCP forward. All other email stays draft-only."
+        : "Web email is draft-only. Never send directly.";
+      return `# Current Integration\nYou are currently running inside: Web. ${mailPolicy} Read provider skill and okou mail link --help before drafting. For batches use okou mail batch-send --help. ${WEB_MAIL_REVIEW_INSTRUCTIONS} User sends. Project, thread and files: okou run context.`;
     }
     default: {
       return [

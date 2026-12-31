@@ -105,8 +105,6 @@ export {
 // Export inferred types for consumers
 export type RunStatus = zInfer<typeof runStatusSchema>;
 export type RunResult = zInfer<typeof runResultSchema>;
-export type CancelRunResponse = zInfer<typeof cancelRunResponseSchema>;
-export type RunningTask = zInfer<typeof runningTaskSchema>;
 export type ConcurrencyMemberUsage = zInfer<
   typeof concurrencyMemberUsageSchema
 >;

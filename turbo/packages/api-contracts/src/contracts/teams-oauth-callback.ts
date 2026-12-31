@@ -1,4 +1,4 @@
-import { string, type infer as zInfer } from "zod";
+import { string } from "zod";
 
 import { initContract } from "./base";
 import {
@@ -22,7 +22,3 @@ export const teamsOauthCallbackContract = c.router({
     summary: "Handle Microsoft Teams OAuth callback",
   },
 });
-
-export type TeamsOauthCallbackQuery = zInfer<
-  typeof teamsOauthCallbackQuerySchema
->;

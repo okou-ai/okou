@@ -86,5 +86,3 @@ export const modelCatalogContract = c.router({
     summary: "Read the global run model catalog and its routes",
   },
 });
-
-export type ModelCatalogContract = typeof modelCatalogContract;

@@ -70,9 +70,8 @@ test.each([
     });
     click(await findAction("button", "Close artifact", side));
     await waitFor(() => {
-      return expect(side).not.toBeInTheDocument();
+      return expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
     });
-    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   },
 );
 test("chat-attachment-message-previews-010 fullscreen keeps the quarterly deck and downloads its HTML", async () => {

@@ -8,10 +8,8 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import {
   integrationsTelegramMessageContract,
-  integrationsTelegramUploadInitContract,
   integrationsGithubUploadCompleteContract,
   integrationsGithubUploadInitContract,
-  integrationsPhoneDownloadFileContract,
   integrationsPhoneMessageContract,
   integrationsPhoneUploadCompleteContract,
   integrationsPhoneUploadInitContract,
@@ -28,14 +26,11 @@ import {
   type SendPhoneReactionBody,
   type SlackUploadCompleteBody,
   type SlackUploadInitBody,
-  type TelegramUploadInitBody,
 } from "@okouai/api-contracts/contracts/integrations";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 import {
   githubOauthContract,
-  type GithubAppSetupCallbackQuery,
   type GithubOauthConnectQuery,
-  type GithubOauthInstallQuery,
 } from "@okouai/api-contracts/contracts/github-oauth";
 import {
   integrationsAgentPhoneContract,
@@ -45,7 +40,6 @@ import {
   type SendAgentPhoneGroupMessageBody,
 } from "@okouai/api-contracts/contracts/integrations-agentphone";
 import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integrations-slack";
-import { integrationsTelegramContract } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { slackChannelsContract } from "@okouai/api-contracts/contracts/slack-channels";
@@ -64,7 +58,6 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import type { SlackFixtureIdentity } from "../../../../__tests__/mocks";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import type { ApiTestUser, ApiTestUserOptions } from "./api-bdd";
-import { sessionHistoryBlobBodyForKey } from "./api-bdd-session-history";
 import { createRouteMocks } from "./route-test";
 import { githubOauthRoutes } from "../../github-oauth";
 import { integrationsGithubRoutes } from "../../integrations-github";
@@ -72,7 +65,6 @@ import { featureSwitchesRoutes } from "../../feature-switches";
 import { integrationsAgentPhoneRoutes } from "../../integrations-agentphone";
 import { integrationsGithubUploadCompleteRoutes } from "../../integrations-github-upload-complete";
 import { integrationsGithubUploadInitRoutes } from "../../integrations-github-upload-init";
-import { integrationsPhoneDownloadFileRoutes } from "../../integrations-phone-download-file";
 import { integrationsPhoneMessageRoutes } from "../../integrations-phone-message";
 import { integrationsPhoneUploadCompleteRoutes } from "../../integrations-phone-upload-complete";
 import { integrationsPhoneUploadInitRoutes } from "../../integrations-phone-upload-init";
@@ -82,8 +74,6 @@ import { integrationsSlackUploadCompleteRoutes } from "../../integrations-slack-
 import { integrationsSlackUploadInitRoutes } from "../../integrations-slack-upload-init";
 import { integrationsTelegramRoutes } from "../../integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "../../integrations-telegram-message";
-import { integrationsTelegramUploadCompleteRoutes } from "../../integrations-telegram-upload-complete";
-import { integrationsTelegramUploadInitRoutes } from "../../integrations-telegram-upload-init";
 import { slackChannelsRoutes } from "../../slack-channels";
 import { slackCommandsRoutes } from "../../slack-commands";
 import { slackConnectRoutes } from "../../slack-connect";
@@ -123,34 +113,6 @@ export function mockSlackIdentityLookup(
   });
 }
 
-const TEST_APP_ROUTES = Object.freeze([
-  ...githubOauthRoutes,
-  ...integrationsGithubRoutes,
-  ...featureSwitchesRoutes,
-  ...integrationsAgentPhoneRoutes,
-  ...integrationsGithubUploadCompleteRoutes,
-  ...integrationsGithubUploadInitRoutes,
-  ...integrationsPhoneDownloadFileRoutes,
-  ...integrationsPhoneMessageRoutes,
-  ...integrationsPhoneUploadCompleteRoutes,
-  ...integrationsPhoneUploadInitRoutes,
-  ...integrationsSlackMessageRoutes,
-  ...integrationsSlackUploadCompleteRoutes,
-  ...integrationsSlackUploadInitRoutes,
-  ...integrationsSlackRoutes,
-  ...integrationsTelegramMessageRoutes,
-  ...integrationsTelegramUploadCompleteRoutes,
-  ...integrationsTelegramUploadInitRoutes,
-  ...integrationsTelegramRoutes,
-  ...slackChannelsRoutes,
-  ...slackCommandsRoutes,
-  ...slackConnectRoutes,
-  ...slackEventsRoutes,
-  ...slackInteractiveRoutes,
-  ...slackOauthRoutes,
-  ...userModelPreferenceRoutes,
-]);
-
 interface AuthHeaders {
   readonly authorization?: string;
 }
@@ -178,20 +140,6 @@ interface TelegramAuthPayload {
   readonly photo_url?: string;
   readonly auth_date: number;
   readonly hash: string;
-}
-
-interface TelegramConnectSignaturePayload {
-  readonly telegramUserId: string;
-  readonly telegramUsername?: string;
-  readonly telegramDisplayName?: string;
-  readonly timestamp: number;
-  readonly signature: string;
-}
-
-interface TelegramLinkBody {
-  readonly telegramBotId: string;
-  readonly telegramAuth?: TelegramAuthPayload;
-  readonly connectSignature?: TelegramConnectSignaturePayload;
 }
 
 interface SlackConnectBody {
@@ -246,12 +194,6 @@ interface TelegramWebhookResponse {
   readonly status: TelegramWebhookStatus;
   readonly body: unknown;
   readonly headers: Headers;
-}
-
-interface ForwardedInternalCallback {
-  readonly path: string;
-  readonly status: number;
-  readonly body: unknown;
 }
 
 interface SlackAppInstallOptions {
@@ -469,7 +411,11 @@ async function requestRawSlackIngress(
     : "application/x-www-form-urlencoded";
   const response = await createApp({
     signal: context.signal,
-    routes: TEST_APP_ROUTES,
+    routes: [
+      ...slackCommandsRoutes,
+      ...slackEventsRoutes,
+      ...slackInteractiveRoutes,
+    ],
   }).request(`${origin}${path}`, {
     method: "POST",
     headers: {
@@ -517,7 +463,7 @@ async function requestRawAgentPhoneWebhook(
 ): Promise<AgentPhoneWebhookResponse> {
   const response = await createApp({
     signal: context.signal,
-    routes: TEST_APP_ROUTES,
+    routes: integrationsAgentPhoneRoutes,
   }).request(`${"https://api.okou.ai"}/api/agentphone/webhook`, {
     method: "POST",
     headers: {
@@ -563,7 +509,7 @@ async function requestRawTelegramWebhook(
 ): Promise<TelegramWebhookResponse> {
   const response = await createApp({
     signal: context.signal,
-    routes: TEST_APP_ROUTES,
+    routes: integrationsTelegramRoutes,
   }).request(`https://api.okou.ai/api/telegram/webhook/${telegramBotId}`, {
     method: "POST",
     headers: {
@@ -608,7 +554,7 @@ async function requestRawSlackDownloadFile(
   const query = search.toString();
   const response = await createApp({
     signal: context.signal,
-    routes: TEST_APP_ROUTES,
+    routes: integrationsSlackRoutes,
   }).request(
     `/api/integrations/slack/download-file${query ? `?${query}` : ""}`,
     {
@@ -721,11 +667,6 @@ export function createBddIntegrationApi(context: TestContext) {
       mockOptionalEnv("GITHUB_APP_SLUG", "bdd-github-app");
     },
 
-    configureGithubAppCallbackProvider(): void {
-      mockOptionalEnv("GITHUB_APP_ID", "12345");
-      mockOptionalEnv("GITHUB_APP_PRIVATE_KEY", "bdd-private-key");
-    },
-
     clearGithubAppProvider(): void {
       mockOptionalEnv("GITHUB_APP_SLUG", undefined);
       mockOptionalEnv("GITHUB_APP_ID", undefined);
@@ -734,25 +675,6 @@ export function createBddIntegrationApi(context: TestContext) {
       mockOptionalEnv("GITHUB_APP_CLIENT_SECRET", undefined);
       mockOptionalEnv("GH_OAUTH_CLIENT_ID", undefined);
       mockOptionalEnv("GH_OAUTH_CLIENT_SECRET", undefined);
-    },
-
-    async requestGithubOauthInstall(
-      query: GithubOauthInstallQuery,
-      statuses: readonly (307 | 503)[],
-      actor: ApiTestUser | null = null,
-    ) {
-      const client = setupApp({
-        baseUrl: "https://api.okou.ai",
-        context,
-        routes: githubOauthRoutes,
-      })(githubOauthContract);
-      return await accept(
-        client.install({
-          extraHeaders: extraHeaders(authenticate(context, routeMocks, actor)),
-          query,
-        }),
-        statuses,
-      );
     },
 
     async requestGithubOauthConnect(
@@ -771,26 +693,6 @@ export function createBddIntegrationApi(context: TestContext) {
             ...extraHeaders(authenticate(context, routeMocks, actor)),
           },
           query,
-        }),
-        statuses,
-      );
-    },
-
-    async requestGithubAppSetupCallback(
-      query: GithubAppSetupCallbackQuery,
-      statuses: readonly 307[],
-      baseUrl = "https://api.okou.ai",
-      actor: ApiTestUser | null = null,
-    ) {
-      const client = setupApp({
-        baseUrl,
-        context,
-        routes: githubOauthRoutes,
-      })(githubOauthContract);
-      return await accept(
-        client.setupCallback({
-          query,
-          extraHeaders: extraHeaders(authenticate(context, routeMocks, actor)),
         }),
         statuses,
       );
@@ -1050,52 +952,14 @@ export function createBddIntegrationApi(context: TestContext) {
     acceptSlackSessionHistoryDownloads(): void {
       context.mocks.s3.send.mockImplementation((command: unknown) => {
         if (command instanceof GetObjectCommand) {
-          const key =
-            typeof command.input.Key === "string" ? command.input.Key : "";
-          const historyBody = sessionHistoryBlobBodyForKey(context, key);
           return Promise.resolve({
             Body: (async function* () {
-              yield historyBody ?? new TextEncoder().encode("[]");
+              yield new TextEncoder().encode("[]");
             })(),
           });
         }
         return Promise.resolve({});
       });
-    },
-
-    forwardSlackInternalCallbacks(): readonly ForwardedInternalCallback[] {
-      const forwarded: ForwardedInternalCallback[] = [];
-      server.use(
-        http.post(
-          `${SLACK_APP_INTERNAL_API_URL}/api/internal/callbacks/*`,
-          async ({ request }) => {
-            const url = new URL(request.url);
-            const response = await createApp({
-              signal: context.signal,
-              routes: TEST_APP_ROUTES,
-            }).request(`${url.pathname}${url.search}`, {
-              method: "POST",
-              headers: request.headers,
-              body: await request.text(),
-            });
-            const contentType =
-              response.headers.get("content-type") ?? "application/json";
-            const text = await response.text();
-            forwarded.push({
-              path: url.pathname,
-              status: response.status,
-              body: contentType.includes("application/json")
-                ? (JSON.parse(text) as unknown)
-                : text,
-            });
-            return new HttpResponse(text, {
-              status: response.status,
-              headers: { "content-type": contentType },
-            });
-          },
-        ),
-      );
-      return forwarded;
     },
 
     async installSlackWorkspace(
@@ -1465,38 +1329,6 @@ export function createBddIntegrationApi(context: TestContext) {
       );
     },
 
-    async requestSlackCommand(
-      body: string,
-      headers: SlackSignatureHeaders,
-      statuses: readonly (200 | 400 | 401 | 503)[],
-    ) {
-      return await accept(
-        requestRawSlackIngress(
-          context,
-          "/api/webhooks/slack/commands",
-          body,
-          headers,
-        ),
-        statuses,
-      );
-    },
-
-    async requestSlackInteractive(
-      body: string,
-      headers: SlackSignatureHeaders,
-      statuses: readonly (200 | 400 | 401 | 503)[],
-    ) {
-      return await accept(
-        requestRawSlackIngress(
-          context,
-          "/api/webhooks/slack/interactive",
-          body,
-          headers,
-        ),
-        statuses,
-      );
-    },
-
     async requestSlackOauthCallback(
       query: {
         readonly code?: string;
@@ -1513,137 +1345,6 @@ export function createBddIntegrationApi(context: TestContext) {
         client.callback({
           query,
           extraHeaders: extraHeaders(authenticate(context, routeMocks, actor)),
-        }),
-        statuses,
-      );
-    },
-
-    async requestListTelegramIntegrations(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      return await accept(
-        client.list({
-          headers: authenticate(context, routeMocks, actor),
-        }),
-        statuses,
-      );
-    },
-
-    async readTelegramLinkStatus(actor: ApiTestUser, botId: string) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      const response = await accept(
-        client.getLinkStatus({
-          headers: authenticate(context, routeMocks, actor),
-          query: { botId },
-        }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async requestTelegramAuthCallback(statuses: readonly 200[]) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      return await accept(client.authCallback(), statuses);
-    },
-
-    async requestTelegramAvatar(
-      actor: ApiTestUser | null,
-      botId: string,
-      query: { readonly exp?: string; readonly sig?: string },
-      statuses: readonly (200 | 401 | 404 | 413 | 502)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      return await accept(
-        client.avatar({
-          headers: authenticate(context, routeMocks, actor),
-          params: { botId },
-          query,
-        }),
-        statuses,
-      );
-    },
-
-    async requestLinkTelegram(
-      actor: ApiTestUser | null,
-      body: TelegramLinkBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      return await accept(
-        client.link({
-          headers: authenticate(context, routeMocks, actor),
-          body,
-        }),
-        statuses,
-      );
-    },
-
-    async requestUnlinkTelegram(
-      actor: ApiTestUser | null,
-      botId: string | undefined,
-      statuses: readonly (204 | 401 | 404)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramRoutes,
-      })(integrationsTelegramContract);
-      return await accept(
-        client.unlink({
-          headers: authenticate(context, routeMocks, actor),
-          query: { botId },
-        }),
-        statuses,
-      );
-    },
-
-    async requestTelegramUploadInit(
-      actor: ApiTestUser | null,
-      body: TelegramUploadInitBody,
-      statuses: readonly (200 | 400 | 401 | 403)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramUploadInitRoutes,
-      })(integrationsTelegramUploadInitContract);
-      return await accept(
-        client.init({
-          headers: authenticate(context, routeMocks, actor),
-          body,
-        }),
-        statuses,
-      );
-    },
-
-    async requestSendTelegramMessage(
-      actor: ApiTestUser | null,
-      body: SendTelegramMessageBody,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 502)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsTelegramMessageRoutes,
-      })(integrationsTelegramMessageContract);
-      return await accept(
-        client.sendMessage({
-          headers: authenticate(context, routeMocks, actor),
-          body,
         }),
         statuses,
       );
@@ -1918,24 +1619,6 @@ export function createBddIntegrationApi(context: TestContext) {
               body: { ...body, groupId: body.groupId },
             })
           : client.complete({ headers, extraHeaders, body }),
-        statuses,
-      );
-    },
-
-    async requestPhoneDownloadFile(
-      actor: ApiTestUser | null,
-      fileId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 413 | 502)[],
-    ) {
-      const client = setupApp({
-        context,
-        routes: integrationsPhoneDownloadFileRoutes,
-      })(integrationsPhoneDownloadFileContract);
-      return await accept(
-        client.download({
-          headers: authenticate(context, routeMocks, actor),
-          query: { file_id: fileId },
-        }),
         statuses,
       );
     },

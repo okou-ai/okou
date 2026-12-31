@@ -161,7 +161,7 @@ export type GoogleCalendarEvent = zInfer<typeof calendarEventSchema>;
 export type GoogleCalendarWatchStateRow =
   typeof googleCalendarWatchStates.$inferSelect;
 
-export interface GoogleCalendarChannelIdentity {
+interface GoogleCalendarChannelIdentity {
   readonly channelId: string;
   readonly channelToken: string;
   readonly resourceId: string;
@@ -288,7 +288,7 @@ async function stopCalendarChannel(args: {
   return true;
 }
 
-export async function stopCalendarChannelWithLifecycleOwnership(args: {
+async function stopCalendarChannelWithLifecycleOwnership(args: {
   readonly accessToken: string;
   readonly channel: GoogleCalendarChannelIdentity;
 }): Promise<boolean> {
@@ -501,7 +501,7 @@ const upsertCalendarEventSnapshotBatch$ = command(
   },
 );
 
-export const upsertCalendarEventSnapshots$ = command(
+const upsertCalendarEventSnapshots$ = command(
   async (
     { set },
     args: CalendarSnapshotBatch,
@@ -1709,7 +1709,7 @@ export interface PendingGoogleCalendarWatchStop {
   readonly channels: readonly GoogleCalendarChannelIdentity[];
 }
 
-export function normalizeGoogleCalendarId(
+function normalizeGoogleCalendarId(
   calendarId: string,
   emailAddress: string | null,
 ): string {

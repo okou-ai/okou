@@ -75,9 +75,6 @@ export const integrationsSlackMessageContract = c.router({
   },
 });
 
-export type IntegrationsSlackMessageContract =
-  typeof integrationsSlackMessageContract;
-
 /**
  * Integration Feishu message contract
  * POST /api/integrations/feishu/message
@@ -156,9 +153,6 @@ export const integrationsFeishuMessageContract = c.router({
   },
 });
 
-export type IntegrationsFeishuMessageContract =
-  typeof integrationsFeishuMessageContract;
-
 export const FEISHU_FILE_UPLOAD_MAX_BYTES = 30 * 1024 * 1024;
 
 /**
@@ -194,9 +188,6 @@ export const integrationsFeishuDownloadFileContract = c.router({
     summary: "Download a file from a Feishu message",
   },
 });
-
-export type IntegrationsFeishuDownloadFileContract =
-  typeof integrationsFeishuDownloadFileContract;
 
 /**
  * Integration Feishu file upload — init contract.
@@ -372,9 +363,6 @@ export const integrationsTelegramMessageContract = c.router({
   },
 });
 
-export type IntegrationsTelegramMessageContract =
-  typeof integrationsTelegramMessageContract;
-
 /**
  * Integration Microsoft Teams message contract
  * POST /api/integrations/teams/message
@@ -453,9 +441,6 @@ export const integrationsTeamsMessageContract = c.router({
   },
 });
 
-export type IntegrationsTeamsMessageContract =
-  typeof integrationsTeamsMessageContract;
-
 /**
  * Integration AgentPhone message contract
  * POST /api/integrations/phone/message
@@ -527,9 +512,6 @@ export const integrationsPhoneMessageContract = c.router({
   },
 });
 
-export type IntegrationsPhoneMessageContract =
-  typeof integrationsPhoneMessageContract;
-
 const phoneDownloadFileQuerySchema = object({
   file_id: string().min(1, "file_id query parameter is required"),
 });
@@ -553,9 +535,6 @@ export const integrationsPhoneDownloadFileContract = c.router({
     summary: "Download a phone media attachment",
   },
 });
-
-export type IntegrationsPhoneDownloadFileContract =
-  typeof integrationsPhoneDownloadFileContract;
 
 /**
  * Integration Slack file download contract.
@@ -584,9 +563,6 @@ export const integrationsSlackDownloadFileContract = c.router({
     summary: "Download a Slack file via org bot token",
   },
 });
-
-export type IntegrationsSlackDownloadFileContract =
-  typeof integrationsSlackDownloadFileContract;
 
 /**
  * Integration Slack file upload — init contract
@@ -750,9 +726,6 @@ export const integrationsTelegramDownloadFileContract = c.router({
   },
 });
 
-export type IntegrationsTelegramDownloadFileContract =
-  typeof integrationsTelegramDownloadFileContract;
-
 /**
  * Integration Telegram file upload — init contract
  * POST /api/integrations/telegram/upload-file/init
@@ -828,9 +801,6 @@ export const integrationsTeamsDownloadFileContract = c.router({
     summary: "Download a Microsoft Teams file from a signed file id",
   },
 });
-
-export type IntegrationsTeamsDownloadFileContract =
-  typeof integrationsTeamsDownloadFileContract;
 
 /**
  * Integration Microsoft Teams file upload — init contract
@@ -1058,9 +1028,6 @@ export const integrationsGithubDownloadFileContract = c.router({
     summary: "Resolve a GitHub context file download URL",
   },
 });
-
-export type IntegrationsGithubDownloadFileContract =
-  typeof integrationsGithubDownloadFileContract;
 
 /**
  * Integration GitHub file upload — init contract

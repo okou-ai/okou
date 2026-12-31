@@ -72,7 +72,7 @@ export function linkWalletRedirectUri(): string {
   return new URL("/connectors/link/callback", env("APP_URL")).toString();
 }
 
-export const linkTokenSchema = object({
+const linkTokenSchema = object({
   access_token: string().min(1),
   refresh_token: string().min(1),
   expires_in: number().int().min(1),
@@ -152,7 +152,7 @@ const linkPaymentSchema = object({
 });
 
 // Projection deliberately drops card details, tokens, billing addresses and unknown fields.
-export const linkSpendSchema = object({
+const linkSpendSchema = object({
   id: string().regex(/^[A-Za-z0-9_-]{1,256}$/),
   status: walletSpendStatusSchema.exclude(["creating"]),
   amount: number().int(),

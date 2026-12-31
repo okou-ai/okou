@@ -186,7 +186,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
 
         fun replaceFirstDraft(draft: MailDraft) {
             drafts[firstMailId] = draft
-            model.refresh(firstMailId)
+            model.onDraftChanged(firstMailId)
         }
 
         fun invalidateFirstDraft() {

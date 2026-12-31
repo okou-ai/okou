@@ -1,5 +1,4 @@
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
-import { randomUUID } from "node:crypto";
 import { expect, onTestFinished } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -9,7 +8,6 @@ import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { createWorkflowsBddApi } from "./api-bdd-workflows";
-import { mockClerkUsers } from "./clerk-users";
 import { createRouteMocks } from "./route-test";
 
 interface OwnedRun {
@@ -35,30 +33,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
   function headers(actor: ApiTestUser) {
     mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
     return { authorization: "Bearer clerk-session" };
-  }
-
-  /** Configures the external mail provider and recipient for Agent mail. */
-  function configureDelivery(actor: ApiTestUser): void {
-    mockEnv("APP_URL", "https://app.okou.ai");
-    mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
-    mockEnv("RESEND_API_KEY", "public-automation-run-key");
-    mockEnv("RESEND_FROM_DOMAIN", "mail.example.com");
-    const emailId = `email_${actor.userId}`;
-    mockClerkUsers(context, [
-      {
-        id: actor.userId,
-        emailAddresses: [{ id: emailId, emailAddress: actor.email }],
-        primaryEmailAddressId: emailId,
-        firstName: "Official",
-        lastName: "Automation",
-        imageUrl: null,
-      },
-    ]);
-    context.mocks.resend.send.mockReset();
-    context.mocks.resend.send.mockResolvedValue({
-      data: { id: `email-${randomUUID()}` },
-      error: null,
-    });
   }
 
   async function cleanup(actor: ApiTestUser): Promise<void> {
@@ -201,7 +175,6 @@ export function createPublicAutomationRunApi(context: TestContext) {
 
   return {
     cleanup,
-    configureDelivery,
     track,
     start,
     complete,

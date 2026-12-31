@@ -22,7 +22,7 @@ import {
   type TestContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 
-export function chatListThreadId(index: number): string {
+function chatListThreadId(index: number): string {
   return `b7000000-0000-4000-a000-${index.toString().padStart(12, "0")}`;
 }
 

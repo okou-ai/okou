@@ -4,10 +4,7 @@ import { initContract } from "./base";
 
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 
-export {
-  slackOauthCallbackQuerySchema,
-  type SlackOauthCallbackQuery,
-} from "./slack-oauth-callback";
+export { slackOauthCallbackQuerySchema } from "./slack-oauth-callback";
 
 const c = initContract();
 
@@ -46,10 +43,6 @@ export const slackOauthContract = c.router({
   callback: slackOauthCallbackContract.callback,
 });
 
-export type SlackOauthContract = typeof slackOauthContract;
 export type SlackOauthInstallQuery = zInfer<
   typeof slackOauthInstallQuerySchema
->;
-export type SlackOauthConnectQuery = zInfer<
-  typeof slackOauthConnectQuerySchema
 >;

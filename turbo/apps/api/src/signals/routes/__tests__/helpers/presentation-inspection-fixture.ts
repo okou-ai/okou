@@ -25,7 +25,7 @@ export const selfTimedVisibilityEffect = `<s:timing><s:tnLst><s:par><s:cTn id="1
 export const initializationOnly = `<s:timing><s:tnLst>${visibilitySet}</s:tnLst></s:timing>`;
 export const mediaOnlyTiming = `<s:timing><s:tnLst><s:par><s:cTn id="1"><s:stCondLst><s:cond evt="onClick">${target}</s:cond></s:stCondLst><s:childTnLst><s:audio><s:cMediaNode><s:cTn id="2"/>${target}</s:cMediaNode></s:audio><s:video><s:cMediaNode><s:cTn id="3"/>${target}</s:cMediaNode></s:video><s:cmd type="call" cmd="play"><s:cBhvr><s:cTn id="4"/>${target}</s:cBhvr></s:cmd></s:childTnLst></s:cTn></s:par></s:tnLst><s:bldLst><s:bldP spid="2" grpId="0"/></s:bldLst></s:timing>`;
 
-export interface InspectionSlide {
+interface InspectionSlide {
   /** Full notes shape XML; omitted means no notes relationship. */
   readonly notes?: string;
   readonly timing?: string;

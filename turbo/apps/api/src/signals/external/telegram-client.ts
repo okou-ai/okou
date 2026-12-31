@@ -482,7 +482,7 @@ export async function sendMessage(
   };
 }
 
-export interface TelegramDocument {
+interface TelegramDocument {
   readonly file_id: string;
   readonly file_unique_id: string;
   readonly file_name?: string;

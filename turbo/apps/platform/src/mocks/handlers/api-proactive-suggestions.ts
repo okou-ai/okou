@@ -51,12 +51,4 @@ export const apiProactiveSuggestionsHandlers = [
   mockApi(proactiveSuggestionsContract.get, ({ respond }) =>
     respond(200, preference),
   ),
-  mockApi(proactiveSuggestionsContract.update, ({ body, respond }) => {
-    preference = {
-      ...preference,
-      enabled: body.enabled,
-      status: body.enabled ? "enabled" : "paused",
-    };
-    return respond(200, preference);
-  }),
 ];

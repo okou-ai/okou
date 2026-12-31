@@ -103,5 +103,3 @@ export const imageIoGenerateContract = c.router({
     path: "/api/image-io/generate/private",
   },
 });
-
-export type ImageIoGenerateContract = typeof imageIoGenerateContract;

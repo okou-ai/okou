@@ -253,19 +253,6 @@ export function createComputerUseBddApi(
       });
     },
 
-    async requestListComputerUseHosts(
-      actor: ComputerUseAuth,
-      statuses: readonly (200 | 401 | 403)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          hostsClient(signal).list({ headers: authenticate(actor) }),
-          statuses,
-        );
-      });
-    },
-
     async listComputerUseHosts(
       actor: ComputerUseAuth,
       signal?: AbortSignal,
@@ -362,18 +349,6 @@ export function createComputerUseBddApi(
           [200],
         );
         return response.body;
-      });
-    },
-
-    async requestStopComputerUseHost(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          deviceClient().unregister(hostRequest(connection)),
-          statuses,
-        );
       });
     },
   };

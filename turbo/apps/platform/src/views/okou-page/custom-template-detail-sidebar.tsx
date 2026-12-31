@@ -35,7 +35,7 @@ import {
  */
 
 /** Two levels only, ordered least to most reachable. */
-export const VISIBILITY_OPTIONS: readonly UserTemplateVisibility[] = [
+const VISIBILITY_OPTIONS: readonly UserTemplateVisibility[] = [
   "private",
   "organization",
 ];
@@ -49,7 +49,7 @@ export const VISIBILITY_OPTIONS: readonly UserTemplateVisibility[] = [
  * the owner the row still belongs to someone reachable, so the line says that
  * much rather than falling back to the handle.
  */
-export function SharedByLabel({
+function SharedByLabel({
   ownerDisplayName,
 }: {
   readonly ownerDisplayName: string | null;

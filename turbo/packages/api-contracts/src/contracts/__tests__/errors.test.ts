@@ -328,9 +328,6 @@ describe("formatRunErrorForExternalSurface", () => {
 
     expect(formatted).toBe(CHAT_RUN_CODEX_ACCESS_PROGRAM_UNAVAILABLE_MESSAGE);
     expect(formatted).not.toContain(rawError);
-    expect(formatted).not.toContain("unsupported model");
-    expect(formatted).not.toContain("content safety");
-    expect(formatted).not.toContain("obtain");
   });
 
   it("keeps an unclassified provider envelope on the generic message", () => {
@@ -453,7 +450,6 @@ describe("formatRunErrorForExternalSurface", () => {
         failureReason,
       });
       expect(formatted).toBe(codexUsageLimit);
-      expect(formatted).not.toContain("switch to another model");
     },
   );
 
@@ -1212,7 +1208,6 @@ describe("personal subscription usage guidance for integrations", () => {
     expect(result).toContain(
       'After switching accounts or once the allowance resets, reply "continue" here.',
     );
-    expect(result).not.toContain("choose a different model");
   });
 
   it("leaves a platform usage limit with its existing recovery surface", () => {

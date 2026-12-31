@@ -5,7 +5,7 @@ import { logger } from "../../lib/log";
 import { monotonicNow } from "../../lib/time";
 
 const L = logger("api:link-wallet");
-export type LinkOperation =
+type LinkOperation =
   | "oauth_exchange"
   | "oauth_refresh"
   | "oauth_revoke"

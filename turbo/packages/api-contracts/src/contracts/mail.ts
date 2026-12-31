@@ -541,7 +541,6 @@ export type MailAttachment = zInfer<typeof mailAttachmentSchema>;
 export type MailInlineImage = zInfer<typeof mailInlineImageSchema>;
 export type MailDraft = zInfer<typeof mailDraftSchema>;
 export type ThreadMailSummary = zInfer<typeof threadMailSummarySchema>;
-export type MailContract = typeof mailContract;
 
 export type LinkMailDraftInput = zInfer<typeof linkMailDraftInputSchema>;
 export type CreateMailDraftBatchInput = zInfer<
@@ -549,12 +548,6 @@ export type CreateMailDraftBatchInput = zInfer<
 >;
 export type MailDraftBatchMember = zInfer<typeof mailDraftBatchMemberSchema>;
 export type StoredMailDraftBatch = zInfer<typeof mailDraftBatchSchema>;
-export type SendMailDraftBatchOutcome = zInfer<
-  typeof sendMailDraftBatchOutcomeSchema
->;
 export type SendMailDraftBatchItem = zInfer<
   typeof sendMailDraftBatchItemSchema
->;
-export type SendMailDraftsResponse = zInfer<
-  typeof sendMailDraftsResponseSchema
 >;

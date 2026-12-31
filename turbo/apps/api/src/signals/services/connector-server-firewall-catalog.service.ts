@@ -57,7 +57,7 @@ export interface ConnectorServerFirewallPermissionIndex {
   permissionDescription(name: string): string | null;
 }
 
-export interface ConnectorServerFirewallExecutionBaseUrlTemplate {
+interface ConnectorServerFirewallExecutionBaseUrlTemplate {
   readonly base: string;
   readonly credentialed: boolean;
   readonly hostPolicy?: FirewallBaseHostPolicy;
@@ -72,13 +72,13 @@ export interface ConnectorServerFirewallExecutionMetadata {
   readonly placeholderValues: Readonly<Record<string, string>>;
 }
 
-export interface ConnectorServerFirewallRoutingIndexMetadata {
+interface ConnectorServerFirewallRoutingIndexMetadata {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly apis: readonly FirewallRoutingIndexApiMetadata[];
 }
 
-export interface ConnectorServerFirewallRoutingMetadata {
+interface ConnectorServerFirewallRoutingMetadata {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly apis: readonly FirewallRoutingApiMetadata[];

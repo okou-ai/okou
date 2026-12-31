@@ -163,7 +163,6 @@ export type ComputerUseHost = zInfer<typeof computerUseHostSchema>;
 export type ComputerUseHostListResponse = zInfer<
   typeof computerUseHostListResponseSchema
 >;
-export type ComputerUseHostsContract = typeof computerUseHostsContract;
 
 const sessionHostPathParamsSchema = object({ hostId: uuid() });
 const hostRegistrationSchema = object({

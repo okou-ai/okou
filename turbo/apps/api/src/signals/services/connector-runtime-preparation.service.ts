@@ -224,7 +224,7 @@ export function resolveCustomConnectorBaseUrlVars(
   return baseUrlVars;
 }
 
-export interface BuildCustomConnectorRuntimeContextArgs {
+interface BuildCustomConnectorRuntimeContextArgs {
   readonly rows: CustomConnectorRuntimeDataRows;
   readonly memberPermissionPolicies: FirewallPolicies | null;
   readonly permissionBundlesByConnectorId: ReadonlyMap<
@@ -410,7 +410,7 @@ function buildCustomConnectorRuntimeRow(args: {
   };
 }
 
-export function orderedCustomConnectorRuntimeRows(
+function orderedCustomConnectorRuntimeRows(
   rows: BuildCustomConnectorRuntimeContextArgs["rows"],
 ): BuildCustomConnectorRuntimeContextArgs["rows"] {
   return orderByCustomConnectorId(rows, (row) => {

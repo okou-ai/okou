@@ -6,7 +6,7 @@ import {
   recordClientTelemetry,
   startClientTelemetryMeasurement,
 } from "../../lib/client-telemetry.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { clerk$, clerkUser$ } from "../auth.ts";
 import { sessionTokenReader$, waitForClerkSession } from "../clerk-token.ts";
 import type {
@@ -19,7 +19,10 @@ import {
   resetSignal,
   throttleCommand,
 } from "../utils.ts";
-import { ChatDatabaseRuntime } from "./runtime.ts";
+import {
+  ChatDatabaseRuntime,
+  type ChatDatabaseClientFactory,
+} from "./runtime.ts";
 import type {
   ChatDatabaseDataKey,
   ChatDatabaseQuery,
@@ -151,12 +154,8 @@ const initializeChatDatabase$ = command(
       await requireMemberSession();
       return token;
     };
-    const createContractClient: ApiClientFactory = (contract, options) => {
-      if (options?.getToken) {
-        return baseCreateClient(contract, options);
-      }
+    const createContractClient: ChatDatabaseClientFactory = (contract) => {
       return baseCreateClient(contract, {
-        ...options,
         getToken: (requestSignal) => {
           return getToken(undefined, requestSignal);
         },

@@ -228,7 +228,8 @@ interface StartedMcpRun {
   readonly tracked: TrackedMcpRun;
 }
 
-function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
+function prepareMcpRunEnv() {
+  const actor = bdd.user({ orgRole: "org:admin" });
   if (!actor.orgId) {
     throw new Error("Expected org-scoped actor");
   }
@@ -335,7 +336,7 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
     return runnerGroup;
   }
 
-  async function createThread(title = "MCP thread"): Promise<string> {
+  async function createThread(title: string): Promise<string> {
     await awaitBootstrap();
     const created = await accept(
       chatThreadsApi.create({
@@ -444,7 +445,6 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
 
   return {
     actor,
-    orgId,
     createThread,
     startRun,
     selectOnThread,
@@ -1380,9 +1380,6 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       expect(secondReauth.body.kind).toBe("oauth");
-      if (secondReauth.body.kind !== "oauth") {
-        throw new Error("Expected alternate-issuer oauth reauthorization");
-      }
       const secondReauthUrl = await confirmRunRequest(
         actor,
         connector.id,
@@ -1592,9 +1589,6 @@ describe("POST /api/mcp-connectors/oauth2/reauthorize", () => {
         [200],
       );
       expect(reauth.body.kind).toBe("oauth");
-      if (reauth.body.kind !== "oauth") {
-        throw new Error("Expected oauth reauthorization response");
-      }
       const reauthUrl = await confirmRunRequest(
         actor,
         connector.id,

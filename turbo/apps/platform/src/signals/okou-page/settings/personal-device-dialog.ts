@@ -60,7 +60,7 @@ export function createPersonalDeviceDialog<
       set(reloadThirdPartySubscriptions$);
       return;
     }
-    const client = get(apiClient$)(contract, { apiBase: "api" });
+    const client = get(apiClient$)(contract);
     await accept(
       client.cancel({
         body: { sessionToken: flow.sessionToken },

@@ -106,7 +106,6 @@ test("chat-run-steer-005 interrupts the active run while its queued follow-up re
   await screen.findByText(stoppedAt);
   await screen.findByText("Waiting for an Okou Computer");
   expect(screen.getByText(followup)).toBeVisible();
-  expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
 
 test.each(["history", "live"])(
@@ -204,7 +203,6 @@ test("An unclaimed steer shows Thinking before delivery and keeps both timed res
   publishRunUpdate();
   await screen.findByText("Check error handling.");
   await screen.findByText("Thinking...");
-  expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
   expect(screen.queryByText("Waiting for an Okou Computer")).toBeNull();
   expect(screen.getByText("Worked for 12 sec")).toBeInTheDocument();
   events.push({

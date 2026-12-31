@@ -842,7 +842,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Web email is draft-only",
         "okou mail link --help",
         "okou mail batch-send --help",
-        "Reuse draft and review URL",
+        "For each review",
+        "same draft IDs",
+        "exact /actions/ URL on its own line",
         "# Restricted Explicit Content",
         "Never produce, transform or facilitate",
         "Graphic or gratuitous violence, gore",
@@ -861,6 +863,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         cursor = nextIndex;
       }
 
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "exact /actions/ URL on its own line",
+      );
       expect(execution.userTimezone).toBe("America/Los_Angeles");
       expect(execution.disallowedTools).toStrictEqual([
         ...STANDARD_DISALLOWED_TOOLS,

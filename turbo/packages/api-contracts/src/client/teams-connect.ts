@@ -15,17 +15,6 @@ export const teamsConnectContract: ClientDescriptor<
       401: true,
     },
   },
-  connect: {
-    method: "POST",
-    path: "/api/integrations/teams/connect",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   disconnect: {
     method: "DELETE",
     path: "/api/integrations/teams/connect",

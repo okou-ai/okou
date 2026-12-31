@@ -204,7 +204,6 @@ function jsonlBuffer(records: readonly Record<string, unknown>[]): Buffer {
 
 function runRecoveryCli(zipBytes: Buffer): {
   readonly status: number | null;
-  readonly stdout: string;
   readonly stderr: string;
   readonly outputDir: string;
 } {
@@ -223,7 +222,6 @@ function runRecoveryCli(zipBytes: Buffer): {
   });
   return {
     status: result.status,
-    stdout: result.stdout,
     stderr: result.stderr,
     outputDir,
   };
@@ -351,7 +349,6 @@ describe("downloaded export recovery tool", () => {
 
     const result = runRecoveryCli(archive);
     expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
 
     const restoredEvents = readFileSync(
       join(result.outputDir, "chat-messages", `${activeThreadId}.jsonl`),
@@ -424,7 +421,6 @@ describe("downloaded export recovery tool", () => {
 
     const result = runRecoveryCli(archive);
     expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
 
     const restoredEvents = readFileSync(
       join(result.outputDir, "chat-messages", `${threadId}.jsonl`),

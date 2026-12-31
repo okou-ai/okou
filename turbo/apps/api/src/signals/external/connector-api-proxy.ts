@@ -374,8 +374,19 @@ function connectorResponseHeaders(
     }
     headers.set(name, value);
   }
+  // Edge compression can weaken a strong ETag (RFC 9110 §8.8.3).
+  // Check the original coding because the proxy drops Content-Encoding.
+  const encoding = response.headers.get("content-encoding");
+  const etag = headers.get("etag");
+  const preserveStrongEtag =
+    (encoding === null || encoding.toLowerCase() === "identity") &&
+    etag !== null &&
+    /^"[\x21\x23-\x7e\x80-\xff]*"$/u.test(etag);
   headers.set(CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER, "upstream");
-  headers.set("Cache-Control", "no-store");
+  headers.set(
+    "Cache-Control",
+    preserveStrongEtag ? "no-store, no-transform" : "no-store",
+  );
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set(
     "Content-Security-Policy",

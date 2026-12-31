@@ -25,9 +25,7 @@ export const labFeatureSwitches$ = computed(
       return [];
     }
 
-    const client = createClient(featureSwitchesContract, {
-      apiBase: "api",
-    });
+    const client = createClient(featureSwitchesContract);
     const result = await accept(client.lab(), [200]);
     return result.body.items;
   },

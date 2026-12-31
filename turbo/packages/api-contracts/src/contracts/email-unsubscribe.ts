@@ -1,10 +1,4 @@
-import {
-  literal,
-  object,
-  string,
-  undefined as zUndefined,
-  type infer as zInfer,
-} from "zod";
+import { literal, object, string, undefined as zUndefined } from "zod";
 
 import { initContract } from "./base";
 
@@ -45,10 +39,3 @@ export const emailUnsubscribeContract = c.router({
     summary: "Unsubscribe a user from system-initiated emails",
   },
 });
-
-export type EmailUnsubscribeContract = typeof emailUnsubscribeContract;
-export type EmailUnsubscribeQuery = zInfer<typeof emailUnsubscribeQuerySchema>;
-export type EmailUnsubscribeResponse = zInfer<
-  typeof emailUnsubscribeResponseSchema
->;
-export type EmailUnsubscribeError = zInfer<typeof emailUnsubscribeErrorSchema>;

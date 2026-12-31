@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.7](https://github.com/okou-ai/okou/compare/runner-types-v0.28.6...runner-types-v0.28.7) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
 ## [0.28.6](https://github.com/okou-ai/okou/compare/runner-types-v0.28.5...runner-types-v0.28.6) (2026-12-31)
 
 ## [0.28.5](https://github.com/okou-ai/okou/compare/runner-types-v0.28.4...runner-types-v0.28.5) (2026-12-30)

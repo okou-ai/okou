@@ -231,15 +231,6 @@ export function createBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestReadMe(
-      nextUser: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 404 | 500)[],
-    ) {
-      return await accept(
-        authClient().me({ headers: authenticate(nextUser) }),
-        statuses,
-      );
-    },
     provisionWorkspace,
 
     async readOnboardingStatus(nextUser: ApiTestUser) {

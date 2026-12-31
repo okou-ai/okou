@@ -18,5 +18,3 @@ export const slackEventsContract = c.router({
     summary: "Handle Okou Slack Events API callbacks",
   },
 });
-
-export type SlackEventsContract = typeof slackEventsContract;

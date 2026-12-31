@@ -89,9 +89,7 @@ import { MercuryDisclosure } from "./mercury-disclosure.tsx";
 // Connected status text helper
 // ---------------------------------------------------------------------------
 
-export function connectedStatusText(
-  item: PlatformConnectorCatalogStatusItem,
-): string {
+function connectedStatusText(item: PlatformConnectorCatalogStatusItem): string {
   const connectionStatus = builtinConnectorCurrentConnectionStatus(item);
   const reconnectReason = item.connection?.reconnectReason;
   if (
@@ -1134,7 +1132,6 @@ export function ConnectModal({
   accountLabel: suppliedLabel,
   accountOptions,
   accountMode,
-  reconnectAuthMethod: suppliedMethod,
 }: {
   item: PlatformConnectorCatalogStatusItem;
   onClose: () => void;
@@ -1143,7 +1140,6 @@ export function ConnectModal({
   accountLabel?: string;
   accountOptions: ConnectorAccountMutationOptions;
   accountMode?: ConnectorAccountConnectMode;
-  reconnectAuthMethod?: ConnectorAuthMethodId;
 }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
@@ -1155,7 +1151,7 @@ export function ConnectModal({
   const scopeDiff$ = selected ? item.scopeDiff$ : undefined;
   const accountLabel =
     suppliedLabel ?? (selected ? label(selected) : undefined);
-  const reconnectAuthMethod = suppliedMethod ?? selected?.authMethod;
+  const reconnectAuthMethod = selected?.authMethod;
   const entries = getConnectEntries(item, accountMode, reconnectAuthMethod);
   const title =
     accountLabel && accountLabel !== item.label

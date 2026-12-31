@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export interface BddStorageFileEntry {
+interface BddStorageFileEntry {
   readonly path: string;
   readonly hash: string;
   readonly size: number;

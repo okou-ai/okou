@@ -449,7 +449,7 @@ function UnavailableActionCard() {
   );
 }
 
-export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
+function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const open = useSet(signals.open$);

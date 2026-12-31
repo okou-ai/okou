@@ -44,9 +44,6 @@
    labels and chevrons, including beside a long project or model name. */
 @custom-variant task-wide (@container task (width >= 25rem));
 
-/* The project and default action fit together before the full model name does. */
-@custom-variant composer-scope-inline (@container composer (width >= 490px));
-
 /* The avatar and gap need 46px outside the centered 900px message column.
    At 960px of content width, the 30px margin and 24px padding leave 8px clear. */
 @custom-variant transcript-wide (@container transcript (width >= 960px));

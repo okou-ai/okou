@@ -231,6 +231,62 @@ export function SystemUsage({
   );
 }
 
+function SessionPreviewButton({
+  kind,
+  live,
+  title,
+  session,
+  action,
+  onSelect,
+}: {
+  readonly kind: "terminal" | "desktop";
+  readonly live: boolean;
+  readonly title: string;
+  readonly session: string | false | undefined;
+  readonly action: string;
+  readonly onSelect: () => void;
+}) {
+  const shell = kind === "terminal";
+  const Icon = shell ? SquareTerminal : Monitor;
+  const media = !shell && live;
+  return (
+    <button
+      type="button"
+      aria-label={live ? title : action}
+      className={cn(
+        "absolute inset-0 flex flex-col rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        media ? "hover:bg-overlay/15" : "hover:bg-current/5",
+      )}
+      onClick={onSelect}
+    >
+      <span
+        className={cn(
+          "flex w-full px-3 text-xs font-medium",
+          media &&
+            "bg-linear-to-b from-overlay/65 via-overlay/30 to-transparent pb-4 text-on-filled",
+        )}
+      >
+        <span className="flex h-8 w-full items-center gap-2">
+          <Icon aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">{title}</span>
+          {session && (
+            <span dir="auto" className="truncate font-normal opacity-75">
+              {session}
+            </span>
+          )}
+          {live && <Expand aria-hidden className="ms-auto size-3.5 shrink-0" />}
+        </span>
+      </span>
+      {!live && (
+        <span className="flex flex-1 items-center gap-1.5 self-center pb-8 text-sm font-medium">
+          <Plus aria-hidden className="size-4" />
+          {action}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function SessionSurface({
   kind,
   visible,
@@ -251,7 +307,6 @@ export function SessionSurface({
   const terminal = useGet(nodePanel.terminal.terminalView$);
   const theme = useGet(terminalTheme$);
   const shell = kind === "terminal";
-  const Icon = shell ? SquareTerminal : Monitor;
   const title = t(($) => {
     return shell ? $.webTerminal.title : $.remoteDesktop.title;
   });
@@ -260,12 +315,21 @@ export function SessionSurface({
   const action = t(($) => {
     return shell ? $.webTerminal.create : $.remoteDevices.newDesktop;
   });
+  const mediaPreview = preview && !shell && live;
   return (
     <div
       hidden={!visible}
       className={cn(
         "relative min-h-0 min-w-0 overflow-hidden",
-        preview ? cn(previewHeight, "rounded-2xl bg-muted") : "flex-1",
+        preview
+          ? cn(
+              previewHeight,
+              "rounded-2xl",
+              mediaPreview
+                ? "bg-overlay after:pointer-events-none after:absolute after:inset-0 after:rounded-2xl after:border after:border-surface-border"
+                : "bg-muted",
+            )
+          : "flex-1",
       )}
       style={
         preview && shell
@@ -278,42 +342,25 @@ export function SessionSurface({
         inert={preview}
         className={cn(
           "flex size-full flex-col",
-          preview && (shell ? "px-3 pt-10 pb-2" : "pt-8"),
+          preview && shell && "px-3 pt-10 pb-2",
         )}
       >
         {children}
       </div>
       {preview && (
-        <button
-          type="button"
-          aria-label={live ? title : action}
-          className="absolute inset-0 flex flex-col rounded-2xl hover:bg-current/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={() => {
+        <SessionPreviewButton
+          kind={kind}
+          live={live}
+          title={title}
+          session={session}
+          action={action}
+          onSelect={() => {
             if (shell && !live) {
               return create();
             }
             return select(kind, shell ? terminal.id : undefined);
           }}
-        >
-          <span className="flex h-8 w-full items-center gap-2 px-3 text-xs font-medium">
-            <Icon aria-hidden className="size-4 shrink-0" />
-            <span className="truncate">{title}</span>
-            {session && (
-              <span dir="auto" className="truncate font-normal opacity-75">
-                {session}
-              </span>
-            )}
-            {live && (
-              <Expand aria-hidden className="ms-auto size-3.5 shrink-0" />
-            )}
-          </span>
-          {!live && (
-            <span className="flex flex-1 items-center gap-1.5 self-center pb-8 text-sm font-medium">
-              <Plus aria-hidden className="size-4" />
-              {action}
-            </span>
-          )}
-        </button>
+        />
       )}
     </div>
   );

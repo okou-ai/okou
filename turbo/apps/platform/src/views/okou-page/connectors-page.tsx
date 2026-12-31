@@ -547,7 +547,6 @@ function ConnectorShelfBrowse({
             <ConnectorShelfSection
               key={shelf.category ?? "head"}
               shelf={shelf}
-              columns={3}
               onOpenCategory={onOpenCategory}
             >
               {shelf.connectors.map(renderCard)}
@@ -742,7 +741,6 @@ function SettingsConnectorCard({
     ) : null;
   return (
     <ConnectorCard
-      variant="accounts"
       connector={connector}
       hasAccounts={hasAccounts}
       inventoryStatus={inventoryStatus}

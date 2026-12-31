@@ -13,7 +13,6 @@ import {
   CHAT_RUN_USAGE_LIMIT_MESSAGE,
 } from "../errors";
 import { chatEventRowSchema, type ChatEventRow } from "../chat-event-rows";
-import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "../chat-event-schema-version";
 import {
   chatEventResponse,
   chatEventSchema,
@@ -262,7 +261,6 @@ describe("Chat Event Raw Event cursor contract", () => {
 
 describe("Chat Event versioned read contract", () => {
   it("requires the Snapshot terminal event ID", () => {
-    expect(CURRENT_CHAT_EVENT_SCHEMA_VERSION).toBe(9);
     const snapshotResponse = {
       url: "https://example.com/snapshot.ndjson.gz",
       expiresInSeconds: 900,

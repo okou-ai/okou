@@ -83,8 +83,6 @@ export const orgMembersContract = c.router({
   },
 });
 
-export type OrgMembersContract = typeof orgMembersContract;
-
 /**
  * Org contract for POST /api/org/invite
  */
@@ -161,8 +159,6 @@ export const orgInviteContract = c.router({
   },
 });
 
-export type OrgInviteContract = typeof orgInviteContract;
-
 /**
  * Org contract for /api/org/membership-requests
  */
@@ -196,6 +192,3 @@ export const orgMembershipRequestsContract = c.router({
     summary: "Reject a membership request",
   },
 });
-
-export type OrgMembershipRequestsContract =
-  typeof orgMembershipRequestsContract;

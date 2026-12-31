@@ -4,7 +4,7 @@ import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { db$, writeDb$ } from "../external/db";
 import { publishMembersSignal$ } from "../external/realtime";
 
-export function feishuOrgChangedAdminReadPlan(orgId: string) {
+function feishuOrgChangedAdminReadPlan(orgId: string) {
   return {
     columns: { userId: orgMembersCache.userId },
     condition: and(
@@ -14,7 +14,7 @@ export function feishuOrgChangedAdminReadPlan(orgId: string) {
   };
 }
 
-export function feishuOrgChangedUserIds(
+function feishuOrgChangedUserIds(
   admins: readonly { readonly userId: string }[],
   ownerUserId: string | null,
   additionalUserIds: readonly string[] = [],

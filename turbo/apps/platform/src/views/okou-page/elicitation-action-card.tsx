@@ -99,7 +99,7 @@ import {
   workspaceAction,
 } from "./google-approval-copy.ts";
 
-export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
+type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
 const COMPACT_RADIO_OPTION_LIMIT = 5;
 const DEFAULT_QUESTION_MESSAGE =

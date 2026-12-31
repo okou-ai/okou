@@ -21,7 +21,6 @@ import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og"
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
-  chatThreadByIdContract,
   chatThreadEventsContract,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -56,7 +55,6 @@ import { artifactOgRoutes } from "../artifact-og";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { runnersRoutes } from "../runners";
 import { sharedThreadRoutes } from "../shared-threads";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -94,7 +92,6 @@ const app = setupApp({
     ...uploadsPrepareRoutes,
     ...uploadsCompleteRoutes,
     ...chatEventsRoutes,
-    ...chatThreadDeleteRoutes,
     ...chatThreadRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksStripeRoutes,
@@ -109,7 +106,6 @@ const artifactDownloads = app(artifactDownloadsContract);
 const artifactOg = app(artifactOgContract);
 const uploads = app(uploadsContract);
 const chatEvents = app(chatEventsContract);
-const chatThreadById = app(chatThreadByIdContract);
 const threadEvents = app(chatThreadEventsContract);
 const agentComplete = app(webhookCompleteContract);
 const stripeWebhook = app(webhookStripeContract);
@@ -275,7 +271,6 @@ async function grantProMembers(actors: readonly ApiTestUser[]): Promise<void> {
 
 interface DispatchedRunInfo {
   readonly sandboxToken: string;
-  readonly cliAgentType: string;
 }
 
 async function registerDirectRunnerForTest() {
@@ -303,7 +298,6 @@ async function registerDirectRunnerForTest() {
         const envelope = runnerDispatchEnvelopeSchema.parse(JSON.parse(bytes));
         dispatchedRuns.set(envelope.executionContext.runId, {
           sandboxToken: envelope.executionContext.sandboxToken,
-          cliAgentType: envelope.executionContext.cliAgentType,
         });
         return HttpResponse.json({
           runnerId,
@@ -340,10 +334,6 @@ async function registerDirectRunnerForTest() {
     [200],
   );
   return { dispatchedRuns };
-}
-
-interface TrackedRun extends DispatchedRunInfo {
-  readonly threadId: string;
 }
 
 function mockClerkMemberships(members: readonly ApiTestUser[]): void {
@@ -385,9 +375,7 @@ function mockClerkMemberships(members: readonly ApiTestUser[]): void {
   });
 }
 
-async function setupProMember(options?: {
-  readonly extraMembers?: readonly ApiTestUser[];
-}) {
+async function setupProMember() {
   configureArtifactUrls();
   const member = bdd.user();
   const orgId = requireOrgId(member);
@@ -396,10 +384,7 @@ async function setupProMember(options?: {
   context.mocks.axiom.ingest.mockResolvedValue(true);
   chatCallbacks.disableVapid();
 
-  const members: readonly ApiTestUser[] = [
-    member,
-    ...(options?.extraMembers ?? []),
-  ];
+  const members = [member];
   mockClerkUsers(
     context,
     members.map((actor) => {
@@ -434,20 +419,13 @@ async function setupProMember(options?: {
     }
   };
 
-  const proOrgs = new Map<string, ApiTestUser>();
-  for (const actor of members) {
-    if (actor.orgId && !proOrgs.has(actor.orgId)) {
-      proOrgs.set(actor.orgId, actor);
-    }
-  }
-
   const [runner] = await Promise.all([
     registerDirectRunnerForTest(),
     seedMemberships(),
-    grantProMembers([...proOrgs.values()]),
+    grantProMembers(members),
   ]);
 
-  const activeRuns = new Map<string, TrackedRun>();
+  const activeRuns = new Map<string, DispatchedRunInfo>();
   onTestFinished(async () => {
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const runs = [...activeRuns.entries()];
@@ -510,10 +488,7 @@ async function setupProMember(options?: {
     if (claimed?.runId) {
       const dispatched = runner.dispatchedRuns.get(claimed.runId);
       if (dispatched) {
-        activeRuns.set(claimed.runId, {
-          ...dispatched,
-          threadId: sent.body.threadId,
-        });
+        activeRuns.set(claimed.runId, dispatched);
       }
       return {
         threadId: sent.body.threadId,
@@ -555,15 +530,6 @@ async function setupProMember(options?: {
     storage,
     sendVisibleMessage,
     completeActiveRun,
-    deleteThread(threadId: string) {
-      return accept(
-        chatThreadById.delete({
-          headers: signIn(member),
-          params: { id: threadId },
-        }),
-        [204],
-      );
-    },
   };
 }
 

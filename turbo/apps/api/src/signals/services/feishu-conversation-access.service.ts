@@ -37,7 +37,7 @@ function parseAccessData<T>(schema: ZodType<T>, data: unknown): T {
   return parsed.data;
 }
 
-export class FeishuConversationAccessDeniedError extends FeishuApiError {}
+class FeishuConversationAccessDeniedError extends FeishuApiError {}
 
 function denied(): never {
   throw new FeishuConversationAccessDeniedError(

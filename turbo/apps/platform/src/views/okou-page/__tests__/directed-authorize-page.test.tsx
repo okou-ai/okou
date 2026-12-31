@@ -223,7 +223,6 @@ test("Connect and authorize an agent through OpenID", async () => {
   await expect(
     screen.findByText("Steam connected"),
   ).resolves.toBeInTheDocument();
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 

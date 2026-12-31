@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.10](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.9...guest-contracts-v0.52.10) (2026-12-31)
+
+
+### Refactoring
+
+* remove retired api routes and obsolete assertions ([#61902](https://github.com/okou-ai/okou/issues/61902)) ([e982ab9](https://github.com/okou-ai/okou/commit/e982ab914e227fa29834893482de63451a985723))
+
 ## [0.52.9](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.8...guest-contracts-v0.52.9) (2026-12-31)
 
 

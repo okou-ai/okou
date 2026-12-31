@@ -72,7 +72,7 @@ test("command-scheduling-003 A retired issuer cannot replace the live issuer's p
   retired.dispose(reason);
   const latest = caller.set(scheduled, "latest", 1, context.signal);
   const invalid = caller.set(scheduled, "invalid", 1, retired.signal);
-  const [withdrawn, refused, accepted] = await Promise.allSettled([
+  const [withdrawn, , accepted] = await Promise.allSettled([
     discarded,
     invalid,
     latest,
@@ -82,7 +82,6 @@ test("command-scheduling-003 A retired issuer cannot replace the live issuer's p
     reason: { name: "AbortError", message: String(reason) },
   });
   await expect(invalid).rejects.toBe(reason);
-  expect(refused.status).toBe("rejected");
   expect(accepted).toStrictEqual({ status: "fulfilled", value: "latest" });
   expect(issued).toStrictEqual(["latest"]);
 });

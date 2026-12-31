@@ -187,5 +187,4 @@ export const chatEventsContract = c.router({
   },
 });
 
-export type ChatEventsContract = typeof chatEventsContract;
 export type ChatEventSendBody = zInfer<typeof chatEventsContract.send.body>;

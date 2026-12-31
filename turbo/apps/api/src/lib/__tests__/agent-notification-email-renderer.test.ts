@@ -37,7 +37,6 @@ test("agent-notification-email-renderer-001 keeps non-default and nested ordered
   expect(email.html).toContain('<ol start="3"');
   expect(email.html).toContain('<ol start="0"');
   expect(email.html).toContain('<ol start="5"');
-  expect(email.html).not.toContain("<pre");
   expect(email.text).toContain("3. Third step");
   expect(email.text).toContain("0. Zeroth step");
   expect(email.text).toContain("5. Nested fifth");

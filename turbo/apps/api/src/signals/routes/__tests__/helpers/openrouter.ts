@@ -12,7 +12,7 @@ import {
 import { server } from "../../../../mocks/server";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-export const openRouterTextRequestSchema = object({
+const openRouterTextRequestSchema = object({
   model: string(),
   messages: array(
     object({ role: zEnum(["system", "assistant", "user"]), content: string() }),

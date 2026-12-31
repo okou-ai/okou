@@ -5,7 +5,7 @@ import { chatThreadEmojiDataUrl as emojiGroupsUrl } from "../../data/chat-thread
 // One or two emoji per category keeps every category on the rail and in the
 // feed while the picker mounts a few dozen buttons instead of ~1,900. Tests
 // that need a specific emoji should add it here rather than load the full set.
-export const CHAT_THREAD_EMOJI_FIXTURE = [
+const CHAT_THREAD_EMOJI_FIXTURE = [
   {
     name: "Smileys & Emotion",
     emojis: [

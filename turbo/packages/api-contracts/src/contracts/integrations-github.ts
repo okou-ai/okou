@@ -43,10 +43,6 @@ export const githubIntegrationActionResponseSchema = object({
   ok: literal(true),
 });
 
-export type GithubIntegrationActionResponse = zInfer<
-  typeof githubIntegrationActionResponseSchema
->;
-
 export const githubConnectSignatureSchema = object({
   installationId: string().min(1),
   githubUserId: string().min(1),
@@ -54,10 +50,6 @@ export const githubConnectSignatureSchema = object({
   timestamp: number(),
   signature: string().min(1),
 });
-
-export type GithubConnectSignature = zInfer<
-  typeof githubConnectSignatureSchema
->;
 
 export const githubConnectUserBodySchema = object({
   connectSignature: githubConnectSignatureSchema.optional(),
@@ -97,5 +89,3 @@ export const integrationsGithubContract = c.router({
     summary: "Link the authenticated Okou user to the GitHub App installation",
   },
 });
-
-export type IntegrationsGithubContract = typeof integrationsGithubContract;

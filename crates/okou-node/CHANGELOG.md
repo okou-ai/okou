@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.59.0](https://github.com/okou-ai/okou/compare/okou-node-v1.58.7...okou-node-v1.59.0) (2026-12-31)
+
+
+### Features
+
+* connect active sandboxes for files, commands and loopback ports ([#61900](https://github.com/okou-ai/okou/issues/61900)) ([0ecd0d5](https://github.com/okou-ai/okou/commit/0ecd0d5f22663dc78edcaf688bbeb4afef0407c0))
+* manage local agents directly through herdr core ([#61881](https://github.com/okou-ai/okou/issues/61881)) ([08c3b6e](https://github.com/okou-ai/okou/commit/08c3b6e21aea0f4ba450cf374f91d7e94dbb0e71))
+
 ## [1.58.7](https://github.com/okou-ai/okou/compare/okou-node-v1.58.6...okou-node-v1.58.7) (2026-12-31)
 
 

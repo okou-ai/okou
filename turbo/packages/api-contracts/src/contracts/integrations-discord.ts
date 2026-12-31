@@ -108,6 +108,4 @@ export const integrationsDiscordContract = c.router({
   },
 });
 
-export type DiscordContextMode = zInfer<typeof discordContextModeSchema>;
 export type DiscordOrgStatus = zInfer<typeof discordOrgStatusSchema>;
-export type IntegrationsDiscordContract = typeof integrationsDiscordContract;

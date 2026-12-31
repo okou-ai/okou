@@ -20,19 +20,13 @@ export const SHEET_PANE_CORNERS =
 const CANVAS_PAINT =
   "before:absolute before:inset-0 before:-z-1 before:bg-workspace-canvas before:bg-workspace-canvas-image before:bg-[length:100%_100%] before:content-[''] bg-background";
 
-/**
- * The workspace pane: the app's canvas. Inside the app shell it is the
- * trailing part of the workspace sheet, which owns the margin, hairline and
- * corners (`sheet`). A page with no shell frames the pane itself on all four
- * sides (`standalone`). A shell-owned frame that already paints the canvas
- * leaves the pane transparent and supplies its corners (`transparent`).
- */
+/** Standalone pages draw the canvas. Inside the shell the frame owns the canvas and corners. */
 export function WorkspaceInset({
-  surface = "sheet",
+  surface,
   children,
   className,
 }: {
-  readonly surface?: "sheet" | "standalone" | "transparent";
+  readonly surface: "standalone" | "transparent";
   readonly children: ReactNode;
   readonly className?: string;
 }) {
@@ -40,7 +34,6 @@ export function WorkspaceInset({
     "relative z-0 flex min-h-0 min-w-0 flex-1 flex-col md:overflow-clip",
     surface === "standalone" &&
       "md:m-2 md:rounded-2xl md:border md:border-border",
-    surface === "sheet" && SHEET_PANE_CORNERS,
     surface === "transparent" && "bg-transparent",
     className,
   );

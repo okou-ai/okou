@@ -3,13 +3,12 @@ import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-conn
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { bodyResultOf, queryOf } from "../context/request";
+import { queryOf } from "../context/request";
 import {
   disconnectTeamsConnection$,
   publishTeamsChanged$,
   uninstallTeamsInstallation$,
   teamsConnectStatus,
-  buildTeamsOauthConnectUrl,
 } from "../services/teams-connect.service";
 import type { RouteEntry } from "../route-entry";
 import { createTeamsOAuthState$ } from "../services/teams-oauth-state";
@@ -76,22 +75,6 @@ const getTeamsConnectStatusInner$ = command(
   },
 );
 
-const connectInner$ = command(async ({ get }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  signal.throwIfAborted();
-
-  const bodyResult = await get(bodyResultOf(teamsConnectContract.connect));
-  signal.throwIfAborted();
-  if (!bodyResult.ok) {
-    return bodyResult.response;
-  }
-  return errorResponse(
-    403,
-    `Verify your Microsoft Teams account through OAuth: ${buildTeamsOauthConnectUrl(auth)}`,
-    "FORBIDDEN",
-  );
-});
-
 const disconnectInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(teamsConnectContract.disconnect));
@@ -142,10 +125,6 @@ export const teamsConnectRoutes: readonly RouteEntry[] = [
   {
     route: teamsConnectContract.getStatus,
     handler: authRoute(teamsConnectAuth, getTeamsConnectStatusInner$),
-  },
-  {
-    route: teamsConnectContract.connect,
-    handler: authRoute(teamsConnectAuth, connectInner$),
   },
   {
     route: teamsConnectContract.disconnect,

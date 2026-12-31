@@ -45,6 +45,3 @@ export const thirdPartySubscriptionsMainContract = c.router({
     summary: "List the requesting user's personal third-party subscriptions",
   },
 });
-
-export type ThirdPartySubscriptionsMainContract =
-  typeof thirdPartySubscriptionsMainContract;

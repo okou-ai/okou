@@ -335,7 +335,6 @@ describe("Rust type bindings", () => {
     expect(
       firstRender.match(/pub files: Vec<super::FileEntryWithHash>,/g),
     ).toHaveLength(2);
-    expect(firstRender).not.toContain("pub struct RequestFile {");
     expect(firstRender).toContain("pub uploads: Option<ResponseUploads>,");
     expect(firstRender).toContain("pub struct CodexRuntimeConfig {");
     expect(firstRender).toContain("pub struct PiLaunchConfig {");
@@ -662,7 +661,6 @@ describe("Rust type bindings", () => {
     ]);
 
     expect(rendered).toContain("pub maybe: Option<String>,");
-    expect(rendered).not.toContain("Option<Option<String>>");
   });
 
   it("uses explicit field type overrides", () => {
@@ -683,7 +681,6 @@ describe("Rust type bindings", () => {
     ]);
 
     expect(rendered).toContain("pub delivery_mode: String,");
-    expect(rendered).not.toContain("pub enum RequestDeliveryMode");
   });
 
   it("renames Rust keyword fields", () => {

@@ -2690,7 +2690,7 @@ function invoiceLineRefundableAmount(
 }
 
 function invoiceHasUsagePackLine(invoice: UsagePackInvoiceInput): boolean {
-  return (invoice.lines?.data ?? []).some((line) => {
+  return invoice.lines.data.some((line) => {
     const priceId = invoiceLinePriceId(line);
     return priceId !== null && usagePackUsdForKnownPriceId(priceId) !== null;
   });

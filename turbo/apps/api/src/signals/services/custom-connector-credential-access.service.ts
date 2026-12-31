@@ -75,7 +75,7 @@ export type CustomConnectorStoredValue =
       readonly value: string;
     };
 
-export interface CustomConnectorCredentialDefinition {
+interface CustomConnectorCredentialDefinition {
   readonly id: string;
   readonly authMode: CustomConnectorAuthMode;
   readonly storageVersion: number;
@@ -133,7 +133,7 @@ interface CustomConnectorRuntimeStorageSnapshot {
   readonly values: readonly CustomConnectorStoredValue[];
 }
 
-export interface CustomConnectorRuntimeStorageRow extends CustomConnectorStoredConnection {
+interface CustomConnectorRuntimeStorageRow extends CustomConnectorStoredConnection {
   readonly updatedAt: Date;
   readonly kind: CustomConnectorRuntimeStorageKind | null;
   readonly key: string | null;

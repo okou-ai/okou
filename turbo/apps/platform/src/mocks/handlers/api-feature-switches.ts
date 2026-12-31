@@ -81,17 +81,6 @@ export const apiFeatureSwitchesHandlers = [
     });
   }),
 
-  mockApi(featureSwitchesContract.get, ({ respond }) => {
-    return respond(200, {
-      switches: { ...currentMockFeatureSwitches },
-      effectiveSwitches: evaluateMockFeatureStates(
-        currentMockFeatureSwitches as Partial<
-          Record<FeatureSwitchKey, boolean>
-        >,
-      ),
-    });
-  }),
-
   mockApi(featureSwitchesContract.update, ({ body, respond }) => {
     currentMockFeatureSwitches = {
       ...currentMockFeatureSwitches,

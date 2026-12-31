@@ -872,7 +872,7 @@ function ChatThreadItemRenameForm({
   );
 }
 
-export function ChatThreadItem({
+function ChatThreadItem({
   signals,
   shortcutNumber,
   rowIndex,

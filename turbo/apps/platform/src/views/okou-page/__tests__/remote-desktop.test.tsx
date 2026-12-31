@@ -4962,6 +4962,48 @@ test("The dashboard previews shells read-only and remembers the selected shell",
   });
 });
 
+test("The dashboard desktop preview fills the card with cover framing and restores proportional sizing when expanded", async () => {
+  const deviceId = crypto.randomUUID();
+  mockDevice(deviceId);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: `/computers?pnl_type=node&pnl_deviceId=${deviceId}`,
+  });
+  installTerminalStyles();
+  click(await findFastControl("button", "New desktop"));
+  const display = await controlledCanvas();
+  expect(display).not.toHaveStyle({ objectFit: "cover" });
+
+  click(await findFastControl("button", "Build Mac"));
+  const preview = await findFastControl("button", "Desktop");
+  const frame = display.closest("[inert]")!;
+  expect(frame).not.toBeNull();
+  expect(getComputedStyle(frame).paddingTop || "0px").toBe("0px");
+  expect(display).toHaveStyle({
+    width: "100%",
+    height: "100%",
+    aspectRatio: "auto",
+    objectFit: "cover",
+  });
+  expect(display.closest("section")).toHaveStyle({
+    backgroundColor: "transparent",
+  });
+
+  click(preview);
+  const control = await screen.findByLabelText("Remote input");
+  expect(display.closest("[inert]")).toBeNull();
+  click(control);
+  await waitFor(() => {
+    expect(control).toHaveAttribute("aria-pressed", "true");
+  });
+  expect(screen.getByRole("application")).toBe(display);
+  expect(display).not.toHaveStyle({ objectFit: "cover" });
+});
+
 test.each([true, false])(
   "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (list before detach: %s)",
   async (listBeforeDetach) => {

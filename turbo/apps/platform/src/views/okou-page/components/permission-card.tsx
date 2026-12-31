@@ -55,7 +55,6 @@ export function PermissionCard({
   icon,
   connectorName,
   question,
-  deny = false,
   description,
   details,
   error,
@@ -67,8 +66,6 @@ export function PermissionCard({
   readonly connectorName?: string;
   /** Asks for a known operation by name instead of for the connector. */
   readonly question?: string;
-  /** The request is to block the action rather than to allow it. */
-  readonly deny?: boolean;
   readonly description: ReactNode;
   readonly details?: ReactNode;
   readonly error?: ReactNode;
@@ -86,9 +83,7 @@ export function PermissionCard({
           (connectorName
             ? t(
                 ($) => {
-                  return deny
-                    ? $.chat.permissions.connectorDenyTitle
-                    : $.chat.permissions.operationTitle;
+                  return $.chat.permissions.operationTitle;
                 },
                 { connectorName },
               )
@@ -226,7 +221,7 @@ export function PermissionResult({
   );
 }
 
-export function PermissionReviewDialogContent({
+function PermissionReviewDialogContent({
   title,
   children,
 }: {

@@ -1,4 +1,3 @@
-import { cn } from "@okouai/ui";
 import type { Element } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type {
@@ -107,19 +106,15 @@ const PREVIEW_MARKDOWN_COMPONENTS = {
 
 export function OptionsPreviewMarkdown({
   source,
-  className,
 }: {
   readonly source: string;
-  readonly className?: string;
 }): ReactNode {
   const tree = parseMarkdownTree(source, {
     disableRawHtml: true,
     templateVariables: true,
   });
   return (
-    <MarkdownFrame
-      className={cn("text-[length:inherit]! leading-[inherit]!", className)}
-    >
+    <MarkdownFrame className="text-[length:inherit]! leading-[inherit]!">
       {toJsxRuntime(tree, {
         Fragment,
         components: PREVIEW_MARKDOWN_COMPONENTS,

@@ -1810,7 +1810,6 @@
       "selectedModelUnavailable": "選択されたモデルは使用できません。送信する前に設定してください。",
       "selectedModelUnavailableToast": "選択したモデルは利用できません",
       "selectModel": "モデルを選択してください",
-      "setAsDefault": "デフォルトに設定",
       "slashActions": {
         "actions": "アクション",
         "archive": "チャットをアーカイブ",
@@ -1838,8 +1837,6 @@
         "hint": "操作やワークフローを検索…"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
-      "thisChatOnly": "このチャットのみ",
-      "ultrafastTemporary": "「超高速」はデフォルトに設定できません。",
       "useForFutureChats": "今後のチャットでも使用",
       "useSuggestion": "この提案を使う",
       "workflows": {
@@ -1861,12 +1858,6 @@
     "connectorConfirmation": {
       "description": "続行する前にアカウントと権限を確認してください。",
       "title": "アカウントを接続"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "管理者に有効化を依頼してください",
-        "openDetailAria": "{{connector}} の詳細を開く"
-      }
     },
     "documentTitle": "チャット",
     "elicitation": {
@@ -2450,7 +2441,6 @@
       "allowFile": "このファイルでは常に許可",
       "allowRecipient": "この宛先では常に許可",
       "allowTool": "このツールを常に許可",
-      "connectorDenyTitle": "{{connectorName}} でのこの操作をブロックしますか？",
       "denied": "拒否済み",
       "deny": "拒否する",
       "operationTitle": "{{connectorName}} でこの操作を許可しますか？",

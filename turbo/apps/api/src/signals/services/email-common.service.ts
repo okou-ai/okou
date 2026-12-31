@@ -35,7 +35,7 @@ const USER_CACHE_TTL_MS = 900_000;
 export const CREDIT_LOW_BALANCE_EMAIL_SUBJECT =
   "Your credit balance is running low";
 
-export interface EmailAttachment {
+interface EmailAttachment {
   readonly filename: string;
   readonly contentType: string;
   readonly path: string;
@@ -174,11 +174,11 @@ function getFromDomain(): string {
   return domain;
 }
 
-export function buildFromAddress(): string {
+function buildFromAddress(): string {
   return `${BRAND_PRESENTATION.assistantName} <okou@${getFromDomain()}>`;
 }
 
-export function buildTeamFromAddress(): string {
+function buildTeamFromAddress(): string {
   return `${BRAND_PRESENTATION.brandName} Team <support@${getFromDomain()}>`;
 }
 

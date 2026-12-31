@@ -216,8 +216,6 @@ export function getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(
 
 export function getBuiltinConnectorStatusDirectConnectMethod(
   connector: PlatformConnectorCatalogConnectItem,
-  reconnectAuthMethod: ConnectorAuthMethodId | undefined = connector.connection
-    ?.authMethod,
 ): ConnectorStatusDirectConnectMethod | null {
   if (
     connector.scopeMismatch ||
@@ -226,6 +224,7 @@ export function getBuiltinConnectorStatusDirectConnectMethod(
   ) {
     return null;
   }
+  const reconnectAuthMethod = connector.connection?.authMethod;
   if (reconnectAuthMethod !== undefined) {
     const method = connector.authMethods.find((candidate) => {
       return candidate.id === reconnectAuthMethod;
@@ -1493,9 +1492,10 @@ const startConnectorBrowserAuthorization$ = command(
     };
     if (args.method.grantKind === "automatic") {
       const result = await accept(
-        get(apiClient$)(builtinConnectorAutomaticContract, {
-          apiBase: "api",
-        }).start({ ...request, fetchOptions: { signal } }),
+        get(apiClient$)(builtinConnectorAutomaticContract).start({
+          ...request,
+          fetchOptions: { signal },
+        }),
         [200],
       );
       signal.throwIfAborted();
@@ -1506,9 +1506,10 @@ const startConnectorBrowserAuthorization$ = command(
     }
     if (args.method.grantKind === "openid-auth") {
       const result = await accept(
-        get(apiClient$)(builtinConnectorOpenIdStartContract, {
-          apiBase: "api",
-        }).start({ ...request, fetchOptions: { signal } }),
+        get(apiClient$)(builtinConnectorOpenIdStartContract).start({
+          ...request,
+          fetchOptions: { signal },
+        }),
         [200],
       );
       signal.throwIfAborted();

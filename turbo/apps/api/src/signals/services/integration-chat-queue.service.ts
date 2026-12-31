@@ -166,7 +166,7 @@ export function integrationModelReplacementSql(
  * One integration input, its context, its thread's model replacement and the
  * existing ingress receipt commit together.
  */
-export const enqueueIntegrationChatInput$ = command(
+const enqueueIntegrationChatInput$ = command(
   async (
     { set },
     args: {
@@ -389,7 +389,7 @@ export const resolveAndEnqueueIntegrationChatInput$ = command(
   },
 );
 
-export interface ChannelChatThreadCommit {
+interface ChannelChatThreadCommit {
   readonly orgId: string;
   readonly userId: string;
   readonly chatThreadId: string;

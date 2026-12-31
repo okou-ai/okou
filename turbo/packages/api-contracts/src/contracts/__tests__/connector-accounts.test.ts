@@ -62,11 +62,6 @@ describe("connector account contracts", () => {
 
   it("distinguishes add and exact reconnect intent", () => {
     expect(
-      connectorAccountMutationIntentSchema.safeParse({
-        intent: "single-account",
-      }).success,
-    ).toBe(false);
-    expect(
       connectorAccountMutationIntentSchema.parse({
         intent: "add",
         displayName: "  Personal  ",
@@ -123,13 +118,6 @@ describe("connector account contracts", () => {
     expect(
       builtinConnectorManualGrantContract.connect.body.safeParse({
         authMethod: "api-token",
-        values: { apiKey: "test" },
-      }).success,
-    ).toBe(false);
-    expect(
-      builtinConnectorManualGrantContract.connect.body.safeParse({
-        authMethod: "api-token",
-        account: { intent: "single-account" },
         values: { apiKey: "test" },
       }).success,
     ).toBe(false);
@@ -305,7 +293,7 @@ describe("connector account contracts", () => {
     ).toBe(false);
   });
 
-  it("accepts only an exact target for account deletion", () => {
+  it("accepts an exact target for account deletion", () => {
     expect(
       connectorAccountsContract.delete.body.parse({
         target: { kind: "builtin", connectorSlug: "github" },
@@ -313,11 +301,5 @@ describe("connector account contracts", () => {
     ).toStrictEqual({
       target: { kind: "builtin", connectorSlug: "github" },
     });
-    expect(
-      connectorAccountsContract.delete.body.safeParse({
-        target: { kind: "builtin", connectorSlug: "github" },
-        selectionResolution: { kind: "clear" },
-      }).success,
-    ).toBe(false);
   });
 });

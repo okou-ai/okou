@@ -383,7 +383,7 @@ function WorkspaceGreeting() {
  * same page: it keeps the greeting, because the conversation is still with
  * Okou, and the composer's toolbar names the Project the chat starts in.
  */
-export function WorkspaceComposerPage() {
+function WorkspaceComposerPage() {
   const composerSignals = useGet(workspaceChatComposerSignals$);
   return (
     <CapabilityHomePage

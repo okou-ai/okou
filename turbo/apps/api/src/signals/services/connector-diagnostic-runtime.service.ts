@@ -23,7 +23,7 @@ interface ConnectorDiagnosticExecutionTemplate {
   readonly hostPolicy?: FirewallBaseHostPolicy;
 }
 
-export interface ConnectorDiagnosticCatalogApi {
+interface ConnectorDiagnosticCatalogApi {
   readonly base: string;
   readonly usesAwsSigv4: boolean;
   readonly routes: readonly FirewallRoutingRouteMetadata[];

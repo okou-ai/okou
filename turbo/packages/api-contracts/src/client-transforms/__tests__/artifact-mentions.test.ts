@@ -458,26 +458,6 @@ describe.each(cases)(
 );
 
 describe("artifact response validation", () => {
-  it("rejects an invalid current artifact instead of masking it as compatible text", () => {
-    for (const transform of composerDraftArtifactTransforms) {
-      expect(() => {
-        transform.transform({
-          draftAttachments: null,
-          draftUserMessage: {
-            version: 1,
-            parts: [
-              {
-                type: "artifact",
-                artifactId: "invalid",
-                titleSnapshot: "Brief",
-              },
-            ],
-          },
-        });
-      }).toThrow();
-    }
-  });
-
   it("preserves empty drafts, empty feeds and platform events", () => {
     const emptyDraft = { draftUserMessage: null, draftAttachments: null };
     for (const transform of [

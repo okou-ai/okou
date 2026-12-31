@@ -19,10 +19,7 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-export {
-  cronCleanupXResourceReadsContract,
-  type CronCleanupXResourceReadsContract,
-} from "./cron-cleanup-x-resource-reads";
+export { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
 
 /**
  * Cleanup result schema
@@ -78,9 +75,6 @@ export const cronCleanupSandboxesContract = c.router({
     summary: "Cleanup expired sandboxes",
   },
 });
-
-export type CronCleanupSandboxesContract = typeof cronCleanupSandboxesContract;
-export type CronCleanupSandboxesResponse = zInfer<typeof cleanupResponseSchema>;
 
 const cronProcessUsageEventsResponseSchema = object({
   success: literal(true),
@@ -241,10 +235,6 @@ const cronBrowserReconcileResponseSchema = object({
 // The writer's report of this attempt only.
 const connectorCatalogSyncResponseSchema =
   connectorCatalogSyncAttemptReportSchema;
-
-export type ConnectorCatalogSyncResponse = zInfer<
-  typeof connectorCatalogSyncResponseSchema
->;
 
 const cronExecuteWorkflowAutomationsResponseSchema = object({
   success: literal(true),
@@ -695,32 +685,6 @@ export const cronPruneStoragePresignedUrlsContract = c.router({
     summary: "Prune expired storage presigned URL cache entries",
   },
 });
-
-export type CronProcessUsageEventsContract =
-  typeof cronProcessUsageEventsContract;
-export type CronCompactChatThreadSnapshotsContract =
-  typeof cronCompactChatThreadSnapshotsContract;
-export type CronMonitorChatEventQueueContract =
-  typeof cronMonitorChatEventQueueContract;
-export type CronReconcileBillingEntitlementsContract =
-  typeof cronReconcileBillingEntitlementsContract;
-export type CronPruneStoragePresignedUrlsContract =
-  typeof cronPruneStoragePresignedUrlsContract;
-export type CronTelegramCleanupContract = typeof cronTelegramCleanupContract;
-export type CronConnectorOauthStateCleanupContract =
-  typeof cronConnectorOauthStateCleanupContract;
-export type CronPruneMemoryVersionsContract =
-  typeof cronPruneMemoryVersionsContract;
-export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
-export type CronConnectorCatalogContract = typeof cronConnectorCatalogContract;
-export type CronRenewGmailWatchesContract =
-  typeof cronRenewGmailWatchesContract;
-export type CronRenewGoogleFormsWatchesContract =
-  typeof cronRenewGoogleFormsWatchesContract;
-export type CronRenewGoogleCalendarWatchesContract =
-  typeof cronRenewGoogleCalendarWatchesContract;
-export type CronRenewGoogleWorkspaceEventSubscriptionsContract =
-  typeof cronRenewGoogleWorkspaceEventSubscriptionsContract;
 
 // Export schemas for reuse
 export {

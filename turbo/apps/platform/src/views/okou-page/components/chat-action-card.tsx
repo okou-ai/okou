@@ -19,7 +19,7 @@ import { ChatCard } from "./chat-card.tsx";
  * A 40px header row, plus a 36px action row and its gap when they stack, with
  * 16px on every side and the card's own 2px of border.
  */
-export const CHAT_ACTION_CARD_HEIGHT_CLASS = "h-[122px] @[640px]:h-[74px]";
+const CHAT_ACTION_CARD_HEIGHT_CLASS = "h-[122px] @[640px]:h-[74px]";
 
 /**
  * The frame every transcript card that asks for an answer shares. Its size

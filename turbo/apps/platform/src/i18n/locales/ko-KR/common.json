@@ -1810,7 +1810,6 @@
       "selectedModelUnavailable": "선택한 모델을 사용할 수 없습니다. 전송 전에 구성하세요.",
       "selectedModelUnavailableToast": "선택한 모델을 사용할 수 없습니다",
       "selectModel": "모델 선택",
-      "setAsDefault": "기본값으로 설정",
       "slashActions": {
         "actions": "작업",
         "archive": "채팅 보관",
@@ -1838,8 +1837,6 @@
         "hint": "작업과 워크플로 검색…"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
-      "thisChatOnly": "이 채팅에만 적용",
-      "ultrafastTemporary": "‘매우 빠름’은 기본값으로 설정할 수 없습니다.",
       "useForFutureChats": "향후 채팅에도 사용",
       "useSuggestion": "이 제안 사용",
       "workflows": {
@@ -1861,12 +1858,6 @@
     "connectorConfirmation": {
       "description": "계속하기 전에 계정과 권한을 확인하세요.",
       "title": "계정 연결"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "관리자에게 활성화를 요청하세요",
-        "openDetailAria": "{{connector}} 세부 정보 열기"
-      }
     },
     "documentTitle": "채팅",
     "elicitation": {
@@ -2450,7 +2441,6 @@
       "allowFile": "이 파일에 항상 허용",
       "allowRecipient": "이 수신자에게 항상 허용",
       "allowTool": "이 도구 항상 허용",
-      "connectorDenyTitle": "{{connectorName}}에서 이 작업을 차단할까요?",
       "denied": "거부됨",
       "deny": "거부",
       "operationTitle": "{{connectorName}}에서 이 작업을 허용할까요?",

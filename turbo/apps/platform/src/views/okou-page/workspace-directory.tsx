@@ -720,7 +720,7 @@ export function WorkspaceDirectory({
       <>
         <DeviceRows key={session} />
         <div className={cn(SIDEBAR_INSET_CLASS, "flex justify-end py-2")}>
-          <RemoteGuideButton variant="neutral" />
+          <RemoteGuideButton />
         </div>
         <RemoteAccessDialogs directoryFocusId="workspace-directory-search" />
       </>

@@ -27,9 +27,6 @@ async function openBrief(status: "preparing" | "error") {
   context.mocks.api(morningBriefPreferenceContract.get, ({ respond }) => {
     return respond(200, preference);
   });
-  context.mocks.api(morningBriefPreferenceContract.retry, ({ respond }) => {
-    return respond(200, preference);
-  });
   context.mocks.api(
     morningBriefPreferenceContract.update,
     ({ body, respond }) => {

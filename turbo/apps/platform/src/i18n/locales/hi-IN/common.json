@@ -1812,7 +1812,6 @@
       "selectedModelUnavailable": "चयनित मॉडल उपलब्ध नहीं है. भेजने से पहले इसे कॉन्फ़िगर करें.",
       "selectedModelUnavailableToast": "चयनित मॉडल उपलब्ध नहीं है",
       "selectModel": "मॉडल चुनें",
-      "setAsDefault": "डिफ़ॉल्ट बनाएँ",
       "slashActions": {
         "actions": "कार्रवाइयाँ",
         "archive": "चैट संग्रहित करें",
@@ -1840,8 +1839,6 @@
         "hint": "कार्रवाइयाँ और वर्कफ़्लो खोजें…"
       },
       "temporarilySwitchTo": "अस्थायी रूप से इस पर स्विच करें",
-      "thisChatOnly": "सिर्फ़ इस चैट में",
-      "ultrafastTemporary": "“बेहद तेज़” को डिफ़ॉल्ट नहीं बनाया जा सकता।",
       "useForFutureChats": "भविष्य की चैट के लिए इस मॉडल का इस्तेमाल करें",
       "useSuggestion": "इस सुझाव का उपयोग करें",
       "workflows": {
@@ -1863,12 +1860,6 @@
     "connectorConfirmation": {
       "description": "आगे बढ़ने से पहले खाते और अनुमतियों की जाँच करें।",
       "title": "खाता कनेक्ट करें"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "इसे चालू करने के लिए एडमिन से कहें",
-        "openDetailAria": "{{connector}} का विवरण खोलें"
-      }
     },
     "documentTitle": "चैट",
     "elicitation": {
@@ -2463,7 +2454,6 @@
       "allowFile": "इस फ़ाइल के लिए हमेशा अनुमति दें",
       "allowRecipient": "इस पाने वाले के लिए हमेशा अनुमति दें",
       "allowTool": "इस टूल को हमेशा अनुमति दें",
-      "connectorDenyTitle": "क्या {{connectorName}} में यह कार्रवाई रोकें?",
       "denied": "अस्वीकार किया गया",
       "deny": "अस्वीकार करना",
       "operationTitle": "{{connectorName}} में इस कार्रवाई की अनुमति दें?",

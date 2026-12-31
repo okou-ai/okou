@@ -66,7 +66,7 @@ function completionError(error: { code: string; message: string }) {
 }
 
 const signIn$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const client = get(apiClient$)(grokDeviceAuthContract, { apiBase: "api" });
+  const client = get(apiClient$)(grokDeviceAuthContract);
   const started = await accept(
     client.start({
       body: get(dialog.requestBody$),
@@ -169,7 +169,7 @@ export const changeGrokAccount$ = command(
     id: string,
     signal: AbortSignal,
   ) => {
-    const client = get(apiClient$)(grokDeviceAuthContract, { apiBase: "api" });
+    const client = get(apiClient$)(grokDeviceAuthContract);
     const args = { params: { id }, fetchOptions: { signal } };
     if (action === "activate") {
       await accept(client.activate({ ...args, body: {} }), [204]);

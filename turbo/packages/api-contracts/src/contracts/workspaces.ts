@@ -1,12 +1,5 @@
 import { deviceRequest } from "../validators/device-id";
-import {
-  array,
-  boolean,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { array, boolean, object, string, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { chatThreadWorkspacePathSchema } from "../validators/chat-threads";
@@ -26,11 +19,8 @@ export {
   workspaceSkillScopeSchema,
   workspaceSummarySchema,
   type HostWorkspaceTarget,
-  type WorkspaceFileEntryKind,
-  type WorkspaceFileSearchItem,
   type WorkspaceFileSearchResponse,
   type WorkspaceSkill,
-  type WorkspaceSkillScope,
   type WorkspaceSummary,
 } from "../validators/workspaces";
 
@@ -128,14 +118,3 @@ export const workspacesContract = c.router({
       "List indexed workspace and host personal skills available for a workspace",
   },
 });
-
-export type WorkspacesListResponse = zInfer<
-  typeof workspacesListResponseSchema
->;
-export type WorkspaceResponse = zInfer<typeof workspaceResponseSchema>;
-export type WorkspaceUpsertBody = zInfer<typeof workspaceUpsertBodySchema>;
-export type WorkspaceUpdateBody = zInfer<typeof workspaceUpdateBodySchema>;
-export type WorkspaceSkillsResponse = zInfer<
-  typeof workspaceSkillsResponseSchema
->;
-export type WorkspacesContract = typeof workspacesContract;

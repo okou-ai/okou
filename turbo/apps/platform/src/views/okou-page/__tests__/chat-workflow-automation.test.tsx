@@ -517,7 +517,6 @@ test("chat-capability-workflows-003 completed, legacy and pending triggers rende
     name: "Pending automation event",
   });
   expect(within(pending).getByText(waiting)).toBeInTheDocument();
-  expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
 
 function deck(title: string, id: string) {

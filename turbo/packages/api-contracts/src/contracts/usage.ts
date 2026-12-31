@@ -51,8 +51,6 @@ export const usageMembersContract = c.router({
   },
 });
 
-export type UsageMembersContract = typeof usageMembersContract;
-
 // Inferred types from Zod schemas
 export type MemberUsage = zInfer<typeof memberUsageSchema>;
 export type UsageMembersResponse = zInfer<typeof usageMembersResponseSchema>;

@@ -81,5 +81,3 @@ export const discordGatewayContract = c.router({
 export type DiscordGatewayEnvelope = zInfer<
   typeof discordGatewayEnvelopeSchema
 >;
-export type DiscordGatewayReceipt = zInfer<typeof discordGatewayReceiptSchema>;
-export type DiscordGatewayContract = typeof discordGatewayContract;

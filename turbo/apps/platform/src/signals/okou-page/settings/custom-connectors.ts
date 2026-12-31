@@ -392,9 +392,7 @@ async function startCustomConnectorOAuth(
   signal: AbortSignal,
 ) {
   const result = await accept(
-    createClient(customConnectorOAuth2Contract, {
-      apiBase: "api",
-    }).start({
+    createClient(customConnectorOAuth2Contract).start({
       params: { id },
       extraHeaders: connectorStartHeaders(),
       body: { account, completion: { mode: "web" } },

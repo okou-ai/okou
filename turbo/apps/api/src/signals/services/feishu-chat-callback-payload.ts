@@ -1,4 +1,4 @@
-export interface FeishuRunFile {
+interface FeishuRunFile {
   readonly fileId: string;
   readonly messageId: string;
   readonly fileKey: string;

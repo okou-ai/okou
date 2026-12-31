@@ -25,7 +25,7 @@ import type { SlackDeliveryTarget } from "./slack-chat-callback-payload";
 
 const L = logger("InternalCallbacksSlackChat");
 
-export interface SlackChatDeliveryInput {
+interface SlackChatDeliveryInput {
   readonly runId: string;
   readonly chatEventId: string;
   readonly target: SlackDeliveryTarget;

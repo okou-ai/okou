@@ -12,7 +12,7 @@ import { deliverOrganizationCreated } from "./api-bdd-webhooks";
 import { captureConnectorExternalState } from "./public-connector-actor";
 import { publicRunOwner } from "./public-run-owner";
 
-export interface RunExecutionCredentialOptions {
+interface RunExecutionCredentialOptions {
   /**
    * How the workspace becomes able to run. `pro` funds it through the Pro
    * invoice webhook (default). `limited-free` uses the public

@@ -28,7 +28,7 @@ export class DiscordQueuedLaunchUnavailableError extends Error {
   }
 }
 
-export interface DiscordQueuedLaunchMaterial {
+interface DiscordQueuedLaunchMaterial {
   readonly prompt: string;
   readonly appendSystemPrompt: string;
   readonly userInfoExtras?: undefined;

@@ -14,13 +14,22 @@ class MailReviewStreamingAndTimeoutModelTest {
         mailTest {
             fixture.readFailure = gmailTimeoutFailure()
 
-            idle { model.activate(listOf(firstMailId)) }
+            val ids = listOf(firstMailId)
+            withHeldRead({
+                model.activate(ids)
+                model.observeDraftsResumed(ids, refresh = false)
+            }) {
+                step { fixture.changes.emit(ChatChanges(resync = true)) }
+            }
             assertEquals(listOf(firstMailId), fixture.reads)
             assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
             assertFalse(firstMailId in model.retrying.value)
 
-            // Opening review does not silently auto-retry Gmail read timeouts.
+            // A timeout waits for the user's retry across review entry and foreground resync.
             idle { model.refreshOnReviewEntry(firstMailId) }
+            model.pauseDrafts(ids)
+            idle { model.observeDraftsResumed(ids, refresh = true) }
+            idle { fixture.changes.emit(ChatChanges(resync = true)) }
             assertEquals(listOf(firstMailId), fixture.reads)
 
             // Repeated taps while a retry is in flight are deduplicated and share retrying state.
@@ -43,6 +52,279 @@ class MailReviewStreamingAndTimeoutModelTest {
         }
 
     @Test
+    fun aPausedTimeoutIgnoresUnrelatedChangesAndClearsDeniedContent() = mailTest {
+        val ids = listOf(firstMailId)
+        activate(firstMailId)
+        model.observeDraftsResumed(ids, refresh = false)
+        fixture.readFailure = gmailTimeoutFailure()
+        refreshIdle(firstMailId)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+        model.pauseDrafts(ids)
+        step { fixture.emitDraftChange(secondMailId) }
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(2, fixture.reads.size)
+
+        model.pauseDrafts(ids)
+        fixture.readFailure = httpError(404)
+        step { fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("gmail"))) }
+        assertNotNull(entryOf(firstMailId).draft)
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(3, fixture.reads.size)
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+    }
+
+    @Test
+    fun aPausedChangeIsConsumedOnceEvenIfTheNextReadTimesOut() {
+        val sibling = ChatChanges(mailDraftIds = setOf(secondMailId))
+        val changes =
+            listOf(
+                ChatChanges(mailDraftIds = setOf(firstMailId)),
+                ChatChanges(mailConnectorSlugs = setOf("gmail")),
+                sibling,
+            )
+        for (change in changes) {
+            mailTest {
+                val ids = listOf(firstMailId)
+                if (change == sibling) activateWithBatch(firstMailId, reviewingBatch = true)
+                else activate(firstMailId)
+                model.observeDraftsResumed(ids, refresh = false)
+                fixture.readFailure = gmailTimeoutFailure()
+                refreshIdle(firstMailId)
+                model.pauseDrafts(ids)
+
+                // Only the batch header names the changed draft for a sibling notification.
+                fixture[firstMailId] = mailDraft("First change")
+                repeat(2) { step { fixture.changes.emit(change) } }
+                assertEquals(2, fixture.reads.size)
+                idle { model.observeDraftsResumed(ids, refresh = false) }
+                assertEquals(3, fixture.reads.size)
+                assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+                model.pauseDrafts(ids)
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                idle { fixture.changes.emit(ChatChanges(resync = true)) }
+                assertEquals(3, fixture.reads.size)
+
+                fixture.readFailure = null
+                fixture[firstMailId] = mailDraft("Next change")
+                idle { fixture.changes.emit(change) }
+                assertEquals(4, fixture.reads.size)
+                assertEditable(firstMailId, fixture[firstMailId])
+            }
+        }
+    }
+
+    @Test
+    fun reconnectRefreshSurvivesAPauseAfterAGmailTimeout() {
+        for (alreadyPaused in listOf(false, true)) {
+            mailTest {
+                val ids = listOf(firstMailId)
+                fixture[firstMailId] = mailDraft().asReconnect()
+                activate(firstMailId)
+                model.observeDraftsResumed(ids, refresh = false)
+                fixture.readFailure = gmailTimeoutFailure()
+                idle { fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("gmail"))) }
+                assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+                idle { model.dismissReconnectSheet(firstMailId) }
+                assertEquals(2, fixture.reads.size)
+
+                // The reconnect host refreshes this draft once it verifies the account.
+                val ready = mailDraft("Reconnected")
+                fixture[firstMailId] = ready
+                fixture.readFailure = null
+                if (alreadyPaused) {
+                    model.pauseDrafts(ids)
+                    step { model.onDraftChanged(firstMailId) }
+                } else {
+                    withHeldRead({ model.onDraftChanged(firstMailId) }) { model.pauseDrafts(ids) }
+                }
+                val beforeResume = if (alreadyPaused) 2 else 3
+                assertEquals(beforeResume, fixture.reads.size)
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                assertEquals(beforeResume + 1, fixture.reads.size)
+                assertEditable(firstMailId, ready)
+            }
+        }
+    }
+
+    @Test
+    fun aBatchChangeWhilePausedRefreshesTheTimedOutDetailOnceOnReturn() {
+        for (reviewing in listOf(false, true)) {
+            mailTest {
+                val ids = listOf(firstMailId)
+                activateWithBatch(firstMailId, reviewingBatch = reviewing)
+                model.observeDraftsResumed(ids, refresh = false)
+                fixture.readFailure = gmailTimeoutFailure()
+                refreshIdle(firstMailId)
+                model.pauseDrafts(ids)
+
+                // A sibling notification refreshes the batch, without naming the paused draft.
+                val latest =
+                    if (reviewing) mailDraft("Updated subject")
+                    else fixture[firstMailId].copy(status = MailDraftStatus.SENT)
+                fixture[firstMailId] = latest
+                fixture.readFailure = null
+                idle { fixture.emitDraftChange(secondMailId) }
+                assertEquals(2, fixture.reads.size)
+                assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                assertEquals(3, fixture.reads.size)
+                assertEquals(latest, entryOf(firstMailId).draft)
+                assertNull(errorOf(firstMailId))
+            }
+        }
+    }
+
+    @Test
+    fun changedRecipientsThatDismissBatchConfirmationRefreshThePausedDetail() = mailTest {
+        val ids = listOf(firstMailId)
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        model.observeDraftsResumed(ids, refresh = false)
+        fixture.readFailure = gmailTimeoutFailure()
+        refreshIdle(firstMailId)
+        model.pauseDrafts(ids)
+
+        val original = fixture[firstMailId]
+        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(firstMailId to original.toReviewDraft()),
+        )
+        val dialog = checkNotNull(model.batchReviews.value.getValue(mailBatchId).dialog)
+        val revised = original.copy(to = listOf("updated@example.com"))
+        fixture[firstMailId] = revised
+        fixture.readFailure = null
+        idle { fixture.emitDraftChange(secondMailId) }
+        assertNull(model.batchReviews.value.getValue(mailBatchId).dialog)
+        assertEquals(revised.toReviewDraft(), model.memberReview(firstMailId)?.summary)
+        idle { model.confirmBatch(mailBatchId, dialog) }
+        assertTrue(fixture.batchSends.isEmpty())
+        assertTrue(fixture.sends.isEmpty())
+        assertEquals(2, fixture.reads.size)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(3, fixture.reads.size)
+        assertEditable(firstMailId, revised)
+    }
+
+    @Test
+    fun repeatingTheSameBatchChangeCannotRetryANewGmailTimeout() = mailTest {
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        fixture.readFailure = gmailTimeoutFailure()
+        refreshIdle(firstMailId)
+
+        fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENT)
+        idle { fixture.emitDraftChange(secondMailId) }
+        assertEquals(MailDraftStatus.SENT, model.memberReview(firstMailId)?.summary?.status)
+        assertEquals(3, fixture.reads.size)
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals(3, fixture.reads.size)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+        fixture.readFailure = null
+        idle { model.retryTimedOutDraft(firstMailId) }
+        assertEquals(4, fixture.reads.size)
+        assertStatusClean(firstMailId, MailDraftStatus.SENT)
+    }
+
+    @Test
+    fun interruptedManualReadsNeedAnotherTapUnlessMailChanged() {
+        for (checkStatus in listOf(false, true)) {
+            mailTest {
+                val ids = listOf(firstMailId)
+                val request = if (checkStatus) model::checkStatus else model::retryTimedOutDraft
+                fixture.readFailure = gmailTimeoutFailure()
+                activate(firstMailId)
+                model.observeDraftsResumed(ids, refresh = false)
+                fixture.readFailure = null
+                withHeldRead({ request(firstMailId) }) { model.pauseDrafts(ids) }
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                assertEquals(2, fixture.reads.size)
+                assertFalse(firstMailId in model.retrying.value)
+                assertFalse(firstMailId in model.checking.value)
+                assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+                withHeldRead({ request(firstMailId) }) {
+                    step { fixture.emitDraftChange(firstMailId) }
+                    model.pauseDrafts(ids)
+                }
+                idle { model.observeDraftsResumed(ids, refresh = true) }
+                assertEquals(4, fixture.reads.size)
+                assertNull(errorOf(firstMailId))
+            }
+        }
+    }
+
+    @Test
+    fun aChangeOutlivesAPausedRetryUntilADetailReadSettles() = mailTest {
+        val ids = listOf(firstMailId)
+        fixture.readFailure = gmailTimeoutFailure()
+        activate(firstMailId)
+        model.observeDraftsResumed(ids, refresh = false)
+        fixture.readFailure = httpError(429, retryAfter = 9)
+        step { model.retryTimedOutDraft(firstMailId) }
+        model.pauseDrafts(ids)
+        step { fixture.emitDraftChange(firstMailId) }
+        step { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(2, fixture.reads.size)
+
+        // Returning before the deadline kept the wait, then the wait expired offscreen.
+        model.pauseDrafts(ids)
+        advanceUntilIdle()
+        assertEquals(2, fixture.reads.size)
+        fixture.readFailure = null
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(3, fixture.reads.size)
+        assertNull(errorOf(firstMailId))
+    }
+
+    @Test
+    fun pausingAnInFlightChangeAfterATimeoutStillRecoversTheSentDraft() = mailTest {
+        val ids = listOf(firstMailId)
+        fixture.readFailure = gmailTimeoutFailure()
+        activate(firstMailId)
+        model.observeDraftsResumed(ids, refresh = false)
+        fixture.readFailure = null
+        withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+            model.pauseDrafts(ids)
+            fixture[firstMailId] = fixture[firstMailId].copy(status = MailDraftStatus.SENT)
+        }
+        assertEquals(2, fixture.reads.size)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(3, fixture.reads.size)
+        assertEquals(MailDraftStatus.SENT, statusOf(firstMailId))
+        assertNull(errorOf(firstMailId))
+    }
+
+    @Test
+    fun aDraftChangeQueuedWithResyncStillRefreshesAfterAGmailTimeout() = mailTest {
+        val sent = fixture[firstMailId].copy(status = MailDraftStatus.SENT)
+        val release = CompletableDeferred<Unit>()
+        fixture.onGet = {
+            if (fixture.reads.size == 1) {
+                release.await()
+                throw gmailTimeoutFailure()
+            }
+            sent
+        }
+        activate(firstMailId)
+        step { fixture.emitDraftChange(firstMailId) }
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        idle { release.complete(Unit) }
+
+        assertEquals(2, fixture.reads.size)
+        assertEquals(sent, entryOf(firstMailId).draft)
+        assertNull(errorOf(firstMailId))
+    }
+
+    @Test
     fun nonTimeoutErrorsIgnoreManualRetryAndUnconfirmedWritePrecedesTimeout() = mailTest {
         fixture.readFailure = httpError(409, "OTHER_CONFLICT")
 
@@ -63,7 +345,13 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
 
         fixture.readFailure = gmailTimeoutFailure()
-        idle { model.checkStatus(firstMailId) }
+        val readsBeforeCheck = fixture.reads.size
+        withHeldRead({ model.checkStatus(firstMailId) }) {
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+        }
+        // Status reconciliation keeps its queued read without repeating the send.
+        assertEquals(readsBeforeCheck + 2, fixture.reads.size)
+        assertEquals(listOf(firstMailId), fixture.sends)
         assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
         val readsAfterCheck = fixture.reads.size
         idle { model.retryTimedOutDraft(firstMailId) }

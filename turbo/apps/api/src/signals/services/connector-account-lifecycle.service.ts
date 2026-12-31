@@ -877,7 +877,7 @@ export const renameConnectorAccount$ = command(
   },
 );
 
-export function connectorAccountOwnerCondition(args: {
+function connectorAccountOwnerCondition(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly target: ConnectorAccountTarget;

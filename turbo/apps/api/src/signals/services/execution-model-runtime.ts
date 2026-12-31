@@ -5,7 +5,7 @@ import {
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
 export type ModelCredentialValues = Readonly<Record<string, string>>;
-export type ModelRuntimeSelection =
+type ModelRuntimeSelection =
   | {
       readonly kind: "built-in";
       readonly selectedModel: string;
@@ -18,12 +18,12 @@ export type ModelRuntimeSelection =
       readonly selectedModel: string;
       readonly upstreamModel: string;
     };
-export interface ModelRuntimeInput {
+interface ModelRuntimeInput {
   readonly selection: ModelRuntimeSelection;
   readonly source: ModelSourceSnapshot;
   readonly credentials: ModelCredentialValues;
 }
-export interface CompiledModelRuntime {
+interface CompiledModelRuntime {
   readonly selectedModel: string;
   readonly upstreamModel: string;
   readonly providerType: string;

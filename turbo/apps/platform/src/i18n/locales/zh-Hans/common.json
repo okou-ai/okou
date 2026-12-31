@@ -1810,7 +1810,6 @@
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",
       "selectModel": "选择模型",
-      "setAsDefault": "设为默认",
       "slashActions": {
         "actions": "操作",
         "archive": "归档对话",
@@ -1838,8 +1837,6 @@
         "hint": "搜索操作或工作流…"
       },
       "temporarilySwitchTo": "临时切换到",
-      "thisChatOnly": "仅本次对话",
-      "ultrafastTemporary": "无法将极速模式设为默认模式。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -1861,12 +1858,6 @@
     "connectorConfirmation": {
       "description": "继续前，请核对账号和权限。",
       "title": "连接账号"
-    },
-    "connectors": {
-      "directory": {
-        "askAdmin": "请管理员开启",
-        "openDetailAria": "打开 {{connector}} 详情"
-      }
     },
     "documentTitle": "聊天",
     "elicitation": {
@@ -2450,7 +2441,6 @@
       "allowFile": "始终允许访问此文件",
       "allowRecipient": "始终允许发给此收件人",
       "allowTool": "始终允许使用此工具",
-      "connectorDenyTitle": "禁止这项 {{connectorName}} 操作？",
       "denied": "已拒绝",
       "deny": "拒绝",
       "operationTitle": "允许在 {{connectorName}} 中执行此操作吗？",

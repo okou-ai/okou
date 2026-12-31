@@ -46,9 +46,7 @@ interface ContinuityWorkspaceOptions {
   readonly chatListRemoteGate?: Promise<void>;
   readonly drafts?: ReadonlyMap<string, ChatThreadDraft>;
   readonly beforeDraftResponse?: (threadId: string) => Promise<void>;
-  readonly beforeMetadataResponse?: (threadId: string) => Promise<void>;
   readonly chatEventRows?: readonly ChatEventRow[];
-  readonly chatEventPageSize?: number;
   readonly resolveAttachment?: (
     fileId: string,
   ) => "available" | "missing" | Promise<"available" | "missing">;
@@ -65,14 +63,7 @@ interface ContinuityWorkspace {
     readonly cachedChatThreadEvents: ReturnType<typeof cachedChatListEvents>;
   };
   readonly draftPatches: ContinuityDraftPatch[];
-  readonly eventRowQueries: ContinuityEventRowQuery[];
   readonly setChatEventRows: (rows: readonly ChatEventRow[]) => void;
-}
-
-interface ContinuityEventRowQuery {
-  readonly threadId: string;
-  readonly sinceSeqId: number;
-  readonly sinceEventId: string | null;
 }
 
 export function continuityThread(
@@ -115,7 +106,6 @@ export function continuityEventRow(
   options: {
     readonly payload?: ChatEventRow["payload"];
     readonly runId?: string;
-    readonly revokesEventId?: string;
   } = {},
 ): ChatEventRow {
   const threadSuffix = Number.parseInt(threadId.slice(-6), 10);
@@ -127,7 +117,7 @@ export function continuityEventRow(
     eventType,
     payload: options.payload ?? null,
     runId: options.runId ?? null,
-    revokesEventId: options.revokesEventId ?? null,
+    revokesEventId: null,
     contextType: mockChatEventRowContextType(eventType),
     contextId: null,
     runEventSequenceNumber: null,
@@ -217,7 +207,6 @@ export function installContinuityWorkspace(
   const drafts = new Map(options.drafts ?? []);
   const draftPatches: ContinuityDraftPatch[] = [];
   let chatEventRows = [...(options.chatEventRows ?? [])];
-  const eventRowQueries: ContinuityEventRowQuery[] = [];
 
   if (options.chatEventRows !== undefined) {
     context.mocks.api(
@@ -230,11 +219,6 @@ export function installContinuityWorkspace(
                 lastEventId: query.sinceEventId,
                 lastSeqId: query.sinceSeqId,
               };
-        eventRowQueries.push({
-          threadId: params.threadId,
-          sinceSeqId: requestCursor.lastSeqId,
-          sinceEventId: requestCursor.lastEventId,
-        });
         const remainingRows = chatEventRows
           .filter((row) => {
             return (
@@ -245,10 +229,7 @@ export function installContinuityWorkspace(
           .sort((left, right) => {
             return left.seqId - right.seqId;
           });
-        const page = remainingRows.slice(
-          0,
-          options.chatEventPageSize ?? query.limit,
-        );
+        const page = remainingRows.slice(0, query.limit);
         const lastRow = page.at(-1);
         return respond(200, {
           rows: page,
@@ -261,35 +242,31 @@ export function installContinuityWorkspace(
     );
   }
 
-  context.mocks.api(
-    chatThreadMetadataContract.get,
-    async ({ params, respond }) => {
-      await options.beforeMetadataResponse?.(params.id);
-      const thread = threadById.get(params.id);
-      if (!thread) {
-        return respond(404, {
-          error: {
-            code: "CHAT_THREAD_NOT_FOUND",
-            message: "Chat thread not found",
-          },
-        });
-      }
-      return respond(200, {
-        id: thread.id,
-        title: thread.title,
-        selectedModel: thread.selectedModel,
-        modelSettings: thread.modelSettings ?? {},
-        serviceTier: thread.serviceTier,
-        pinnedAt: thread.pinnedAt,
-        archived: thread.archived,
-        hidden: thread.hidden,
-        muted: thread.muted ?? false,
-        workspace: thread.workspace ?? null,
-        computerUseHostId: null,
-        cloudBrowserEnabled: true,
+  context.mocks.api(chatThreadMetadataContract.get, ({ params, respond }) => {
+    const thread = threadById.get(params.id);
+    if (!thread) {
+      return respond(404, {
+        error: {
+          code: "CHAT_THREAD_NOT_FOUND",
+          message: "Chat thread not found",
+        },
       });
-    },
-  );
+    }
+    return respond(200, {
+      id: thread.id,
+      title: thread.title,
+      selectedModel: thread.selectedModel,
+      modelSettings: thread.modelSettings ?? {},
+      serviceTier: thread.serviceTier,
+      pinnedAt: thread.pinnedAt,
+      archived: thread.archived,
+      hidden: thread.hidden,
+      muted: thread.muted ?? false,
+      workspace: thread.workspace ?? null,
+      computerUseHostId: null,
+      cloudBrowserEnabled: true,
+    });
+  });
   context.mocks.api(
     chatThreadDraftContract.get,
     async ({ params, respond }) => {
@@ -347,7 +324,6 @@ export function installContinuityWorkspace(
       ),
     },
     draftPatches,
-    eventRowQueries,
     setChatEventRows(rows) {
       chatEventRows = [...rows];
     },

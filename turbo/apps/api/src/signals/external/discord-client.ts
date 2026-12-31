@@ -36,13 +36,13 @@ export const discordUserSchema = object({
   bot: boolean().optional(),
 });
 
-export const discordRoleSchema = object({
+const discordRoleSchema = object({
   id: discordSnowflakeSchema,
   name: string(),
   permissions: permissionsSchema,
 });
 
-export const discordMemberSchema = object({
+const discordMemberSchema = object({
   user: discordUserSchema,
   roles: array(discordSnowflakeSchema),
   nick: string().nullable().optional(),
@@ -59,7 +59,7 @@ const permissionOverwriteSchema = object({
   deny: permissionsSchema,
 });
 
-export const discordChannelSchema = object({
+const discordChannelSchema = object({
   id: discordSnowflakeSchema,
   type: number().int().nonnegative(),
   guild_id: discordSnowflakeSchema.optional(),
@@ -76,7 +76,7 @@ export const discordChannelSchema = object({
   }).optional(),
 });
 
-export const discordGuildSchema = object({
+const discordGuildSchema = object({
   id: discordSnowflakeSchema,
   name: string(),
   owner_id: discordSnowflakeSchema,
@@ -90,7 +90,7 @@ const discordInviteSchema = object({
   expires_at: iso.datetime({ offset: true }).nullable().optional(),
 });
 
-export const discordThreadMemberSchema = object({
+const discordThreadMemberSchema = object({
   id: discordSnowflakeSchema,
   user_id: discordSnowflakeSchema,
   join_timestamp: iso.datetime({ offset: true }),
@@ -114,7 +114,7 @@ export const discordMessageReferenceSchema = object({
   guild_id: discordSnowflakeSchema.optional(),
 });
 
-export const discordMessageSchema = object({
+const discordMessageSchema = object({
   id: discordSnowflakeSchema,
   channel_id: discordSnowflakeSchema,
   author: discordUserSchema,
@@ -131,16 +131,16 @@ export const discordMessageSchema = object({
   thread: discordChannelSchema.optional(),
 });
 
-export type DiscordUser = zInfer<typeof discordUserSchema>;
+type DiscordUser = zInfer<typeof discordUserSchema>;
 export type DiscordRole = zInfer<typeof discordRoleSchema>;
 export type DiscordMember = zInfer<typeof discordMemberSchema>;
 export type DiscordChannel = zInfer<typeof discordChannelSchema>;
 export type DiscordGuild = zInfer<typeof discordGuildSchema>;
-export type DiscordThreadMember = zInfer<typeof discordThreadMemberSchema>;
+type DiscordThreadMember = zInfer<typeof discordThreadMemberSchema>;
 export type DiscordAttachment = zInfer<typeof discordAttachmentSchema>;
 export type DiscordMessage = zInfer<typeof discordMessageSchema>;
 
-export interface DiscordApiError {
+interface DiscordApiError {
   readonly kind: "discord-error";
   readonly status: number;
   readonly message: string;
@@ -158,7 +158,7 @@ interface DiscordBotCredentials {
   readonly botToken: string;
 }
 
-export interface DiscordUploadFile {
+interface DiscordUploadFile {
   readonly filename: string;
   readonly data: Blob;
   readonly description?: string;
@@ -336,7 +336,7 @@ const selectSchema = object({
   max_values: number().int().min(1).max(25).optional(),
   disabled: boolean().optional(),
 });
-export const discordActionRowSchema = object({
+const discordActionRowSchema = object({
   type: literal(1),
   components: union([array(buttonSchema).min(1).max(5), tuple([selectSchema])]),
 });
@@ -382,9 +382,7 @@ const interactionResponseSchema = discriminatedUnion("type", [
   }),
 ]);
 export type DiscordActionRow = zInfer<typeof discordActionRowSchema>;
-export type DiscordInteractionResponse = zInfer<
-  typeof interactionResponseSchema
->;
+type DiscordInteractionResponse = zInfer<typeof interactionResponseSchema>;
 
 function interactionToken(token: string): string {
   return encodeURIComponent(string().min(1).max(2048).parse(token));

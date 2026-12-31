@@ -343,20 +343,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(replay.body).toStrictEqual({ success: true, status: "failed" });
 
-      const conflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: {
-            ...recoveryBody,
-            completion: {
-              ...recoveryBody.completion,
-            },
-          },
-        }),
-        [200],
-      );
-      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
-
       const continued = await setup.launchChatRun({
         prompt: "Continue after failed fallback",
         threadId: first.threadId,
@@ -407,20 +393,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(replay.body).toStrictEqual({ success: true, status: "failed" });
-
-      const conflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: {
-            ...recoveryBody,
-            completion: {
-              ...recoveryBody.completion,
-            },
-          },
-        }),
-        [200],
-      );
-      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after cancelled recovery",

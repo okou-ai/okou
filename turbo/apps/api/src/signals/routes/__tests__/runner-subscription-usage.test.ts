@@ -144,16 +144,11 @@ async function publishUsage(
   return res.body;
 }
 
-async function listSubscription(
-  actor: ApiTestUser,
-  accountId: string,
-  refresh = false,
-) {
+async function listSubscription(actor: ApiTestUser, accountId: string) {
   mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
   const listed = await accept(
     app()(thirdPartySubscriptionsMainContract).list({
       headers: userHeaders,
-      ...(refresh ? { query: { refresh: "true" } } : {}),
     }),
     [200],
   );
@@ -453,7 +448,7 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
   });
 
-  it("reports only the running account's measured quotas and never queries Claude on refresh", async () => {
+  it("reports only the running account's measured quotas without querying Claude on list reads", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
     mockNow(start);
     let directReads = 0;
@@ -520,9 +515,7 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
     ).resolves.toStrictEqual({
       status: "ignored",
     });
-    await expect(
-      listSubscription(actor, accountId, true),
-    ).resolves.toMatchObject({
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
       planType: "pro",
       accountEmail: "claude.user@example.com",
       subscriptionResetSupported: false,
@@ -1934,8 +1927,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(report("60")).resolves.toBe("ignored");
     await listSubscription(actor, account.providerId);
     expect(calls).toBe(0);
-    await listSubscription(actor, account.providerId, true);
-    expect(calls).toBe(0);
     mockNow(throttledAt + 30 * 60_000 - 1);
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
     await listSubscription(actor, account.providerId);
@@ -2011,8 +2002,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     mockNow(start + FIVE_MINUTES_MS - 1);
     await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
     await listSubscription(actor, account.providerId);
-    expect(calls).toBe(0);
-    await listSubscription(actor, account.providerId, true);
     expect(calls).toBe(0);
     mockNow(start + FIVE_MINUTES_MS);
     await listSubscription(actor, account.providerId);
@@ -2146,20 +2135,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       );
       await expect(subscriptionReminder(onB.execution)).resolves.toBeNull();
       await expect(
-        listSubscription(actor, accountA.providerId, true),
+        listSubscription(actor, accountA.providerId),
       ).resolves.toMatchObject({
         isActive: false,
         subscriptionCredits: { balance: 18.5, unlimited: false },
       });
-      await expect(
-        listSubscription(actor, accountB.id, true),
-      ).resolves.toMatchObject({
-        isActive: true,
-        subscriptionCredits: { balance: null, unlimited: true },
-        subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
-        subscriptionResetCredits: 2,
-        subscriptionResetCreditsNextExpiresAt: null,
-      });
+      await expect(listSubscription(actor, accountB.id)).resolves.toMatchObject(
+        {
+          isActive: true,
+          subscriptionCredits: { balance: null, unlimited: true },
+          subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+          subscriptionResetCredits: 2,
+          subscriptionResetCreditsNextExpiresAt: null,
+        },
+      );
 
       // After completion, even a newer observation for A is ignored.
       await webhooks.requestAgentComplete(
@@ -2239,7 +2228,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
 
       mockNow(start + FIVE_MINUTES_MS + 1000);
       await expect(
-        listSubscription(actor, account.providerId, true),
+        listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
         subscriptionUsage: {
           fiveHour: { usedPercent: 45 },
@@ -2983,7 +2972,6 @@ function makeAntigravityLoadCodeAssistJson(tier: {
 function makeAntigravityQuotaSummaryJson(options: {
   readonly remainingFraction: number;
   readonly resetTime: string;
-  readonly window?: "5h" | "7d";
 }): string {
   return JSON.stringify({
     groups: [
@@ -2992,7 +2980,7 @@ function makeAntigravityQuotaSummaryJson(options: {
         buckets: [
           {
             bucketId: "gemini-primary",
-            window: options.window ?? "5h",
+            window: "5h",
             remainingFraction: options.remainingFraction,
             resetTime: options.resetTime,
           },
@@ -3039,9 +3027,7 @@ async function connectAntigravityProvider(
   options: {
     readonly googleId: string;
     readonly email: string;
-    readonly mode?: "add" | "reconnect";
-    readonly modelProviderId?: string;
-    readonly failInitialCloudCode?: boolean;
+    readonly mode?: "add";
   },
 ) {
   server.use(
@@ -3066,27 +3052,12 @@ async function connectAntigravityProvider(
       return HttpResponse.json({ id: options.googleId, email: options.email });
     }),
   );
-  if (options.failInitialCloudCode) {
-    server.use(
-      http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, () => {
-        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-      }),
-      http.post(ANTIGRAVITY_QUOTA_SUMMARY_URL, () => {
-        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-      }),
-    );
-  }
   mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
   const deviceApi = app()(antigravityDeviceAuthContract);
   const started = await accept(
     deviceApi.start({
       headers: userHeaders,
-      body: {
-        ...(options.mode ? { mode: options.mode } : {}),
-        ...(options.modelProviderId
-          ? { modelProviderId: options.modelProviderId }
-          : {}),
-      },
+      body: options.mode ? { mode: options.mode } : {},
     }),
     [200],
   );
@@ -3113,9 +3084,7 @@ async function connectAntigravityAccount(
   options: {
     readonly googleId: string;
     readonly email: string;
-    readonly mode?: "add" | "reconnect";
-    readonly modelProviderId?: string;
-    readonly failInitialCloudCode?: boolean;
+    readonly mode?: "add";
   },
 ): Promise<string> {
   return (await connectAntigravityProvider(actor, options)).id;
@@ -3147,7 +3116,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     const accountId = await connectAntigravityAccount(actor, {
       googleId: randomUUID(),
       email: "startup@gmail.com",
-      failInitialCloudCode: true,
     });
     const run = await launchAntigravityRun(actor, tokens, "AGY startup");
     await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
@@ -3499,9 +3467,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         ok: true,
         fetchSubscriptionUsage: true,
       });
-      await expect(
-        listSubscription(actor, accountId, true),
-      ).resolves.toMatchObject({
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
         planType: "ultra",
         subscriptionUsage: { fiveHour: { usedPercent: 20 } },
       });
@@ -3521,7 +3487,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       const agyAccountA = await connectAntigravityAccount(actor, {
         googleId: randomUUID(),
         email: "a@gmail.com",
-        failInitialCloudCode: true,
       });
 
       const [codexRun, agyRun] = await Promise.all([
@@ -3557,7 +3522,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         googleId: randomUUID(),
         email: "b@gmail.com",
         mode: "add",
-        failInitialCloudCode: true,
       });
       mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
       await accept(
@@ -3628,12 +3592,10 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     const firstAccountId = await connectAntigravityAccount(firstEnv.actor, {
       googleId,
       email,
-      failInitialCloudCode: true,
     });
     const secondAccountId = await connectAntigravityAccount(secondEnv.actor, {
       googleId,
       email,
-      failInitialCloudCode: true,
     });
 
     const firstRun = await launchAntigravityRun(
@@ -3692,7 +3654,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     const thirdProvider = await connectAntigravityProvider(thirdEnv.actor, {
       googleId,
       email,
-      failInitialCloudCode: true,
     });
     expect(thirdProvider).toMatchObject({ planType: "free" });
     await expect(

@@ -100,5 +100,3 @@ export const modelsV2Contract = c.router({
       "List available models, narrowed capabilities, and current model preferences",
   },
 });
-
-export type ModelsV2Contract = typeof modelsV2Contract;

@@ -66,10 +66,6 @@ export const browserSessionSchema = discriminatedUnion("status", [
   }),
 ]);
 
-export type BrowserStatus = zInfer<typeof browserStatusSchema>;
-export type BrowserSuspensionReason = zInfer<
-  typeof browserSuspensionReasonSchema
->;
 export type BrowserSession = zInfer<typeof browserSessionSchema>;
 
 const browserThreadParamsSchema = object({
@@ -229,5 +225,3 @@ export const browserContract = c.router({
     summary: "Get a chat thread's managed browser",
   },
 });
-
-export type BrowserContract = typeof browserContract;

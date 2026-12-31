@@ -14,7 +14,7 @@ import { catalogAutoRoute, type ModelCatalog } from "./model-catalog.service";
  * The single platform route, Auto on managed OpenRouter, when the selected
  * model is Auto, its preset is valid, and (for a new run) it is fully priced.
  */
-export function catalogBuiltInModelRouteUpstream(
+function catalogBuiltInModelRouteUpstream(
   catalog: ModelCatalog,
   selectedModel: string,
   routePricing?: BuiltInRoutePricing,

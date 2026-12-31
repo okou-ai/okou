@@ -90,7 +90,7 @@ const formState = object({
     }),
   ]),
 });
-export type PendingToolCall = Infer<typeof formState>;
+type PendingToolCall = Infer<typeof formState>;
 
 // Direct MCP forms keep their own invocation shape. A tool approval replaces
 // the one-time member token with the validated answer in encrypted_invocation.

@@ -656,29 +656,6 @@ export const webhookStoragesCommitContract = c.router({
   },
 });
 
-export type WebhookEventsContract = typeof webhookEventsContract;
-export type WebhookClerkContract = typeof webhookClerkContract;
-export type WebhookGithubContract = typeof webhookGithubContract;
-export type WebhookGmailContract = typeof webhookGmailContract;
-export type WebhookGoogleFormsContract = typeof webhookGoogleFormsContract;
-export type WebhookGoogleCalendarContract =
-  typeof webhookGoogleCalendarContract;
-export type WebhookGoogleWorkspaceEventsContract =
-  typeof webhookGoogleWorkspaceEventsContract;
-export type WebhookStripeContract = typeof webhookStripeContract;
-export type WebhookStripeConnectContract = typeof webhookStripeConnectContract;
-export type WebhookWorkflowAutomationContract =
-  typeof webhookWorkflowAutomationContract;
-export type WebhookBuiltInGenerationFalContract =
-  typeof webhookBuiltInGenerationFalContract;
-export type WebhookFirewallAuthContract = typeof webhookFirewallAuthContract;
-export type WebhookCompleteContract = typeof webhookCompleteContract;
-export type WebhookHeartbeatContract = typeof webhookHeartbeatContract;
-export type WebhookStoragesPrepareContract =
-  typeof webhookStoragesPrepareContract;
-export type WebhookStoragesCommitContract =
-  typeof webhookStoragesCommitContract;
-
 /**
  * Webhook usage event contract for /api/webhooks/run/usage-event
  *
@@ -757,8 +734,6 @@ export const webhookUsageEventContract = c.router({
   },
 });
 
-export type WebhookUsageEventContract = typeof webhookUsageEventContract;
-
 const committedMemoryArchiveSchema = object({
   versionId: string(),
   archiveSize: number().int().positive(),
@@ -832,9 +807,6 @@ export const webhookSubscriptionUsageContract = c.router({
       "Publish a host-MITM-observed subscription-usage HTTP response from a sandbox",
   },
 });
-
-export type WebhookSubscriptionUsageContract =
-  typeof webhookSubscriptionUsageContract;
 
 export const runWebhookContract = c.router({
   events: webhookEventsContract.send,

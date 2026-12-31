@@ -76,7 +76,7 @@ function dispatchRequestOptions(
   };
 }
 
-export type RunnerDispatchOfferEncodeSource =
+type RunnerDispatchOfferEncodeSource =
   "pre_commit" | "post_commit_rebuilt" | "post_commit";
 
 export interface RunnerDispatchPreparationTiming {

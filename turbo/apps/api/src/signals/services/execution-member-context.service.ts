@@ -153,7 +153,7 @@ export function executionMemberQuery(
     );
 }
 
-export interface ExecutionMemberRow {
+interface ExecutionMemberRow {
   readonly kind: unknown;
   readonly payload: unknown;
 }

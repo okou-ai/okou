@@ -150,7 +150,6 @@ const suggestionContentSchema = object({
       }, "Custom direction requires one complete neutral quote with an empty note and optional files"),
   }),
 });
-export type SuggestionContent = zInfer<typeof suggestionContentSchema>;
 export const suggestionStateSchema = object({
   status: suggestionStatusSchema,
   selectedOptionId: suggestionOptionIdSchema.nullable(),

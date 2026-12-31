@@ -238,7 +238,6 @@ export const integrationsTelegramContract = c.router({
   },
 });
 
-export type IntegrationsTelegramContract = typeof integrationsTelegramContract;
 export type TelegramBot = zInfer<typeof telegramBotSchema>;
 export type TelegramBotStatus = zInfer<typeof telegramBotSchema> & {
   readonly domainConfigured: boolean;
@@ -265,34 +264,3 @@ export const TELEGRAM_AUTH_CALLBACK_OUTCOMES = [
   "interrupted",
   "prerequisite",
 ] as const;
-
-type TelegramAuthCallbackContext = {
-  readonly protocol: 2;
-  readonly operationId: string;
-  readonly bot: typeof OFFICIAL_TELEGRAM_BOT_ID;
-};
-
-export type TelegramAuthCallbackMessage = TelegramAuthCallbackContext &
-  (
-    | { readonly type: "telegram-auth-bridge-ready" | "telegram-auth-ready" }
-    | {
-        readonly type: "telegram-auth";
-        readonly data: Readonly<
-          Record<"id" | "auth_date" | "hash", string> &
-            Partial<
-              Record<
-                "first_name" | "last_name" | "username" | "photo_url",
-                string
-              >
-            >
-        >;
-      }
-    | {
-        readonly type: "telegram-auth-ack";
-        readonly stage: "identity" | "result";
-      }
-    | {
-        readonly type: "telegram-auth-result";
-        readonly status: (typeof TELEGRAM_AUTH_CALLBACK_OUTCOMES)[number];
-      }
-  );

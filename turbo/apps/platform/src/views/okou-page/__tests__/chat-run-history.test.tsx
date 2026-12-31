@@ -1908,9 +1908,7 @@ test("claiming a queued prompt keeps the last plan until new activity arrives", 
   expect(node.activeConnections()).toBe(0);
   events.push({ ...input(run, 5, prompt), revokesEventId: queued });
   publishRunUpdate();
-  await waitFor(() => {
-    expect(screen.queryByText("Waiting in")).toBeNull();
-  });
+  await screen.findByText("Thinking...");
   expect(node.activeConnections()).toBe(0);
   expect(screen.getByText("Previous activity")).toBeVisible();
   savedId = run;

@@ -42,7 +42,7 @@ const TASK_ICONS = {
  * so nothing operable is visible while the choice is just a state, and the hit
  * area is the whole chip rather than a 28px square.
  */
-export function ComposerChoiceChip({
+function ComposerChoiceChip({
   icon,
   label,
   labelClassName,

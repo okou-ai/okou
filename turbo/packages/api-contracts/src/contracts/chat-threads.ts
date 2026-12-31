@@ -59,10 +59,8 @@ import {
   chatThreadWorkspaceSchema,
   storedWorkspace,
   presentationGenerationTemplateRequestSchema,
-  avatarGenerationOptionsSchema,
   videoGenerationTemplateRequestSchema,
   illustrationGenerationTemplateRequestSchema,
-  workflowGenerationTemplateRequestSchema,
   websiteGenerationTemplateRequestSchema,
   generationTemplateRequestSchema,
   feedbackNotePartSchema,
@@ -96,7 +94,6 @@ export {
   chatEventNormalSendBodySchema,
   chatEventsContract,
   type ChatEventSendBody,
-  type ChatEventsContract,
 } from "./chat-event-send";
 export type {
   ChatRunOptionsRequest,
@@ -1308,25 +1305,8 @@ export const chatThreadEventsContract = c.router({
   },
 });
 
-export type ChatThreadsContract = typeof chatThreadsContract;
-export type ChatThreadByIdContract = typeof chatThreadByIdContract;
-export type ChatThreadDraftContract = typeof chatThreadDraftContract;
-export type ChatThreadMarkReadContract = typeof chatThreadMarkReadContract;
-export type ChatThreadMarkUnreadContract = typeof chatThreadMarkUnreadContract;
-export type ChatThreadMarkAllReadContract =
-  typeof chatThreadMarkAllReadContract;
-export type ChatThreadPinContract = typeof chatThreadPinContract;
-export type ChatThreadPinOrderContract = typeof chatThreadPinOrderContract;
-export type ChatThreadUnpinContract = typeof chatThreadUnpinContract;
-export type ChatThreadRenameContract = typeof chatThreadRenameContract;
-export type ChatThreadMetadataContract = typeof chatThreadMetadataContract;
-export type ChatThreadModelSelectionContract =
-  typeof chatThreadModelSelectionContract;
-export type ChatThreadWorkspaceContract = typeof chatThreadWorkspaceContract;
 export type ChatThreadWorkspace = zInfer<typeof chatThreadWorkspaceSchema>;
 export type { WorkspaceDirectoryEntry, WorkspaceDirectoryListing };
-export type ChatThreadEventsContract = typeof chatThreadEventsContract;
-export type ChatSearchContract = typeof chatSearchContract;
 export type ChatSearchResponse = zInfer<typeof chatSearchResponseSchema>;
 export type ChatSearchResult = zInfer<typeof chatSearchResultSchema>;
 export type ChatSearchMessage = zInfer<typeof chatSearchMessageSchema>;
@@ -1369,24 +1349,6 @@ export type UserMessageInputDocument = zInfer<
 >;
 export type UserMessagePart = zInfer<typeof userMessagePartSchema>;
 export type UserMessageDocument = zInfer<typeof userMessageDocumentSchema>;
-export type PresentationGenerationTemplateRequest = zInfer<
-  typeof presentationGenerationTemplateRequestSchema
->;
-export type AvatarGenerationOptions = zInfer<
-  typeof avatarGenerationOptionsSchema
->;
-export type VideoGenerationTemplateRequest = zInfer<
-  typeof videoGenerationTemplateRequestSchema
->;
-export type IllustrationGenerationTemplateRequest = zInfer<
-  typeof illustrationGenerationTemplateRequestSchema
->;
-export type WorkflowGenerationTemplateRequest = zInfer<
-  typeof workflowGenerationTemplateRequestSchema
->;
-export type WebsiteGenerationTemplateRequest = zInfer<
-  typeof websiteGenerationTemplateRequestSchema
->;
 
 export type ChatThreadSnapshotProjection = zInfer<
   typeof chatThreadSnapshotProjectionSchema
@@ -1424,30 +1386,8 @@ export function chatEventResponse(event: ChatEvent): ChatEvent {
   return chatEventSchema.parse(event);
 }
 
-export type ChatInputEvent = Extract<
-  ChatEvent,
-  {
-    eventType:
-      "input.prompt" | "input.automation" | "input.budget" | "input.rejected";
-  }
->;
-export type ChatUserMessageEvent = Extract<
-  ChatEvent,
-  { eventType: "input.prompt" | "input.budget" | "input.rejected" }
->;
-export type ChatAutomationEvent = Extract<
-  ChatEvent,
-  { eventType: "input.automation" }
->;
-export type ChatPromptEvent = Extract<ChatEvent, { eventType: "input.prompt" }>;
-export type ChatUsageEvent = Extract<
-  ChatEvent,
-  { eventType: "usage.recorded" }
->;
 export type ChatEventUsagePayload = zInfer<typeof chatEventUsagePayloadSchema>;
 export type PersistedAttachment = zInfer<typeof persistedAttachmentSchema>;
-export type AttachFile = zInfer<typeof attachFileSchema>;
-export type AssetRef = zInfer<typeof assetRefSchema>;
 export type ResolvedAttachFile = zInfer<typeof resolvedAttachFileSchema>;
 export type ChatThreadArtifactFile = zInfer<
   typeof chatThreadArtifactFileSchema

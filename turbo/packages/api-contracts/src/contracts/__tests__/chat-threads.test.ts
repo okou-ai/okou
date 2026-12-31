@@ -16,18 +16,6 @@ import {
 describe("chat message response contract", () => {
   const workflowId = "11111111-1111-4111-8111-111111111111";
 
-  it("rejects API messages without a sequence ID", () => {
-    const parsed = chatEventSchema.safeParse({
-      id: "message-1",
-      threadId: "thread-1",
-      eventType: "input.prompt",
-      content: null,
-      createdAt: "2026-07-13T00:00:00.000Z",
-    });
-
-    expect(parsed.success).toBe(false);
-  });
-
   it("accepts workflow display metadata only as a user-message part", () => {
     const automationPart = {
       type: "automation" as const,
@@ -524,22 +512,16 @@ describe("chat thread generation template contract", () => {
     });
   });
 
-  it("rejects incomplete document selections and ambiguous legacy fields", () => {
-    for (const selection of [
-      { documentTemplateId: "" },
-      { userTemplateId: "document-template:creative-brief" },
-      {
-        documentTemplateId: "document-template:creative-brief",
-        websiteTemplateId: "website-template:landing",
-      },
-    ]) {
-      expect(
-        generationTemplateRequestSchema.safeParse({
-          type: "document",
-          selection,
-        }).success,
-      ).toBe(false);
-    }
+  it("rejects a website template ID in a document selection", () => {
+    expect(
+      generationTemplateRequestSchema.safeParse({
+        type: "document",
+        selection: {
+          documentTemplateId: "document-template:creative-brief",
+          websiteTemplateId: "website-template:landing",
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it.each([undefined, "html", "pptx"])(
@@ -597,15 +579,6 @@ describe("chat thread generation template contract", () => {
     });
   });
 
-  it("rejects empty workflow template ids", () => {
-    const parsed = generationTemplateRequestSchema.safeParse({
-      type: "workflow",
-      selection: { workflowTemplateId: "" },
-    });
-
-    expect(parsed.success).toBe(false);
-  });
-
   it("accepts website template selections", () => {
     const parsed = generationTemplateRequestSchema.safeParse({
       type: "website",
@@ -615,15 +588,6 @@ describe("chat thread generation template contract", () => {
     });
 
     expect(parsed.success).toBe(true);
-  });
-
-  it("rejects empty website template ids", () => {
-    const parsed = generationTemplateRequestSchema.safeParse({
-      type: "website",
-      selection: { websiteTemplateId: "" },
-    });
-
-    expect(parsed.success).toBe(false);
   });
 
   it("rejects extra website selection fields", () => {

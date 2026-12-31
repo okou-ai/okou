@@ -98,7 +98,7 @@ function findCaptured(
   method: string,
   url: string,
   label: string,
-  allowMultiple: boolean,
+  allowMultiple = false,
 ): readonly CapturedWireRequest[] {
   const matches = records.filter((record) => {
     return record.method === method && record.url === url;
@@ -350,15 +350,12 @@ describe("subscription usage CLI wire parity", () => {
       );
       expect(agyCompleted.body).toMatchObject({ status: "complete" });
 
-      // 5. Refresh Codex and Antigravity alongside the connected Claude profile.
-      const refreshed = await accept(
-        app(thirdPartySubscriptionsMainContract).list({
-          headers,
-          query: { refresh: "true" },
-        }),
+      // 5. List Codex and Antigravity alongside the connected Claude profile.
+      const listed = await accept(
+        app(thirdPartySubscriptionsMainContract).list({ headers }),
         [200],
       );
-      expect(refreshed.body.subscriptions).toStrictEqual(
+      expect(listed.body.subscriptions).toStrictEqual(
         expect.arrayContaining([
           expect.objectContaining({
             id: codexCreated.body.provider.id,
@@ -384,16 +381,12 @@ describe("subscription usage CLI wire parity", () => {
           method: "POST",
           url: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
           cliRecords: codexCliRaw,
-          allowMultipleCli: false,
-          allowMultipleApi: false,
         },
         {
           label: "Claude Code profile",
           method: "GET",
           url: "https://api.anthropic.com/api/oauth/profile",
           cliRecords: claudeCliRaw,
-          allowMultipleCli: false,
-          allowMultipleApi: false,
         },
       ] as const;
 
@@ -404,14 +397,12 @@ describe("subscription usage CLI wire parity", () => {
           endpoint.method,
           endpoint.url,
           `${endpoint.label} CLI`,
-          endpoint.allowMultipleCli,
         ).map(normalizeWireRequest);
         const apiRequests = findCaptured(
           apiRaw,
           endpoint.method,
           endpoint.url,
           `${endpoint.label} API`,
-          endpoint.allowMultipleApi,
         ).map(normalizeWireRequest);
         matchedApiCount += apiRequests.length;
 
@@ -425,7 +416,7 @@ describe("subscription usage CLI wire parity", () => {
         }
       }
 
-      // The remaining handlers capture any accidental usage calls on import or refresh.
+      // The remaining handlers capture any accidental usage calls during import or listing.
       expect(apiRaw).toHaveLength(matchedApiCount);
     },
   );

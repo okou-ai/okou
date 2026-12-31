@@ -13,11 +13,8 @@ import {
   billingAutoRechargeContract,
   billingInvoicesContract,
   type BillingStatusResponse,
-  type BillingInvoice,
 } from "@okouai/api-contracts/contracts/billing";
 import { mockApi } from "../msw-contract.ts";
-
-let mockBillingInvoices: BillingInvoice[] = [];
 
 type BillingPlanCapabilities = Pick<
   BillingStatusResponse,
@@ -105,7 +102,6 @@ let mockBillingStatus: BillingStatusResponse = defaultBillingStatus();
 
 export function resetMockBilling(): void {
   mockBillingStatus = defaultBillingStatus();
-  mockBillingInvoices = [];
 }
 
 export const apiBillingHandlers = [
@@ -249,10 +245,6 @@ export const apiBillingHandlers = [
     return respond(200, { status: "restored" });
   }),
 
-  mockApi(billingAutoRechargeContract.get, ({ respond }) => {
-    return respond(200, mockBillingStatus.autoRecharge);
-  }),
-
   mockApi(billingAutoRechargeContract.update, ({ body, respond }) => {
     mockBillingStatus.autoRecharge = {
       enabled: body.enabled,
@@ -264,7 +256,7 @@ export const apiBillingHandlers = [
 
   mockApi(billingInvoicesContract.get, ({ respond }) => {
     return respond(200, {
-      invoices: mockBillingInvoices,
+      invoices: [],
     });
   }),
 ];

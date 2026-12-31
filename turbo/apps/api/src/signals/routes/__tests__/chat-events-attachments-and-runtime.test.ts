@@ -222,7 +222,6 @@ async function lastAutomationRunId(
 
 async function completePiRunOnce(args: {
   readonly runId: string;
-  readonly threadId: string;
   readonly answer: string;
   readonly sandboxHeaders: { readonly authorization: string };
 }): Promise<void> {
@@ -559,8 +558,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
       configureBaseChatEnvironment();
       mockClaudeCodeTokenEndpoint();
       fixture.bdd.acceptStorageWrites();
-      fixture.mockPiObjectStore();
-      fixture.mockPiResourceArchiveDownloads();
 
       const [workflow] = await Promise.all([
         accept(
@@ -663,7 +660,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
 
       await completePiRunOnce({
         runId: secondRunId,
-        threadId,
         answer: "Handled rotated webhook event in Pi",
         sandboxHeaders: secondExecution.sandboxHeaders,
       });
@@ -694,7 +690,6 @@ describe("thread-bound Pi Automation execution and effort", () => {
 
       await completePiRunOnce({
         runId: thirdRun.runId,
-        threadId,
         answer: "Preserved thread conversation in Pi",
         sandboxHeaders: thirdExecution.sandboxHeaders,
       });
@@ -1360,7 +1355,6 @@ describe("official connector runtime placeholders", () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
       configureBaseChatEnvironment();
-      fixture.mockPiObjectStore();
       mockGitHubConnectorOAuth({ login: "placeholder-github-owner" });
 
       const [started] = await Promise.all([
@@ -1460,7 +1454,6 @@ describe("official connector runtime placeholders", () => {
 
       await completePiRunOnce({
         runId: chatRun.runId,
-        threadId: chatRun.threadId,
         answer: "Checked GitHub repository",
         sandboxHeaders: execution.sandboxHeaders,
       });
@@ -1486,7 +1479,6 @@ describe("connector runtime wakeups", () => {
       const actor = fixture.bdd.user();
       const tracker = createRunTracker(actor);
       configureBaseChatEnvironment();
-      fixture.mockPiObjectStore();
 
       function createConnector(name: string) {
         return fixture.connectors.createCustomConnector(

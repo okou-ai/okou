@@ -53,7 +53,7 @@ type GetFileInfoResult =
   | { readonly kind: "ok"; readonly file: SlackFileInfo | undefined }
   | { readonly kind: "slack_error"; readonly error: string };
 
-export interface SlackFileInfo {
+interface SlackFileInfo {
   readonly id?: string;
   readonly name?: string;
   readonly title?: string;

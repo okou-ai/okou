@@ -11,9 +11,6 @@ import { runContextResponseSchema } from "../validators/run-routes";
 export {
   runContextResponseSchema,
   runContextStorageMountSchema,
-  type RunContextStorageMount,
-  type RunContextStorageMountKind,
-  type RunContextStorageMountOutcome,
 } from "../validators/run-routes";
 
 const c = initContract();
@@ -60,7 +57,3 @@ export const runsQueueContract = c.router({
 
 // Inferred types from Zod schemas
 export type RunContextResponse = zInfer<typeof runContextResponseSchema>;
-
-// Type exports
-export type RunsCancelContract = typeof runsCancelContract;
-export type RunsQueueContract = typeof runsQueueContract;

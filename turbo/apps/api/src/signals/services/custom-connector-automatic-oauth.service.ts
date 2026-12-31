@@ -520,11 +520,10 @@ const createCustomDcrRegistration$ = command(
   },
 );
 
-export type CustomConnectorAutomaticOAuthStateContext =
-  McpAutomaticOAuthContext & {
-    readonly connectorId: string;
-    readonly storageVersion: number;
-  };
+type CustomConnectorAutomaticOAuthStateContext = McpAutomaticOAuthContext & {
+  readonly connectorId: string;
+  readonly storageVersion: number;
+};
 
 export type CustomConnectorCanonicalAutomaticOAuthStateContext =
   CustomConnectorAutomaticOAuthStateContext & {
@@ -532,7 +531,7 @@ export type CustomConnectorCanonicalAutomaticOAuthStateContext =
     readonly authMode: "automatic";
   };
 
-export type CustomConnectorAutomaticOAuthAuthorization = Omit<
+type CustomConnectorAutomaticOAuthAuthorization = Omit<
   McpAutomaticOAuthAuthorization,
   "context"
 > & {

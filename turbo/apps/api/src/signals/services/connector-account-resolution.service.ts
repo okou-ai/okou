@@ -11,7 +11,7 @@ import type { ReadonlyDb } from "../external/db";
 
 const L = logger("connector-account-resolution");
 
-export type ConnectorAccountSelectionMode =
+type ConnectorAccountSelectionMode =
   | { readonly kind: "exact"; readonly sourceId: string }
   | { readonly kind: "default" };
 

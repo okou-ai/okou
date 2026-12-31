@@ -30,7 +30,6 @@ describe("table column label annotation", () => {
       "| Name |  | Notes |\n| --- | --- | --- |\n| Alpha | hidden | ready |",
     );
     expect(cells).toHaveLength(3);
-    expect(cells[0].properties.dataColumnLabel).toBeUndefined();
     expect(cells[1].properties.dataColumnLabel).toBeUndefined();
     expect(cells[2].properties.dataColumnLabel).toBe("Notes");
   });

@@ -63,7 +63,7 @@ export function browserExtensionBootstrap(command: Command): unknown {
 
 export function browserExtensionBootstrapEvents(
   command: Command,
-  available = true,
+  available: boolean,
 ) {
   if (
     !available ||
@@ -116,8 +116,8 @@ export function browserExtensionRequest(command: Command) {
 
 export function browserExtensionReply(
   value: unknown,
-  sequence = 0,
-  startedSequence = sequence,
+  sequence: number,
+  startedSequence: number,
 ) {
   return {
     result: {
