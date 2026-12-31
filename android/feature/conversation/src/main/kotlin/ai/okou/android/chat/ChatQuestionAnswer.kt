@@ -34,14 +34,11 @@ data class ChatQuestionAnswerLabels(
     val yes: String = "Yes",
     val no: String = "No",
     val skipped: String = "Skipped",
-    val approved: String = "I approved this request.",
-    val declined: String = "I declined this request.",
 )
 
 val McpElicitationPayload.isChatQuestion: Boolean
     get() =
-        !requiresMemberConfirmation &&
-            schema.fields.isNotEmpty() &&
+        schema.fields.isNotEmpty() &&
             !(source != null &&
                 workspaceElicitationSource.matches(source) &&
                 ("decision" in schema.fields || "approval_choice" in schema.fields))

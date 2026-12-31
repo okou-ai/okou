@@ -115,6 +115,45 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(location.pathname).toBe(notesPath);
 });
 
+test("Command-Shift brackets cycle main tabs in order and restore the chat draft", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  await setupPage(workspace(launchPath));
+  const previous = { key: "{", metaKey: true, shiftKey: true };
+  const next = { key: "}", metaKey: true, shiftKey: true };
+  await fill(await findComposerEditor(), "Check the notes");
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  await tab("Release notes");
+  await addTab();
+
+  fireEvent.keyDown(await findComposerEditor(), next);
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Check the notes",
+    );
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  fireEvent.keyDown(document, previous);
+  await waitFor(() => {
+    expect(location.pathname).toBe(notesPath);
+    expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  fireEvent.keyDown(document, next);
+  await waitFor(() => {
+    expect(queryFastControl("tab", "Home")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+});
+
 function projectWorkspace(panel = "") {
   const projectId = "77777777-0000-4000-8000-000000000031";
   const path = "/projects/" + projectId;

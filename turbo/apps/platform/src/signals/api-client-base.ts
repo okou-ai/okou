@@ -303,7 +303,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
         }
       }
 
-      reportForceUpgradeResponse(response);
+      reportForceUpgradeResponse(args.route, response);
 
       if (IN_VITEST) {
         return validateClientResponse(args.route, response);

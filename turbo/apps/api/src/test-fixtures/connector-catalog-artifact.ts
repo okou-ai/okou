@@ -807,6 +807,12 @@ const connectors = [
               "POST /?Version=2011-06-15 AWS sigv4=sts action=GetFederationToken",
             ],
           },
+          {
+            name: "dynamodb:get-item",
+            rules: [
+              "POST / AWS sigv4=dynamodb target=DynamoDB_20120810.GetItem",
+            ],
+          },
         ],
       },
       {
@@ -2724,6 +2730,13 @@ const connectors = [
           headers: {
             Authorization: `Bearer ${secretTemplate("SUBDOMAIN_TEST_API_TOKEN")}`,
           },
+        },
+        permissions: [],
+      },
+      {
+        base: "https://bots.example.test",
+        auth: {
+          base: `https://bots.example.test/bot${secretTemplate("SUBDOMAIN_TEST_API_TOKEN")}`,
         },
         permissions: [],
       },

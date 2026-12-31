@@ -300,6 +300,7 @@ export const renameConnectorAccount$ = command(
       [200],
     );
     signal.throwIfAborted();
+    set(invalidateConnectorAccountProjection$, args.target);
     if (args.target.kind === "builtin") {
       await set(catchUpConnectorDirectory$);
       signal.throwIfAborted();

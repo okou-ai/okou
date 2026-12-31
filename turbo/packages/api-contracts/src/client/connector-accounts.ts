@@ -50,6 +50,46 @@ export const connectorAccountsContract: ClientDescriptor<
       404: true,
     },
   },
+  proxyGet: {
+    method: "GET",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
+    statuses: {
+      default: true,
+    },
+  },
+  proxyPost: {
+    method: "POST",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
+    statuses: {
+      default: true,
+    },
+  },
+  proxyPut: {
+    method: "PUT",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
+    statuses: {
+      default: true,
+    },
+  },
+  proxyPatch: {
+    method: "PATCH",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
+    statuses: {
+      default: true,
+    },
+  },
+  proxyDelete: {
+    method: "DELETE",
+    path: "/api/connector-accounts/:connectionId/proxy",
+    responseMode: "proxy",
+    statuses: {
+      default: true,
+    },
+  },
   scopeDiff: {
     method: "GET",
     path: "/api/connector-accounts/:connectionId/scope-diff",

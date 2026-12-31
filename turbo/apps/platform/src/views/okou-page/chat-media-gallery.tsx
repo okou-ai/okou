@@ -349,8 +349,8 @@ function useGalleryPreview() {
         threadId: item.threadId,
         label: item.label,
         image: item.kind === "image",
-        preview: () => {
-          return preview(item, "sidebar");
+        preview: (mode) => {
+          return preview(item, mode);
         },
         shareAvailable: !!item.card,
       });

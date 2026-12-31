@@ -120,7 +120,9 @@
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
         "switchToNextPanel": "次のパネル",
+        "switchToNextTab": "次のタブ",
         "switchToPreviousPanel": "前のパネル",
+        "switchToPreviousTab": "前のタブ",
         "togglePanel": "右パネルの表示切り替え",
         "togglePin": "チャットをピン留め／解除する",
         "toggleSidebar": "サイドバーの切り替え"
@@ -843,7 +845,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "権限は許可されましたが、会話を再開できませんでした。",
       "details": "権限の詳細を表示",
       "review": "権限を確認"
     }
@@ -1859,8 +1860,6 @@
       "cancelRequest": "リクエストをキャンセル",
       "clear": "回答をクリア",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "このリクエストを承認しました。",
-      "decisionDeclined": "このリクエストを拒否しました。",
       "decline": "拒否",
       "declineAnswer": "回答を拒否",
       "gmail": {
@@ -1901,8 +1900,6 @@
         "trashEmail": "メールをゴミ箱に移動"
       },
       "grantAnswered": "回答済み",
-      "grantDetailsUnavailable": "リクエストの詳細は記録されていません",
-      "grantHistory": "ツールの権限",
       "grantScope": "このワークスペース内のすべてのアカウントとチャットで、同じ名前のすべての操作に適用されます。",
       "grantScopeSummary": "あなたの全アカウントとチャット",
       "loadFailed": "このリクエストを読み込めませんでした。",
@@ -1911,9 +1908,6 @@
       "multi": "複数選択可",
       "nextQuestion": "次へ",
       "no": "いいえ",
-      "notifyApproval": "承認したことを Okou に伝える",
-      "notifyRefusal": "拒否したことを Okou に伝える",
-      "notifyRefusalFailed": "拒否は保存されましたが、チャットに送信できませんでした。",
       "openConversation": "会話を開く",
       "previous": "戻る",
       "savedApprovalNote": "90日後に期限切れになります。Google でいつでも取り消せます。",
@@ -2044,7 +2038,6 @@
     },
     "gmailAttachment": {
       "approve": "今回のみ許可して続行",
-      "closed": "このリクエストは終了しました。",
       "connect": "{{email}} の Gmail に接続してください。アカウントの接続は維持されます。添付ファイルは次の実行時のみ、最長 24 時間利用できます。",
       "failed": "添付ファイルを送信できたか確認できません。このチャットを確認してから再試行してください。",
       "review": "1 回限りの許可で Okou が Gmail からダウンロードできるのは、上記の添付ファイルだけです。非公開のコピーを使えるのは、このチャットでの次の実行に限られます（最長 24 時間）。",

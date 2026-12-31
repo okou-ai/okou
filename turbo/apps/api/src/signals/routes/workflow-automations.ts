@@ -320,26 +320,23 @@ const confirmGmailTrigger$ = command(
     if (!card || card.preview.sourceUrl !== choice.data.sourceUrl) {
       return notFound("Gmail trigger unavailable");
     }
-    const asSkills = card.action && (await get(workflowAsSkills$));
+    const asSkills = await get(workflowAsSkills$);
     signal.throwIfAborted();
     const complete = () => {
-      return (
-        !card.action ||
-        set(
-          completeGmailAction$,
-          card.action,
-          card.id,
-          {
-            version: 1,
-            parts: [
-              {
-                type: "text",
-                text: `Gmail trigger ${card.id} was created. Verify with okou ${asSkills ? "skill" : "workflow"} automation show ${card.id}. Do not create another trigger.`,
-              },
-            ],
-          },
-          signal,
-        )
+      return set(
+        completeGmailAction$,
+        card.action,
+        card.id,
+        {
+          version: 1,
+          parts: [
+            {
+              type: "text",
+              text: `Gmail trigger ${card.id} was created. Verify with okou ${asSkills ? "skill" : "workflow"} automation show ${card.id}. Do not create another trigger.`,
+            },
+          ],
+        },
+        signal,
       );
     };
     if (card.preview.created) {

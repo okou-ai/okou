@@ -11,12 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 const val ElicitationPath = "/elicitation/"
 const val OptionsPath = "/options/"
 const val BankingAccessPath = "/banking/access"
-const val RemoteBatchPath = "/remote/permissions/batch"
-const val GmailAttachmentFragment = "gmail-attachment"
 val chatThreadPath = Regex("^/chats/([^/]+)/?$")
-
-private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
-private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
 
 data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
     val hasParentTraversal: Boolean
@@ -270,21 +265,6 @@ private val relativeUrlHints =
 private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")
 
 fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
-
-fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
-    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
-        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
-
-fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
-    val path = url.encodedPath
-    if (path == RemoteBatchPath) return true
-    if (!chatThreadPath.matches(path)) return false
-    val params = url.withFormQuerySpaces().queryParameterNames
-    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
-}
-
-fun isGmailAttachmentFragment(url: HttpUrl): Boolean =
-    url.encodedFragment == GmailAttachmentFragment
 
 private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
 private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")

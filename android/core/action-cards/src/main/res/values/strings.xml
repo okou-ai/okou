@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
     <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
     <string name="conversation_action_checking">Checking request…</string>
-    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
     <string name="conversation_action_cancelled">Request canceled</string>
     <string name="conversation_action_check_failed">Couldn’t check this request.</string>
     <string name="conversation_action_continue">Continue</string>
@@ -16,7 +15,6 @@
     <string name="conversation_action_done">Done</string>
     <string name="conversation_approval_waiting">Waiting for your confirmation</string>
     <string name="conversation_approval_loading">Loading request…</string>
-    <string name="conversation_approval_continues">The chat will continue after confirmation.</string>
     <string name="conversation_action_cancel_request">Cancel request</string>
     <string name="approval_service">Service</string>
 </resources>

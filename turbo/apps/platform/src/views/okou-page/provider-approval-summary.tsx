@@ -12,7 +12,7 @@ import {
   gmailPunctuation,
 } from "./gmail-approval-fields.ts";
 import { useTranslation } from "react-i18next";
-import { useGet, useLoadable } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import type { ReactNode } from "react";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import type {
@@ -116,13 +116,10 @@ export interface ProviderSummary {
   readonly title?: string;
 }
 
-function providerContext(
-  form: ElicitationFormSignals | null | undefined,
-  recordedTool?: string,
-) {
+function providerContext(form: ElicitationFormSignals | null | undefined) {
   // Only authenticated forms have toolContext. Preserve unrecognized contexts verbatim.
   const parts = form?.toolContext?.split(" · ");
-  const tool = parts?.length === 4 ? parts[1] : recordedTool;
+  const tool = parts?.length === 4 ? parts[1] : undefined;
   const prompt = form
     ? (form.workspaceApproval?.title ?? form.payload.title)
     : undefined;
@@ -131,7 +128,7 @@ function providerContext(
     verifiedTool:
       form?.toolContext && form.payload.source
         ? workspaceAction(form.payload.source, form.toolContext)?.toolName
-        : recordedTool,
+        : undefined,
     prompt: prompt && approvalPrompt(prompt),
     account: parts?.length === 4 ? parts[3] : form?.toolContext,
   };
@@ -156,15 +153,11 @@ export function useProviderSummary(
   form?: ElicitationFormSignals | null,
 ): ProviderSummary {
   const { t } = useTranslation();
-  const recorded = useGet(signals.toolReceipt$);
   const meta = useLoadable(signals.providerMetadata$);
   const metadata = meta.state === "hasData" ? meta.data : null;
-  const source = form?.payload.source ?? recorded?.slug;
+  const source = form?.payload.source;
   const gmail = source !== undefined && isGmail(source);
-  const { tool, verifiedTool, prompt, account } = providerContext(
-    form,
-    recorded?.toolName,
-  );
+  const { tool, verifiedTool, prompt, account } = providerContext(form);
   const remediation = useGoogleRemediation(source);
   const gmailTool = remediation && gmail ? verifiedTool : undefined;
   const operation = gmailOperation(gmailTool, t);

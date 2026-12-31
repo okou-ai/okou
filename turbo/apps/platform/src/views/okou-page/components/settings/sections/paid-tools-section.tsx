@@ -8,7 +8,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLoadable,
+  useLoadableState,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,27 +44,22 @@ type ToolSettings = PaidToolSettings | DataFamilySettings;
 
 function useToolToggle(tool: ToolSettings) {
   const enabled = useLastLoadable(tool.enabled$);
-  // One tracker per direction. The save that is running names the position the
-  // member chose, so the switch shows it before the stored state confirms it.
-  const [turningOn, turnOn] = useLoadableSet(tool.update$);
-  const [turningOff, turnOff] = useLoadableSet(tool.update$);
+  const update = useSet(tool.update$);
+  const target = useGet(tool.target$);
+  const operation = useLoadableState(tool.operation$);
   const signal = useGet(settingsActionSignal$);
   const stored = enabled.state === "hasData" && enabled.data;
-  const saving =
-    turningOn.state === "loading" || turningOff.state === "loading";
+  const saving = operation === "loading";
   return {
     stored,
-    checked: saving ? turningOn.state === "loading" : stored,
+    checked: saving && target !== undefined ? target : stored,
     disabled: enabled.state !== "hasData" || !signal || signal.aborted,
     saving,
     // A failed choice stops mattering once the tool reaches that position.
-    failed: (stored ? turningOff : turningOn).state === "hasError",
+    failed: operation === "hasError" && target !== stored,
     toggle: (checked: boolean) => {
       if (signal) {
-        detach(
-          checked ? turnOn(true, signal) : turnOff(false, signal),
-          Reason.DomCallback,
-        );
+        detach(update(checked, signal), Reason.DomCallback);
       }
     },
   };

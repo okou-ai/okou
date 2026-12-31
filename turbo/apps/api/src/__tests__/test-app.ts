@@ -1,4 +1,5 @@
 import { captureException } from "@sentry/node";
+import { readApiResponse } from "@okouai/api-contracts/client/transport";
 import {
   initClient,
   type ApiFetcher,
@@ -23,23 +24,6 @@ interface SetupAppWithRoutesOptions extends TestAppWithRoutesOptions {
   readonly rethrowErrors?: boolean;
 }
 
-function parseResponseBody(response: Response): Promise<unknown> | undefined {
-  if (response.status === 204 || response.status === 205) {
-    return undefined;
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) {
-    return response.json();
-  }
-
-  if (contentType.startsWith("text/")) {
-    return response.text();
-  }
-
-  return response.blob();
-}
-
 async function requestApp(
   app: ReturnType<typeof createAppWithRoutes>,
   args: ApiFetcherArgs,
@@ -51,11 +35,7 @@ async function requestApp(
     body: args.body,
   });
 
-  return {
-    status: response.status,
-    body: await parseResponseBody(response),
-    headers: response.headers,
-  };
+  return readApiResponse(response, args);
 }
 
 function cachedApp({
@@ -142,11 +122,7 @@ export function setupRawAppRequestWithRoutes({
       routes,
     });
     const response = await app.request(path, init);
-    return {
-      status: response.status,
-      body: await parseResponseBody(response),
-      headers: response.headers,
-    };
+    return readApiResponse(response, init);
   };
 }
 

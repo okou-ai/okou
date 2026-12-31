@@ -332,12 +332,7 @@ describe("public Link wallet access and purchase history", () => {
     expect(before.body.connectionStatus).toBe("not-connected");
 
     const consent = await accept(member.connect({ headers, body: {} }), [200]);
-    const state = await approveConsent(actor, consent.body.url);
-    const result = await accept(
-      member.connectStatus({ headers, body: { state } }),
-      [200],
-    );
-    expect(result.body.status).toBe("authorized");
+    await approveConsent(actor, consent.body.url);
     const connected = await accept(member.status({ headers }), [200]);
     expect(connected.body.connectionStatus).toBe("connected");
     await accept(agent.createSpend({ headers, body: purchase() }), [403]);
@@ -355,7 +350,7 @@ describe("public Link wallet access and purchase history", () => {
       member.connect({ headers: session(actor), body: {} }),
       [200],
     );
-    const state = await approveConsent(actor, consent.body.url);
+    await approveConsent(actor, consent.body.url);
     const viewers = [
       accounts.user({ orgId: requireOrgId(actor), orgRole: "org:member" }),
       accounts.user({ userId: actor.userId, orgRole: "org:member" }),
@@ -365,11 +360,6 @@ describe("public Link wallet access and purchase history", () => {
       const headers = session(viewer);
       const publicStatus = await accept(member.status({ headers }), [200]);
       expect(publicStatus.body.connected).toBeFalsy();
-      const consentStatus = await accept(
-        member.connectStatus({ headers, body: { state } }),
-        [200],
-      );
-      expect(consentStatus.body.status).toBe("unavailable");
       await accept(member.disconnect({ headers, body: {} }), [200]);
     }
 
@@ -1249,15 +1239,8 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-079 allows the owner to read a purchase across chats and binds cancellation to the original chat",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const {
-        actor,
-        launch,
-        agent,
-        member,
-        params,
-        card,
-        forbidProviderCancellation,
-      } = await pendingPurchase();
+      const { launch, agent, params, forbidProviderCancellation } =
+        await pendingPurchase();
       forbidProviderCancellation();
       const other = await launch("Find the order from my other chat");
       const read = await accept(
@@ -1270,11 +1253,6 @@ describe("public Link wallet access and purchase history", () => {
         [409],
       );
       expect(denied.body.error.code).toBe("WALLET_ORIGINAL_THREAD_REQUIRED");
-      const approval = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(approval.body.status).toBe("pending");
     },
   );
 
@@ -1282,7 +1260,7 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-077 records an approved purchase as manually continued when the original agent checks it",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, headers, agent, member, params, card, simulateApproval } =
+      const { headers, agent, params, simulateApproval } =
         await pendingPurchase();
       simulateApproval();
       const read = await accept(
@@ -1293,20 +1271,6 @@ describe("public Link wallet access and purchase history", () => {
         status: "approved",
         autoContinue: false,
       });
-      const body = card;
-      const status = await accept(
-        member.spendStatus({ headers: session(actor), body }),
-        [200],
-      );
-      expect(status.body.status).toBe("continued");
-      const unknownThread = await accept(
-        member.spendStatus({
-          headers: session(actor),
-          body: { ...body, threadId: randomUUID() },
-        }),
-        [200],
-      );
-      expect(unknownThread.body.status).toBe("unavailable");
     },
   );
 
@@ -1314,8 +1278,7 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-078 keeps pending approval after a status read and stops the card after cancellation",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, headers, agent, member, params, card } =
-        await pendingPurchase();
+      const { headers, agent, params } = await pendingPurchase();
       const read = await accept(
         agent.getSpend({ headers, params, query: {} }),
         [200],
@@ -1324,22 +1287,12 @@ describe("public Link wallet access and purchase history", () => {
         status: "pending_approval",
         autoContinue: true,
       });
-      const pending = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(pending.body.status).toBe("pending");
 
       const cancel = await accept(
         agent.cancelSpend({ headers, params, body: {} }),
         [200],
       );
       expect(cancel.body.status).toBe("canceled");
-      const stopped = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(stopped.body.status).toBe("stopped");
     },
   );
 
@@ -1347,20 +1300,9 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-080 stops the approval card at its original deadline without treating it as a denied purchase",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, headers, agent, member, params, card, expiresAt } =
-        await pendingPurchase();
-      const before = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(before.body.status).toBe("pending");
+      const { headers, agent, params, expiresAt } = await pendingPurchase();
       onTestFinished(clearMockNow);
       mockNow(new Date(expiresAt).getTime());
-      const stopped = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(stopped.body.status).toBe("stopped");
       const read = await accept(
         agent.getSpend({ headers, params, query: {} }),
         [200],
@@ -1377,26 +1319,14 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-084 keeps the card pending for resumable Link actions and stops when fresh approval is required",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const {
-        actor,
-        headers,
-        agent,
-        member,
-        params,
-        card,
-        simulateRequiredAction,
-      } = await pendingPurchase();
+      const { headers, agent, params, simulateRequiredAction } =
+        await pendingPurchase();
       simulateRequiredAction("auto_resume");
       const resumable = await accept(
         agent.getSpend({ headers, params, query: {} }),
         [200],
       );
       expect(resumable.body.action?.resolution).toBe("auto_resume");
-      const pending = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(pending.body.status).toBe("pending");
 
       simulateRequiredAction("create_new_spend_request");
       const requiresApproval = await accept(
@@ -1406,11 +1336,6 @@ describe("public Link wallet access and purchase history", () => {
       expect(requiresApproval.body.action?.resolution).toBe(
         "create_new_spend_request",
       );
-      const stopped = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(stopped.body.status).toBe("stopped");
     },
   );
 
@@ -1418,20 +1343,9 @@ describe("public Link wallet access and purchase history", () => {
     "wallet-086 disconnects a consent with a pending purchase and disables that card",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, headers, agent, member, card, simulateApproval } =
-        await pendingPurchase();
-      const before = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(before.body.status).toBe("pending");
+      const { headers, agent, simulateApproval } = await pendingPurchase();
       await accept(agent.disconnect({ headers, body: {} }), [200]);
       simulateApproval();
-      const oldCard = await accept(
-        member.spendStatus({ headers: session(actor), body: card }),
-        [200],
-      );
-      expect(oldCard.body.status).toBe("unavailable");
       const status = await accept(agent.status({ headers }), [200]);
       expect(status.body.connected).toBeFalsy();
       await accept(

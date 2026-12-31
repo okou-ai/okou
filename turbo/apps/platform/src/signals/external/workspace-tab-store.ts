@@ -64,7 +64,12 @@ export function createTabStore<
     );
   }
 
-  async function write({ userId, orgId }: Owner, id: string, tab: T | null) {
+  async function write(
+    { userId, orgId }: Owner,
+    id: string,
+    tab: T | null,
+    time = now(),
+  ) {
     using store = await openTabStore();
     await runIndexedDbTransaction(
       {
@@ -83,7 +88,6 @@ export function createTabStore<
         }
         const previous = await track(tx.store.get(key));
         const opened = previous?.opened ?? tab.opened;
-        const time = now();
         await track(
           tx.store.put({
             ...tab,

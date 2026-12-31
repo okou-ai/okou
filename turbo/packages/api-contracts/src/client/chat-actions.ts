@@ -19,6 +19,18 @@ export const chatActionsContract: ClientDescriptor<
       409: true,
     },
   },
+  toolConfirmation: {
+    method: "GET",
+    path: "/api/chat/actions/:actionId/tool-confirmation",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   get: {
     method: "GET",
     path: "/api/chat/actions/:actionId",

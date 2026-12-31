@@ -261,6 +261,7 @@ const emptySections = Object.freeze({
 });
 
 interface CustomRuntimeSnapshotInput {
+  readonly variablesOnly?: boolean;
   readonly scope: {
     readonly orgId: string;
     readonly userId: string;
@@ -540,6 +541,7 @@ function customRuntimeStorageRows(storage: CustomRuntimeReadPlan["storage"]) {
 
 function customRuntimeValueRows(
   storedValues: CustomRuntimeReadPlan["storedValues"],
+  variablesOnly: boolean | undefined,
 ) {
   return new QueryBuilder()
     .select({
@@ -550,7 +552,8 @@ function customRuntimeValueRows(
       storage_key: storedValues.key,
       storage_storedValue: storedValues.storedValue,
     })
-    .from(storedValues);
+    .from(storedValues)
+    .where(variablesOnly ? eq(storedValues.kind, "variable") : undefined);
 }
 
 export function customRuntimeSnapshotReadQuery(
@@ -577,7 +580,7 @@ export function customRuntimeSnapshotReadQuery(
     .unionAll(customRuntimeCatalogRows(dependencies))
     .unionAll(customRuntimeAccountRows(args.scope, sourceIds))
     .unionAll(customRuntimeStorageRows(storage))
-    .unionAll(customRuntimeValueRows(storedValues));
+    .unionAll(customRuntimeValueRows(storedValues, args.variablesOnly));
   const sections = queryBuilder.$with("custom_runtime_sections").as(rows);
   return queryBuilder
     .with(

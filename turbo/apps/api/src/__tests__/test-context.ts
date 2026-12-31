@@ -6,6 +6,7 @@ import {
   onTestFinished,
 } from "vitest";
 import type { Hono } from "hono";
+import type { AcceptedResponse } from "@okouai/api-contracts/client/types";
 import type { IosCompatibilityPolicy } from "@okouai/api-contracts/contracts/ios-client-compatibility";
 import { createStore } from "ccstate";
 import { closeDbPool } from "../lib/db";
@@ -69,7 +70,7 @@ export async function accept<
 >(
   promise: Promise<TResponse>,
   statuses: readonly TStatus[],
-): Promise<Extract<TResponse, { status: TStatus }>> {
+): Promise<AcceptedResponse<TResponse, TStatus>> {
   const result = await promise;
   if (!(statuses as readonly number[]).includes(result.status)) {
     expect(
@@ -80,7 +81,7 @@ export async function accept<
     ).toContain(result.status as TStatus);
   }
 
-  return result as Extract<TResponse, { status: TStatus }>;
+  return result as AcceptedResponse<TResponse, TStatus>;
 }
 
 export function testContext(): TestContext {
