@@ -90,12 +90,19 @@ test("search finds Grok when additions are enabled even without shortcuts", asyn
   expect(within(card).getByText("Connect account")).toBeInTheDocument();
 });
 
-test("search still finds an existing Grok account when additions are off", async () => {
-  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
-    return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
-  });
+test("Enter opens an existing Grok account returned after the search when additions are off", async () => {
+  const accounts = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      await accounts.promise;
+      return respond(200, { subscriptions: [], grokAccounts: [grokAccount] });
+    },
+  );
   const results = await searchForGrok(false);
-  click(await results.findByRole("option", { name: /^Use more models/u }));
+  accounts.resolve();
+  await results.findByRole("option", { name: /^Use more models/u });
+  await userEvent.keyboard("{Enter}");
   const card = within(await results.findByRole("region", { name: "Grok" }));
   expect(card.getByText(grokAccount.label)).toBeInTheDocument();
   expect(card.queryByText("Connect account")).toBeNull();

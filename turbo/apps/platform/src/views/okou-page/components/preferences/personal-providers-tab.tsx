@@ -77,7 +77,10 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { SettingsGroupHeading } from "../settings/settings-list.tsx";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
-import { personalProviderTitle } from "../settings/provider-ui-config.ts";
+import {
+  grokAccountsCard,
+  personalProviderTitle,
+} from "../settings/provider-ui-config.ts";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
 import {
   SubscriptionResetCreditExpiry,
@@ -304,16 +307,11 @@ function ConnectPersonalAccountAction({
   );
 }
 
-export function useGrokAccountsCard() {
-  const accounts = useLastResolved(grokAccounts$);
-  const canAdd = useLastResolved(grokSignInEnabled$) === true;
-  return accounts && (canAdd || accounts.length > 0)
-    ? { accounts, canAdd }
-    : null;
-}
-
 function GrokAccounts() {
-  const card = useGrokAccountsCard();
+  const card = grokAccountsCard(
+    useLastResolved(grokAccounts$),
+    useLastResolved(grokSignInEnabled$) === true,
+  );
   const open = useSet(openGrokSignIn$);
   const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
   const [activation, activate] = useLoadableSet(

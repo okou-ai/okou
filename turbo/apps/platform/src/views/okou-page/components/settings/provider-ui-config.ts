@@ -1,6 +1,16 @@
 import type { ModelPriceTier } from "@okouai/api-contracts/contracts/model-price-tiers";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
+import type { GrokAccount } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { i18n } from "../../../../i18n/index.ts";
+
+export function grokAccountsCard(
+  accounts: readonly GrokAccount[] | undefined,
+  canAdd: boolean,
+) {
+  return accounts && (canAdd || accounts.length > 0)
+    ? { accounts, canAdd }
+    : null;
+}
 
 export function personalProviderTitle(
   type: ModelProviderResponse["type"] | "grok",

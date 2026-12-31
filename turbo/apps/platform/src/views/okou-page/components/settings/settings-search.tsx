@@ -16,6 +16,7 @@ import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts
 import { imagePreviewMode$ } from "../../../../signals/image-preview-mode.ts";
 import { availableLocalePreferences$ } from "../../../../signals/locale.ts";
 import { orgPlanCapabilities$ } from "../../../../signals/okou-page/org-plan-capabilities.ts";
+import { grokAccounts$ } from "../../../../signals/okou-page/settings/grok-device-auth.ts";
 import { dataRouterCatalog$ } from "../../../../signals/okou-page/settings/paid-tools-catalog.ts";
 import {
   openSettingsResult$,
@@ -23,6 +24,7 @@ import {
   type SettingsSection,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import {
+  inactiveSearchFact$,
   openedSettingsResult$,
   setSettingsSearchQuery$,
   settingsSearchQuery$,
@@ -36,7 +38,7 @@ import { isOrgAdmin$ } from "../../../../signals/org.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
-import { useGrokAccountsCard } from "../preferences/personal-providers-tab.tsx";
+import { grokAccountsCard } from "./provider-ui-config.ts";
 import {
   settingsOnPage,
   type SettingsFacts,
@@ -64,9 +66,15 @@ interface Result {
 }
 
 /** Settings that are switched off for this person never show up as a result. */
-function useSettingsFacts(): SettingsFacts {
+function useSettingsFacts(searching: boolean): SettingsFacts {
   const features = useLastResolved(featureSwitches$);
-  const locales = useLastResolved(availableLocalePreferences$) ?? [];
+  const locales =
+    useLastResolved(
+      searching ? availableLocalePreferences$ : inactiveSearchFact$,
+    ) ?? [];
+  const accounts = useLastResolved(
+    searching ? grokAccounts$ : inactiveSearchFact$,
+  );
   const platform = useGet(editableShortcutPlatform$);
   const shortcuts = useGet(shortcuts$);
   const hiddenChannels = new Set<ChannelId>();
@@ -86,13 +94,21 @@ function useSettingsFacts(): SettingsFacts {
       return locale !== "en-US";
     }),
     imagePreview: useGet(imagePreviewMode$) !== null,
-    grok: useGrokAccountsCard() !== null,
-    families: useLastResolved(dataRouterCatalog$) ?? [],
+    grok:
+      grokAccountsCard(
+        accounts,
+        features?.[FeatureSwitchKey.GrokSubscription] === true,
+      ) !== null,
+    families:
+      useLastResolved(searching ? dataRouterCatalog$ : inactiveSearchFact$) ??
+      [],
     hasShortcut: (action) => {
       return Boolean(platform || shortcuts[action].binding);
     },
     mac: useGet(thisMac$),
-    billing: useLastResolved(orgPlanCapabilities$) ?? null,
+    billing:
+      useLastResolved(searching ? orgPlanCapabilities$ : inactiveSearchFact$) ??
+      null,
     hiddenChannels,
   };
 }
@@ -102,7 +118,10 @@ function useSettingsResults(
   query: string,
 ): readonly Result[] {
   const { t, i18n } = useTranslation();
-  const facts = useSettingsFacts();
+  const facts = useSettingsFacts(query.length > 0);
+  if (!query) {
+    return [];
+  }
   const locale = i18n.resolvedLanguage ?? i18n.language;
   // Guides and teammates often use the English name, so it works in every
   // language.
@@ -162,16 +181,15 @@ function MatchedName({
 }
 
 function SettingsResults({
-  pages,
+  results,
   currentSection,
   query,
 }: {
-  readonly pages: readonly SettingsPage[];
+  readonly results: readonly Result[];
   readonly currentSection: SettingsSection;
   readonly query: string;
 }) {
   const { t } = useTranslation();
-  const results = useSettingsResults(pages, query);
   const open = useSet(openSettingsResult$);
   const opened = useGet(openedSettingsResult$);
   const signal = useGet(pageSignal$);
@@ -243,12 +261,16 @@ export function SettingsSearch({
   const value = useGet(settingsSearchQuery$);
   const setValue = useSet(setSettingsSearchQuery$);
   const query = value.trim();
+  const results = useSettingsResults(pages, query);
   const label = t(($) => {
     return $.settings.dialog.search;
   });
   return (
     <Command
       mode="none"
+      filteredItems={results.map((result) => {
+        return result.key;
+      })}
       autoHighlight
       loopFocus
       value={value}
@@ -283,7 +305,7 @@ export function SettingsSearch({
       {query ? (
         <PageScrollArea key="results" className="scroll-py-6 px-3 pt-2 pb-4">
           <SettingsResults
-            pages={pages}
+            results={results}
             currentSection={currentSection}
             query={query}
           />
