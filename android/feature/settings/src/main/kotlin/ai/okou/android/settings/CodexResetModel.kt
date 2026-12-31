@@ -45,28 +45,40 @@ class CodexResetModel(
         Unavailable,
     }
 
+    // One instance per uninterrupted eligible identity. A StateFlow collector can miss a loss
+    // and recovery between frames, so restoring the same name must produce a different review.
+    class Review internal constructor(val visibleName: String?)
+
     data class Entry(
         val phase: Phase = Phase.Reading,
         val account: ModelAccountSubscription? = null,
         val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
         val removed: Boolean = false,
+        val review: Review? = null,
     ) {
         internal val eligibility: ResetEligibility
             get() =
                 if (account?.isCodex == true) account.resetEligibility
                 else ResetEligibility.Unsupported
 
-        val busy: Boolean
-            get() = phase == Phase.Reading || phase == Phase.Applying
+        val cardLoading: Boolean
+            get() = phase == Phase.Reading && account == null
 
-        val reviewableAccount: ModelAccountSubscription?
-            get() = account?.takeIf {
-                phase == Phase.Ready && eligibility == ResetEligibility.Eligible
-            }
+        val cardEnabled: Boolean
+            get() = phase != Phase.Unavailable && !cardLoading
 
-        fun canConfirm(reviewed: ModelAccountSubscription): Boolean =
-            reviewableAccount?.matchesReviewedAccount(reviewed) == true
+        val readyReview: Review?
+            get() = review.takeIf { phase == Phase.Ready }
+
+        fun canConfirm(reviewed: Review): Boolean = readyReview === reviewed
+
+        internal fun refreshed(latest: ModelAccountSubscription): Entry {
+            val next = Entry(Phase.Ready, latest)
+            if (next.eligibility != ResetEligibility.Eligible) return next
+            val retained = review?.takeIf { account?.matchesReviewedAccount(latest) == true }
+            return next.copy(review = retained ?: Review(latest.visibleName))
+        }
     }
 
     private val mutable = MutableStateFlow<Map<CodexResetRequest, Entry>>(emptyMap())
@@ -95,7 +107,7 @@ class CodexResetModel(
         pruneInactive(request)
     }
 
-    fun reset(request: CodexResetRequest, reviewed: ModelAccountSubscription) {
+    fun reset(request: CodexResetRequest, reviewed: Review) {
         val entry = mutable.value[request] ?: return
         if (isReading(request) || !entry.canConfirm(reviewed)) return
         submitReset(request, entry, retrying = false)
@@ -221,11 +233,11 @@ class CodexResetModel(
             clearAccessLost(request, removed = true)
             return
         }
-        val current = mutable.value[request]
-        if (current?.phase == Phase.ResetDone) {
+        val current = currentEntry(request)
+        if (current.phase == Phase.ResetDone) {
             put(request, current.copy(account = account, removed = false))
         } else {
-            put(request, Entry(Phase.Ready, account = account))
+            put(request, current.refreshed(account))
         }
     }
 
@@ -255,7 +267,7 @@ class CodexResetModel(
     }
 
     private fun submitReset(request: CodexResetRequest, entry: Entry, retrying: Boolean) {
-        val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying)
+        val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying, review = null)
         cards.launchExclusive(
             key = request,
             onStarted = { put(request, submission) },
