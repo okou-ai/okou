@@ -12,14 +12,11 @@ type GetTokenImpl = (options?: {
   organizationId?: string;
 }) => Promise<string | null>;
 
-type SessionTouchImpl = (options?: { intent?: "focus" }) => Promise<void>;
-
 interface MockedClerkSession {
   readonly id: string;
   readonly lastActiveOrganizationId: string | null;
   readonly lastActiveToken: { readonly getRawString: () => string };
   readonly getToken: GetTokenImpl;
-  readonly touch: SessionTouchImpl;
 }
 
 interface MockedClerkResources {
@@ -43,7 +40,7 @@ interface MockedInvitation {
   };
 }
 
-export interface MockedMembership {
+interface MockedMembership {
   id: string;
   role?: string;
   organization?: {
@@ -246,8 +243,6 @@ function clearMockedAuth() {
   mockedClerk.createOrganization.mockReset();
   mockedClerk.sessionGetToken.mockReset();
   mockedClerk.sessionGetToken.mockImplementation(defaultGetTokenImpl);
-  mockedClerk.sessionTouch.mockReset();
-  mockedClerk.sessionTouch.mockImplementation(defaultSessionTouchImpl);
   mockedClerk.load = mockedClerkLoad;
   mockedClerkLoad.mockReset();
   mockedClerkLoad.mockImplementation(defaultLoadImpl);
@@ -255,14 +250,6 @@ function clearMockedAuth() {
   mockedClerk.buildUrlWithAuth.mockImplementation(defaultBuildUrlWithAuthImpl);
   mockedClerk.buildSignInUrl.mockReset();
   mockedClerk.buildSignInUrl.mockImplementation(defaultBuildSignInUrlImpl);
-  mockedClerk.buildSignUpUrl.mockReset();
-  mockedClerk.buildSignUpUrl.mockImplementation(defaultBuildSignUpUrlImpl);
-  mockedClerk.navigate.mockReset();
-  mockedClerk.navigate.mockImplementation(defaultNavigateImpl);
-  mockedClerk.redirectToSignIn.mockReset();
-  mockedClerk.redirectToSignIn.mockImplementation(defaultRedirectToSignInImpl);
-  mockedClerk.redirectToSignUp.mockReset();
-  mockedClerk.redirectToSignUp.mockImplementation(defaultRedirectToSignUpImpl);
   mockedClerk.redirectWithAuth.mockReset();
   mockedClerk.redirectWithAuth.mockImplementation(defaultRedirectWithAuthImpl);
 }
@@ -310,10 +297,6 @@ const defaultGetTokenImpl: GetTokenImpl = () => {
 };
 
 const sessionGetToken = vi.fn<GetTokenImpl>(defaultGetTokenImpl);
-const defaultSessionTouchImpl: SessionTouchImpl = () => {
-  return Promise.resolve();
-};
-const sessionTouch = vi.fn<SessionTouchImpl>(defaultSessionTouchImpl);
 
 const defaultBuildUrlWithAuthImpl = (to: string) => {
   return to;
@@ -332,9 +315,7 @@ interface MockedSignInRedirectOptions {
   redirectUrl?: string | null;
 }
 
-function defaultBuildAuthUrl(
-  configuredUrl: string | undefined,
-  fallbackPath: "/sign-in" | "/sign-up",
+function defaultBuildSignInUrlImpl(
   options?: MockedSignInRedirectOptions,
 ): string {
   if (!internalMockedClerkLoaded) {
@@ -342,7 +323,7 @@ function defaultBuildAuthUrl(
   }
 
   const authUrl = new URL(
-    configuredUrl ?? fallbackPath,
+    internalMockedClerkLoadOptions.signInUrl ?? "/sign-in",
     window.location.origin,
   );
   const redirectUrl = new URL(
@@ -355,43 +336,6 @@ function defaultBuildAuthUrl(
   authUrl.hash = `/?${authHashParams.toString()}`;
   return authUrl.toString();
 }
-
-const defaultBuildSignInUrlImpl = (
-  options?: MockedSignInRedirectOptions,
-): string => {
-  return defaultBuildAuthUrl(
-    internalMockedClerkLoadOptions.signInUrl,
-    "/sign-in",
-    options,
-  );
-};
-
-const defaultBuildSignUpUrlImpl = (
-  options?: MockedSignInRedirectOptions,
-): string => {
-  return defaultBuildAuthUrl(
-    internalMockedClerkLoadOptions.signUpUrl,
-    "/sign-up",
-    options,
-  );
-};
-
-const defaultNavigateImpl: BrowserClerk["navigate"] = (to) => {
-  replaceState(null, "", to);
-  return Promise.resolve();
-};
-
-const defaultRedirectToSignInImpl: BrowserClerk["redirectToSignIn"] = async (
-  options,
-): Promise<void> => {
-  await defaultNavigateImpl(defaultBuildSignInUrlImpl(options));
-};
-
-const defaultRedirectToSignUpImpl: BrowserClerk["redirectToSignUp"] = async (
-  options,
-): Promise<void> => {
-  await defaultNavigateImpl(defaultBuildSignUpUrlImpl(options));
-};
 
 const defaultRedirectWithAuthImpl: BrowserClerk["redirectWithAuth"] = (to) => {
   window.location.assign(mockedClerk.buildUrlWithAuth(to));
@@ -452,9 +396,6 @@ export const mockedClerk = {
   get loaded() {
     return internalMockedClerkLoaded;
   },
-  get status() {
-    return internalMockedClerkLoaded ? "ready" : "loading";
-  },
   get user() {
     if (internalMockedClerkSessionTransitioning) {
       return undefined;
@@ -495,7 +436,6 @@ export const mockedClerk = {
         },
         lastActiveToken,
         getToken: sessionGetToken,
-        touch: sessionTouch,
       };
     }
     return {
@@ -507,11 +447,9 @@ export const mockedClerk = {
       },
       lastActiveToken,
       getToken: sessionGetToken,
-      touch: sessionTouch,
     };
   },
   sessionGetToken,
-  sessionTouch,
   client: {
     reload: vi.fn<
       () => Promise<{
@@ -550,21 +488,11 @@ export const mockedClerk = {
       }
     };
   },
-  navigate: vi.fn<BrowserClerk["navigate"]>(defaultNavigateImpl),
-  redirectToSignIn: vi.fn<BrowserClerk["redirectToSignIn"]>(
-    defaultRedirectToSignInImpl,
-  ),
-  redirectToSignUp: vi.fn<BrowserClerk["redirectToSignUp"]>(
-    defaultRedirectToSignUpImpl,
-  ),
   redirectWithAuth: vi.fn<BrowserClerk["redirectWithAuth"]>(
     defaultRedirectWithAuthImpl,
   ),
   buildSignInUrl: vi.fn<typeof defaultBuildSignInUrlImpl>(
     defaultBuildSignInUrlImpl,
-  ),
-  buildSignUpUrl: vi.fn<typeof defaultBuildSignUpUrlImpl>(
-    defaultBuildSignUpUrlImpl,
   ),
   // Production-instance behavior: the URL passes through unchanged. Dev
   // instances append the __clerk_db_jwt session handoff parameter.

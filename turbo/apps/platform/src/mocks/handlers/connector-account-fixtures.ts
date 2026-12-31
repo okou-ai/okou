@@ -18,7 +18,7 @@ import {
 export type FixtureAccountOverrides = Partial<
   Omit<ConnectorAccountConnection, "target">
 >;
-export interface ConnectorFixtureAccount {
+interface ConnectorFixtureAccount {
   readonly account?: FixtureAccountOverrides;
 }
 type ManagedFixtureAuth = Partial<

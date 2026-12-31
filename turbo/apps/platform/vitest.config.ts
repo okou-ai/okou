@@ -18,10 +18,6 @@ export default defineConfig({
         __dirname,
         "./src/test/mocks/clerk-react.ts",
       ),
-      "@clerk/shared/loadClerkJsScript": path.resolve(
-        __dirname,
-        "./src/test/mocks/clerk-resource.ts",
-      ),
       "@clerk/shared/loadScript": path.resolve(
         __dirname,
         "./src/test/mocks/clerk-resource.ts",
@@ -52,7 +48,7 @@ export default defineConfig({
     css: {
       include: [
         /src\/views\/css\/index\.css\?inline$/u,
-        /(?:artifact-preview|browser-session-card|chat-relation-title|mac-popup|mac-selection|project-row|remote-access-guide|remote-device-approval|terminal-stream)-fixture\.css(?:\?.*)?$/u,
+        /(?:artifact-preview|browser-session-card|chat-relation-title|mac-popup|mac-selection|project-row|remote-device-approval|terminal-stream)-fixture\.css(?:\?.*)?$/u,
       ],
     },
     coverage: {

@@ -2,7 +2,6 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
-  personalSubscriptionsContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { http, HttpResponse } from "msw";
@@ -31,16 +30,6 @@ export function resetMockPersonalModelProviders(): void {
 export const apiPersonalModelProvidersHandlers = [
   http.get("https://codex-reset.com/api/forecast", () => {
     return HttpResponse.json({ last_reset_at: null });
-  }),
-  mockApi(personalSubscriptionsContract.get, ({ params, respond }) => {
-    const provider = mockPersonalModelProviders.find((candidate) => {
-      return candidate.id === params.id;
-    });
-    return provider
-      ? respond(200, provider)
-      : respond(404, {
-          error: { code: "NOT_FOUND", message: "Subscription not found" },
-        });
   }),
   // GET /api/me/3rd-party-subscriptions - List the user's subscriptions
   mockApi(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
