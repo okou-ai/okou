@@ -148,21 +148,7 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       let opened = await feed.choose(card, option: option)
       XCTAssertFalse(opened)
     }
-    XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertEqual(feed.error, sendError)
-    XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
-    XCTAssertEqual(try service.sentEvents().count, 1)
-    XCTAssertTrue(api.consumes.isEmpty)
-
-    let retried = await feed.choose(card, option: option)
-    XCTAssertFalse(retried)
-    XCTAssertNil(feed.current)
-    XCTAssertNil(feed.error)
-    XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
-    let events = try service.sentEvents()
-    XCTAssertEqual(events.count, 2)
-    XCTAssertEqual(events.first, events.last)
-    XCTAssertEqual(api.consumes, [.init(cardID: card.id, optionID: option.id)])
+    try await verifyPresetRetry(feed, card: card, option: option, api: api, service: service)
   }
 
   func testLateRefreshAfterFailedConsumeRetriesConsumeWithoutReplayingSend() async throws {
@@ -208,12 +194,13 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
       await feed.sendDirection(card, from: editor)
     }
     XCTAssertEqual(feed.current?.id, card.id)
-    XCTAssertTrue(feed.direction === editor)
+    let retained = try XCTUnwrap(feed.direction)
+    XCTAssertEqual(retained.composer.text, "Take the train")
     XCTAssertEqual(feed.error, sendError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
 
-    await feed.sendDirection(card, from: editor)
+    await feed.sendDirection(card, from: retained)
     XCTAssertNil(feed.current)
     XCTAssertNil(feed.direction)
     XCTAssertNil(feed.error)
@@ -266,10 +253,18 @@ final class ForYouSuggestionRefreshTests: XCTestCase {
     sending.release()
     let opened = await chooseResult
     XCTAssertFalse(opened)
+    try await verifyPresetRetry(feed, card: card, option: option, api: api, service: service)
+  }
+
+  private func verifyPresetRetry(
+    _ feed: ForYouStore, card: ForYouCard, option: ForYouOption, api: SuggestionRefreshAPI,
+    service: AttachmentFlowFixture
+  ) async throws {
     XCTAssertEqual(feed.current?.id, card.id)
     XCTAssertEqual(feed.error, sendError)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
     XCTAssertEqual(try service.sentEvents().count, 1)
+    XCTAssertTrue(api.consumes.isEmpty)
 
     let retried = await feed.choose(card, option: option)
     XCTAssertFalse(retried)
@@ -339,7 +334,7 @@ private final class SuggestionRefreshAPI {
     if matchesChatRequest(
       request, method: "GET", path: "/api/feed/items", query: ["creditExpiry": "1"])
     {
-      return await itemsResponse()
+      return try await itemsResponse()
     }
     let path = request.url?.path ?? ""
     if request.httpMethod == "POST", request.url?.query == nil,
@@ -355,12 +350,13 @@ private final class SuggestionRefreshAPI {
     throw URLError(.unsupportedURL)
   }
 
-  private func itemsResponse() async -> ChatHTTPResponse {
-    let snapshot = itemsBody()
+  private func itemsResponse() async throws -> ChatHTTPResponse {
+    let items = try cardIDs.map { try suggestion($0) }.joined(separator: ",")
+    let snapshot = #"{"items":[\#(items)]}"#
     let shouldFail = failRefresh
     await refresh?.intercept()
     if shouldFail {
-      return .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Refresh failed")
+      return try .accessFailure(403, message: "Refresh failed")
     }
     return .init(body: snapshot)
   }
@@ -371,7 +367,7 @@ private final class SuggestionRefreshAPI {
     let payload = try JSONDecoder().decode(FeedbackBody.self, from: chatRequestBody(request))
     feedbacks.append(FeedbackRequest(cardID: cardID, id: payload.id, kind: payload.kind))
     if failFeedback {
-      return .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Feedback failed")
+      return try .accessFailure(403, message: "Feedback failed")
     }
     return .init(body: #"{"restored":false}"#)
   }
@@ -382,18 +378,19 @@ private final class SuggestionRefreshAPI {
     let payload = try JSONDecoder().decode(ConsumeBody.self, from: chatRequestBody(request))
     consumes.append(ConsumeRequest(cardID: cardID, optionID: payload.optionId))
     if failConsume {
-      return .init(status: 503, errorCode: "SERVICE_UNAVAILABLE", message: "Consume failed")
+      return try .accessFailure(403, message: "Consume failed")
     }
-    return .init(status: 204, body: "")
+    return .init(body: try suggestion(cardID, selected: payload.optionId))
   }
 
-  private func itemsBody() -> String {
-    let items = cardIDs.map { id in
-      """
+  private func suggestion(_ id: String, selected: String? = nil) throws -> String {
+    let status = selected == nil ? "active" : "consumed"
+    let option = try JSONEncoder().encodeString(selected)
+    return """
       {"type":"suggestion","id":"\(id)","priority":1,
       "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","expiresAt":"2099-01-01T00:00:00Z",
       "customContextVersion":"\(String(repeating: "a", count: 64))",
-      "state":{"status":"active","selectedOptionId":null,"feedbacks":[]},
+      "state":{"status":"\(status)","selectedOptionId":\(option),"feedbacks":[]},
       "content":{"title":"Plan a trip","rationale":"Upcoming holiday",
       "options":[{"id":"one","label":"Fly","description":"","threadId":null,
       "draft":{"draftAttachments":[],"draftUserMessage":{"version":1,
@@ -401,7 +398,5 @@ private final class SuggestionRefreshAPI {
       "customOption":{"id":"custom","threadId":null,"draft":{"draftAttachments":[],
       "draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Trip","note":[]}]}}}}}
       """
-    }
-    return "{\"items\":[\(items.joined(separator: ","))]}"
   }
 }
