@@ -73,6 +73,19 @@ function liveWindow<T extends UsageWindow>(
   return window;
 }
 
+export function isSubscriptionQuotaLow(
+  cache: UsageRow["subscriptionUsageCache"],
+  nowMs: number,
+): boolean {
+  const usage = usageSnapshotSchema.safeParse(cache).data?.subscriptionUsage;
+  const weekly = liveWindow(usage?.weekly, nowMs)?.remainingPercent;
+  const fiveHour = liveWindow(usage?.fiveHour, nowMs)?.remainingPercent;
+  return (
+    (typeof weekly === "number" && weekly < 1) ||
+    (typeof fiveHour === "number" && fiveHour < 5)
+  );
+}
+
 function serializeWindow(
   window: SubscriptionUsageWindowMetadata | null | undefined,
   nowMs: number,

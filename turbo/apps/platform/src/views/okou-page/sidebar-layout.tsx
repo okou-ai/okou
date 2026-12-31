@@ -11,6 +11,7 @@ import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import {
   useClosePanel,
@@ -517,7 +518,8 @@ function useGalleryPanel(dialog: boolean) {
   return undefined;
 }
 
-function usePanelImageFilename(dialog: boolean) {
+function usePanelImage(dialog: boolean) {
+  const requested = useGet(imagePreviewRequested$);
   const tools = useGet(toolPanel$);
   const attachment = useLoadable(toolAttachment$);
   const detail = useLoadable(
@@ -532,14 +534,18 @@ function usePanelImageFilename(dialog: boolean) {
       : detail.state === "hasData" && detail.data
         ? artifactDetailPreview(detail.data)
         : undefined;
-  return ref?.kind === "image" ? ref.filename : undefined;
+  if (!ref) {
+    // Keep one surface while the details load, refresh or turn out missing.
+    return requested ? { filename: undefined } : undefined;
+  }
+  return ref.kind === "image" ? { filename: ref.filename } : undefined;
 }
 
 function useImageDialogPanel(panel: WorkspacePanel) {
   const dialog = useGet(imagePreviewMode$) === "dialog";
   const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
-  const filename = usePanelImageFilename(dialog);
+  const image = usePanelImage(dialog);
   const library = useGet(artifactCatalogSidebar.open$);
   const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const restore = useTogglePanelFullscreen(
@@ -555,12 +561,12 @@ function useImageDialogPanel(panel: WorkspacePanel) {
   if (gallery) {
     return gallery;
   }
-  if (!dialog || !panel.open || !filename) {
+  if (!dialog || !panel.open || !image) {
     return panel;
   }
   return imageDialogPanel(
     panel.content,
-    filename,
+    image.filename,
     library ? libraryFullscreen : Boolean(panel.fullscreen),
     restore,
     closeArtifact,

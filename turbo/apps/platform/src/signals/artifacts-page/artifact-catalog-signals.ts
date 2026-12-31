@@ -18,7 +18,9 @@ import type {
   ArtifactCatalogCategory,
   ArtifactCatalogDirection,
   ArtifactCatalogKind,
+  ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactPreviewKind } from "./artifact-location.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import {
@@ -276,13 +278,14 @@ export const closeArtifactCatalogPreview$ = command(
 );
 
 export const openArtifactFromTrigger$ = command(
-  ({ get, set }, artifactId: string, trigger: HTMLElement) => {
+  ({ get, set }, artifact: ArtifactSummary, trigger: HTMLElement) => {
     set(internalPreviewTrigger$, trigger);
     set(
       navigatePanel$,
       panelParams({
         type: "artifact",
-        artifactId,
+        artifactId: artifact.id,
+        previewKind: artifactPreviewKind(artifact),
         artifactSource:
           get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
       }),

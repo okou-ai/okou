@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
@@ -23,16 +23,12 @@ import {
   type ExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
-import {
-  webhookClerkContract,
-  webhookCompleteContract,
-} from "@okouai/api-contracts/contracts/webhooks";
+import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
-import { Webhook } from "svix";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { array, literal, object, string, type infer as zInfer } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -42,7 +38,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { now, nowDate } from "../../../lib/time";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
@@ -57,7 +53,6 @@ import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userPreferencesRoutes } from "../user-preferences";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
-import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -67,6 +62,7 @@ import {
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createConnectorBddApi } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { createRouteMocks } from "./helpers/route-test";
@@ -148,10 +144,6 @@ const connectors = createConnectorBddApi(context);
 const routeMocks = createRouteMocks(context);
 
 const authMeApi = setupApp({ context, routes: authMeRoutes })(authContract);
-const webhooksClerkApi = setupApp({
-  context,
-  routes: webhooksClerkRoutes,
-})(webhookClerkContract);
 const personalModelProvidersApi = setupApp({
   context,
   routes: meModelProvidersUpsertRoutes,
@@ -455,47 +447,6 @@ function createDirectRunnerHarness(
   };
 }
 
-async function provisionOrg(actor: ApiTestUser): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected a workspace actor");
-  }
-  const secret = `whsec_${randomBytes(32).toString("base64")}`;
-  mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", secret);
-  context.mocks.clerk.verifyWebhook.mockImplementationOnce(async (...args) => {
-    const { verifyWebhook } = await vi.importActual<
-      typeof import("@clerk/backend/webhooks")
-    >("@clerk/backend/webhooks");
-    return Reflect.apply(verifyWebhook, undefined, args);
-  });
-  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
-    id: actor.orgId,
-    createdBy: actor.userId,
-    maxAllowedMemberships: 3,
-  });
-  const id = `msg_${randomUUID()}`;
-  const timestamp = nowDate();
-  const body = JSON.stringify({
-    object: "event",
-    type: "organization.created",
-    data: {
-      id: actor.orgId,
-      created_by: actor.userId,
-      created_at: timestamp.getTime(),
-    },
-  });
-  await accept(
-    webhooksClerkApi.post({
-      body,
-      extraHeaders: {
-        "svix-id": id,
-        "svix-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
-        "svix-signature": new Webhook(secret).sign(id, timestamp, body),
-      },
-    }),
-    [200],
-  );
-}
-
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
   signIn(actor);
   await accept(
@@ -604,7 +555,7 @@ async function setupNativeRunMember(
 
   await Promise.all([
     runner.register(),
-    provisionOrg(actor),
+    deliverOrganizationCreated(context, actor),
     addPersonalClaudeProvider(actor),
     ...(options.includeCodex ? [addPersonalCodexProvider(actor)] : []),
   ]);

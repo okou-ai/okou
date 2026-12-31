@@ -146,7 +146,7 @@ internal class WorkspacePreparation(
                         confirmed = it
                         onOrganization(it)
                     }
-            val preferences = owner.preferences()
+            val preferences = owner.memberPreferences.preferences()
             ensureCurrent()
             WorkspaceMetadata(resolved, preferences)
         }
