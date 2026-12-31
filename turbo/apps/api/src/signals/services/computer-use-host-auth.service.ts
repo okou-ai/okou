@@ -25,7 +25,7 @@ export function isNodeHostCredential(token: string): boolean {
   );
 }
 
-export function hashNodeHostCredential(credential: string): string {
+function hashNodeHostCredential(credential: string): string {
   return createHash("sha256").update(credential).digest("hex");
 }
 

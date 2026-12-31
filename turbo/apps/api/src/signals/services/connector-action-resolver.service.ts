@@ -40,7 +40,7 @@ type ConnectorSlugResolutionFailure =
       readonly reason: "missing_executable_capability";
     };
 
-export type ConnectorActionResolutionFailure =
+type ConnectorActionResolutionFailure =
   | ConnectorSlugResolutionFailure
   | {
       readonly ok: false;
@@ -54,7 +54,7 @@ export type ConnectorActionResolutionFailure =
     }
   | { readonly ok: false; readonly reason: "hidden_auth_method" };
 
-export type ResolvedConnectorSlug = {
+type ResolvedConnectorSlug = {
   readonly ok: true;
   readonly connectorSlug: ConnectorSlug;
   readonly catalogConnector: PublicConnectorCatalogDetail;
@@ -162,7 +162,7 @@ function executableMethod(args: {
   };
 }
 
-export function createConnectorActionResolver(
+function createConnectorActionResolver(
   snapshot: ConnectorRuntimeSelection,
 ): ConnectorActionResolver {
   const resolveMethod: ConnectorActionResolver["resolveMethod"] = (input) => {

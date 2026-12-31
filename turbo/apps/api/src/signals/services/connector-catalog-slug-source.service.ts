@@ -139,14 +139,13 @@ export function connectorCatalogSlugRuntimeFromRows(
     connectors: source.connectors,
     catalogDetailForConnector: getConnectorCatalogResolutionDetail,
     filteredMethodKeys: source.filteredMethodKeys,
-    catalogIdentity: source.identity,
     runtimeConnectorSlugs: uniqueSortedConnectorSlugs(runtimeConnectorSlugs),
     metadataConnectorSlugs: uniqueSortedConnectorSlugs(metadataConnectorSlugs),
   });
 }
 
 /** The catalog identity captured with these rows. */
-export function connectorCatalogSlugIdentityFromRows(
+function connectorCatalogSlugIdentityFromRows(
   rows: readonly CatalogSlugRow[],
 ): ExternalCatalogIdentity {
   const current = currentFromRows(rows);

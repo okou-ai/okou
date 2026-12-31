@@ -89,7 +89,7 @@ type ConnectorRefreshPublication = Pick<
   | "storageVersion"
 >;
 
-export type BuiltinConnectorCredentialConnectionResult =
+type BuiltinConnectorCredentialConnectionResult =
   | { readonly kind: "missing" }
   | { readonly kind: "unavailable" }
   | {
@@ -175,7 +175,7 @@ function builtinConnectorStoredValueRef(
   throw new Error("Invalid connector stored value reference");
 }
 
-export function builtinConnectorCredentialConnectionColumns() {
+function builtinConnectorCredentialConnectionColumns() {
   return {
     authMethod: connectors.authMethod,
     automaticAuthType: connectors.automaticAuthType,
@@ -184,7 +184,6 @@ export function builtinConnectorCredentialConnectionColumns() {
     externalId: connectors.externalId,
     needsReconnect: connectors.needsReconnect,
     oauthClientId: connectors.oauthClientId,
-    oauthScopes: connectors.oauthScopes,
     oauthGrantedScopes: connectors.oauthGrantedScopes,
     stateRevision: sql`${connectors.updatedAt}::text`.mapWith(pgTextDecoder),
     storageVersion: connectors.storageVersion,
@@ -212,7 +211,6 @@ export function builtinConnectorCredentialConnectionReadPlan(args: {
 
 export function builtinConnectorCredentialConnectionFromRow(
   args: {
-    readonly connectorId: string;
     readonly connectorSlug: string;
     readonly orgId: string;
     readonly snapshot: ConnectorRuntimeAuthLookup;
@@ -227,7 +225,6 @@ export function builtinConnectorCredentialConnectionFromRow(
         | "externalId"
         | "needsReconnect"
         | "oauthClientId"
-        | "oauthScopes"
         | "oauthGrantedScopes"
         | "storageVersion"
         | "tokenExpiresAt"
@@ -287,7 +284,7 @@ export function builtinConnectorCredentialRuntimeValueRef(
   return typeof binding === "string" ? binding : binding.valueRef;
 }
 
-export function builtinConnectorCredentialValuesReadPlan(args: {
+function builtinConnectorCredentialValuesReadPlan(args: {
   readonly connection: BuiltinConnectorCredentialConnection;
   readonly featureSwitchContext?: FeatureSwitchContext;
   readonly connectorUpdatedAt?: string;
@@ -334,11 +331,9 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
   };
 }
 
-export async function builtinConnectorCredentialValuesFromRows(
+async function builtinConnectorCredentialValuesFromRows(
   args: {
-    readonly connection: BuiltinConnectorCredentialConnection;
     readonly featureSwitchContext?: FeatureSwitchContext;
-    readonly valueRefs: readonly string[];
   },
   rows: readonly {
     readonly kind: string;

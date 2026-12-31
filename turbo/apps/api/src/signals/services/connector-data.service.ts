@@ -1713,7 +1713,7 @@ function tokenCleanupResult(
   return { pendingTokenRevoke, pendingGoogleCalendarWatchStop };
 }
 
-export function builtinConnectorTokenMutationValues(
+function builtinConnectorTokenMutationValues(
   args: Pick<
     PreparedBuiltinConnectorTokenConnection,
     "orgId" | "userId" | "runtimeMethod" | "account" | "userInfo"

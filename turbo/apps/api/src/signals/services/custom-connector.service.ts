@@ -309,7 +309,7 @@ type CustomConnectorDefinitionMetadata =
   | "createdAt"
   | "updatedAt";
 
-export type CustomConnectorConnectionDefinitionRow = Omit<
+type CustomConnectorConnectionDefinitionRow = Omit<
   CustomConnectorDefinitionRow,
   CustomConnectorDefinitionMetadata
 >;
@@ -846,7 +846,7 @@ export function customConnectorMissingRequiredFieldKeys(args: {
     });
 }
 
-export function effectivePermissionBundleRef(
+function effectivePermissionBundleRef(
   row: Pick<
     CustomConnectorHttpRow<CustomConnectorOAuthAdapter>,
     | "slug"

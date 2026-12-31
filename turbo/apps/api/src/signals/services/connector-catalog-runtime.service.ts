@@ -66,7 +66,7 @@ export interface ConnectorRuntimeMethod {
   readonly registration: ConnectorAuthProviderRegistrationCapability | null;
 }
 
-export type ConnectorRuntimeCatalogDetail = Pick<
+type ConnectorRuntimeCatalogDetail = Pick<
   PublicConnectorCatalogDetail,
   "label" | "authMethods" | "mcp"
 >;
@@ -127,7 +127,7 @@ export type ConnectorExecutionRuntimeSelection =
   ConnectorRuntimeSelection<ConnectorRuntimeCatalogDetail>;
 
 /** Full firewall iteration/host ownership, without the accepted storage snapshot. */
-export interface ConnectorRuntimeCatalogView extends Omit<
+interface ConnectorRuntimeCatalogView extends Omit<
   ConnectorRuntimeSelection,
   "connectors"
 > {
@@ -585,7 +585,7 @@ function runtimeConnectorMethods(
   return { methods, authoredVisibleMethodIds };
 }
 
-export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
+function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
   connector: ConnectorCatalogExecutionConnector,
   filteredMethodKeys: ReadonlySet<string>,
   catalogConnector: Detail,
@@ -695,7 +695,6 @@ export function materializeConnectorRuntimeLookup<
   Connector extends ConnectorCatalogExecutionConnector,
   Detail extends ConnectorRuntimeCatalogDetail = ConnectorRuntimeCatalogDetail,
 >(args: {
-  readonly catalogIdentity: ExternalCatalogIdentity;
   readonly connectors: readonly Connector[];
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];

@@ -44,7 +44,7 @@ export type ResolvedBuiltinConnectorAuthClient = {
   readonly authClient: ConnectorAuthClient;
 };
 
-export function builtinAuthSessionInternalError(message: string) {
+function builtinAuthSessionInternalError(message: string) {
   return {
     status: 500 as const,
     body: {

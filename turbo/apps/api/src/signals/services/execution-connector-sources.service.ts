@@ -14,20 +14,20 @@ export type ConnectorSourceIdentity =
       readonly customConnectorId: string;
       readonly sourceId: string;
     };
-export interface ConnectorSourcesRequest {
+interface ConnectorSourcesRequest {
   readonly orgId: string;
   readonly userId: string;
   readonly sources: readonly ConnectorSourceIdentity[];
 }
 /** Saved connection facts needed to judge credential validity at execution. */
-export interface ConnectorSourceConnection {
+interface ConnectorSourceConnection {
   readonly authMethod: string;
   readonly storageVersion: number;
   readonly needsReconnect: boolean;
   readonly tokenExpiresAt: Date | null;
 }
 /** Custom definition and OAuth binding captured by the bootstrap loader. */
-export interface CustomConnectorSourceBinding {
+interface CustomConnectorSourceBinding {
   readonly definitionAuthMode: CustomConnectorAuthMode;
   readonly definitionStorageVersion: number;
   readonly definitionMcpTransport: CustomConnectorMcpTransport | null;
@@ -56,7 +56,7 @@ export interface ConnectorSourceRow extends ConnectorSourceConnection {
   readonly hasAutomaticOAuthBinding: boolean;
 }
 
-export interface ConnectorSourceValues {
+interface ConnectorSourceValues {
   readonly variables: readonly {
     readonly sourceId: string | null;
     readonly name: string;
