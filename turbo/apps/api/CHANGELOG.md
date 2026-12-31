@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.140.0](https://github.com/okou-ai/okou/compare/api-v3.139.0...api-v3.140.0) (2026-12-31)
+
+
+### Features
+
+* sync artifact favorites per workspace member across clients ([#61671](https://github.com/okou-ai/okou/issues/61671)) ([45be131](https://github.com/okou-ai/okou/commit/45be1318d1806d53b12d9dc61618cd4080b5f9b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.136.0
+    * @okouai/core bumped to 8.1075.0
+    * @okouai/db bumped to 3.66.0
+    * @okouai/pi-agent-runtime bumped to 1.59.118
+
 ## [3.139.0](https://github.com/okou-ai/okou/compare/api-v3.138.1...api-v3.139.0) (2026-12-31)
 
 
