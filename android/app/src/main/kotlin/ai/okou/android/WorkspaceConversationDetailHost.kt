@@ -1222,7 +1222,6 @@ private fun WorkspaceConversationTranscriptHost(
                 val artifactActions =
                     remember(
                         hasArtifactActions,
-                        inputs.mediaGalleryEnabled,
                         chatArtifacts,
                         threadId,
                         chatArtifactFocusKey,
@@ -1235,7 +1234,6 @@ private fun WorkspaceConversationTranscriptHost(
                                     restoreKey = chatArtifactFocusKey,
                                     restored = actions::clearChatArtifactFocus,
                                     images = model.inlineImages,
-                                    mediaGalleryEnabled = inputs.mediaGalleryEnabled,
                                     threadId = threadId,
                                     openPreview = { visit, key ->
                                         actions.openChatArtifact(visit.initialLink, key, visit)

@@ -59,7 +59,6 @@ export enum FeatureSwitchKey {
   SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
-  ChatMediaGallery = "chatMediaGallery",
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",

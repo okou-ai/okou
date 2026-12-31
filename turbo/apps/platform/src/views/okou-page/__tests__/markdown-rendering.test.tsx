@@ -189,13 +189,11 @@ test("markdown-content-006 the image loads alongside separate media links", asyn
   const poster = "https://cdn.example.org/assets/poster.png",
     clip = "https://cdn.example.org/assets/clip.mp4";
   await read(
-    "[Poster file](" +
-      poster +
-      ") ![Spring poster](" +
-      poster +
-      ") [Watch clip](" +
-      clip +
-      ")",
+    [
+      `[Poster file](${poster})`,
+      `![Spring poster](${poster})`,
+      `[Watch clip](${clip})`,
+    ].join("\n\n"),
   );
   const img = await screen.findByRole("img", { name: "Spring poster" });
   fireEvent.load(img);
@@ -310,7 +308,9 @@ test("markdown-interactions-003 run completion preserves one copy of each rich m
     "",
     "- open item",
     "",
-    String.raw`\(x+2\) [Record][ref] ![Stable image](https://cdn.example.org/stable.png) <trial>literal</trial>`,
+    String.raw`\(x+2\) [Record][ref] <trial>literal</trial>`,
+    "",
+    "![Stable image](https://cdn.example.org/stable.png)",
     "",
     "[ref]: https://example.org/record",
   ].join("\n");

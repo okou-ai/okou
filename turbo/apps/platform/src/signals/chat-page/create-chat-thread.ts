@@ -918,7 +918,7 @@ interface EventBodyIdentity {
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
   readonly chatFormsEnabled: boolean;
-  readonly mediaGalleryEnabled: boolean;
+  readonly mayContainMedia: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
 }
 
@@ -941,7 +941,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
     entry.chatFormsEnabled === body.chatFormsEnabled &&
-    entry.mediaGalleryEnabled === body.mediaGalleryEnabled &&
+    entry.mayContainMedia === body.mayContainMedia &&
     entry.htmlPreview === body.htmlPreview
   );
 }
@@ -1011,7 +1011,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
-      if (plan.body.mediaGalleryEnabled) {
+      if (plan.body.mayContainMedia) {
         set(embedGalleries$, tree, plan.eventId);
       }
       return { tree, previews };
@@ -1027,10 +1027,7 @@ function mayContainMedia(event: ChatEvent, content: string) {
 
 function needsTreeFeatures(event: ChatEvent): boolean {
   const content = event.content;
-  if (
-    !content ||
-    !(hasChatFormContent(event, content) || mayContainMedia(event, content))
-  ) {
+  if (!content || !hasChatFormContent(event, content)) {
     return false;
   }
   return chatEventTreeContent(event) !== null;
@@ -1076,9 +1073,7 @@ function eventBodyIdentity(
     chatFormsEnabled:
       features?.[FeatureSwitchKey.ChatForms] === true &&
       hasChatFormContent(event, content),
-    mediaGalleryEnabled:
-      features?.[FeatureSwitchKey.ChatMediaGallery] === true &&
-      mayContainMedia(event, content),
+    mayContainMedia: mayContainMedia(event, content),
     htmlPreview:
       event.eventType === "output.message" &&
       content.includes("html-preview") &&

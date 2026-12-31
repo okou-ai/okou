@@ -68,7 +68,7 @@ struct MessageRenderPlan: Sendable {
       switch self {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
-      case .result(let card) where card.stack == nil && card.gallery == nil:
+      case .result(let card) where card.gallery == nil:
         .artifact(card.resource, label: card.label)
       case .table(let table): .table(table)
       default: nil
@@ -153,7 +153,6 @@ struct MessageRenderPlan: Sendable {
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
-      galleryEnabled: context.action?.mediaGalleryEnabled == true,
       markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)
