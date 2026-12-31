@@ -54,8 +54,9 @@ private val wrapperStart =
 
 private fun CharSequence.trailingCloser(): Int? {
     val start = lastIndexOf('<')
-    if (start < 0 || !closingTag.matches(subSequence(start, length).trimEnd())) return null
-    return start
+    // Stopping at an escaped marker exposes the rest of a literal block as Markdown.
+    if (start < 0 || isEscaped(start)) return null
+    return start.takeIf { closingTag.matches(subSequence(it, length).trimEnd()) }
 }
 
 // Blocks looking ahead must leave possible markers for CommonMark to parse. If a marker

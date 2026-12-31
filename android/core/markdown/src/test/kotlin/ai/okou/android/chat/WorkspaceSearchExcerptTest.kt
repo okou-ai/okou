@@ -50,16 +50,25 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
+    fun aPairOfBackslashesLeavesTheClosingTagActive() {
+        val source = "<details><summary>Cost</summary>\n$$\nValue\\\\</details>\nAfter\n\n$$"
+        assertExcerpt(source, "Cost", "Cost", 0)
+        assertExcerpt(source, "After", "After", 0)
+    }
+
+    @Test
     fun markersInFormulasKeepTheFormulaAndTheFollowingHit() {
         val formulas =
             listOf(
                 "\\[\nValue \\</details>\n\\]",
                 "$$\n\\text{Value </details>}\n$$",
+                "$$\nValue \\</details>\n\\text{</details>}\n$$",
                 "$$\n<details>\nValue\n$$",
             )
         for (formula in formulas) {
             for (gap in listOf("", "\n")) {
                 val source = "<details><summary>Example</summary>\n$formula$gap</details>\nAfter"
+                assertExcerpt(source, "Example", "Example", 0)
                 assertExcerpt(source, "Value", formula, formula.indexOf("Value"))
                 assertExcerpt(source, "After", "After", 0)
             }

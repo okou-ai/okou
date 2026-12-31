@@ -82,12 +82,6 @@ private fun String.displayMathDelimiter(offset: Int): DisplayMathDelimiter? =
 
 private fun String.isHorizontalSpace(): Boolean = all { it == ' ' || it == '\t' }
 
-private fun String.isEscaped(offset: Int): Boolean {
-    var slash = offset
-    while (slash > 0 && this[slash - 1] == '\\') slash--
-    return (offset - slash) % 2 != 0
-}
-
 private fun String.isDisplayCloser(close: String, offset: Int): Boolean =
     startsWith(close, offset) && substring(offset + close.length).isHorizontalSpace()
 

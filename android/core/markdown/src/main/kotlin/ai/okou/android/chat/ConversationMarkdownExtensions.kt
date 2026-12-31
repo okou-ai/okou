@@ -212,6 +212,12 @@ private fun Parser.Builder.supportMath(
     customBlockParserFactory(MarkdownMathBlockParserFactory(source, boundaries))
         .customInlineContentParserFactory(MarkdownMathInlineParserFactory)
 
+internal fun CharSequence.isEscaped(offset: Int): Boolean {
+    var slash = offset
+    while (slash > 0 && this[slash - 1] == '\\') slash--
+    return (offset - slash) % 2 != 0
+}
+
 // Stop before the next disclosure marker and return its offset. A block parser can
 // finish earlier (e.g. at a blank line for HTML or a matching delimiter for math).
 internal inline fun String.scanBlockLines(
