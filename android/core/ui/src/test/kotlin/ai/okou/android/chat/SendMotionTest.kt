@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
@@ -97,11 +97,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 items(count, key = { it }) { index ->
                     Box(
                         Modifier.fillMaxWidth()
-                            .layout { measurable, constraints ->
-                                val row = measurable.measure(constraints)
-                                measured[index] = row.height
-                                layout(row.width, row.height) { row.place(0, 0) }
-                            }
+                            .onSizeChanged { measured[index] = it.height }
                             .height(rowHeight(index)),
                     )
                 }
@@ -109,28 +105,18 @@ internal class SendMotionTest : CoreUiContentFixture() {
         }
 
     @Test
-    fun farGlideSkipsHiddenRowsButMeasuresTheEnteringRowBeforeMovement() {
-        // Five rows span one screen. Row four enters on the first moving frame.
-        showReverseList(count = 40, height = 320.dp) { 64.dp }
-        val recent = compose.runOnIdle { measured.filterKeys { it <= 4 } }
-        compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
+    fun farGlideUsesTheAvailableDistanceWhenOneScreenDoesNotFit() {
+        // Thirty rows fit on screen, leaving only ten rows of travel.
+        showReverseList(count = 40, height = 480.dp) { 16.dp }
+        compose.updateAndSettle { scope.launch { state.scrollToItem(39) } }
         compose.withManualClock {
             compose.runOnIdle {
-                measured.clear()
-                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
-                assertEquals(5, state.firstVisibleItemIndex)
-                assertEquals(0, state.firstVisibleItemScrollOffset)
-                assertTrue(
-                    "Initial layout measured ${measured.keys}",
-                    measured.keys.none { it < 4 },
-                )
-                measured.clear()
+                assertEquals(10, state.firstVisibleItemIndex)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0) }
             }
-            compose.mainClock.advanceTimeUntil { state.firstVisibleItemIndex < 5 }
-            compose.runOnIdle {
-                assertEquals(4, state.firstVisibleItemIndex)
-                assertFalse("First movement measured ${measured.keys}", 4 in measured)
-            }
+            compose.mainClock.advanceTimeBy(128)
+            val first = state.firstVisibleItemIndex
+            assertTrue("First visible row at mid-glide: $first", first in 4..7)
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
@@ -145,17 +131,11 @@ internal class SendMotionTest : CoreUiContentFixture() {
         compose.updateAndSettle { scope.launch { state.scrollToItem(24) } }
         compose.withManualClock {
             compose.runOnIdle {
-                measured.clear()
                 scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(0, recent::get) }
                 assertEquals(6, state.firstVisibleItemIndex)
-                assertFalse("Initial layout measured ${measured.keys}", 3 in measured)
-                measured.clear()
             }
             compose.mainClock.advanceTimeUntil { state.firstVisibleItemIndex < 6 }
-            compose.runOnIdle {
-                assertFalse("First movement measured ${measured.keys}", 3 in measured)
-                assertEquals(5, state.firstVisibleItemIndex)
-            }
+            assertEquals(5, state.firstVisibleItemIndex)
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
@@ -323,7 +303,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
-    fun farGlideMeasuresAnUnknownRowAndAlignsAfterTheTargetGrows() {
+    fun nineRowsAwayGlidesFromOneScreenBackAndAlignsAfterTheTargetGrows() {
         var replyHeight by mutableStateOf(40.dp)
         showReverseList(count = 30) {
             when (it) {
@@ -332,20 +312,14 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 else -> 40.dp
             }
         }
-        val recent = compose.runOnIdle { measured.filterKeys { it in 1..2 } }
+        val firstTwoRows = compose.runOnIdle { measured.getValue(1) + measured.getValue(2) }
         compose.updateAndSettle { scope.launch { state.scrollToItem(10) } }
         compose.withManualClock {
             compose.runOnIdle {
-                measured.clear()
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    state.glideTo(1, startHeight = recent::get)
-                }
-                // Skip the target but keep the last known row before the gap in the initial layout.
-                assertFalse("Initial layout measured ${measured.keys}", 1 in measured)
-                assertTrue("Initial layout measured ${measured.keys}", 2 in measured)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { state.glideTo(1) }
                 assertEquals(3, state.firstVisibleItemIndex)
                 assertEquals(
-                    state.layoutInfo.viewportSize.height - recent.values.sum(),
+                    state.layoutInfo.viewportSize.height - firstTwoRows,
                     state.firstVisibleItemScrollOffset,
                 )
             }

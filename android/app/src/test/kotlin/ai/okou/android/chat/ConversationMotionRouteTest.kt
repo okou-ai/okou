@@ -6,19 +6,16 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.feature.conversation.R as ConversationR
-import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
-import java.util.TimeZone
 import java.util.concurrent.*
 import kotlinx.coroutines.*
 import org.junit.*
@@ -48,7 +45,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private val controlsStore = ViewModelStore()
     private val heldControls = mutableStateOf<ConversationRunControls?>(null)
     private var visible by mutableStateOf(true)
-    private var chatFormsEnabled by mutableStateOf(false)
     private var latestControls: ConversationRunControls? = null
     private lateinit var model: ConversationHistoryModel
     private lateinit var cache: ChatCacheStore
@@ -83,174 +79,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
             advanceAndExpect(224) { assertEquals(oldPosition, anchor.bounds()) }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h480dp")
-    fun farJumpUsesTheNewDayDividerEvenWhenTheLastReplyWasOffscreen() {
-        val previousZone = TimeZone.getDefault()
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            // Only the last reply falls on the next calendar day in Los Angeles.
-            service.createdAt = { if (it == 18) "2020-02-02T18:00:00Z" else "2020-02-02T04:00:00Z" }
-            open(18)
-            tag("conversation_day").assertDoesNotExist()
-            scrollTo(10)
-            onIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                compose.activity.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-
-            val first = jumpStart()
-            assertTrue(first > 0f)
-            row(18).assertIsDisplayed()
-            tag("conversation_day").assertIsDisplayed()
-            // The second jump has already measured the divider. Both should start in the same
-            // place.
-            scrollTo(10)
-            assertEquals(jumpStart(), first, 0.01f)
-            row(18).assertIsDisplayed()
-        } finally {
-            TimeZone.setDefault(previousZone)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h480dp")
-    fun farJumpRemeasuresWorkThatLeftTheScreenWhileExpanding() {
-        service.groupedReplies = 17..18
-        open(18)
-        val collapsed = row(18).bounds().height
-        val expanding = compose.runWithManualClockResult {
-            tag("conversation_reply_summary").performClick()
-            advance(96)
-            val height = row(18).bounds().height
-            scrollTo(10)
-            height
-        }
-        row(18).assertDoesNotExist()
-        val first = jumpStart()
-        row(17).assertIsDisplayed()
-        val expanded = row(18).bounds().height
-        assertTrue(
-            "Reply heights: $collapsed, $expanding, $expanded",
-            collapsed < expanding && expanding < expanded,
-        )
-
-        // The next jump has already measured the fully expanded reply.
-        scrollTo(10)
-        assertEquals(jumpStart(), first, 0.01f)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h800dp")
-    fun farJumpRemeasuresAnOffscreenRecapWhenConnectorNamesWrap() {
-        val recap = recapEvent(31, run = null)
-        service.event = recap
-        var names by mutableStateOf(emptyMap<String, String>())
-        open(32, connectorNames = WorkflowRecapConnectorNames { names })
-        val card = tag("message_${recap.id}")
-        val original = card.bounds().height
-        scrollTo(20)
-        card.assertDoesNotExist()
-        onIdle { names = mapOf("github" to "GitHub Enterprise Cloud for large organizations") }
-
-        val first = jumpStart()
-        assertTrue(card.bounds().height > original)
-        checkMeasuredReturn(first)
-    }
-
-    @Test
-    fun farJumpRemeasuresRecoveryDetailsLoadedOffscreen() {
-        service.event =
-            HistoryEvent.decode(failedEventWire("usage_limit", seq = 32, id = eventId(32)))
-        var ready by mutableStateOf(false)
-        open(32) { failure ->
-            ConversationFailureCard(failure) {
-                if (ready) ConversationActionNote("Usage resets tomorrow")
-            }
-        }
-        val original = row(32).bounds().height
-        scrollTo(20)
-        row(32).assertDoesNotExist()
-        onIdle { ready = true }
-
-        val first = jumpStart()
-        assertTrue(row(32).bounds().height > original)
-        checkMeasuredReturn(first)
-    }
-
-    @Test
-    fun farJumpRemeasuresCodeThatBecameAnOptionsCardOffscreen() {
-        service.event =
-            HistoryEvent.decode(replyEventWire(eventId(32), 32, PlanOptionsFence, run = null))
-        open(32)
-        val unavailableCard = tag("conversation_unavailable_action_card")
-        unavailableCard.assertDoesNotExist()
-        val original = row(32).bounds().height
-        scrollTo(20)
-        row(32).assertDoesNotExist()
-        onIdle { chatFormsEnabled = true }
-
-        val first = jumpStart()
-        unavailableCard.assertIsDisplayed()
-        assertNotEquals(original, row(32).bounds().height)
-        checkMeasuredReturn(first)
-    }
-
-    @Test
-    fun farJumpRemeasuresMathWhenTheDrawingEntersOrLeavesTheCacheOffscreen() {
-        var drawing: MathRenderOutput? = null
-        val renderer =
-            object : ConversationMathRenderer {
-                override fun cached(request: MathRenderRequest) = drawing
-
-                override suspend fun render(request: MathRenderRequest): MathRenderOutput =
-                    awaitCancellation()
-            }
-        service.event =
-            HistoryEvent.decode(replyEventWire(eventId(32), 32, "\\[x^2\\]", run = null))
-        open(32, mathRenderer = renderer)
-        unmergedTag("conversation_math_fallback").assertIsDisplayed()
-        val original = row(32).bounds().height
-        scrollTo(20)
-        row(32).assertDoesNotExist()
-        onIdle {
-            drawing = MathRenderOutput.Ready(MathDisplayMetrics(1.2f, 4f, 1f)) { _ -> { _ -> } }
-        }
-
-        val cached = jumpStart()
-        unmergedTag("conversation_math_block").assertIsDisplayed()
-        assertTrue(row(32).bounds().height > original)
-        checkMeasuredReturn(cached)
-
-        scrollTo(20)
-        row(32).assertDoesNotExist()
-        onIdle { drawing = null }
-        val evicted = jumpStart()
-        unmergedTag("conversation_math_fallback").assertIsDisplayed()
-        assertEquals(original, row(32).bounds().height)
-        checkMeasuredReturn(evicted)
-    }
-
-    private fun checkMeasuredReturn(first: Float) {
-        // With the new height already measured, the same jump should start in the same place.
-        scrollTo(20)
-        assertEquals(jumpStart(), first, 0.01f)
-        row(32).assertIsDisplayed()
-    }
-
-    private fun jumpStart(): Float {
-        val axis =
-            tag("conversation")
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange]
-        val before = axis.value()
-        return compose.runWithManualClockResult {
-            tag("conversation_jump").performClick()
-            compose.mainClock.advanceTimeUntil(500) { axis.value() < before }
-            axis.value()
         }
     }
 
@@ -328,13 +156,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         return after
     }
 
-    private fun open(
-        initialRows: Int,
-        running: Boolean = false,
-        connectorNames: WorkflowRecapConnectorNames? = null,
-        mathRenderer: ConversationMathRenderer? = null,
-        recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
-    ) {
+    private fun open(initialRows: Int, running: Boolean = false) {
         service.count = initialRows
         if (running) service.promptSequence = initialRows
         cache = testChatCacheStore(temporary.newFolder())
@@ -360,20 +182,13 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 )
             SideEffect { latestControls = controls }
             OkouTheme {
-                CompositionLocalProvider(
-                    LocalWorkflowRecapConnectorNames provides connectorNames,
-                    LocalConversationMathRenderer provides mathRenderer,
-                ) {
-                    ConversationRoute(
-                        model,
-                        CHAT_PERSONAL,
-                        EmptyConversationThreadState,
-                        visible = visible,
-                        controls = heldControls.value ?: controls,
-                        chatFormsEnabled = chatFormsEnabled,
-                        recovery = recovery,
-                    )
-                }
+                ConversationRoute(
+                    model,
+                    CHAT_PERSONAL,
+                    EmptyConversationThreadState,
+                    visible = visible,
+                    controls = heldControls.value ?: controls,
+                )
             }
         }
         if (compose.mainClock.autoAdvance) {
@@ -436,9 +251,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private class HistoryService : RunControlService {
         @Volatile var count = 0
         var promptSequence = 0
-        var groupedReplies = IntRange.EMPTY
-        var event: HistoryEvent? = null
-        var createdAt: (Int) -> String = { CHAT_DATE }
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
             error("No control write expected")
@@ -451,9 +263,6 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             val rows =
                 ((cursor.seqId.toInt() + 1)..count).map { seq ->
-                    val replacement = event
-                    if (replacement != null && replacement.seqId == seq.toLong())
-                        return@map replacement
                     val prompt = seq == promptSequence
                     val completed = promptSequence > 0 && seq == promptSequence + 1
                     val type =
@@ -466,16 +275,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                         if (prompt)
                             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
                         else """{"content":"Reply number $seq"}"""
-                    val run = HISTORY_RUN.takeIf { prompt || completed || seq in groupedReplies }
-                    testHistoryEvent(
-                        eventId(seq),
-                        seq.toLong(),
-                        threadId,
-                        type,
-                        payload,
-                        run,
-                        createdAt = createdAt(seq),
-                    )
+                    val run = HISTORY_RUN.takeIf { prompt || completed }
+                    testHistoryEvent(eventId(seq), seq.toLong(), threadId, type, payload, run)
                 }
             val last = rows.lastOrNull()
             return HistoryPage(rows, last?.let { HistoryCursor(it.id, it.seqId) } ?: cursor, false)

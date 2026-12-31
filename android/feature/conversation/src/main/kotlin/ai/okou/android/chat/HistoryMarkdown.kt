@@ -837,7 +837,6 @@ private fun ConversationMarkdownActionCard(
     externalActions: ConversationExternalActions?,
     inlineText: @Composable () -> Unit,
 ) {
-    RemeasureRowOnJump()
     when (val action = insert.payload as ConversationActionBlock) {
         is ConversationActionBlock.Unavailable ->
             ConversationUnavailableActionCard(

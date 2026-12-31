@@ -15,9 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -665,54 +663,15 @@ suspend fun LazyListState.moveWithSend(
     }
 }
 
-// A row can leave composition in the middle of a resize or with a provisional layout.
-// Keep the height for estimates and button visibility, but remeasure it for jumps.
-class RowHeightReuse {
-    var allowed = true
-        private set
-
-    fun invalidate() {
-        allowed = false
-    }
-}
-
-val LocalRowHeightReuse = compositionLocalOf<RowHeightReuse?> { null }
-
-/** The displayed content can change height without a new timeline row. */
-@Composable
-fun RemeasureRowOnJump() {
-    val reuse = LocalRowHeightReuse.current ?: return
-    SideEffect { reuse.invalidate() }
-}
-
 /**
  * Glides to the row at [index], which then rests on the lower edge. From far back it starts close
- * to the row, so that a long conversation does not rush past. Only [startHeight] can replace a
- * measurement. The animation can use a recent [itemHeight] as an estimate even for a changing row.
+ * to the row, so that a long conversation does not rush past.
  */
-suspend fun LazyListState.glideTo(
-    index: Int,
-    startHeight: (Int) -> Int? = { null },
-    itemHeight: (Int) -> Int? = startHeight,
-) {
+suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null }) {
     var jumpRemaining: Float? = null
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
-        // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
-        // Otherwise that row can need composition and layout on the first moving frame.
         val info = layoutInfo
-        val spacing = info.mainAxisItemSpacing
-        var start = index
-        var offset = info.viewportSize.height
-        var height = startHeight(start)
-        while (height != null && start < info.totalItemsCount - 1) {
-            val nextHeight = startHeight(start + 1) ?: break
-            val remaining = offset - height - spacing
-            if (remaining - nextHeight - spacing < info.beforeContentPadding) break
-            offset = remaining
-            height = nextHeight
-            start++
-        }
-        scrollToItem(start, offset)
+        scrollToItem(index, info.viewportSize.height)
         // Unless the list hit its far edge, the distance is known even if a visible reply
         // resizes and changes the average height of the rows on screen.
         if (canScrollForward) jumpRemaining = -info.viewportSize.height.toFloat()

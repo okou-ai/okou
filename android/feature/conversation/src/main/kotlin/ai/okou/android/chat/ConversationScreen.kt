@@ -122,7 +122,6 @@ private const val TimelineEnd = "conversation_end"
 private const val TimelineStart = "conversation_start"
 private const val TimelineInitial = "conversation_initial"
 private const val TimelineActivity = "conversation_activity"
-private const val MeasuredRecentRows = 4
 private val DefaultTimelineEndClearance = 16.dp
 /** iOS `messageHorizontalInset`, the page's one side margin: the header's controls keep it too. */
 val ConversationPageInset = OkouSpace.xl
@@ -395,9 +394,10 @@ fun ConversationRoute(
             val artifactCards = artifacts != null
             val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
-            // The same Markdown can become a card when the workspace enables a feature.
-            val markdownLayoutKey =
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
                 remember(
+                    candidate,
                     rowActionContext,
                     interactiveLinks,
                     artifactCards,
@@ -406,11 +406,6 @@ fun ConversationRoute(
                     artifacts?.parser,
                     externalActions,
                 ) {
-                    Any()
-                }
-            // A fixed suggestion can contradict a preview the reader can still change.
-            val hasOptions =
-                remember(candidate, markdownLayoutKey) {
                     candidate?.replies?.any {
                         it.hasOptionsCard(
                             rowActionContext,
@@ -626,10 +621,9 @@ fun ConversationRoute(
                 // Measure the tail and the nearest four rows, including their message spacing.
                 val recentKeys =
                     remember(structuralTimeline) {
-                        listOf(TimelineEnd) +
-                            structuralTimeline.take(MeasuredRecentRows).map { it.key }
+                        listOf(TimelineEnd) + structuralTimeline.take(4).map { it.key }
                     }
-                val recentSizes = remember(position) { mutableStateMapOf<String, RecentRowSize>() }
+                val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
                 val pastJumpThresholdState =
                     remember(position, jumpDistance, recentKeys) {
                         derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
@@ -823,9 +817,7 @@ fun ConversationRoute(
                             if (lazyIndex == 0) {
                                 currentEndSpacerPx
                             } else {
-                                currentTimeline.getOrNull(lazyIndex - 1)?.let {
-                                    recentSizes[it.key]?.height
-                                }
+                                currentTimeline.getOrNull(lazyIndex - 1)?.key?.let(recentSizes::get)
                             }
                         }
                     }
@@ -1427,40 +1419,6 @@ fun ConversationRoute(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        val dayLabels =
-                            rememberConversationDayLabels(
-                                content,
-                                incomingTimeline,
-                                visibleTimeline,
-                                rememberLocalActivityDates(),
-                            )
-                        val rowLayout by
-                            remember(
-                                maxWidth,
-                                density,
-                                showReplyAvatars,
-                                dayLabels,
-                                markdownLayoutKey,
-                                artifacts?.mediaGalleryEnabled,
-                                code != null,
-                                baseTurnActionsFor,
-                                usageState,
-                                structuralTimeline,
-                            ) {
-                                // Date dividers and actions can resize an unchanged row offscreen.
-                                // Keep only the identity of these inputs, not the whole transcript.
-                                val layoutKey = Any()
-                                // The adjacent toolbar also determines the gap above a message.
-                                val rows = structuralTimeline.take(MeasuredRecentRows + 1)
-                                derivedStateOf(structuralEqualityPolicy()) {
-                                    val usage = rows.map { item ->
-                                        latestUsageAnchors[item.key]?.let {
-                                            usageState?.value?.results?.get(it)
-                                        }
-                                    }
-                                    RecentRowLayout(layoutKey, usage)
-                                }
-                            }
                         val emptyViewport =
                             (maxHeight - ConversationPageInset - DefaultTimelineEndClearance)
                                 .coerceAtLeast(0.dp)
@@ -1472,6 +1430,13 @@ fun ConversationRoute(
                             LocalMarkdownTableWidthCache provides tableWidthCache,
                             LocalMarkdownTextMeasurer provides tableTextMeasurer,
                         ) {
+                            val dayLabels =
+                                rememberConversationDayLabels(
+                                    content,
+                                    incomingTimeline,
+                                    visibleTimeline,
+                                    rememberLocalActivityDates(),
+                                )
                             val pageGround = MaterialTheme.colorScheme.background
                             LazyColumn(
                                 contentWidth
@@ -1512,33 +1477,20 @@ fun ConversationRoute(
                                     Box(
                                         Modifier.fillMaxWidth()
                                             .height(endSpacerHeight)
-                                            .onSizeChanged {
-                                                recentSizes[TimelineEnd] = RecentRowSize(it.height)
-                                            },
+                                            .onSizeChanged { recentSizes[TimelineEnd] = it.height },
                                     )
                                 }
                                 itemsIndexed(visibleTimeline, key = { _, entry -> entry.key }) {
                                     index,
                                     entry ->
-                                    val reuse =
-                                        if (index < MeasuredRecentRows)
-                                            remember { RowHeightReuse() }
-                                        else null
                                     val trackSize =
                                         Modifier.animateItem(null, motion.placement, null)
                                             .then(
-                                                if (reuse != null) {
-                                                    val layout = rowLayout
+                                                if (index < 4)
                                                     Modifier.onSizeChanged {
-                                                        recentSizes[entry.key] =
-                                                            RecentRowSize(
-                                                                it.height,
-                                                                entry,
-                                                                layout,
-                                                                reuse,
-                                                            )
+                                                        recentSizes[entry.key] = it.height
                                                     }
-                                                } else Modifier,
+                                                else Modifier,
                                             )
                                     val entrance = motion.entrance(entry, ConversationEntrance.Row)
                                     val baseActions =
@@ -1630,9 +1582,8 @@ fun ConversationRoute(
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
                                             val beforeEarlierRepliesResize =
-                                                remember(position, entryKey, reuse) {
+                                                remember(position, entryKey) {
                                                     {
-                                                        reuse?.invalidate()
                                                         if (
                                                             !awaitingFind &&
                                                                 !position.isScrollInProgress
@@ -1771,7 +1722,6 @@ fun ConversationRoute(
                                                 }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
-                                                    LocalRowHeightReuse provides reuse,
                                                     LocalMarkdownTimeFormat provides
                                                         markdownTimeFormat,
                                                     LocalBeforeRichContentResize provides
@@ -1831,6 +1781,8 @@ fun ConversationRoute(
                                                                 },
                                                             beforeEarlierRepliesResize =
                                                                 beforeEarlierRepliesResize,
+                                                            beforeDiagramResize =
+                                                                beforeRichContentResize,
                                                             onQuoteSelection =
                                                                 onTranscriptQuoteSelection,
                                                             onForkSelection = onForkSelection,
@@ -1914,17 +1866,8 @@ fun ConversationRoute(
                                 animate = animateJump && !workflowOpen,
                             ) { selected ->
                                 scope.launch {
-                                    // A streamed reply can grow offscreen under the same key.
-                                    // Only skip rows measured for this content and layout.
-                                    val jumpHeight: (Int) -> Int? = { index ->
-                                        if (index == 0) currentEndSpacerPx
-                                        else
-                                            currentTimeline.getOrNull(index - 1)?.let { item ->
-                                                recentSizes[item.key]?.jumpHeight(item, rowLayout)
-                                            }
-                                    }
                                     if (reducedMotion) position.scrollToItem(0)
-                                    else position.glideTo(0, jumpHeight, scrollItemHeight)
+                                    else position.glideTo(0, scrollItemHeight)
                                     if (
                                         selected == R.string.conversation_new_reply &&
                                             completingReply != null &&
@@ -1935,12 +1878,7 @@ fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) {
                                             if (reducedMotion) position.scrollToItem(replyIndex + 1)
-                                            else
-                                                position.glideTo(
-                                                    replyIndex + 1,
-                                                    jumpHeight,
-                                                    scrollItemHeight,
-                                                )
+                                            else position.glideTo(replyIndex + 1, scrollItemHeight)
                                         }
                                     }
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)
@@ -2272,31 +2210,16 @@ private fun LazyListState.keepMessageWhenStatusMoves(
     }
 }
 
-private data class RecentRowLayout(
-    val layoutKey: Any,
-    val usage: List<RunUsageResult?>,
-)
-
-private class RecentRowSize(
-    val height: Int,
-    val row: ConversationTimelineRow? = null,
-    val layout: RecentRowLayout? = null,
-    val reuse: RowHeightReuse? = null,
-) {
-    fun jumpHeight(item: ConversationTimelineRow, currentLayout: RecentRowLayout): Int? =
-        if (row === item && layout == currentLayout && reuse?.allowed == true) height else null
-}
-
 private fun LazyListState.pastEnd(
     threshold: Int,
     newestKeys: List<String>,
-    measured: Map<String, RecentRowSize>,
+    measured: Map<String, Int>,
 ): Boolean {
     val first = firstVisibleItemIndex
     if (first >= newestKeys.size) return true
     var distance = firstVisibleItemScrollOffset
     for (index in 0 until first) {
-        distance += measured[newestKeys[index]]?.height ?: return true
+        distance += measured[newestKeys[index]] ?: return true
     }
     return distance > threshold
 }

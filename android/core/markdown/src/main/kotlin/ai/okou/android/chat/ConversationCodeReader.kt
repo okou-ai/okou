@@ -112,6 +112,7 @@ data class ConversationCodeActions(
     val restored: (ConversationCodeReturn) -> Unit,
     val feedback: (CopyFeedbackNotice) -> Unit,
     val mermaid: ConversationMermaidRenderer? = null,
+    val beforeDiagramResize: () -> Unit = {},
 )
 
 data class ConversationCodeBody(
@@ -175,8 +176,7 @@ fun ConversationCodeCard(
         }
     val diagram = result?.bitmap
     var animateSource by remember(request) { mutableStateOf(false) }
-    val beforeResize by
-        rememberUpdatedState(if (renderer != null) beforeRichContentResize() else null)
+    val beforeResize by rememberUpdatedState(reader?.beforeDiagramResize)
     val diagramRestore = mermaidPreview?.takeIf {
         interactive &&
             source.isMermaid &&

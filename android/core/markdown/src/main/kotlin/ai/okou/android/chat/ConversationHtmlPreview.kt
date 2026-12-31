@@ -98,7 +98,7 @@ private fun HtmlSlot(
 ) {
     DisposableEffect(card) { onDispose { viewport.forget(card) } }
     val resumed = card.visible && rememberDestinationResumed()
-    val beforeResize by rememberUpdatedState(beforeRichContentResize())
+    val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
     val page = card.page
     var failed by remember { mutableStateOf(false) }
     if (failed) {

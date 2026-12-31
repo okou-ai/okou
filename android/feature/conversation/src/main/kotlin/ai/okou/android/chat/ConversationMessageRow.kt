@@ -154,6 +154,7 @@ fun ConversationMessageRow(
     actionContext: ConversationActionContext? = null,
     avatarPlayback: ReplyAvatarPlayback? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
+    beforeDiagramResize: () -> Unit = {},
     motion: ConversationMotion = ConversationMotion.Immediate,
     onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
     onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? = null,
@@ -163,6 +164,10 @@ fun ConversationMessageRow(
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
+    val codeActions =
+        remember(code, beforeDiagramResize) {
+            code?.copy(beforeDiagramResize = beforeDiagramResize)
+        }
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -250,7 +255,7 @@ fun ConversationMessageRow(
                                                     },
                                                 links = links,
                                                 beforeParsedLayout = beforeEarlierRepliesResize,
-                                                code = code,
+                                                code = codeActions,
                                                 actionContext = actionContext,
                                                 optionsText = optionsText,
                                                 externalActions = externalActions,
@@ -283,7 +288,7 @@ fun ConversationMessageRow(
                                 beforeParsedLayout =
                                     if (result.streaming) LocalBeforeRichContentResize.current
                                     else null,
-                                code = code,
+                                code = codeActions,
                                 actionContext = actionContext,
                                 optionsText = optionsText,
                                 externalActions = externalActions,
@@ -310,11 +315,7 @@ fun ConversationMessageRow(
                 }
                 when (message.status) {
                     "run.failed",
-                    "output.error" -> {
-                        // Recovery details can arrive while the failure is off screen.
-                        RemeasureRowOnJump()
-                        failureContent(message)
-                    }
+                    "output.error" -> failureContent(message)
                     else -> {
                         MessageStatus(message)
                         if (message.blocks.isNotEmpty()) MessageBody(message, compact = true)
@@ -724,8 +725,6 @@ private fun MessageBody(
                 hasSourceSeqId = message.sourceSeqId != null,
             )
         else null to true
-    // Until parsing catches up, this row is measuring the previous Markdown revision.
-    if (!layoutCurrent) RemeasureRowOnJump()
     if (followsCard) {
         Spacer(Modifier.height(replyBlockSpacing(markdown?.startsWithCard == true)))
     }
