@@ -14,6 +14,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.12.1](https://github.com/okou-ai/okou/compare/app-v1.12.0...app-v1.12.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** recover web push registration on token expiry and stop on sign-out ([#61749](https://github.com/okou-ai/okou/issues/61749)) ([5857b1c](https://github.com/okou-ai/okou/commit/5857b1c8c8fffd739511af9745cebd73a6a74f7f))
+
+## [1.12.0](https://github.com/okou-ai/okou/compare/app-v1.11.0...app-v1.12.0) (2026-12-31)
+
+
+### Features
+
+* gate google calendar and contacts agent access on official mcp ([#61735](https://github.com/okou-ai/okou/issues/61735)) ([8aeabe1](https://github.com/okou-ai/okou/commit/8aeabe122e82aa32ebbd5dc917229cc155d0ba63))
+
+
+### Bug Fixes
+
+* **app:** handle interrupted artifact checkpoint writes ([#61744](https://github.com/okou-ai/okou/issues/61744)) ([726ecd0](https://github.com/okou-ai/okou/commit/726ecd0ca23a92c7c0572040c32a04458db556e4))
+* **app:** recover connector sync after interrupted storage ([#61741](https://github.com/okou-ai/okou/issues/61741)) ([ba50650](https://github.com/okou-ai/okou/commit/ba50650baefc7002015960cd50554607c9e9c90e))
+* **desktop:** keep mac window controls in place during reload ([#61742](https://github.com/okou-ai/okou/issues/61742)) ([4686186](https://github.com/okou-ai/okou/commit/46861861e826a160af404c99077892d565419985))
+* **platform:** filter injected iabjs errors from sentry ([#61748](https://github.com/okou-ai/okou/issues/61748)) ([08190c0](https://github.com/okou-ai/okou/commit/08190c0a9b9cf2a0de75df86e1512253823f6a8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.137.0
+    * @okouai/connectors bumped to 3.41.0
+    * @okouai/core bumped to 8.1076.0
+    * @okouai/ui bumped to 1.40.13
+
 ## [1.11.0](https://github.com/okou-ai/okou/compare/app-v1.10.0...app-v1.11.0) (2026-12-31)
 
 

@@ -31,8 +31,13 @@ import {
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
-import { canUseMainTabs$, switchMainTab$ } from "../chat-page/main-tabs.ts";
 import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
+import {
+  canUseMainTabs$,
+  closeMainTab$,
+  desktopMenuTabs$,
+  switchMainTab$,
+} from "../chat-page/main-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
@@ -237,6 +242,14 @@ export const setupChatListShortcut$ = command(
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const actions = {
+      closeTab: async () => {
+        const pending = get(desktopMenuTabs$);
+        const selection = await pending;
+        signal.throwIfAborted();
+        if (selection && pending === get(desktopMenuTabs$)) {
+          set(closeMainTab$, selection, selection.active.id);
+        }
+      },
       newChat: () => {
         if (get(mobileChatViewport$)) {
           set(navigateToNewChat$, signal);

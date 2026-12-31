@@ -1,8 +1,5 @@
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
-import {
-  canReplayUserArtifacts,
-  syncUserArtifacts$,
-} from "../services/user-artifact-sync";
+import { syncUserArtifacts$ } from "../services/user-artifact-sync";
 import { syncArtifacts$ } from "../services/artifact-sync.service";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/contracts/artifact-library-previews";
 import { resolveArtifactLibraryPreviews$ } from "../services/artifact-library-previews.service";
@@ -168,7 +165,7 @@ const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const member = { userId, orgId };
   const body = await set(syncArtifacts$, member, since, signal);
-  if (favoritesSince !== undefined && canReplayUserArtifacts()) {
+  if (favoritesSince !== undefined) {
     body.favorites = await set(
       syncUserArtifacts$,
       member,
