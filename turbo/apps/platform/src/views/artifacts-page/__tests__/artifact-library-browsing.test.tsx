@@ -21,7 +21,7 @@ import {
   within,
 } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import {
   click,
@@ -282,15 +282,18 @@ const CATEGORIES = [
   readonly kind: ArtifactCatalogKind;
 }[];
 
-test("Category changes reset local pagination and keep the URL search", async () => {
+test("Returning to a category resets local pagination", async () => {
   const docs = acrossPages(
     artifact({ category: "document", title: "Current.txt" }),
     artifact({ id: SECOND_ID, category: "document", title: "Archived.txt" }),
   );
   serveArtifactDirectory(context, [
     ...docs,
-    ...CATEGORIES.map(({ category, title, kind }) => {
-      return artifact({ id: crypto.randomUUID(), category, title, kind });
+    artifact({
+      id: THIRD_ID,
+      category: "image",
+      title: "launch-cover.png",
+      kind: "image",
     }),
   ]);
   await setupLibraryPage("/artifacts?category=document");
@@ -302,6 +305,17 @@ test("Category changes reset local pagination and keep the URL search", async ()
   click(categoryTab("Documents & PDF"));
   await findArtifactAction("Current.txt");
   expect(screen.queryByText("Archived.txt")).toBeNull();
+});
+
+test("Category changes keep the search term in the URL", async () => {
+  serveArtifactDirectory(
+    context,
+    CATEGORIES.map(({ category, title, kind }) => {
+      return artifact({ id: crypto.randomUUID(), category, title, kind });
+    }),
+  );
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("launch-report.pdf");
   fireEvent.change(
     screen.getByRole("searchbox", { name: "Search artifacts" }),
     { target: { value: "launch" } },
@@ -314,6 +328,7 @@ test("Category changes reset local pagination and keep the URL search", async ()
     expect(params.get("q")).toBe("launch");
   }
 });
+
 test("Category deep links and browser history restore the selected semantic tab and its results", async () => {
   serveArtifactDirectory(
     context,
@@ -815,6 +830,41 @@ test("The library uses no catalog requests on cold start, search, filtering or r
   await findArtifactAction(replacement.title);
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
   expect(requests).toHaveLength(0);
+});
+
+test("Try again reopens the personal directory after IndexedDB aborts its first read", async () => {
+  const transaction = IDBDatabase.prototype.transaction;
+  let unavailable = true;
+  vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (
+    this: IDBDatabase,
+    ...args
+  ) {
+    const tx = transaction.apply(this, args);
+    if (
+      unavailable &&
+      this.name.startsWith("okou-artifacts-") &&
+      tx.mode === "readonly"
+    ) {
+      queueMicrotask(() => {
+        tx.abort();
+      });
+    }
+    return tx;
+  });
+  const recovered = artifact({
+    id: FIRST_ID,
+    title: "Recovered from cache.txt",
+  });
+  serveArtifactDirectory(context, [recovered]);
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  expect(
+    within(alert).getByText("Couldn't load artifacts."),
+  ).toBeInTheDocument();
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await findArtifactAction(recovered.title);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 test("Try again recovers a failed first personal sync without a reconnect", async () => {

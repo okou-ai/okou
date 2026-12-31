@@ -86,10 +86,10 @@ function executionPlatform({ run, facts }: ExecutionInput) {
             OKOU_WORKSPACE_MCP_ONLY: "1",
             OKOU_GOOGLE_DRIVE_MCP_ONLY: "1",
             OKOU_GOOGLE_SLIDES_MCP_ONLY: "1",
+            OKOU_GOOGLE_DOCS_MCP_ONLY: "1",
+            OKOU_GOOGLE_SHEETS_MCP_ONLY: "1",
           }
         : {}),
-      ...(facts.docsMcpOnly ? { OKOU_GOOGLE_DOCS_MCP_ONLY: "1" } : {}),
-      ...(facts.sheetsMcpOnly ? { OKOU_GOOGLE_SHEETS_MCP_ONLY: "1" } : {}),
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)

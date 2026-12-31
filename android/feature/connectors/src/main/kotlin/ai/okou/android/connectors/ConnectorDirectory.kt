@@ -1,9 +1,11 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.connectors.ConnectorSyncPage
 import ai.okou.android.api.generated.connectors.ConnectorSyncPagePermissionsUpsertsItemAction
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -20,13 +22,34 @@ internal constructor(
     internal val current
         get() = saved?.takeIf { loadedRevision == revision.value }
 
+    // Only the workspace observer owns this barrier. Until its first restore, or after a
+    // write, a missing checkpoint cannot be treated as a switch to the legacy API.
+    private var pending: CompletableDeferred<Unit>? = null
+
+    fun beginRead() {
+        if (pending?.isActive != true) pending = CompletableDeferred()
+    }
+
+    fun failed(error: Exception) {
+        pending?.completeExceptionally(error)
+    }
+
+    internal suspend fun snapshot(): ConnectorSyncPage? {
+        pending?.await()
+        return current
+    }
+
     fun install(snapshot: ConnectorSyncPage?): Boolean {
-        if (saved == snapshot) return false
+        val changed = saved != snapshot
         saved = snapshot
-        return true
+        loadedRevision = revision.value
+        pending?.complete(Unit)
+        pending = null
+        return changed
     }
 
     fun invalidate() {
+        if (saved != null) beginRead()
         revision.update { it + 1 }
     }
 
@@ -37,28 +60,27 @@ internal constructor(
         require(result.userId == userId && result.orgId == orgId)
         val next = result.applyingTo(base)
         if (revision.value != start) return null
-        loadedRevision = start
-        saved = next
+        install(next)
         return next.takeUnless { it == base }
     }
 
-    internal fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
+    internal suspend fun policies(slug: String): Map<String, ConnectorMemberPolicy>? {
+        val snapshot = snapshot() ?: return null
         val now = Clock.System.now()
-        return current
-            ?.accounts
-            ?.upserts
-            ?.filter { it.connectorSlug == slug }
-            ?.associate {
+        return snapshot.accounts.upserts
+            .filter { it.connectorSlug == slug }
+            .associate {
                 val expiry = it.chatAccessExpiresAt?.let(Instant::parse)
                 val enabled = it.chatAccessAllowed && (expiry == null || expiry > now)
                 it.id to ConnectorMemberPolicy(it.chatAccessAllowed, enabled, expiry)
             }
-            ?.takeIf { it.isNotEmpty() }
     }
 
-    internal fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
-        val snapshot = current ?: return null
-        if (snapshot.accounts.upserts.none { it.connectorSlug == slug }) return null
+    internal suspend fun grants(slug: String): Map<String, ConnectorPermissionGrant>? {
+        val snapshot = snapshot() ?: return null
+        if (snapshot.accounts.upserts.none { it.connectorSlug == slug }) {
+            throw ApiFailure.Http(404, null, null, null)
+        }
         val now = Clock.System.now()
         return snapshot.permissions.upserts
             .filter { it.connectorSlug == slug }

@@ -1,3 +1,4 @@
+import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import { connectorSync } from "../services/connector-sync.service";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -56,6 +57,7 @@ interface ConnectorOwner {
   readonly orgId: string;
   readonly userId: string;
   readonly target?: ConnectorAccountTarget;
+  readonly directorySlugs?: readonly string[];
 }
 
 /** Shared member discovery policy for directory and Chat overview reads. */
@@ -70,7 +72,7 @@ function connectedConnectorBriefs(
       return [];
     }
     const [saved, context] = await Promise.all([
-      get(builtinSlugs$),
+      owner.directorySlugs ?? get(builtinSlugs$),
       get(context$),
     ]);
     const target = owner.target;
@@ -201,7 +203,24 @@ const memberOverviewTargetScope$ = computed((get) => {
     target: get(queryOf(chatConnectorAccessContract.memberOverviewTarget)),
   };
 });
-const memberOverview$ = memberConnectorOverview(owner$, connected$);
+const memberOverviewOwner$ = computed((get) => {
+  const { directorySlugs } = get(
+    queryOf(chatConnectorAccessContract.memberOverview),
+  );
+  if (directorySlugs === undefined) {
+    return get(owner$);
+  }
+  const slugs = new Set(
+    directorySlugs.split(",").filter((slug) => {
+      return connectorSlugSchema.safeParse(slug).success;
+    }),
+  );
+  return { ...get(owner$), directorySlugs: [...slugs] };
+});
+const memberOverview$ = memberConnectorOverview(
+  memberOverviewOwner$,
+  connectedConnectorBriefs(memberOverviewOwner$, context$),
+);
 const memberOverviewTarget$ = memberConnectorOverview(
   memberOverviewTargetScope$,
   connectedConnectorBriefs(memberOverviewTargetScope$, context$),

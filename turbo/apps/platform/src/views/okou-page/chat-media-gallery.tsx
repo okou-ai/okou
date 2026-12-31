@@ -11,7 +11,14 @@ import {
   Play,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button, ButtonGroup, cn, ScrollArea, ToggleButton } from "@okouai/ui";
+import {
+  Button,
+  ButtonGroup,
+  cn,
+  ScrollArea,
+  Skeleton,
+  ToggleButton,
+} from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
@@ -118,6 +125,7 @@ function GalleryImage({
   item,
   selection,
   src,
+  loaded,
   placeholder,
   crop,
   mixed,
@@ -125,6 +133,7 @@ function GalleryImage({
   item: ChatMedia;
   selection: ChatMediaRow["selection"];
   src: string;
+  loaded: boolean;
   placeholder?: string;
   crop: boolean;
   mixed: boolean;
@@ -143,7 +152,7 @@ function GalleryImage({
   );
   return (
     <>
-      {placeholder && (
+      {!loaded && placeholder && (
         <img
           src={placeholder}
           alt=""
@@ -174,7 +183,10 @@ function GalleryImage({
         }}
         className={cn(
           galleryImageClass,
-          placeholder && "absolute inset-0 opacity-0",
+          !loaded && "opacity-0",
+          !loaded && placeholder && "absolute inset-0",
+          !placeholder &&
+            "relative motion-safe:transition-opacity motion-safe:duration-300 motion-safe:ease-out",
         )}
       />
     </>
@@ -454,6 +466,7 @@ function MediaFrame({
   const setDisplay = useSet(selection.setDisplay$);
   const last = useGet(selection.displays$).get(item.url);
   const display = last?.src === src ? last : undefined;
+  const loaded = display?.status === "ready";
   const failed = unavailable || display?.status === "failed";
   // Even if the poster is missing or the aspect ratios differ, keep the
   // image link and its actions in the same frame as the video player.
@@ -461,7 +474,7 @@ function MediaFrame({
   const { crop, style } = imageLayout(item, display, failed);
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
-  const placeholder = !display && thumbnail !== src ? thumbnail : undefined;
+  const placeholder = thumbnail !== src ? thumbnail : undefined;
   const ready = !!src && !failed;
   return (
     <>
@@ -500,22 +513,38 @@ function MediaFrame({
                 return $.artifacts.access.title;
               })}
           </span>
+        ) : item.kind === "image" ? (
+          <>
+            {/* Defer display: none until the fade ends so the canvas never flashes through. */}
+            {!placeholder && (
+              <Skeleton
+                aria-hidden="true"
+                hidden={loaded}
+                data-testid="gallery-image-loading"
+                className={cn(
+                  "pointer-events-none absolute inset-0 rounded-[inherit] motion-safe:[animation-duration:3.2s]",
+                  loaded &&
+                    "bg-transparent motion-safe:transition-[background-color,display] motion-safe:transition-discrete motion-safe:duration-300 motion-safe:ease-out",
+                )}
+              />
+            )}
+            {src && (
+              <GalleryImage
+                item={item}
+                selection={selection}
+                src={src}
+                loaded={loaded}
+                placeholder={placeholder}
+                crop={crop && !item.layout}
+                mixed={mixed}
+              />
+            )}
+          </>
         ) : !src ? (
           <span className="grid h-full place-items-center text-muted-foreground">
             <Loader2 className="animate-spin" size={18} />
           </span>
-        ) : (
-          item.kind === "image" && (
-            <GalleryImage
-              item={item}
-              selection={selection}
-              src={src}
-              placeholder={placeholder}
-              crop={crop && !item.layout}
-              mixed={mixed}
-            />
-          )
-        )}
+        ) : null}
       </MediaPreviewLink>
     </>
   );

@@ -3,6 +3,7 @@ import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
+import { focusAfterTabClose } from "../view-router.ts";
 import { onDomEventFn } from "../utils.ts";
 import {
   authenticatedSessionKey$,
@@ -21,13 +22,8 @@ import {
   directoryFullscreen$,
   sharedThreadPreview$,
 } from "../okou-page/workspace-directory-panel.ts";
-import {
-  isNodeTab,
-  isPanel,
-  panelPath,
-  type PanelType,
-} from "../panel-routes.ts";
-import { computerCatalog$ } from "../remote-device-directory.ts";
+import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter } from "../route.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
@@ -47,7 +43,7 @@ import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 // Fullscreen tools render their own controls outside the split frame.
 export const panelFullscreen$ = computed((get) => {
   const type = get(panelRouter.searchParams$).get("pnl_type");
-  if (isNodeTab(type)) {
+  if (type === "node") {
     return get(sidebarViewport.active$);
   }
   if (type === "image") {
@@ -62,6 +58,9 @@ export const panelFullscreen$ = computed((get) => {
 
 function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
+  if (path?.type === "node") {
+    return "node";
+  }
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
     path?.type === "mail"
@@ -92,9 +91,6 @@ export const activePanelTabId$ = computed((get) => {
 
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
-    if (isNodeTab(type)) {
-      return $.remoteDevices.usage.computer;
-    }
     switch (type) {
       case "skill": {
         return $.workflows.common.workflow;
@@ -102,7 +98,7 @@ function panelLabel(type: PanelType) {
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
-      case "device": {
+      case "node": {
         return $.remoteDevices.usage.computer;
       }
       case "sharedThread": {
@@ -199,9 +195,9 @@ const panelTitle$ = computed(async (get) => {
   if (type === "chat") {
     return get(chatPanelTitle$);
   }
-  if (type === "device" || isNodeTab(type)) {
+  if (type === "node") {
     const id = params.get("pnl_connectionId");
-    return (await get(computerCatalog$)).find((device) => {
+    return (await get(remoteDeviceDirectory$)).find((device) => {
       return (
         device.id === params.get("pnl_deviceId") ||
         device.connections.some((connection) => {
@@ -242,6 +238,7 @@ export const panelTabs$ = computed(async (get) => {
     // The guide is an empty state. A chat already in the main pane cannot
     // also own a second composer in this pane.
     return (
+      isPanel(tab.icon) &&
       tab.icon !== "start" &&
       !(
         main &&
@@ -290,7 +287,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   if (get(desktopWorkspaceMode$)) {
     for (const tab of await get(savedPanelTabs$)) {
       const id = new URLSearchParams(tab.query).get("pnl_connectionId");
-      if (id && isNodeTab(tab.icon)) {
+      if (id && tab.icon === "node") {
         devices.set(id, tab);
       }
     }
@@ -394,22 +391,7 @@ export const closePanelTab$ = command(
     const session = get(authenticatedSessionKey$);
     const selected = get(activePanelTab$)?.id === id;
     const folded = get(panelCollapsed$);
-    // When the last pair becomes a single view the entire strip disappears.
-    // Move keyboard focus before React removes its owner.
-    const list = trigger.closest('[role="tablist"]');
-    if (list && trigger.matches(":focus-visible")) {
-      const tabs = Array.from(
-        list.querySelectorAll<HTMLElement>('[role="tab"]'),
-      );
-      const index = tabs.findIndex((item) => {
-        return item.dataset.tabId === id;
-      });
-      const target =
-        tabs.length > 2
-          ? (tabs[index + 1] ?? tabs[index - 1])
-          : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
-      target?.focus({ preventScroll: true });
-    }
+    focusAfterTabClose(id, trigger);
     if (selected) {
       const next = new URLSearchParams(neighbor?.query);
       if (neighbor && folded) {

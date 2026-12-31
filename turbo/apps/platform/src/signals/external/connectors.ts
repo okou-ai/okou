@@ -1,3 +1,5 @@
+import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
+import { localConnectorAccounts$ } from "../connector-directory.ts";
 import { command, computed, state, type Computed, type State } from "ccstate";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
@@ -101,10 +103,36 @@ export function withBuiltinConnectorDefaults<
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
     const accounts = get(apiClient$)(connectorAccountsContract);
-    const [items, saved] = await Promise.all([
+    const [items, saved, local] = await Promise.all([
       get(items$),
       get(savedBuiltinSlugs$),
+      get(localConnectorAccounts$),
     ]);
+    if (local) {
+      const visible = new Set(
+        items.map((item) => {
+          return item.slug;
+        }),
+      );
+      const defaults = local.filter((row) => {
+        return row.isDefault && visible.has(row.connectorSlug);
+      });
+      const checked = await inspectBuiltinAccounts(get(apiClient$), defaults);
+      if (checked) {
+        const bySlug = new Map(
+          defaults.map((row) => {
+            return [row.connectorSlug, checked.get(row.id)];
+          }),
+        );
+        return items.flatMap((item) => {
+          const account = bySlug.get(item.slug);
+          if (!account && saved.has(item.slug)) {
+            return [];
+          }
+          return [withMemberAccount(item, account ?? null)];
+        });
+      }
+    }
     const projected = await Promise.all(
       items.map(async (connector) => {
         if (!saved.has(connector.slug)) {

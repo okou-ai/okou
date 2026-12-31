@@ -72,7 +72,7 @@ test("A directory refresh survives token renewal and stops when the account chan
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
-  const card = await findArtifactAction(file.title);
+  await findArtifactAction(file.title);
   window.dispatchEvent(new Event("online"));
   const request = await pending.promise;
   const clerk = context.mocks.clerk();
@@ -81,7 +81,7 @@ test("A directory refresh survives token renewal and stops when the account chan
     clerk.stateChanged();
   });
   expect(request.aborted).toBeFalsy();
-  expect(card).toBeEnabled();
+  await expect(findArtifactAction(file.title)).resolves.toBeEnabled();
 
   act(() => {
     clerk.user(
@@ -92,7 +92,7 @@ test("A directory refresh survives token renewal and stops when the account chan
   });
   release.resolve();
   expect(request.aborted).toBeTruthy();
-  expect(card).not.toBeInTheDocument();
+  expect(screen.queryByText(file.title)).not.toBeInTheDocument();
 });
 
 test("A delayed Favorites response cannot replace the reopened list", async () => {

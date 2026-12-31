@@ -2,10 +2,7 @@ import type {
   ConnectorAuthMethodId,
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  FeatureSwitchKey,
-  googleRemediationSwitch,
-} from "@okouai/core/feature-switch-key";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 /**
  * Okou owns rollout associations. Deploy an association before publishing a
@@ -17,19 +14,11 @@ const FEATURE_SWITCH_BY_AUTH_METHOD = Object.freeze<
   "chrome-extension\0oauth": FeatureSwitchKey.ChromeWebStoreOAuth,
   "docusign\0oauth": FeatureSwitchKey.DocuSignConnector,
   "google-postmaster\0oauth": FeatureSwitchKey.GooglePostmasterConnector,
-  "google-workspace-drive-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-drive-mcp",
-  ),
-  "google-workspace-slides-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-slides-mcp",
-  ),
-  "google-workspace-docs-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-docs-mcp",
-  ),
-  "google-workspace-sheets-mcp\0oauth": googleRemediationSwitch(
-    "google-workspace-sheets-mcp",
-  ),
-  "google-gmail-mcp\0oauth": googleRemediationSwitch("google-gmail-mcp"),
+  "google-workspace-drive-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-slides-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-docs-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-workspace-sheets-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
+  "google-gmail-mcp\0oauth": FeatureSwitchKey.GoogleOAuthRemediation,
   "paypal\0api-token": FeatureSwitchKey.PayPalConnector,
   "ramp\0oauth": FeatureSwitchKey.RampConnector,
   "spotify\0oauth": FeatureSwitchKey.SpotifyConnector,

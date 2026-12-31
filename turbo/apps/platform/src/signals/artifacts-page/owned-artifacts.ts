@@ -13,7 +13,11 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import { artifactCache } from "../external/artifact-idb.ts";
+import type { UserArtifactPage } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactCache,
+  type FavoriteCheckpoint,
+} from "../external/artifact-idb.ts";
 import { waitAblyInvalidationLoopUntil$ } from "../realtime.ts";
 import {
   onDomEventFn,
@@ -30,30 +34,65 @@ interface Owner {
   cache: ReturnType<typeof artifactCache>;
   signal: AbortSignal;
   directory?: ArtifactDirectory;
+  // undefined while loading, null for an older API without the relation stream.
+  favorites?: FavoriteCheckpoint | null;
 }
 const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
-const opening$ = state<Promise<void> | null>(null);
+const opening$ = state<{
+  member: Promise<boolean>;
+  parent: AbortSignal;
+  read: Promise<void>;
+} | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
-const activeDirectory$ = computed((get) => {
+const activeDirectoryId$ = computed((get) => {
   const current = get(current$);
-  return current?.key === get(authenticatedSessionKey$)
-    ? { id: current.id, directory: current.directory }
+  return current && current.key === get(authenticatedSessionKey$)
+    ? current.id
     : null;
 });
+export function replayFavorites(
+  current: FavoriteCheckpoint | null | undefined,
+  page: UserArtifactPage,
+) {
+  if (!page.reset) {
+    if (!current || page.throughSeq < current.throughSeq) {
+      throw new Error("Invalid favorite cursor");
+    }
+    if (page.throughSeq === current.throughSeq) {
+      if (page.more || page.upserts.length || page.deletes.length) {
+        throw new Error("Non-advancing favorite cursor");
+      }
+      return current;
+    }
+  }
+  const rows = new Map(page.reset ? [] : current?.rows);
+  for (const id of page.deletes) {
+    rows.delete(id);
+  }
+  for (const { artifactId, createdAt } of page.upserts) {
+    rows.set(artifactId, createdAt);
+  }
+  return { throughSeq: page.throughSeq, rows };
+}
+
 const refreshArtifactDirectory$ = command(
   async ({ get, set }, id: symbol, signal: AbortSignal) => {
     const owner = get(current$);
-    if (!owner || get(activeDirectory$)?.id !== id) {
+    if (!owner || get(activeDirectoryId$) !== id) {
       return;
     }
     const client = get(apiClient$)(artifactSyncContract);
     let directory = owner.directory;
+    let favorites = owner.favorites;
     for (;;) {
       signal.throwIfAborted();
       const { body } = await accept(
         client.read({
-          query: directory ? { since: directory.throughSeq } : {},
+          query: {
+            since: directory?.throughSeq,
+            favoritesSince: favorites?.throughSeq ?? -1,
+          },
           fetchOptions: { signal },
         }),
         [200],
@@ -61,28 +100,32 @@ const refreshArtifactDirectory$ = command(
         { showErrorToast: false },
       );
       signal.throwIfAborted();
-      if (get(activeDirectory$)?.id !== id) {
-        return;
-      }
-      if (
-        !body.reset &&
-        directory?.throughSeq === body.throughSeq &&
-        !body.more &&
-        !body.upserts.length &&
-        !body.deletes.length &&
-        owner.directory === directory
-      ) {
+      if (get(activeDirectoryId$) !== id) {
         return;
       }
       directory = replayArtifactPage(owner.scope, directory, body);
-      if (!body.more) {
+      favorites = body.favorites
+        ? replayFavorites(favorites, body.favorites)
+        : null;
+      if (!body.more && !body.favorites?.more) {
         break;
       }
     }
-    const saved = await owner.cache.save(owner.directory, directory);
+    if (directory === owner.directory && favorites === owner.favorites) {
+      return;
+    }
+    const saved =
+      directory !== owner.directory
+        ? await owner.cache.save(owner.directory, directory)
+        : directory;
     signal.throwIfAborted();
-    if (get(activeDirectory$)?.id === id) {
-      set(current$, { ...owner, directory: saved });
+    const savedFavorites =
+      favorites !== owner.favorites && (favorites || owner.favorites)
+        ? await owner.cache.saveFavorites(owner.favorites, favorites)
+        : favorites;
+    signal.throwIfAborted();
+    if (get(activeDirectoryId$) === id) {
+      set(current$, { ...owner, directory: saved, favorites: savedFavorites });
     }
   },
 );
@@ -95,11 +138,11 @@ const syncDirectory$ = throttleCommand(refreshArtifactDirectory$, 0, (id) => {
 
 export const reconcileDirectory$ = command(({ get, set }) => {
   const owner = get(current$);
-  if (!owner || owner.id !== get(activeDirectory$)?.id) {
+  if (!owner || owner.id !== get(activeDirectoryId$)) {
     return;
   }
   const read = set(syncDirectory$, owner.id, owner.signal);
-  if (!owner.directory) {
+  if (!owner.directory || owner.favorites === undefined) {
     set(initialRead$, read);
   }
   detach(read, Reason.Daemon, "refresh artifact directory");
@@ -125,20 +168,27 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const scope = { userId: clerk.user.id, orgId: clerk.organization.id };
   const cache = artifactCache(scope, signal);
+  // Retrying retires this lifetime even if the first transaction never installed an owner.
+  let installed = false;
   signal.addEventListener(
     "abort",
     onDomEventFn(async () => {
-      if (get(current$)?.cache === cache) {
+      // On logout retire() owns the handle until its clearing transaction completes.
+      if (!installed || get(current$)?.cache === cache) {
         await cache.close();
       }
     }),
     { once: true },
   );
-  const stored = await cache.read();
+  const [stored, favorites] = await Promise.all([
+    cache.read(),
+    cache.readFavorites(),
+  ]);
   signal.throwIfAborted();
   if (key !== get(authenticatedSessionKey$)) {
     return;
   }
+  installed = true;
   set(current$, {
     // A reopened directory must not join a trailing refresh from its previous lifetime.
     id: Symbol(),
@@ -147,6 +197,7 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     cache,
     signal,
     directory: stored,
+    favorites,
   });
   set(reconcileDirectory$);
 });
@@ -162,10 +213,10 @@ export const runArtifactDirectory$ = command(
     set(current$, null);
     set(initialRead$, null);
     const opening = set(openDirectory$, signal);
-    set(opening$, opening);
+    set(opening$, { member, parent, read: opening });
     await opening;
     signal.throwIfAborted();
-    if (!get(activeDirectory$)) {
+    if (!get(activeDirectoryId$)) {
       return;
     }
     // Reconcile also covers online and visibility changes before Ably attaches.
@@ -182,12 +233,43 @@ export const runArtifactDirectory$ = command(
   },
 );
 
-export const localArtifacts$ = computed(async (get) => {
-  if (!get(activeDirectory$)?.directory) {
-    await get(opening$);
+// A failed IndexedDB read never installed an owner for reconciliation.
+export const retryDirectory$ = command(({ get, set }) => {
+  if (get(activeDirectoryId$)) {
+    set(reconcileDirectory$);
+    return;
+  }
+  const opening = get(opening$);
+  if (opening && !opening.parent.aborted) {
+    detach(
+      set(runArtifactDirectory$, opening.member, opening.parent),
+      Reason.Daemon,
+      "reopen artifact directory",
+    );
+  }
+});
+
+const favorites$ = computed((get) => {
+  return get(activeDirectoryId$) ? get(current$)?.favorites : undefined;
+});
+export const localFavorites$ = computed(async (get) => {
+  if (get(favorites$) === undefined) {
+    await get(opening$)?.read;
     await get(initialRead$);
   }
-  const directory = get(activeDirectory$)?.directory;
+  return get(favorites$)?.rows;
+});
+
+// A relation-only delta updates stars without discarding loaded catalog pages.
+const directory$ = computed((get) => {
+  return get(activeDirectoryId$) ? get(current$)?.directory : undefined;
+});
+export const localArtifacts$ = computed(async (get) => {
+  if (!get(directory$)) {
+    await get(opening$)?.read;
+    await get(initialRead$);
+  }
+  const directory = get(directory$);
   if (!directory) {
     return [];
   }

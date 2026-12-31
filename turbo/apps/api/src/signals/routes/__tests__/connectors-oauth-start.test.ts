@@ -402,7 +402,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it.each([
     [
       "google-workspace-drive-mcp",
-      "_googleOAuthRemediation",
       "Google Drive",
       [
         "https://www.googleapis.com/auth/drive",
@@ -411,7 +410,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-slides-mcp",
-      "_googleOAuthRemediation",
       "Google Slides",
       [
         "https://www.googleapis.com/auth/presentations",
@@ -420,7 +418,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-docs-mcp",
-      "_googleDocsOAuthRemediation",
       "Google Docs",
       [
         "https://www.googleapis.com/auth/documents",
@@ -429,7 +426,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-sheets-mcp",
-      "_googleSheetsOAuthRemediation",
       "Google Sheets",
       [
         "https://www.googleapis.com/auth/spreadsheets",
@@ -438,7 +434,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-gmail-mcp",
-      "_googleOAuthRemediation",
       "Gmail",
       [
         "https://www.googleapis.com/auth/gmail.modify",
@@ -449,21 +444,15 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
   ] as const)(
     "starts %s on its own callback only during remediation",
-    async (slug, key, label, scopes) => {
+    async (slug, label, scopes) => {
       configureClient("GOOGLE", "google-client-id");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDocsOAuthRemediation: true,
-        _googleSheetsOAuthRemediation: true,
-        [key]: false,
+        _googleOAuthRemediation: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
-        _googleDocsOAuthRemediation: false,
-        _googleSheetsOAuthRemediation: false,
-        [key]: true,
+        _googleOAuthRemediation: true,
       });
       configureClient("GOOGLE_USER", "user");
       const { url, state } = await start(slug);
@@ -473,10 +462,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDocsOAuthRemediation: true,
-        _googleSheetsOAuthRemediation: true,
-        [key]: false,
+        _googleOAuthRemediation: false,
       });
       await expect(
         callback(slug, { code: "stale-grant", state }),
@@ -599,22 +585,21 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   );
 
   it.each([
-    ["google-drive", "_googleOAuthRemediation", "drive", true],
-    ["google-drive", "_googleOAuthRemediation", "drive", false],
-    ["google-docs", "_googleDocsOAuthRemediation", "documents", true],
-    ["google-docs", "_googleDocsOAuthRemediation", "documents", false],
-    ["google-sheets", "_googleSheetsOAuthRemediation", "spreadsheets", true],
-    ["google-sheets", "_googleSheetsOAuthRemediation", "spreadsheets", false],
+    ["google-drive", "drive", true],
+    ["google-drive", "drive", false],
+    ["google-docs", "documents", true],
+    ["google-docs", "documents", false],
+    ["google-sheets", "spreadsheets", true],
+    ["google-sheets", "spreadsheets", false],
   ] as const)(
-    "pins the %s client through callback when %s (%s) starts %s",
-    async (slug, key, scope, enabled) => {
+    "pins the %s client through callback for scope %s with remediation initially %s",
+    async (slug, scope, enabled) => {
       configureClient("GOOGLE", "agent");
       configureClient("GOOGLE_USER", "user");
       mockEnv("ENV", "production");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: !enabled,
-        [key]: enabled,
+        _googleOAuthRemediation: enabled,
       });
       const requests = mockTokenEndpoint(
         "https://oauth2.googleapis.com/token",
@@ -636,7 +621,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(url.searchParams.get("client_id")).toBe(client);
       expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
       await updateFeatureSwitchesForUser(context, member, {
-        [key]: !enabled,
+        _googleOAuthRemediation: !enabled,
       });
       const result = await callback(slug, {
         code: "authorized",

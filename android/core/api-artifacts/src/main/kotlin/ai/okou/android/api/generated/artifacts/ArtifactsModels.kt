@@ -216,6 +216,21 @@ data class ArtifactSyncPageUpsertsItem(
 )
 
 @Serializable
+data class ArtifactSyncPageFavoritesUpsertsItem(
+    val `artifactId`: String,
+    val `createdAt`: String,
+)
+
+@Serializable
+data class ArtifactSyncPageFavorites(
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageFavoritesUpsertsItem>,
+    val `deletes`: List<String>,
+)
+
+@Serializable
 data class ArtifactSyncPage(
     val `userId`: String,
     val `orgId`: String,
@@ -224,6 +239,7 @@ data class ArtifactSyncPage(
     val `more`: Boolean,
     val `upserts`: List<ArtifactSyncPageUpsertsItem>,
     val `deletes`: List<String>,
+    val `favorites`: ArtifactSyncPageFavorites? = null,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail

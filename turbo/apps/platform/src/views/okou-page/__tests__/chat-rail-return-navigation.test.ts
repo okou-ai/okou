@@ -3,6 +3,7 @@ import { openWorkspaceFeed } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -75,6 +76,26 @@ function mockLaunchProject(folder?: { connectionId: string; path: string }) {
 
 const connectionId = "11111111-1111-4111-8111-111111111111";
 function mockLocalProject() {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: connectionId,
+          displayName: "Studio Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: connectionId,
+              kind: "desktop",
+              displayName: "Studio Mac",
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
   mockLaunchProject({
     connectionId,
     path: "/work/launch",
@@ -467,9 +488,9 @@ test.each([
       hasThread,
     );
     click(git);
-    await findFastControl("tab", "Projects · Launch", panel);
+    await findFastControl("button", "Launch", panel);
     expect(location.pathname + location.search).toBe(
-      `${path}?pnl_type=project&pnl_connectionId=${connectionId}&pnl_projectId=${projectId}`,
+      `${path}?pnl_type=node&pnl_tool=project&pnl_connectionId=${connectionId}&pnl_projectId=${projectId}`,
     );
   },
 );

@@ -79,10 +79,29 @@ class ConnectorModel(
 
     fun directoryChanged() {
         if (!authorized()) return
+        val saved = service.directory.current?.overview()
+        val confirmed = mutableState.value.connected.isConfirmed
         mutableState.update { state ->
             val existing = state.connected
-            if (existing.confirmedAt != null) state
-            else state.copy(connected = existing.copy(data = service.directory.current?.overview()))
+            val custom = existing.data.orEmpty().filterKeys { it is ConnectorTarget.Custom }
+            val builtins =
+                saved.orEmpty().mapValues { (key, entry) ->
+                    entry.copy(entry = existing.data?.get(key)?.entry ?: entry.entry)
+                }
+            state.copy(
+                connected =
+                    existing.copy(
+                        data =
+                            (custom + builtins).takeUnless {
+                                saved == null && it.isEmpty()
+                            },
+                    ),
+            )
+        }
+        if (canLoad()) {
+            if (confirmed) refreshDirectory(browse = false, custom = false)
+            val target = mutableState.value.target
+            if (target is ConnectorTarget.Builtin) refreshAccounts(target, invalidate = true)
         }
     }
 

@@ -5419,6 +5419,20 @@
       "when": 1798693956982,
       "tag": "1852_local_agent_presence",
       "breakpoints": true
+    },
+    {
+      "idx": 1853,
+      "version": "7",
+      "when": 1798699090419,
+      "tag": "1853_mcp_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 1854,
+      "version": "7",
+      "when": 1798700351329,
+      "tag": "1854_user_artifact_events",
+      "breakpoints": true
     }
   ]
 }

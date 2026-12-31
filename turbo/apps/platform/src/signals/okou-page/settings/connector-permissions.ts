@@ -1,4 +1,7 @@
-import { localConnectorDirectory$ } from "../../connector-directory.ts";
+import {
+  localConnectorDirectory$,
+  type SavedDirectory,
+} from "../../connector-directory.ts";
 import { computed } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { readFirewallPermissionMetadata } from "../../firewall-permission-metadata.ts";
@@ -8,11 +11,21 @@ import { authenticatedSessionKey$ } from "../../auth.ts";
 import { managedConnectorAccessSlug$ } from "./connector-access-management.ts";
 import type { PermissionDrawerSnapshot } from "./permission-drawer-session.ts";
 
+async function initialGrants(
+  directory: Promise<SavedDirectory | undefined>,
+  slug: string,
+) {
+  const saved = await directory;
+  return saved ? (saved.grantsBySlug.get(slug) ?? null) : undefined;
+}
 const drawerGrants$ = computed((get) => {
   const slug = get(managedConnectorAccessSlug$);
   const directory = get(localConnectorDirectory$);
   if (!slug || !directory) {
     return undefined;
+  }
+  if (directory instanceof Promise) {
+    return initialGrants(directory, slug);
   }
   return directory.grantsBySlug.get(slug) ?? null;
 });
@@ -25,7 +38,7 @@ export const connectorPermissions$ = computed(
     }
     const target = { kind: "builtin", connectorSlug } as const;
     const client = get(apiClient$);
-    const grants = get(drawerGrants$);
+    const grants = await get(drawerGrants$);
     if (grants === null) {
       return null;
     }

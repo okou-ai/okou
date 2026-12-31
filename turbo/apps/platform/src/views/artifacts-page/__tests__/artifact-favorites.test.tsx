@@ -1,4 +1,9 @@
-import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
+import { artifactCache } from "../../../signals/external/artifact-idb.ts";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { artifactReferencePath } from "@okouai/api-contracts/validators/artifact-references";
@@ -84,22 +89,40 @@ test.each(["Grid view", "List view"])(
     let favorited = false;
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
     const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
-    serveArtifactDirectory(context, acrossPages(firstPage, document));
-    context.mocks.api(
-      artifactFavoritesContract.status,
-      ({ query, respond }) => {
-        return respond(200, {
-          favorites: Object.fromEntries(
-            query.artifactIds.split(",").map((id) => {
-              return [id, id === OWN_ID && favorited];
-            }),
-          ),
-        });
-      },
-    );
+    let version = 0;
+    const legacy: string[] = [];
+    context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+      legacy.push("status");
+      return respond(200, { favorites: {} });
+    });
+    context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+      const directory = artifactSnapshot(acrossPages(firstPage, document));
+      const changed = query.favoritesSince !== version;
+      return respond(200, {
+        ...directory,
+        reset: query.since === undefined,
+        upserts: query.since === undefined ? directory.upserts : [],
+        favorites: {
+          reset: query.favoritesSince === -1,
+          throughSeq: version,
+          more: false,
+          upserts:
+            changed && favorited
+              ? [
+                  {
+                    artifactId: OWN_ID,
+                    createdAt: "2026-11-27T12:00:00.000000Z",
+                  },
+                ]
+              : [],
+          deletes: changed && !favorited && version > 0 ? [OWN_ID] : [],
+        },
+      });
+    });
     context.mocks.api(artifactFavoritesContract.create, ({ body, respond }) => {
       expect(body).toStrictEqual({ artifactId: OWN_ID });
       favorited = true;
+      version++;
       return respond(200, { artifactId: OWN_ID, favorited: true });
     });
     context.mocks.api(
@@ -107,6 +130,7 @@ test.each(["Grid view", "List view"])(
       ({ params, respond }) => {
         expect(params.artifactId).toBe(OWN_ID);
         favorited = false;
+        version++;
         return respond(200, { artifactId: OWN_ID, favorited: false });
       },
     );
@@ -175,6 +199,7 @@ test.each(["Grid view", "List view"])(
       expect(getButtonByName("More artifact actions", item)).toBeEnabled();
       expect(favoritesToggle()).toHaveAttribute("aria-pressed", "false");
       expect(location.pathname).toBe("/artifacts");
+      expect(legacy).toStrictEqual([]);
       expect(location.search).toBe("");
       expect(
         screen.queryByRole("complementary", { name: "Artifact" }),
@@ -183,6 +208,153 @@ test.each(["Grid view", "List view"])(
     }
   },
 );
+
+test("A restart shows cached personal favorites before the first response and hides a removed target on replay", async () => {
+  const document = artifact({ id: OWN_ID, title: "Travel plan.txt" });
+  const other = artifact({ id: UNAVAILABLE_ID, title: "Not starred.txt" });
+  const userId = "test-user-123";
+  const orgId = "org_default";
+  const cache = artifactCache({ userId, orgId }, context.signal);
+  await cache.save(undefined, {
+    userId,
+    orgId,
+    throughSeq: 2,
+    rows: [document, other].map((artifact) => {
+      return { artifact, threadId: null };
+    }),
+  });
+  const when = "2026-12-01T10:10:10.000000Z";
+  await cache.saveFavorites(undefined, {
+    throughSeq: 7,
+    rows: new Map([
+      [OWN_ID, when],
+      [SHARED_ID, when],
+    ]),
+  });
+  await cache.close();
+
+  const release = context.mocks.deferred<void>();
+  const reads: string[] = [];
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    reads.push("list");
+    return respond(200, { favorites: [], nextCursor: null });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    reads.push("status");
+    return respond(200, { favorites: {} });
+  });
+  context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
+    await release.promise;
+    return respond(200, {
+      userId,
+      orgId,
+      more: false,
+      reset: false,
+      throughSeq: 3,
+      upserts: [],
+      deletes: query.since === 2 ? [OWN_ID] : [],
+      favorites: {
+        reset: false,
+        throughSeq: 7,
+        more: false,
+        upserts: [],
+        deletes: [],
+      },
+    });
+  });
+  await setupPage({ context, path: "/artifacts?collection=favorites" });
+  await findArtifactAction(document.title);
+  expect(within(getCatalogViewport()).getAllByRole("article")).toHaveLength(1);
+  expect(getCatalogMain()).not.toHaveTextContent(other.title);
+  release.resolve();
+  await waitFor(() => {
+    expect(getCatalogMain()).not.toHaveTextContent(document.title);
+  });
+  expect(reads).toStrictEqual([]);
+});
+
+test("Favorites joins only owned rows, sorts by saved time and id, and replays changes on reconnect", async () => {
+  const another = "a0000000-0000-4000-a000-000000000004";
+  const newer = "a0000000-0000-4000-a000-000000000005";
+  const rows = [
+    artifact({ id: OWN_ID, title: "Sketch A.png", category: "image" }),
+    artifact({ id: another, title: "Sketch B.png", category: "image" }),
+    artifact({ id: newer, title: "Sketch C.png", category: "image" }),
+    artifact({
+      id: "a0000000-0000-4000-a000-000000000006",
+      title: "Sketch.txt",
+      category: "document",
+    }),
+    artifact({
+      id: "a0000000-0000-4000-a000-000000000007",
+      title: "Unrelated.png",
+      category: "image",
+    }),
+  ];
+  const onlineReads: string[] = [];
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    onlineReads.push("list");
+    return respond(200, { favorites: [], nextCursor: null });
+  });
+  let version = 7;
+  context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
+    const directory = artifactSnapshot(rows);
+    const reset = query.favoritesSince === -1;
+    const ids = [
+      ...rows.map((row) => {
+        return row.id;
+      }),
+      SHARED_ID,
+      UNAVAILABLE_ID,
+    ];
+    const changed = query.favoritesSince !== version;
+    return respond(200, {
+      ...directory,
+      reset: query.since === undefined,
+      upserts: query.since === undefined ? directory.upserts : [],
+      favorites: {
+        reset,
+        throughSeq: version,
+        more: false,
+        upserts: reset
+          ? ids.map((artifactId) => {
+              return {
+                artifactId,
+                createdAt:
+                  artifactId === OWN_ID
+                    ? "2026-11-29T10:00:00.000001Z"
+                    : "2026-11-29T10:00:00.000000Z",
+              };
+            })
+          : [],
+        deletes: changed && !reset ? [OWN_ID, newer] : [],
+      },
+    });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?collection=favorites&category=image&q=sketch",
+  });
+  await findArtifactAction("Sketch B.png");
+  function titles() {
+    return within(getCatalogViewport())
+      .getAllByRole("article")
+      .map((card) => {
+        return card.getAttribute("aria-label");
+      });
+  }
+  expect(titles()).toStrictEqual([
+    "Sketch A.png",
+    "Sketch C.png",
+    "Sketch B.png",
+  ]);
+  version = 9;
+  window.dispatchEvent(new Event("online"));
+  await waitFor(() => {
+    expect(titles()).toStrictEqual(["Sketch B.png"]);
+  });
+  expect(onlineReads).toStrictEqual([]);
+});
 
 test("Library shows both pages while star statuses are pending and retries a failed status on revisit", async () => {
   const firstPage = artifact({

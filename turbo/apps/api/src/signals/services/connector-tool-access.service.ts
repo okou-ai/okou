@@ -134,7 +134,6 @@ export const runningToolAccount$ = command(
           owner.userId,
           signal,
         ),
-        owner.slug,
       )
     ) {
       return null;

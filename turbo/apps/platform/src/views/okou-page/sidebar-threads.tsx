@@ -1,3 +1,4 @@
+import { useMainTabLink } from "./use-main-tab-link.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { SidebarList, SidebarRow } from "./sidebar-list.tsx";
 import { inSelection } from "../../lib/desktop-menu.ts";
@@ -684,6 +685,7 @@ function ChatThreadItemLink({
   const isUnread = useLastResolved(signals.unread$) ?? false;
   const select = useSet(signals.select$);
   const renaming = useGet(signals.inlineRenaming$);
+  const openTab = useMainTabLink({ type: "chat", threadId: signals.threadId });
   const startInlineRename = useSet(signals.startInlineRename$);
 
   const draggingThread = useGet(draggingProjectThread$);
@@ -713,7 +715,8 @@ function ChatThreadItemLink({
       }}
       onDragEnd={endDrag}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        openTab(e);
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) {
           return;
         }
         if (select(e.altKey ? "panel" : "main")) {

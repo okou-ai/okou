@@ -51,7 +51,7 @@ import { now, nowDate } from "../../lib/time";
 import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
 import {
   deleteS3Objects,
-  downloadS3Buffer$,
+  downloadS3BufferResult$,
   listS3ObjectsPage,
   putImmutableS3Object$,
   type S3Object,
@@ -654,26 +654,26 @@ const downloadArchivePrefix$ = command(
     if (head.kind === "initial") {
       return { kind: "ready", prefix: null };
     }
-    let diagnostics: S3DownloadFailureDiagnostics | undefined;
-    const downloaded = await settle(
+    const attempt = await settle(
       set(
-        downloadS3Buffer$,
-        {
-          bucket,
-          key: head.source.objectKey,
-          onFailure: (failure) => {
-            diagnostics = failure;
-          },
-        },
+        downloadS3BufferResult$,
+        { bucket, key: head.source.objectKey },
         signal,
       ),
       signal,
     );
+    // Resolving the storage client can fail before a provider stage starts.
+    const downloaded = attempt.ok
+      ? attempt.value
+      : { ...attempt, diagnostics: undefined };
     if (!downloaded.ok) {
       return {
         kind: "skipped",
         reason: "unreadable",
-        downloadFailure: snapshotDownloadFailure(downloaded.error, diagnostics),
+        downloadFailure: snapshotDownloadFailure(
+          downloaded.error,
+          downloaded.diagnostics,
+        ),
       };
     }
     return {

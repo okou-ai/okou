@@ -382,34 +382,18 @@ describe("Android Google AuthorizationClient native OAuth", () => {
   });
 
   it.each([
-    ["google-gmail-mcp", undefined, FeatureSwitchKey.GoogleOAuthRemediation],
-    [
-      "google-workspace-drive-mcp",
-      "drive",
-      FeatureSwitchKey.GoogleOAuthRemediation,
-    ],
-    [
-      "google-workspace-slides-mcp",
-      "presentations",
-      FeatureSwitchKey.GoogleOAuthRemediation,
-    ],
-    [
-      "google-workspace-docs-mcp",
-      "documents",
-      FeatureSwitchKey.GoogleDocsOAuthRemediation,
-    ],
-    [
-      "google-workspace-sheets-mcp",
-      "spreadsheets",
-      FeatureSwitchKey.GoogleSheetsOAuthRemediation,
-    ],
+    ["google-gmail-mcp", undefined],
+    ["google-workspace-drive-mcp", "drive"],
+    ["google-workspace-slides-mcp", "presentations"],
+    ["google-workspace-docs-mcp", "documents"],
+    ["google-workspace-sheets-mcp", "spreadsheets"],
   ] as const)(
     "negotiates the correct OAuth route and scopes for eligible %s members",
-    async (slug, scope, key) => {
+    async (slug, scope) => {
       mockGoogleEnv();
       const member = newMember();
       await updateFeatureSwitchesForUser(context, member, {
-        [key]: true,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: true,
       });
       const started = await startAndroidGoogleOAuth(member, slug);
       if (scope) {
@@ -429,7 +413,7 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     },
   );
 
-  it("selects the Android user client for Gmail and Drive together", async () => {
+  it("selects the Android user client for legacy Gmail, Drive, Docs and Sheets only", async () => {
     mockGoogleEnv();
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "user-client");
     mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", "user-secret");
@@ -441,17 +425,21 @@ describe("Android Google AuthorizationClient native OAuth", () => {
     await updateFeatureSwitchesForUser(context, member, {
       _googleOAuthRemediation: true,
     });
-    const gmail = await startAndroidGoogleOAuth(member, "gmail");
-    expect(requireGoogleNativeAuthorization(gmail).serverClientId).toBe(
-      "user-client",
-    );
-    expect(JSON.stringify(gmail)).not.toContain("user-secret");
-    const drive = await startAndroidGoogleOAuth(member, "google-drive");
-    expect(new URL(drive.authorizationUrl).searchParams.get("client_id")).toBe(
-      "user-client",
-    );
-    const sheets = await startAndroidGoogleOAuth(member, "google-sheets");
-    expect(requireGoogleNativeAuthorization(sheets).serverClientId).toBe(
+    for (const slug of ["gmail", "google-sheets"] as const) {
+      const started = await startAndroidGoogleOAuth(member, slug);
+      expect(requireGoogleNativeAuthorization(started).serverClientId).toBe(
+        "user-client",
+      );
+      expect(JSON.stringify(started)).not.toContain("user-secret");
+    }
+    for (const slug of ["google-drive", "google-docs"] as const) {
+      const started = await startAndroidGoogleOAuth(member, slug);
+      expect(
+        new URL(started.authorizationUrl).searchParams.get("client_id"),
+      ).toBe("user-client");
+    }
+    const forms = await startAndroidGoogleOAuth(member, "google-forms");
+    expect(requireGoogleNativeAuthorization(forms).serverClientId).toBe(
       GOOGLE_CLIENT_ID,
     );
   });

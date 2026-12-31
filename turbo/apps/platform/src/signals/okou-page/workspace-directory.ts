@@ -1,5 +1,9 @@
 import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
-import { localConnectorAccounts$ } from "../connector-directory.ts";
+import { customOverview$ } from "./connector-overview.ts";
+import {
+  localConnectorAccounts$,
+  usingConnectorDirectory$,
+} from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
@@ -319,15 +323,21 @@ export const setupWorkspaceSidebar$ = command(
   },
 );
 
-// Read display identities in one request. Membership and permission checks
-// still use the account inventory, never the label displayed on a row.
-export const directoryAccounts$ = computed(async (get) => {
+const legacyDirectoryOverview$ = computed(async (get) => {
   get(builtinConnectorsReloadVersion$);
   get(customConnectorAccountProjectionVersion$);
   const { body } = await accept(
     get(apiClient$)(chatConnectorAccessContract).memberOverview({ query: {} }),
     [200],
   );
+  return body;
+});
+// Read display identities in one request. Membership and permission checks
+// still use the account inventory, never the label displayed on a row.
+export const directoryAccounts$ = computed(async (get) => {
+  const body = get(usingConnectorDirectory$)
+    ? await get(customOverview$)
+    : await get(legacyDirectoryOverview$);
   return new Map(
     body.map(({ target, accounts }) => {
       return [connectorAccountTargetKey(target), accounts];
@@ -336,7 +346,7 @@ export const directoryAccounts$ = computed(async (get) => {
 });
 
 export const builtinDirectoryAccounts$ = computed(async (get) => {
-  const localAccounts = get(localConnectorAccounts$);
+  const localAccounts = await get(localConnectorAccounts$);
   if (!localAccounts) {
     return await get(directoryAccounts$);
   }
@@ -381,8 +391,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 export type DirectoryResource =
-  | { type: "device"; deviceId: string }
-  | { type: "dashboard"; connectionId: string }
+  | { type: "node"; deviceId: string; connectionId?: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
@@ -396,7 +405,7 @@ export const openDirectoryResource$ = command(
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
+    if (resource.type === "node" && resource.connectionId) {
       if (
         get(desktopWorkspaceMode$) &&
         get(panelSearchParams$).get("pnl_connectionId") ===
@@ -430,7 +439,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "device" || type === "sharedThread" || type === "skill"
-    ? type
-    : null;
+  return type === "sharedThread" || type === "skill" ? type : null;
 });

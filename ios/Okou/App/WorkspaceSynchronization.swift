@@ -347,10 +347,20 @@ final class WorkspaceSynchronization {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
     }
     if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts)
-      || batch.contains(.realtimeResume),
-      resources.featureSnapshot.current?.isEnabled("connectorLocalSync") == true
+      || batch.contains(.realtimeResume)
     {
-      do { try await resources.connectorAccess.refreshDirectory() } catch {
+      do {
+        // Join the shared feature read on cold start. Refresh visible readers only
+        // after the new checkpoint is available, never from the invalidation alone.
+        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
+          let conversation = selectedConversation
+        {
+          conversation.permissionActions.resources.invalidate()
+          let connectors = conversation.modelSelection?.connectors
+          await connectors?.refresh()
+          await connectors?.permissions?.refresh()
+        }
+      } catch {
         if !Task.isCancelled { didFail(error) }
       }
     }

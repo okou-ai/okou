@@ -302,13 +302,47 @@ const pushPanel$ = writeSearchParams(pushState, "panel");
 const closeTab$ = writeSearchParams(replaceState, "panel", true);
 const replacePanel$ = writeSearchParams(replaceState, "panel");
 
-export const navigatePanel$ = command(
-  ({ set }, params: URLSearchParams, mode?: "close") => {
-    set(mode === "close" ? closeTab$ : pushPanel$, params);
+export const toggleNodeFullscreen$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(panelRouteParams$));
+  if (params.get("pnl_type") !== "node") {
+    return;
+  }
+  if (params.get("pnl_fullscreen") === "1") {
+    params.delete("pnl_fullscreen");
+  } else {
+    params.set("pnl_fullscreen", "1");
+  }
+  set(replacePanel$, params);
+});
+
+function sameDevicePanel(current: URLSearchParams, next: URLSearchParams) {
+  return current.get("pnl_type") === "node" && next.get("pnl_type") === "node";
+}
+export const updatePanelSearchParams$ = command(
+  ({ get, set }, params: URLSearchParams) => {
+    const current = get(panelRouteParams$);
+    if (
+      sameDevicePanel(current, params) &&
+      current.get("pnl_fullscreen") === "1"
+    ) {
+      params = new URLSearchParams(params);
+      params.set("pnl_fullscreen", "1");
+    }
+    set(replacePanel$, params);
   },
 );
 
-export const updatePanelSearchParams$ = replacePanel$;
+export const navigatePanel$ = command(
+  ({ get, set }, params: URLSearchParams, mode?: "close") => {
+    if (mode === "close") {
+      set(closeTab$, params);
+    } else if (sameDevicePanel(get(panelRouteParams$), params)) {
+      set(updatePanelSearchParams$, params);
+    } else {
+      set(pushPanel$, params);
+    }
+  },
+);
 
 export const captureArtifactReferral$ = command(
   ({ get, set }, signal: AbortSignal) => {

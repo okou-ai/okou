@@ -107,6 +107,7 @@ test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-docs-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-docs-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-docs-mcp"],
   [
     "ALLOW_RESOURCE_ALWAYS",
@@ -115,6 +116,7 @@ test.each([
     true,
     "google-workspace-sheets-mcp",
   ],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
@@ -160,15 +162,7 @@ test.each([
       host: "app.okou.ai",
       path,
       featureSwitches: {
-        [FeatureSwitchKey.GoogleOAuthRemediation]:
-          source === "google-workspace-docs-mcp" ||
-          source === "google-workspace-sheets-mcp"
-            ? !enabled
-            : enabled,
-        [FeatureSwitchKey.GoogleDocsOAuthRemediation]:
-          source === "google-workspace-docs-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]:
-          source === "google-workspace-sheets-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: enabled,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");

@@ -191,7 +191,6 @@ interface S3Credentials {
 
 interface DownloadS3BufferOptions {
   readonly maxBytes?: number;
-  readonly onFailure?: (diagnostics: S3DownloadFailureDiagnostics) => void;
 }
 
 export interface S3DownloadFailureDiagnostics {
@@ -831,7 +830,7 @@ export const openS3ObjectStream$ = command(
   },
 );
 
-export const downloadS3Buffer$ = command(
+export const downloadS3BufferResult$ = command(
   async ({ get }, args: S3BufferRead, signal: AbortSignal) => {
     const client$ = s3ClientForBucket(args.bucket);
     return await readS3Buffer(
@@ -839,6 +838,12 @@ export const downloadS3Buffer$ = command(
       args,
       signal,
     );
+  },
+);
+
+export const downloadS3Buffer$ = command(
+  async ({ set }, args: S3BufferRead, signal: AbortSignal) => {
+    return requireS3Buffer(await set(downloadS3BufferResult$, args, signal));
   },
 );
 
@@ -976,34 +981,56 @@ function downloadS3BufferWithClient(
   bucket: string,
   key: string,
 ) {
-  return computed((get) => {
-    return readS3Buffer(boundBucket(client$, bucket) ?? get(client$), {
-      bucket,
-      key,
-    });
+  return computed(async (get) => {
+    const result = await readS3Buffer(
+      boundBucket(client$, bucket) ?? get(client$),
+      {
+        bucket,
+        key,
+      },
+    );
+    return requireS3Buffer(result);
   });
+}
+
+type S3BufferResult =
+  | { readonly ok: true; readonly value: Buffer }
+  | {
+      readonly ok: false;
+      readonly error: unknown;
+      readonly diagnostics: S3DownloadFailureDiagnostics;
+    };
+
+function requireS3Buffer(result: S3BufferResult): Buffer {
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
 }
 
 async function readS3Buffer(
   client: S3Client | R2Bucket,
   options: S3BufferRead,
   signal?: AbortSignal,
-): Promise<Buffer> {
+): Promise<S3BufferResult> {
   const { bucket, key } = options;
   const startedAt = performance.now();
   const downloaded = await settle(getObject(client, bucket, key, signal));
   if (!downloaded.ok) {
-    options.onFailure?.({
-      backend: "send" in client ? "s3_sdk" : "native_r2",
-      ...("send" in client ? s3ErrorMetadata(downloaded.error) : {}),
-      stage: "get_object",
-      stageDurationMs: Math.round(performance.now() - startedAt),
-      receivedBytes: 0,
-      signalAborted: signal?.aborted ?? false,
-    });
-    throw downloaded.error;
+    signal?.throwIfAborted();
+    return {
+      ...downloaded,
+      diagnostics: {
+        backend: "send" in client ? "s3_sdk" : "native_r2",
+        ...("send" in client ? s3ErrorMetadata(downloaded.error) : {}),
+        stage: "get_object",
+        stageDurationMs: Math.round(performance.now() - startedAt),
+        receivedBytes: 0,
+        signalAborted: signal?.aborted ?? false,
+      },
+    };
   }
-  return await readS3ObjectBody(downloaded.value, key, options, signal);
+  return await readS3ObjectBodyResult(downloaded.value, key, options, signal);
 }
 
 async function readS3ObjectBody(
@@ -1012,6 +1039,17 @@ async function readS3ObjectBody(
   options: DownloadS3BufferOptions,
   signal?: AbortSignal,
 ): Promise<Buffer> {
+  return requireS3Buffer(
+    await readS3ObjectBodyResult(response, key, options, signal),
+  );
+}
+
+async function readS3ObjectBodyResult(
+  response: Awaited<ReturnType<typeof getObject>>,
+  key: string,
+  options: DownloadS3BufferOptions,
+  signal?: AbortSignal,
+): Promise<S3BufferResult> {
   const startedAt = performance.now();
   let totalLength = 0;
   const expected = response.ContentLength;
@@ -1110,21 +1148,23 @@ async function readS3ObjectBody(
     signal,
   );
   if (!downloaded.ok) {
-    options.onFailure?.({
-      backend: "nativeR2" in response ? "native_r2" : "s3_sdk",
-      stage: "read_body",
-      stageDurationMs: Math.round(performance.now() - startedAt),
-      receivedBytes: totalLength,
-      expectedBytes: response.ContentLength,
-      providerStatus: response.$metadata?.httpStatusCode,
-      providerRequestId: response.$metadata?.requestId,
-      providerAttempts: response.$metadata?.attempts,
-      providerRetryDelayMs: response.$metadata?.totalRetryDelay,
-      signalAborted: signal?.aborted ?? false,
-    });
-    throw downloaded.error;
+    return {
+      ...downloaded,
+      diagnostics: {
+        backend: "nativeR2" in response ? "native_r2" : "s3_sdk",
+        stage: "read_body",
+        stageDurationMs: Math.round(performance.now() - startedAt),
+        receivedBytes: totalLength,
+        expectedBytes: response.ContentLength,
+        providerStatus: response.$metadata?.httpStatusCode,
+        providerRequestId: response.$metadata?.requestId,
+        providerAttempts: response.$metadata?.attempts,
+        providerRetryDelayMs: response.$metadata?.totalRetryDelay,
+        signalAborted: signal?.aborted ?? false,
+      },
+    };
   }
-  return downloaded.value;
+  return downloaded;
 }
 
 export function downloadHostedSitesS3Buffer(
@@ -1149,18 +1189,16 @@ export const readArtifactPreviewBytes$ = command(
     const client$ = hostedHtml
       ? hostedSitesS3Client$
       : s3ClientForBucket(source.bucket);
-    const result = await settle(
-      readS3Buffer(
-        boundBucket(client$, source.bucket) ?? get(client$),
-        {
-          ...source,
-          key: hostedHtml ? hostedKey(source.key) : source.key,
-          maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024,
-        },
-        signal,
-      ),
+    const result = await readS3Buffer(
+      boundBucket(client$, source.bucket) ?? get(client$),
+      {
+        ...source,
+        key: hostedHtml ? hostedKey(source.key) : source.key,
+        maxBytes: (hostedHtml ? 4 : 10) * 1024 * 1024,
+      },
       signal,
     );
+    signal.throwIfAborted();
     if (!result.ok) {
       throw artifactStorageReadError(result.error, operation);
     }

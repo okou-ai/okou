@@ -40,6 +40,8 @@ import {
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { clerkMcpGrant$, request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
+import { captureFirstMcpAuthorization$ } from "../services/mcp-attribution.service";
 import {
   organizationAuthContext$,
   requiredAuthContext$,
@@ -411,7 +413,7 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
       : challenge(config.metadataUrl, "invalid_token");
   }
   const orgRole = membership.value.role;
-  return await serveMcpRequest(
+  const response = await serveMcpRequest(
     new Request(original, { signal }),
     {
       scopes: principal.scopes,
@@ -436,6 +438,20 @@ const mcpRequest$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  signal.throwIfAborted();
+  // The first accepted POST proves the client redeemed its grant. Discovery
+  // and the app's identity check both happen before consent can be denied.
+  if (original.method === "POST" && response.ok) {
+    requestIO().telemetry(
+      set(
+        captureFirstMcpAuthorization$,
+        principal.userId,
+        principal.clientId,
+        signal,
+      ),
+    );
+  }
+  return response;
 });
 
 export const mcpServerRoutes: readonly RouteEntry[] = [

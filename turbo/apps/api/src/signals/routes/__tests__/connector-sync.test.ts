@@ -1,3 +1,4 @@
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { randomUUID } from "node:crypto";
 import {
   connectorSyncContract,
@@ -164,4 +165,62 @@ test("isolates the member's built-in streams from custom grants, colleagues and 
     });
   }
   await expect(read(owner)).resolves.toStrictEqual(initial);
+});
+
+test("a local directory gets catalog labels and only live custom identities, including with no saved slugs", async () => {
+  const owner = bdd.user();
+  const account = await connectors.connectManualGrant(
+    owner,
+    "gitlab",
+    "api-token",
+    {
+      accessToken: randomUUID(),
+    },
+  );
+  const definition = await connectors.createCustomConnector(
+    owner,
+    manualHttpCustomConnectorCreateBody({
+      displayName: "Team relay",
+      prefixTemplates: ["https://relay.example.test/"],
+    }),
+  );
+  await connectors.setCustomConnectorValues(owner, definition.id, [
+    { key: "secret", kind: "secret", value: randomUUID() },
+  ]);
+  createRouteMocks(context).clerk.session(
+    owner.userId,
+    owner.orgId,
+    owner.orgRole,
+  );
+  const client = setupApp({ context, routes: connectedConnectorsRoutes })(
+    chatConnectorAccessContract,
+  );
+  async function overview(directorySlugs?: string) {
+    const response = await accept(
+      client.memberOverview({
+        headers: { authorization: "Bearer clerk-session" },
+        query: { directorySlugs },
+      }),
+      [200],
+    );
+    return response.body;
+  }
+  const custom = await overview("");
+  expect(custom).toMatchObject([
+    {
+      target: { kind: "custom", customConnectorId: definition.id },
+      integrationManaged: false,
+      accounts: [expect.objectContaining({ connectionId: expect.any(String) })],
+    },
+  ]);
+  await expect(overview("gitlab,gitlab")).resolves.toMatchObject([
+    { target, label: "GitLab", accounts: [] },
+    ...custom,
+  ]);
+  const installed = await overview();
+  expect(installed).toMatchObject([
+    { target, accounts: [{ connectionId: account.id }] },
+    { target: custom[0]?.target, accounts: custom[0]?.accounts },
+  ]);
+  expect(installed[1]).not.toHaveProperty("integrationManaged");
 });

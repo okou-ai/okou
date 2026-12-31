@@ -13,12 +13,12 @@ import ai.okou.android.OkouThemeMode
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
 import ai.okou.android.SettingsDivider
-import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.UpdateSettings
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackRequest
 import ai.okou.android.WorkspaceMenu
@@ -33,6 +33,7 @@ import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
+import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
@@ -56,6 +57,7 @@ import ai.okou.android.settings.WorkspaceSettingsContent
 import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.state.rememberSavedBoolean
@@ -66,7 +68,6 @@ import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,8 +80,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -97,6 +100,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -122,6 +126,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+
+internal typealias SettingsNotificationRow = @Composable () -> Unit
 
 @Composable
 internal fun SessionRoot(
@@ -133,8 +140,8 @@ internal fun SessionRoot(
     createWorkspace: () -> Unit = {},
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
-    appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
-    notifications: @Composable (() -> Unit)? = null,
+    appUpdates: UpdateSettings? = null,
+    notificationRow: (@Composable () -> SettingsNotificationRow)? = null,
     pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     updateAvailable: Boolean = false,
     incomingShare: IncomingShare? = null,
@@ -216,6 +223,9 @@ internal fun SessionRoot(
                 val workspaceContent: @Composable () -> Unit = {
                     models.updates?.let { WorkspaceRealtimeLifecycle(it) }
                     val snackbar = remember { SnackbarHostState() }
+                    val overviewPosition = rememberLazyListState()
+                    val developerOptionsPosition = rememberScrollState()
+                    val signOutReturn = rememberSavedBoolean()
                     val settingsReturn =
                         SettingsReturnFocus(
                             rememberSavedNullableEnum<SettingsDestination>(),
@@ -278,20 +288,36 @@ internal fun SessionRoot(
                             models = models,
                             host =
                                 OkouAppHost(
-                                    settingsContent = {
-                                        destination,
-                                        progress,
-                                        scroll,
-                                        open,
-                                        close,
-                                        openChat ->
+                                    settingsContent = { destination, progress, open, close, openChat
+                                        ->
                                         val unavailable =
                                             state.stage == SessionStage.Unavailable &&
                                                 !state.working
+                                        val signOutFailure =
+                                            if (state.entryFailure == SessionEntryFailure.SignOut)
+                                                remember { BringIntoViewRequester() }
+                                            else null
+                                        // Only the initiating visit moves. Consume the request even
+                                        // if the user interrupts the scroll to the inline error.
+                                        val revealSignOutFailure: (suspend () -> Unit)? =
+                                            if (signOutFailure != null && signOutReturn.value) {
+                                                {
+                                                    try {
+                                                        signOutFailure.bringIntoView()
+                                                    } finally {
+                                                        signOutReturn.value = false
+                                                    }
+                                                }
+                                            } else null
+                                        // A link failure should outlive its row while scrolling.
+                                        val scope = rememberCoroutineScope()
+                                        val linkFailure: (String) -> Unit = { message ->
+                                            scope.launch { snackbar.showFeedbackFailure(message) }
+                                        }
                                         WorkspaceSettingsContent(
                                             destination = destination,
                                             progress = progress,
-                                            scroll = scroll,
+                                            developerOptionsPosition = developerOptionsPosition,
                                             settings = settingsModel,
                                             defaultModel = models.defaultModel,
                                             preferences = models.memberPreferences,
@@ -309,6 +335,8 @@ internal fun SessionRoot(
                                                     state.opening !is OpeningWorkspace.Authorized,
                                             overview =
                                                 SettingsOverviewSlots(
+                                                    position = overviewPosition,
+                                                    preferenceState = preferences,
                                                     profile = {
                                                         SettingsProfileCard(
                                                             LocalWorkspaceAccount.current,
@@ -325,7 +353,7 @@ internal fun SessionRoot(
                                                             refreshWorkspaceChooser,
                                                         ) {
                                                             creditRows()
-                                                            OpenOnWebRow(snackbar)
+                                                            OpenOnWebRow(linkFailure)
                                                         }
                                                     },
                                                     workspaceStatus =
@@ -334,21 +362,19 @@ internal fun SessionRoot(
                                                                 R.string.auth_unavailable,
                                                             )
                                                         else null,
-                                                    notifications = notifications,
-                                                    appUpdates =
-                                                        if (appUpdates == null) null
-                                                        else {
-                                                            { appUpdates(snackbar) }
-                                                        },
-                                                    support = { SettingsSupportRows(snackbar) },
+                                                    notifications = notificationRow?.invoke(),
+                                                    appUpdates = appUpdates,
+                                                    support = { SettingsSupportRows(linkFailure) },
                                                     accountEmail =
                                                         LocalWorkspaceAccount.current?.email,
+                                                    revealAccountFailure = revealSignOutFailure,
                                                     account = { rows ->
                                                         SettingsAccountSection(
-                                                            scroll,
-                                                            signOut,
-                                                            state.entryFailure ==
-                                                                SessionEntryFailure.SignOut,
+                                                            {
+                                                                signOutReturn.value = true
+                                                                signOut()
+                                                            },
+                                                            signOutFailure,
                                                             rows,
                                                         )
                                                     },
@@ -542,7 +568,7 @@ private fun WorkspaceSettings(
     val message = workspacePreparationMessage(state)
     val rowHeight = workspaceRowHeight()
     SettingsSection(stringResource(R.string.settings_workspace)) {
-        SettingsGroup {
+        OkouInsetGroup {
             // The switcher menu opens from this row, not from the whole card.
             Box {
                 SettingsMenuTrigger(
@@ -618,27 +644,19 @@ private fun workspaceRowHeight(): Dp {
 
 @Composable
 private fun SettingsAccountSection(
-    scroll: ScrollState,
     signOut: () -> Unit,
-    signOutFailed: Boolean,
+    failure: BringIntoViewRequester?,
     accountRows: @Composable () -> Unit,
 ) {
     SettingsSection(stringResource(UiR.string.settings_account)) {
-        SettingsGroup {
+        OkouInsetGroup {
             accountRows()
             SettingsDivider()
             SignOutRow(signOut)
         }
-        if (signOutFailed) {
-            // The tapped row ends the page, so its answer lands under the fold.
-            // Settings opened later, from its top, keeps its place.
-            val reveal = remember { BringIntoViewRequester() }
-            LaunchedEffect(reveal) {
-                withFrameNanos {}
-                if (scroll.value > 0) reveal.bringIntoView()
-            }
+        if (failure != null) {
             SignOutFailure(
-                Modifier.bringIntoViewRequester(reveal)
+                Modifier.bringIntoViewRequester(failure)
                     .padding(horizontal = OkouListDefaults.RowEdge),
             )
         }

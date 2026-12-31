@@ -5,6 +5,8 @@ import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import {
@@ -841,7 +843,10 @@ describe("chat event snapshots", () => {
     sharedThreadId: string,
     compact: () => Promise<unknown>,
   ) {
-    const app = setupApp({ context, routes: artifactCatalogRoutes });
+    const app = setupApp({
+      context,
+      routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
+    });
     const read = async (since?: number) => {
       const result = await accept(
         app(artifactSyncContract).read({
@@ -859,6 +864,14 @@ describe("chat event snapshots", () => {
     if (!entry) {
       throw new Error("Missing shared conversation artifact");
     }
+    const artifactId = entry.artifact.id;
+    await accept(
+      app(artifactFavoritesContract).create({
+        headers: signIn(owner),
+        body: { artifactId },
+      }),
+      [200],
+    );
     const deadline = new AbortController();
     const interrupted = setupApp({
       context,
@@ -890,11 +903,42 @@ describe("chat event snapshots", () => {
         before,
       );
       await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
-      await compact();
+    });
+    mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+    // A late commit from an old writer could invalidate a checkpoint taken
+    // during the capture-only release. Keep the event available until then.
+    const original = env("ENV");
+    mockEnv("ENV", "production");
+    await compact();
+    mockEnv("ENV", original);
+    const pending = await accept(
+      app(artifactSyncContract).read({
+        headers: signIn(owner),
+        query: { since: before.throughSeq, favoritesSince: 0 },
+      }),
+      [200],
+    );
+    expect(pending.body.favorites).toMatchObject({
+      reset: false,
+      throughSeq: 1,
+      upserts: [{ artifactId }],
+    });
+    await compact();
+    clearMockNow();
+    const recovered = await accept(
+      app(artifactSyncContract).read({
+        headers: signIn(owner),
+        query: { since: before.throughSeq, favoritesSince: 0 },
+      }),
+      [200],
+    );
+    expect(recovered.body).toMatchObject({
+      reset: false,
+      upserts: [],
+      favorites: { reset: true, throughSeq: 1, upserts: [{ artifactId }] },
     });
     // Retention has retired the creation. An expired cursor needs a full replacement.
     await expect(read(0)).resolves.toStrictEqual(before);
-    const artifactId = entry.artifact.id;
     await accept(
       app(artifactCatalogContract).delete({
         headers: signIn(owner),

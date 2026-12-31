@@ -39,13 +39,16 @@ export function mockConnectorDirectory(
     action: "allow" as const,
     expiresAt: null,
   };
+  const cursors: [number | undefined, number | undefined][] = [];
   const state = {
+    cursors,
     removed: false,
     renamed: false,
     revoked: false,
     wait: Promise.resolve(),
   };
   context.mocks.api(connectorSyncContract.read, async ({ query, respond }) => {
+    cursors.push([query.accountsSince, query.permissionsSince]);
     await state.wait;
     const full = query.accountsSince === undefined;
     const initial = query.permissionsSince === undefined;

@@ -23,7 +23,7 @@
   "operations": [
     {"method":"GET","path":"/api/artifacts/by-url","query":1},
     {"method":"GET","path":"/api/artifacts/catalog","query":10},
-    {"method":"GET","path":"/api/artifacts/sync","query":12}
+    {"method":"GET","path":"/api/artifacts/sync","query":13}
   ],
   "rules": [
     {"maxLength":8192,"minLength":1,"types":["string"]},
@@ -38,7 +38,8 @@
     {"literals":["asc","desc"],"types":["string"]},
     {"additionalProperties":2,"properties":{"limit":3,"cursor":4,"kind":5,"category":6,"chatThreadId":7,"keyword":8,"direction":9},"types":["object"]},
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
-    {"properties":{"since":11},"types":["object"]}
+    {"maximum":9007199254740991,"minimum":-1,"types":["integer"]},
+    {"properties":{"since":11,"favoritesSince":12},"types":["object"]}
   ]
 },
 {
@@ -680,30 +681,31 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/connector-account-access","query":1},
-    {"method":"POST","path":"/api/connector-account-access/:connectionId/approve","pathParams":3,"body":11},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/default-enabled","pathParams":3,"body":13},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":3,"body":15},
-    {"method":"GET","path":"/api/connector-account-access/defaults","query":9},
-    {"method":"GET","path":"/api/connector-account-access/policies","query":9}
+    {"method":"GET","path":"/api/connector-account-access","query":2},
+    {"method":"POST","path":"/api/connector-account-access/:connectionId/approve","pathParams":4,"body":12},
+    {"method":"PUT","path":"/api/connector-account-access/:connectionId/default-enabled","pathParams":4,"body":14},
+    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":4,"body":16},
+    {"method":"GET","path":"/api/connector-account-access/defaults","query":10},
+    {"method":"GET","path":"/api/connector-account-access/policies","query":10}
   ],
   "rules": [
     {"never":true},
-    {"additionalProperties":0,"properties":{},"types":["object"]},
+    {"types":["string"]},
+    {"additionalProperties":0,"properties":{"directorySlugs":1},"types":["object"]},
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"properties":{"connectionId":2},"required":["connectionId"],"types":["object"]},
+    {"properties":{"connectionId":3},"required":["connectionId"],"types":["object"]},
     {"literals":["builtin"],"types":["string"]},
     {"maxLength":64,"minLength":1,"pattern":"^[a-z0-9][a-z0-9-]*$","types":["string"]},
-    {"additionalProperties":0,"properties":{"kind":4,"connectorSlug":5},"required":["kind","connectorSlug"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"kind":5,"connectorSlug":6},"required":["kind","connectorSlug"],"types":["object"]},
     {"literals":["custom"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"kind":7,"customConnectorId":2},"required":["kind","customConnectorId"],"types":["object"]},
-    {"oneOf":[6,8]},
+    {"additionalProperties":0,"properties":{"kind":8,"customConnectorId":3},"required":["kind","customConnectorId"],"types":["object"]},
+    {"oneOf":[7,9]},
     {"literals":["1h","24h","7d","always"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"target":9,"expiresIn":10},"required":["target"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"target":10,"expiresIn":11},"required":["target"],"types":["object"]},
     {"types":["boolean"]},
-    {"additionalProperties":0,"properties":{"target":9,"enabled":12},"required":["target","enabled"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"target":10,"enabled":13},"required":["target","enabled"],"types":["object"]},
     {"literals":["deny","allow-always","allow-1h","allow-24h","allow-7d"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"target":9,"policy":14},"required":["target","policy"],"types":["object"]}
+    {"additionalProperties":0,"properties":{"target":10,"policy":15},"required":["target","policy"],"types":["object"]}
   ]
 },
 {
@@ -740,7 +742,7 @@
     {"additionalProperties":2,"properties":{"kind":3,"connectorSlug":4,"includeScopeMismatch":15,"cursor":16,"limit":17,"search":10},"required":["kind","connectorSlug"],"types":["object"]},
     {"additionalProperties":2,"properties":{"kind":6,"customConnectorId":0,"cursor":16,"limit":17,"search":10},"required":["kind","customConnectorId"],"types":["object"]},
     {"oneOf":[18,19]},
-    {"properties":{"includeReconnectAction":15},"types":["object"]},
+    {"properties":{"includeReconnectAction":15,"includeSetup":15},"types":["object"]},
     {"additionalProperties":2,"properties":{"connectionId":0,"target":8},"required":["connectionId","target"],"types":["object"]},
     {"items":22,"maxItems":256,"types":["array"]},
     {"additionalProperties":2,"properties":{"oauthAttemptId":0,"selections":23},"required":["selections"],"types":["object"]},

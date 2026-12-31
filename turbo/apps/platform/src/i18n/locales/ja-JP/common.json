@@ -70,6 +70,9 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "closeMainTab": "タブを閉じる",
+    "homeTab": "ホーム",
+    "mainTabs": "メインタブ",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
@@ -89,6 +92,7 @@
       "me": "自分",
       "navigation": "メインナビゲーション"
     },
+    "reopenTab": "閉じたタブを再度開く",
     "shortcutHelp": {
       "close": "キーボードショートカットを閉じる",
       "description": "このページで利用可能なショートカット",
@@ -5903,6 +5907,7 @@
     "deleteDevice": "デバイスを削除",
     "deleteTitle": "{{device}} を削除しますか？",
     "devicePermissions": "デバイスの権限",
+    "disk": "ディスク",
     "empty": "リモートデバイスはまだありません。",
     "extendAccess": "アクセスを延長",
     "find": "デバイスを検索",
@@ -5910,10 +5915,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
+    "localAgents": "ローカルエージェント",
     "mac": "Mac",
+    "memory": "メモリ",
     "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
+    "newDesktop": "新規デスクトップ",
+    "noAgents": "ローカルエージェントはありません",
     "noConnections": "接続なし",
     "noConnectionsHelp": "このデバイスに接続するには接続を追加してください。",
     "noMatches": "一致するデバイスがありません",
@@ -5943,8 +5952,10 @@
     "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このデバイスから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "sharingScope": "共有範囲",
     "specificMembers": "指定したメンバー",
+    "staleUsage": "更新が停止中",
     "stopAndAsk": "停止して次回確認する",
     "stopNetworkAccess": "ネットワークアクセスを停止",
+    "systemUsage": "システム使用状況",
     "taskHint": "このデバイスで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",

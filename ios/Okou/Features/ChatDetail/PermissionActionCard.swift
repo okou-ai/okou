@@ -264,8 +264,12 @@ private struct PermissionActionDetailsContent: View {
           .okouSectionNote()
           .multilineTextAlignment(.center)
       }
+      let reviewed = snapshot
+      let continueOnly = needsContinuation
       Button {
-        requireAIDataSharing { Task { [snapshot] in await store.confirm(reviewing: snapshot) } }
+        requireAIDataSharing {
+          Task { await store.confirm(reviewing: reviewed, continueOnly: continueOnly) }
+        }
       } label: {
         ChatSettingsActionLabel(title: confirmationTitle, isBusy: current.isSaving)
       }
