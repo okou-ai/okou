@@ -139,7 +139,7 @@ import { shouldUseUserMessage } from "../../signals/okou-page/user-message-docum
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
-import { Reason, detach, onDomEventFn } from "../../signals/utils.ts";
+import { Reason, detach } from "../../signals/utils.ts";
 import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
@@ -2818,7 +2818,7 @@ function voiceActionFailureMessage(
 
 function VoiceDraftFooter({
   signals,
-  submit,
+  actions,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2826,7 +2826,7 @@ function VoiceDraftFooter({
   children,
 }: {
   signals: ComposerSignals;
-  submit: ComposerActions["submit"];
+  actions: ComposerActions;
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2836,38 +2836,32 @@ function VoiceDraftFooter({
   const capture = useGet(signals.voice.capture$);
   const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const [preparation, prepareRecording] = useLoadableSet(
-    signals.submission.prepareRecording$,
-  );
+  const { sendOperation, sendRecording } = actions;
   const action = invocation?.action;
-  const current = action === "uploading" ? preparation : operation;
+  const current = action === "uploading" ? sendOperation : operation;
   const failure =
-    operation.state === "hasData" &&
-    operation.data?.status === "permission-denied"
+    current.state === "hasData" && current.data?.status === "permission-denied"
       ? i18n.t(($) => {
           return $.chat.voice.microphoneAccessDenied;
         })
       : current.state === "hasError"
         ? voiceActionFailureMessage(action, current.error)
         : undefined;
-  const starting = operation.state === "loading" && action === "starting";
+  // The root-owned send can outlive the recording tray and even this view.
+  const active = invocation?.active ? invocation.action : undefined;
+  const starting = active === "starting";
   const status =
-    preparation.state === "loading"
+    active === "uploading"
       ? "sending"
-      : operation.state === "loading" && !starting
+      : active === "discarding"
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
-  const finishVoice = onDomEventFn<void>(async () => {
-    const submission = await prepareRecording(signal);
-    signal.throwIfAborted();
-    if (submission) {
-      // The same root-owned action as text outlives the recording tray.
-      await submit(submission, rootSignal);
-    }
-  });
+  const finishVoice = () => {
+    detach(sendRecording(signal, rootSignal), Reason.DomCallback);
+  };
 
   if (status === undefined || status === "idle") {
     const onStart = () => {
@@ -4013,7 +4007,7 @@ function ComposerFooter({
     >
       <VoiceDraftFooter
         signals={signals}
-        submit={actions.submit}
+        actions={actions}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={

@@ -549,6 +549,7 @@ test.each(["accepted", "rejected"] as const)(
       expect(editor).toHaveTextContent(/^$/u);
       expect(queryControl("Voice input")).toBeEnabled();
       await fill(editor, "Next question");
+      expect(queryControl("Send")).toBeDisabled();
     } finally {
       receipt.resolve();
     }
