@@ -4,9 +4,11 @@ import ai.okou.android.*
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.positionInRoot
@@ -315,6 +317,59 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         waitIdle { target.positioned }
         first.assertIsDisplayed()
         end.assertDoesNotExist()
+    }
+
+    @Test
+    fun clearingAWholeReplyHighlightRecolorsOnlyTheRetainedFormulas() {
+        val lines = (1..40).joinToString("\n\n") { "Line $it" }
+        // The quote switches back to muted ink when the highlight clears.
+        val entry = ConversationMessage(testReply("> \\[first\\]\n\n$lines\n\n\\[last\\]"))
+        val position = LazyListState(1)
+        val target = ConversationFindTarget(entry.key, null)
+        var highlight by
+            mutableStateOf<ConversationFindHighlight?>(
+                ConversationFindHighlight(
+                    target,
+                    { hit ->
+                        position.scrollBy(-hit.positionInRoot().y)
+                        target.finishPositioning()
+                    },
+                ),
+            )
+        val requests = mutableListOf<MathRenderRequest>()
+        val renderer =
+            object : ConversationMathRenderer {
+                override fun cached(request: MathRenderRequest): MathRenderOutput {
+                    requests += request
+                    return MathRenderOutput.Unavailable
+                }
+
+                override suspend fun render(request: MathRenderRequest) = error("Already cached")
+            }
+        var ink = 0
+        var mutedInk = 0
+        compose.setOkouContent {
+            ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
+            mutedInk = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+            CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                Timeline(entry, position, highlight)
+            }
+        }
+        waitIdle { target.positioned }
+        val first = unmergedText("\\[first\\]")
+        val before = first.assertIsDisplayed().getUnclippedBoundsInRoot()
+        unmergedText("\\[last\\]").assertDoesNotExist()
+        onIdle {
+            assertTrue(requests.contains(MathRenderRequest("first", true, ink)))
+            assertTrue(requests.contains(MathRenderRequest("last", true, ink)))
+            requests.clear()
+            highlight = null
+        }
+        assertEquals(before, first.assertIsDisplayed().getUnclippedBoundsInRoot())
+        onIdle {
+            assertTrue(requests.contains(MathRenderRequest("first", true, mutedInk)))
+            assertFalse(requests.any { it.source == "last" })
+        }
     }
 
     @Test

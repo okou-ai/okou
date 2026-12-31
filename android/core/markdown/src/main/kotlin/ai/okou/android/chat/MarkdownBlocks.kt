@@ -410,10 +410,10 @@ private fun MarkdownBlockColumn(
                 else -> Modifier
             }
         val blockModifier = highlights.applyModifier(blockPadding, blockPath, null)
-        val highlighted = highlights.isHighlighted(blockPath)
-        val blockHighlighted = parentHighlighted || highlighted
+        // Apply the highlight here so its color change preserves measured block heights.
+        val blockHighlighted = parentHighlighted || highlights.isHighlighted(blockPath)
         val contentStyle =
-            if (highlighted) style.copy(color = colors.onSecondaryContainer) else style
+            if (blockHighlighted) style.copy(color = colors.onSecondaryContainer) else style
         when (block) {
             is MarkdownBlock.Math ->
                 ConversationDisplayMath(

@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -319,9 +318,7 @@ class ReplyMarkdown(
             val renderedLinks = if (layoutCurrent) links else links?.copy(restoreKey = null)
             HistoryMarkdownBlocks(
                 blocks,
-                if (whole?.target?.highlighted == true)
-                    style.copy(color = MaterialTheme.colorScheme.onSecondaryContainer)
-                else style,
+                style,
                 renderedArtifacts,
                 messageId,
                 artifactTurnKey,
