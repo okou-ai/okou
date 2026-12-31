@@ -25,7 +25,7 @@ const userConnectedConnectors$ = computed(async (get) => {
 });
 
 // One custom-only overview supplies both badge membership and sidebar labels.
-export const customOverview$ = computed(async (get) => {
+const directoryOverview$ = computed(async (get) => {
   get(connectedVersion$);
   get(customConnectorAccountProjectionVersion$);
   const client = get(apiClient$)(chatConnectorAccessContract);
@@ -35,24 +35,42 @@ export const customOverview$ = computed(async (get) => {
     undefined,
     { showErrorToast: false },
   );
-  // Older APIs enforce a strict empty query.
+  // A strict older API rejects the query. A successful empty list is final.
+  return result.status === 400 ? undefined : result.body;
+});
+
+export const customOverview$ = computed(async (get) => {
+  // Only a label consumer needs the old overview on rollback.
   const entries =
-    result.status === 400
-      ? (await accept(client.memberOverview({ query: {} }), [200])).body
-      : result.body;
+    (await get(directoryOverview$)) ??
+    (
+      await accept(
+        get(apiClient$)(chatConnectorAccessContract).memberOverview({
+          query: {},
+        }),
+        [200],
+      )
+    ).body;
   return entries.filter(({ target }) => {
     return target.kind === "custom";
   });
 });
 export const savedCustomIds$ = computed(async (get) => {
   if (get(usingConnectorDirectory$)) {
-    return (await get(customOverview$)).flatMap(
-      ({ target, integrationManaged }) => {
+    const entries = await get(directoryOverview$);
+    // Installed overviews lack the managed marker. Only the installed
+    // membership endpoint can distinguish a managed target from a card.
+    if (
+      entries?.every(({ target, integrationManaged }) => {
+        return target.kind !== "custom" || integrationManaged !== undefined;
+      })
+    ) {
+      return entries.flatMap(({ target, integrationManaged }) => {
         return target.kind === "custom" && !integrationManaged
           ? [target.customConnectorId]
           : [];
-      },
-    );
+      });
+    }
   }
   return (await get(userConnectedConnectors$)).customConnectors.flatMap(
     (item) => {

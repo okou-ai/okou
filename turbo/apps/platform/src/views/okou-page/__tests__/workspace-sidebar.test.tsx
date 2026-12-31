@@ -1760,9 +1760,11 @@ function syncedDirectory(slug: string) {
   };
 }
 
-test.each([true, false])(
-  "Connected counts ordinary custom cards and excludes managed connections with local sync %s",
-  async (local) => {
+test.each(["directory", "disabled", "older API"])(
+  "Connected counts ordinary custom cards and excludes managed connections with %s",
+  async (mode) => {
+    const local = mode !== "disabled";
+    const membershipReads: string[] = [];
     const { options } = syncedDirectory("github");
     const visible = customConnector();
     const saved = [
@@ -1775,6 +1777,7 @@ test.each([true, false])(
       },
     ];
     context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
+      membershipReads.push("connected");
       return respond(200, {
         builtinConnectors: [],
         customConnectors: saved.map(
@@ -1792,14 +1795,21 @@ test.each([true, false])(
     });
     context.mocks.api(
       chatConnectorAccessContract.memberOverview,
-      ({ respond }) => {
+      ({ query, respond }) => {
+        if (mode === "older API" && query.directorySlugs !== undefined) {
+          return respond(400, {
+            error: { code: "BAD_REQUEST", message: "Unexpected query field" },
+          });
+        }
         return respond(
           200,
           saved.map(({ id, displayName, integrationManaged }) => {
             return {
               target: { kind: "custom" as const, customConnectorId: id },
               label: displayName,
-              integrationManaged,
+              ...(query.directorySlugs === undefined
+                ? {}
+                : { integrationManaged }),
               icon: null,
               hasPermissions: false,
               accounts: [],
@@ -1821,6 +1831,7 @@ test.each([true, false])(
     expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
       local ? /^Connected\s*2$/u : /^Connected\s*1$/u,
     );
+    expect(membershipReads).toEqual(mode === "directory" ? [] : ["connected"]);
   },
 );
 
