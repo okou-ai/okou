@@ -985,9 +985,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   `bg-workspace-ground`. One 8px step separates each sheet from the window, the
   sheets from each other, the list from the account footer and the list's edge
   from its rows. Change `--sidebar-inset` in `WORKSPACE_SIDEBAR_CLASS` with the
-  outer margins, never one side alone. Draw the list's outline as a ring so it
-  adds nothing to that step. The Mac app clips its own window, so there the
-  conversation stays edge to edge and only the list is a sheet.
+  outer margins, never one side alone. Draw the list's outline on a
+  pseudo-element so its hairline adds nothing to that step. The Mac app clips its
+  own window, so there the conversation stays edge to edge and only the list is a
+  sheet.
 - The section owns the inset on each side: 8px in the sheet, 12px elsewhere.
   Align row fills, the search field and the outside edges of the toolbar
   controls to it.
@@ -1014,10 +1015,10 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
 - After a switch the new list fades in from the side the tab moved to. The
   search row stays in place. A link, the browser history and reduced motion
   show the list without movement.
-- On desktop, use the toolbar **content** width. Below `@2xs` compact only
-  inactive slots after the first switch. Below `@3xs` keep the filter visible
-  and use the header creation menu for devices and connectors. Mobile
-  directories keep separate 44px actions next to the search input.
+- On desktop, use the toolbar **content** width. Below `@3xs` halve the gaps
+  between the switches, keep the filter visible and use the header creation menu
+  for devices and connectors. Mobile directories keep separate 44px actions next
+  to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 

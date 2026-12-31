@@ -100,17 +100,17 @@ const switchMotion = "motion-safe:duration-300 motion-safe:ease-capability";
 /**
  * The open tab, cut from the sheet it opens: one shape with two concave feet
  * that slides between the switches, as on the composer's capability tray. It
- * covers the sheet's top line for its own width. Under the first switch it is
- * flush with the sheet, which squares that corner in place of the left foot.
+ * covers the sheet's top hairline for its own width. Under the first switch it
+ * is flush with the sheet, which squares that corner in place of the left foot.
  */
 function OpenTab({ section }: { readonly section: SidebarSection }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none absolute top-0 -bottom-px -z-10 rounded-t-xl border border-b-0 border-border bg-workspace-canvas",
-        "before:absolute before:right-full before:bottom-0 before:size-2.5 before:bg-[radial-gradient(circle_at_0_0,transparent_8.75px,var(--color-border)_9.25px,var(--color-border)_9.75px,var(--color-workspace-canvas)_10.25px)]",
-        "after:absolute after:bottom-0 after:left-full after:size-2.5 after:bg-[radial-gradient(circle_at_100%_0,transparent_8.75px,var(--color-border)_9.25px,var(--color-border)_9.75px,var(--color-workspace-canvas)_10.25px)]",
+        "pointer-events-none absolute top-0 -bottom-[0.5px] -z-10 rounded-t-xl border border-b-0 border-border bg-workspace-canvas",
+        "before:absolute before:right-full before:bottom-0 before:size-2.5 before:bg-[radial-gradient(circle_at_0_0,transparent_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
+        "after:absolute after:bottom-0 after:left-full after:size-2.5 after:bg-[radial-gradient(circle_at_100%_0,transparent_9.25px,var(--color-border)_9.5px,var(--color-border)_10px,var(--color-workspace-canvas)_10.25px)]",
         "motion-safe:transition-[left,right] motion-safe:before:transition-opacity",
         switchMotion,
         "motion-safe:before:duration-300",
@@ -755,9 +755,10 @@ export function WorkspaceSidebar() {
       <div
         data-slot="workspace-sidebar-sheet"
         className={cn(
-          // A ring keeps the outline out of layout, so what the sheet holds
-          // shares its axes with the header and footer around it.
-          "flex min-h-0 flex-1 flex-col md:overflow-hidden md:rounded-2xl md:inset-ring md:inset-ring-border md:bg-workspace-canvas",
+          "flex min-h-0 flex-1 flex-col md:relative md:overflow-hidden md:rounded-2xl md:bg-workspace-canvas",
+          // The outline stays out of layout, so what the sheet holds shares
+          // its axes with the header and footer around it.
+          "md:after:pointer-events-none md:after:absolute md:after:inset-0 md:after:rounded-[inherit] md:after:border md:after:border-border",
           "motion-safe:md:transition-[border-top-left-radius] motion-safe:md:duration-300 motion-safe:md:ease-capability",
           section === "chats" && "md:rounded-tl-none",
         )}
