@@ -733,6 +733,8 @@ class ConnectorService(
         }
     }
 
+    suspend fun permissionCatalog(slug: String): ConnectorPermissionCatalog = firewall.catalog(slug)
+
     /** The authenticated chat action already names the target. Never select a saved account. */
     suspend fun confirmationVisual(target: ConnectorTarget): ConnectorVisual? =
         when (target) {

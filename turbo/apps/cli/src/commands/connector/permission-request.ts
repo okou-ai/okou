@@ -203,7 +203,7 @@ The user chooses the grant duration on the confirmation page.
 
 After approval, Web Chat posts --callback-prompt as the next user message.
 It describes the next step in the user's language and voice. It is visible in chat history.
-Example: --approval '{"title":"Check the failed build"}' --callback-prompt "Please run the three tests and summarize the results."
+Example: --approval '{"title":"Find out why the iOS build failed"}' --callback-prompt "Check the build logs and summarize the failure."
 
 A batch produces one link and one decision. Separate requests have independent decisions.
 The exact URL, including query parameters, renders the review in chat.

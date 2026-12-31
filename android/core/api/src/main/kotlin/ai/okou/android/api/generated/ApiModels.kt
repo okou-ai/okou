@@ -24,9 +24,16 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+data class ChatActionViewRequestArgumentsItemsItem(
+    val `connectorSlug`: String? = null,
+    val `permission`: String? = null,
+)
+
+@Serializable
 data class ChatActionViewRequestArguments(
     val `draftId`: String? = null,
     val `batchId`: String? = null,
+    val `items`: List<ChatActionViewRequestArgumentsItemsItem>? = null,
 )
 
 @Serializable

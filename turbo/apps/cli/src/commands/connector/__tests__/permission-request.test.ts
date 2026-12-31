@@ -198,6 +198,8 @@ describe("okou connector permission-request command", () => {
       permissionRequestCommand.configureOutput(previous);
     }
     const text = help.replace(/\s+/gu, " ");
+    expect(text).toContain("cannot narrow the grant");
+    expect(text).toContain("may not recognize permission keys or field names");
     expect(text).toContain("--callback-prompt as the next user message");
     expect(text).toContain("in the user's language and voice");
     expect(text).toContain("Neither label alone means access was denied");

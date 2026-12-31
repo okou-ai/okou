@@ -139,11 +139,80 @@ test.each([409, 403] as const)(
     await card.findByText("Denied · Task queued");
     await user.click(card.getByText("Details"));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("Denied · Task queued")).toBeInTheDocument();
+    expect(dialog.getByText("Denied")).toBeInTheDocument();
+    expect(dialog.getByText("Task queued")).toBeInTheDocument();
     expect(dialog.queryByText(/Allow|options changed|unconfirmed/i)).toBeNull();
     expect(writes).toBe(1);
   },
 );
+test("a single permission keeps the original request alongside the catalog description", async () => {
+  const view = request();
+  view.request = {
+    actionType: "connector.permission",
+    arguments: {
+      items: [{ connectorSlug: "slack", permission: "files:read" }],
+    },
+  };
+  view.dialog.title = "Allow slack · files:read?";
+  view.dialog.reviewRequired = true;
+  view.dialog.details = [];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const review = await screen.findByText("Review");
+  click(review);
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText("Read shared files.");
+  expect(dialog.getByRole("heading", { name: "Slack" })).toBeInTheDocument();
+  expect(dialog.getByText(view.dialog.title)).toBeInTheDocument();
+  expect(dialog.getByText(view.dialog.description)).toBeInTheDocument();
+  expect(dialog.getByText("Deny")).toBeInTheDocument();
+});
+
+test("a receipt explains known permissions, keeps unknown keys and leaves task context intact", async () => {
+  const view = request();
+  view.request = {
+    actionType: "connector.permission",
+    arguments: {
+      items: [
+        { connectorSlug: "slack", permission: "files:read" },
+        { connectorSlug: "slack", permission: "other:read" },
+      ],
+    },
+  };
+  view.status = "approved";
+  view.dialog.actions = [];
+  view.dialog.groups = [
+    {
+      type: "group",
+      icon: "connector",
+      title: "slack",
+      previewCount: 4,
+      items: [{ label: "files:read" }, { label: "other:read" }],
+    },
+    {
+      type: "group",
+      title: "Agent · Task context",
+      previewCount: 4,
+      items: [{ label: "Review the March invoice" }],
+    },
+  ];
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  await chat(url);
+  const details = await screen.findByText("Details");
+  click(details);
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText("Read shared files.");
+  expect(dialog.getByText("files:read")).toBeInTheDocument();
+  expect(dialog.getByText("other:read")).toBeInTheDocument();
+  expect(dialog.getByText("Review the March invoice")).toBeInTheDocument();
+  expect(dialog.getByText("Approved")).toBeInTheDocument();
+  expect(dialog.queryByText("Task queued")).toBeNull();
+});
+
 test("a retry from another copy of the approval replaces the failure on both cards", async () => {
   const view = request();
   context.mocks.api(chatActionsContract.get, ({ respond }) => {

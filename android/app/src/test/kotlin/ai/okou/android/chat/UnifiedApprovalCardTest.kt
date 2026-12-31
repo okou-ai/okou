@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.connectors.ConnectorService
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -9,6 +10,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -29,6 +31,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         transport: ApiTransport,
         verify: suspend () -> Unit = { error("Unexpected verification") },
     ) {
+        val connectors = ConnectorService(transport, verify)
         val handler =
             object : UriHandler {
                 override fun openUri(uri: String) {
@@ -44,6 +47,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         ) {
             ConversationActionCardStores(
                 approvals = ApprovalService(transport, verify),
+                permissionCatalog = { slug -> flow { emit(connectors.permissionCatalog(slug)) } },
             )
         }
         compose.waitForCardText("Verified request")
@@ -138,6 +142,37 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun permissionDescriptionsUseTheVerifiedServiceOnOpen(): Unit =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(
+                view("connector.permission", "[]", "approved")
+                    .replace(
+                        """"arguments":{}""",
+                        """"arguments":{"items":[{"connectorSlug":"slack","permission":"files:read"},{"connectorSlug":"slack","permission":"other:read"}]}""",
+                    )
+                    .replace(
+                        """"reviewRequired":true""",
+                        """"reviewRequired":true,"groups":[{"type":"group","icon":"connector","title":"slack","previewCount":4,"items":[{"label":"files:read"},{"label":"other:read"}]}]""",
+                    ),
+            )
+            server.enqueueJson(
+                """{"permissions":{"connectorSlug":"slack","label":"Slack",
+                "icon":{"url":"https://example.com/slack.svg","invertInDarkMode":false},
+                "permissionCount":1,"categories":null,
+                "permissions":[{"name":"files:read","description":"Read shared files."}],
+                "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}""",
+            )
+            render(transport)
+            server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
+            assertEquals(1, server.requestCount)
+            compose.onNodeWithTag("chat-action-card").performClick()
+            compose.waitForCardText("Read shared files.")
+            compose.onNodeWithText("files:read").assertExists()
+            compose.onNodeWithText("other:read").assertExists()
+            server.requireRequest("GET", "/api/connector-catalog/slack/permissions")
+        }
+
+    @Test
     fun continuationPreservesTheDenial() = withMockApiTransport { server, transport ->
         server.enqueueJson(
             view("mcp.elicitation", "[]", "denied")
@@ -145,6 +180,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         )
         render(transport)
         compose.waitForCardText("Denied · Task queued")
+        compose.onNodeWithTag("chat-action-card").performClick()
+        compose.waitForCardText("Denied")
+        compose.onNodeWithText("Task queued").assertExists()
         assertEquals(1, server.requestCount)
     }
 

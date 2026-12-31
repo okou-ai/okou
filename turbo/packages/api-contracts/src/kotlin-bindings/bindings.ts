@@ -2114,6 +2114,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           arguments: object({
             draftId: string().optional(),
             batchId: string().optional(),
+            items: array(
+              object({
+                connectorSlug: string().optional(),
+                permission: string().optional(),
+              }),
+            ).optional(),
           }).optional(),
         }),
         // The native card opens the canonical review URL for Drive. Its

@@ -100,8 +100,8 @@ export function createFormCommand(name: "form" | "elicitation-url"): Command {
       "after",
       `
 Use a flat object with properties and optional required keys. Fields support
-string, enum, array of enum values, boolean, number and integer. Use title for
-labels. Never request credentials or use forms to authorize protected actions.${
+string, enum, array of enum values, boolean, number and integer. The reader sees each field title as its label.
+Without a title the form displays the field key. Never request credentials or use forms to authorize protected actions.${
         name === "form"
           ? `
 
@@ -112,7 +112,7 @@ chat adds a write-in field, so omit an Other option.`
           : ""
       }
 
-  okou ${name === "form" ? "chat form" : "mcp elicitation-url"} --message "Who is this for?" --schema '{"type":"object","properties":{"audience":{"type":"string","enum":["Design","Engineering"]},"notes":{"type":"string"}},"required":["audience"]}' --json
+  okou ${name === "form" ? "chat form" : "mcp elicitation-url"} --message "Who is this for?" --schema '{"type":"object","properties":{"audience":{"type":"string","title":"Audience","enum":["Design","Engineering"]},"notes":{"type":"string","title":"Additional context"}},"required":["audience"]}' --json
 
 Return actionUrl on its own line. The response arrives as a chat message with
 elicitationId, action (accept, decline or cancel) and accepted content.`,
