@@ -87,7 +87,7 @@ internal class CachedCjkMarkdownParsers(
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes || parseDisclosures -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
@@ -116,7 +116,7 @@ internal class CachedCjkMarkdownParsers(
         if (parseHtml) normalizeSafeInlineHtml(document)
         // Count only rendered blocks, then number notes only in accepted Markdown.
         val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
-        if (parseDisclosures) document.resolveDisclosures()
+        if (parseDisclosures) document.resolveDisclosures(source)
         if (definitions != null) document.resolveFootnotes(definitions)
         return document
     }

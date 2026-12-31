@@ -69,6 +69,26 @@ class MarkdownDisclosureTest {
     }
 
     @Test
+    fun aCloserOnTheLastBodyLineKeepsTheFollowingParagraphOutside() {
+        val source =
+            "<details>\r\n<summary>Build</summary>\r\nFirst\r\n  **Last**[^a]</details>  \r\n" +
+                "**After**\r\n\r\n[^a]: Note"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        val body = summary.next
+        assertTrue(body.lastChild is MarkdownFootnoteReference)
+        assertTrue(body.next.firstChild is StrongEmphasis)
+        val last = body.sourceSpans.last()
+        assertEquals(source.indexOf("</details>"), last.inputIndex + last.length)
+        for ((index, word) in listOf("Build", "Last", "After").withIndex()) {
+            val offset = source.indexOf(word)
+            val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
+            assertEquals(word, index.toString(), hit?.first)
+        }
+    }
+
+    @Test
     fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
         val outer = "<details><summary>Outer</summary>"
         val inner = "<details><summary>One</summary>Example[^a]</details>"

@@ -38,29 +38,20 @@ private val summaryTag = Regex("""<summary\s*>([^<]+)</summary\s*>""", RegexOpti
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
 // Remain literal HTML until both ends and a label have been found at document level.
-private class DisclosureLine(val opening: Boolean?, val label: Text?, text: String) : HtmlBlock() {
+private class DisclosureLine(
+    val opening: Boolean?,
+    val label: Text?,
+    val closes: Boolean,
+    text: String,
+) : HtmlBlock() {
     init {
         literal = text
     }
 
-    var closes = closingTag.matches(text)
-        private set
-
     fun parseBody(parser: InlineParser, tail: SourceLine) {
         val body = Paragraph()
         parser.parse(SourceLines.of(tail), body)
-        // A suffix inside an escape, code or another HTML token cannot close the section.
-        val end = body.lastChild as? HtmlInline
-        var length = tail.content.length
-        if (end != null && closingTag.matches(end.literal)) {
-            closes = true
-            length -= end.literal.length
-            end.unlink()
-        }
-        if (tail.content.indexOfFirst { !it.isWhitespace() } == length) return
-        tail.sourceSpan?.subSpan(0, length)?.let(body::addSourceSpan)
-        (body.lastChild as? BareConversationLink)?.terminate()
-        // Keep inline formatting and any nested tags available until the group is resolved.
+        tail.sourceSpan?.let(body::addSourceSpan)
         appendChild(body)
     }
 }
@@ -90,8 +81,9 @@ internal object DisclosureBlockFactory : BlockParserFactory {
                     line.sourceSpan?.subSpan(offset, offset + raw.length)?.let(::addSourceSpan)
                 }
             }
-        val node = DisclosureLine(opening?.let { it.groups[1] != null }, label, literal)
         val bodyStart = afterOpening + (summary?.value?.length ?: 0)
+        val closes = closingTag.matches(literal.subSequence(bodyStart, literal.length).trimStart())
+        val node = DisclosureLine(opening?.let { it.groups[1] != null }, label, closes, literal)
         return BlockStart.of(
                 object : AbstractBlockParser() {
                     override fun getBlock() = node
@@ -113,8 +105,8 @@ internal object DisclosureBlockFactory : BlockParserFactory {
 
 // Keep body blocks as siblings. Find, Copy and the code reader address the same blocks
 // whether or not the reader has expanded the summary.
-internal fun Node.resolveDisclosures() {
-    val resolver = DisclosureResolver()
+internal fun Node.resolveDisclosures(source: String) {
+    val resolver = DisclosureResolver(source)
     var child = firstChild
     while (child != null) {
         val block = child
@@ -123,7 +115,7 @@ internal fun Node.resolveDisclosures() {
     }
 }
 
-private class DisclosureResolver : AbstractVisitor() {
+private class DisclosureResolver(private val source: String) : AbstractVisitor() {
     private var depth = 0
     private var opener: DisclosureLine? = null
     private var header: DisclosureLine? = null
@@ -159,11 +151,11 @@ private class DisclosureResolver : AbstractVisitor() {
     // cannot fold until the real outer closer has been reached.
     override fun visit(node: HtmlInline) {
         val tag = disclosureTag.matchAt(node.literal, 0)?.value ?: return
-        opener = null
         when {
             tag.equals("<details", ignoreCase = true) -> open(null)
-            tag.equals("</details", ignoreCase = true) -> close()
+            tag.equals("</details", ignoreCase = true) && close() -> replaceMarkers(node)
         }
+        opener = null
     }
 
     private fun open(line: DisclosureLine?) {
@@ -178,16 +170,48 @@ private class DisclosureResolver : AbstractVisitor() {
         return depth == 0
     }
 
-    private fun replaceMarkers(line: DisclosureLine) {
+    private fun replaceMarkers(end: Node) {
         val start = opener ?: return
         val title = header ?: return
         val label = title.label?.takeIf { it.literal.isNotBlank() } ?: return
+        if (end is HtmlInline && !end.finishParagraph()) return
         val summary =
             MarkdownSummary(label, MarkdownDisclosure(checkNotNull(start.opening), bodySize))
         start.insertBefore(summary)
         firstParagraph?.let(summary::insertAfter)
         start.unlink()
         if (title !== start) title.unlink()
-        if (line !== title) line.unlink()
+        if (end is DisclosureLine && end !== title) end.unlink()
+    }
+
+    // CommonMark can keep the next line in the same paragraph as the closer.
+    // Only a real inline tag at the end of a source line separates the two.
+    private fun HtmlInline.finishParagraph(): Boolean {
+        val body = parent as? Paragraph ?: return false
+        val end = sourceSpans.singleOrNull() ?: return false
+        val spans = body.sourceSpans
+        val index = spans.indexOfFirst { it.lineIndex == end.lineIndex }
+        val line = spans[index]
+        if (
+            source
+                .subSequence(end.inputIndex + end.length, line.inputIndex + line.length)
+                .isNotBlank()
+        )
+            return false
+        // Drop trailing spaces and the Markdown line break, which has no source span.
+        while (
+            next != null &&
+                (next.sourceSpans.firstOrNull()?.lineIndex ?: end.lineIndex) == end.lineIndex
+        ) next.unlink()
+        if (next != null) {
+            val after = Paragraph()
+            after.sourceSpans = spans.drop(index + 1)
+            body.insertAfter(after)
+            while (next != null) after.appendChild(next)
+        }
+        body.sourceSpans = spans.take(index) + line.subSpan(0, end.inputIndex - line.inputIndex)
+        (previous as? BareConversationLink)?.terminate()
+        unlink()
+        return true
     }
 }
