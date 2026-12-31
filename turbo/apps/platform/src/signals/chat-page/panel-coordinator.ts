@@ -1,4 +1,4 @@
-import type { NodeTab } from "../panel-routes.ts";
+import type { NodeTool } from "../panel-routes.ts";
 import {
   navigatePanel$,
   updatePanelSearchParams$,
@@ -14,7 +14,7 @@ import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
 import { projects$ } from "../projects/projects.ts";
-import { thisMac$ } from "../desktop-computer.ts";
+
 import { nodePanel } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
@@ -307,7 +307,12 @@ export const openThreadMailDraft$ = command(
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
-type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
+type RemoteTarget = {
+  type: NodeTool;
+  deviceId?: string;
+  connectionId: string;
+  projectId?: string;
+};
 
 export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   if (signal.aborted) {
@@ -318,21 +323,20 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
 });
 
 export const openThreadRemote$ = command(
-  ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
+  ({ set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
     set(
       navigatePanel$,
       panelParams({
-        type: target.type,
+        type: "node",
+        tool: target.type === "dashboard" ? undefined : target.type,
+        deviceId: target.deviceId,
         connectionId: target.connectionId,
         projectId: target.projectId,
         threadId,
       }),
     );
-    if (
-      (target.type === "desktop" || target.type === "terminal") &&
-      get(thisMac$) !== undefined
-    ) {
+    if (target.type === "desktop" || target.type === "terminal") {
       set(nodePanel.select$, target.type);
     }
   },

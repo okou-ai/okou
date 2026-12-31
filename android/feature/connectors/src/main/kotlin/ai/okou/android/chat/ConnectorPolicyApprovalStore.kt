@@ -56,6 +56,7 @@ internal constructor(
         val description: String?,
         val defaultDecision: Boolean?,
         val grant: ConnectorPermissionGrant?,
+        internal val fromDirectory: Boolean = false,
     ) {
         val allowed: Boolean?
             get() = grant?.allowed ?: defaultDecision
@@ -435,11 +436,12 @@ internal constructor(
         canRead: () -> Boolean,
     ): Entry? {
         val grouped = action.items.groupBy { it.slug }
+        val live = entry.phase == Phase.Applying || entry.followup == FollowupState.Failed
         val session = PermissionBatchSession(id, grouped.keys)
         synchronized(activePermissionBatches) { activePermissionBatches.add(session) }
         val rows =
             try {
-                book.readWithRetry(id, canRead) { loadPermissionsAttempt(grouped, session) }
+                book.readWithRetry(id, canRead) { loadPermissionsAttempt(grouped, session, live) }
             } finally {
                 synchronized(activePermissionBatches) { activePermissionBatches.remove(session) }
             } ?: return null
@@ -459,6 +461,7 @@ internal constructor(
     private suspend fun loadPermissionsAttempt(
         grouped: Map<String, List<Permission>>,
         session: PermissionBatchSession,
+        live: Boolean,
     ): List<PermissionRow>? {
         val now = clock.now()
         val results = LinkedHashMap<String, List<PermissionRow>>(grouped.size)
@@ -482,7 +485,7 @@ internal constructor(
                                     reads.withPermit {
                                         val startedVersion = session.versionOf(slug)
                                         val review =
-                                            actions.permissionReview(slug)
+                                            actions.permissionReview(slug, live)
                                                 ?: throw PermissionUnavailable()
                                         if (requests.any { !review.supports(it.name) }) {
                                             throw PermissionUnavailable()
@@ -495,6 +498,7 @@ internal constructor(
                                                 review.description(item.name),
                                                 review.defaultDecision(item.name),
                                                 review.grants[item.name],
+                                                review.fromDirectory,
                                             )
                                         }
                                         session.record(slug, startedVersion, groupRows)
@@ -554,7 +558,7 @@ internal constructor(
         }
         if (!entry.needsPolicyChange && entry.request.prompt == null) return
         if (book.publishRecorded(id, entry)) return
-        if (!entry.needsPolicyChange) {
+        if (!entry.needsPolicyChange && entry.permissions.none { it.fromDirectory }) {
             val prompt = entry.followupPrompt ?: return
             book.launchFollowup(id, entry, prompt)
             return
@@ -622,8 +626,11 @@ internal constructor(
     ) {
         val remaining = review.permissionsNeedingChange.toMutableSet()
         var memberPending = review.action is MemberApproval
-        // A lost response may have committed. Check before retrying a failed save.
-        if (review.phase == Phase.ApplyFailed) book.cards.requestPending(id)
+        // A local review cannot authorize a continuation or enlarge the reviewed write set.
+        // A lost response may also have committed.
+        if (review.phase == Phase.ApplyFailed || review.permissions.any { it.fromDirectory }) {
+            book.cards.requestPending(id)
+        }
         while (true) {
             val current =
                 if (book.cards.takePending(id)) recheck(id) else currentEntry(id) ?: return

@@ -52,9 +52,9 @@ function mergeStream<Row extends { id: string }>(
   };
 }
 
-export function connectorCache(owner: Owner, signal: AbortSignal) {
+export async function connectorCache(owner: Owner, signal: AbortSignal) {
   const key = JSON.stringify([owner.userId, owner.orgId]);
-  const database = openDB<DirectoryDatabase>("okou-member-connectors", 1, {
+  const db = await openDB<DirectoryDatabase>("okou-member-connectors", 1, {
     upgrade(db) {
       db.createObjectStore("members");
     },
@@ -64,56 +64,72 @@ export function connectorCache(owner: Owner, signal: AbortSignal) {
       throw new Error("Connector directory owner changed");
     }
   }
+  // A request can fail before the transaction aborts, and a commit can
+  // fail after the request succeeds. Neither cancels the member session.
+  async function complete<T>(request: Promise<T>, done: Promise<void>) {
+    const [result, commit] = await Promise.allSettled([request, done]);
+    signal.throwIfAborted();
+    if (result.status === "rejected") {
+      throw new Error("Connector cache request failed", {
+        cause: result.reason,
+      });
+    }
+    if (commit.status === "rejected") {
+      throw new Error("Connector cache transaction failed", {
+        cause: commit.reason,
+      });
+    }
+    return result.value;
+  }
   async function read() {
-    const saved = await (await database).get("members", key);
+    const tx = db.transaction("members");
+    const saved = await complete(tx.store.get(key), tx.done);
     if (saved) {
       verify(saved);
     }
     return saved;
   }
-  async function save(
-    base: ConnectorSyncPage | undefined,
-    page: ConnectorSyncPage,
-  ) {
+  function save(base: ConnectorSyncPage | undefined, page: ConnectorSyncPage) {
     verify(page);
-    const db = await database;
     signal.throwIfAborted();
     const tx = db.transaction("members", "readwrite");
-    const current = await tx.store.get(key);
-    if (current) {
-      verify(current);
+    return complete(write(), tx.done);
+
+    async function write() {
+      const current = await tx.store.get(key);
+      if (current) {
+        verify(current);
+      }
+      // Keep the live view current without recreating a retired record.
+      const retired = base !== undefined && current === undefined;
+      const accounts = mergeStream(
+        base?.accounts,
+        current?.accounts,
+        page.accounts,
+      );
+      const permissions = mergeStream(
+        base?.permissions,
+        current?.permissions,
+        page.permissions,
+      );
+      const next = { ...owner, accounts, permissions };
+      signal.throwIfAborted();
+      if (
+        !retired &&
+        (accounts !== current?.accounts || permissions !== current.permissions)
+      ) {
+        await tx.store.put(next, key);
+      }
+      return next;
     }
-    // Keep the live view current without recreating a retired record.
-    const retired = base !== undefined && current === undefined;
-    const accounts = mergeStream(
-      base?.accounts,
-      current?.accounts,
-      page.accounts,
-    );
-    const permissions = mergeStream(
-      base?.permissions,
-      current?.permissions,
-      page.permissions,
-    );
-    const next = { ...owner, accounts, permissions };
-    signal.throwIfAborted();
-    if (
-      !retired &&
-      (accounts !== current?.accounts || permissions !== current.permissions)
-    ) {
-      await tx.store.put(next, key);
-    }
-    await tx.done;
-    return next;
   }
   return {
     read,
     save,
-    async close() {
-      (await database).close();
+    close() {
+      db.close();
     },
     async retire() {
-      const db = await database;
       await db.delete("members", key);
       db.close();
     },

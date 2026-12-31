@@ -30,9 +30,9 @@ export interface AdmittedExecutionFacts {
   readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly workflowAsSkills: boolean;
-  readonly workspaceMcpOnly?: boolean;
-  readonly docsMcpOnly?: boolean;
-  readonly sheetsMcpOnly?: boolean;
+  readonly workspaceMcpOnly: boolean;
+  readonly calendarMcpOnly?: boolean;
+  readonly contactsMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;

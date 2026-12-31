@@ -50,6 +50,13 @@ internal class ArtifactActions(
         }
     }
 
+    // Reconcile retained previews and menus too, even when the list is hidden.
+    internal fun directoryChanged() {
+        val favorites = owner.service.localFavorites ?: return
+        val read = ++revision
+        statuses.keys.toList().forEach { id -> record(id, id in favorites, read) }
+    }
+
     internal fun pageLoaded(page: ArtifactPage, favorites: Boolean) {
         val read = ++revision
         val ticket = generation

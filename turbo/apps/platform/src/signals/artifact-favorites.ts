@@ -1,3 +1,7 @@
+import {
+  localFavorites$,
+  reconcileDirectory$,
+} from "./artifacts-page/owned-artifacts.ts";
 import { reloadFavorites$ } from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
@@ -45,6 +49,7 @@ export const changeArtifactFavorite$ = command(
     if (owner !== get(authenticatedSessionKey$)) {
       return false;
     }
+    set(reconcileDirectory$);
     set(reloadFavorites$);
     toast.success(
       i18n.t(($) => {
@@ -112,6 +117,15 @@ function createArtifactFavoriteScope() {
     const source = get(source$);
     if (!source) {
       return null;
+    }
+    if ("artifactId" in source) {
+      const favorites = await get(localFavorites$);
+      if (favorites) {
+        return {
+          artifactId: source.artifactId,
+          favorited: favorites.has(source.artifactId),
+        };
+      }
     }
     const confirmed = get(confirmed$);
     if (confirmed) {

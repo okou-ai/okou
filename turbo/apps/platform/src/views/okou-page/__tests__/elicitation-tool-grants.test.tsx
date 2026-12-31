@@ -27,6 +27,8 @@ function workspaceApprovalPayload(
     | "google-workspace-slides-mcp"
     | "google-workspace-docs-mcp"
     | "google-workspace-sheets-mcp"
+    | "google-workspace-calendar-mcp"
+    | "google-workspace-people-mcp"
     | "google-gmail-mcp" = "google-drive",
   defaultChoice?: string,
 ): ToolConfirmation["payload"] {
@@ -61,6 +63,18 @@ function workspaceApprovalPayload(
       "sheets",
       "Read this range?",
       "Read cells?",
+    ],
+    "google-workspace-calendar-mcp": [
+      "create_event",
+      "calendar",
+      "Invite the project team?",
+      "Create event?",
+    ],
+    "google-workspace-people-mcp": [
+      "search_contacts",
+      "people",
+      "Find a contact?",
+      "Search contacts?",
     ],
     "google-gmail-mcp": [
       "search_threads",
@@ -107,6 +121,7 @@ test.each([
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-drive-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-slides-mcp"],
   ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-docs-mcp"],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-docs-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-docs-mcp"],
   [
     "ALLOW_RESOURCE_ALWAYS",
@@ -115,7 +130,12 @@ test.each([
     true,
     "google-workspace-sheets-mcp",
   ],
+  ["DENY_ONCE", "Don't allow", false, true, "google-workspace-sheets-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-sheets-mcp"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-calendar-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-calendar-mcp"],
+  ["ALLOW_ONCE", "Allow once", false, true, "google-workspace-people-mcp"],
+  ["DENY_ONCE", "Don't allow", false, false, "google-workspace-people-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-slides-mcp"],
   ["DENY_ONCE", "Don't allow", false, false, "google-workspace-drive-mcp"],
   ["DENY_ONCE", "Don't allow", false, true, "google-workspace-drive-mcp"],
@@ -161,14 +181,14 @@ test.each([
       path,
       featureSwitches: {
         [FeatureSwitchKey.GoogleOAuthRemediation]:
-          source === "google-workspace-docs-mcp" ||
-          source === "google-workspace-sheets-mcp"
+          source === "google-workspace-calendar-mcp" ||
+          source === "google-workspace-people-mcp"
             ? !enabled
             : enabled,
-        [FeatureSwitchKey.GoogleDocsOAuthRemediation]:
-          source === "google-workspace-docs-mcp" ? enabled : !enabled,
-        [FeatureSwitchKey.GoogleSheetsOAuthRemediation]:
-          source === "google-workspace-sheets-mcp" ? enabled : !enabled,
+        [FeatureSwitchKey.GoogleCalendarOAuthRemediation]:
+          source === "google-workspace-calendar-mcp" && enabled,
+        [FeatureSwitchKey.GoogleContactsOAuthRemediation]:
+          source === "google-workspace-people-mcp" && enabled,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");
@@ -177,6 +197,8 @@ test.each([
       "google-workspace-drive-mcp": "Google Drive",
       "google-workspace-docs-mcp": "Google Docs",
       "google-workspace-sheets-mcp": "Google Sheets",
+      "google-workspace-calendar-mcp": "Google Calendar",
+      "google-workspace-people-mcp": "Google Contacts",
     };
     if (enabled && source !== "google-drive" && source !== "google-gmail-mcp") {
       await within(card).findByText(productNames[source]);
@@ -221,6 +243,13 @@ test.each([
     "ALLOW_RESOURCE_ALWAYS",
     "Always allow for these files",
     "Always allow for these files",
+  ],
+  [
+    "google-workspace-calendar-mcp",
+    "create_event",
+    "ALLOW_AUDIENCE_ALWAYS",
+    "Always allow for these recipients",
+    "Always allow inviting these people only",
   ],
   [
     "google-calendar",
@@ -272,6 +301,7 @@ test.each([
       path: toolReview(context, requestId, RUN_THREAD_ID).path,
       featureSwitches: {
         [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [FeatureSwitchKey.GoogleCalendarOAuthRemediation]: true,
       },
     });
     const card = await screen.findByTestId("elicitation-action-card");

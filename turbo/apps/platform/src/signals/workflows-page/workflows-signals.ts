@@ -707,8 +707,27 @@ export const reloadWorkflows$ = command(({ set }) => {
   set(reloadWorkflowData$);
 });
 
+// A directory retry should leave a successful sibling list and open detail alone.
+const workflowsRetry$ = state(0);
+const automationsRetry$ = state(0);
+export const retryWorkflowDirectory$ = command(
+  ({ set }, failed: { workflows: boolean; automations: boolean }) => {
+    if (failed.workflows) {
+      set(workflowsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+    if (failed.automations) {
+      set(automationsRetry$, (version) => {
+        return version + 1;
+      });
+    }
+  },
+);
+
 export const allVisibleWorkflows$ = computed(
   async (get): Promise<readonly WorkflowSummary[]> => {
+    get(workflowsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
     const client = get(apiClient$)(workflowsCollectionContract);
@@ -727,6 +746,7 @@ export const allVisibleWorkflows$ = computed(
 
 export const allWorkflowAutomationEntries$ = computed(
   async (get): Promise<readonly WorkflowAutomationEntry[]> => {
+    get(automationsRetry$);
     get(workflowReloadVersion$);
     const locale = get(locale$);
 

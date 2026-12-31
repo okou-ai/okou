@@ -382,7 +382,7 @@ export type McpElicitationRequestedSchema = zInfer<
   typeof mcpElicitationRequestedSchema
 >;
 export const WORKSPACE_SOURCE =
-  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
+  /^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u;
 
 export type McpElicitationPayload = zInfer<typeof mcpElicitationPayloadSchema>;
 export type McpElicitationAction = zInfer<typeof mcpElicitationActionSchema>;

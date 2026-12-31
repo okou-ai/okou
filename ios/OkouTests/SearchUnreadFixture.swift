@@ -23,7 +23,8 @@ func emptySearchResources(_ request: URLRequest) throws -> ChatHTTPResponse? {
     }
     return ChatHTTPResponse(body: "[]")
   case "/api/artifacts/sync":
-    let parameters = query(request, "since").map { ["since": $0] } ?? [:]
+    var parameters = query(request, "since").map { ["since": $0] } ?? [:]
+    parameters["favoritesSince"] = "-1"
     guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync", query: parameters)
     else { throw URLError(.unsupportedURL) }
     return ChatHTTPResponse(

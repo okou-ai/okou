@@ -55,7 +55,8 @@ export function ChatPageLayout({
               titlebar
                 ? "ml-(--mac-controls-overlap) pl-[max(0.75rem,var(--mac-workspace-start,1rem))]"
                 : "mac-window:pl-[max(1.5rem,var(--mac-workspace-start,0px))]",
-              panelToggle === "show" && "@container/chat-header pr-2",
+              panelToggle && "@container/chat-header",
+              panelToggle === "show" && "pr-2",
             )}
           >
             {header}

@@ -8,7 +8,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLoadable,
+  useLoadableState,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -40,17 +46,17 @@ function useToolToggle(tool: ToolSettings) {
   const enabled = useLastLoadable(tool.enabled$);
   const update = useSet(tool.update$);
   const target = useGet(tool.target$);
-  const operation = useLoadable(tool.operation$);
+  const operation = useLoadableState(tool.operation$);
   const signal = useGet(settingsActionSignal$);
   const stored = enabled.state === "hasData" && enabled.data;
-  const saving = operation.state === "loading";
+  const saving = operation === "loading";
   return {
     stored,
     checked: saving && target !== undefined ? target : stored,
     disabled: enabled.state !== "hasData" || !signal || signal.aborted,
     saving,
     // A failed choice stops mattering once the tool reaches that position.
-    failed: operation.state === "hasError" && target !== stored,
+    failed: operation === "hasError" && target !== stored,
     toggle: (checked: boolean) => {
       if (signal) {
         detach(update(checked, signal), Reason.DomCallback);

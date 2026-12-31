@@ -71,6 +71,9 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "closeMainTab": "Fermer l’onglet",
+    "homeTab": "Accueil",
+    "mainTabs": "Onglets principaux",
     "panelStart": {
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
@@ -90,6 +93,7 @@
       "me": "Moi",
       "navigation": "Navigation principale"
     },
+    "reopenTab": "Rouvrir l’onglet fermé",
     "shortcutHelp": {
       "close": "Fermer les raccourcis clavier",
       "description": "Raccourcis disponibles sur cette page",
@@ -5970,6 +5974,7 @@
     "deleteDevice": "Supprimer l’appareil",
     "deleteTitle": "Supprimer {{device}} ?",
     "devicePermissions": "Autorisations de l’appareil",
+    "disk": "Disque",
     "empty": "Aucun appareil distant pour le moment.",
     "extendAccess": "Prolonger l’accès",
     "find": "Rechercher des appareils",
@@ -5977,10 +5982,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Impossible de charger les appareils distants.",
+    "localAgents": "Agents locaux",
     "mac": "Mac",
+    "memory": "Mémoire",
     "minutesLeft": "Encore {{minutes}} min",
     "moreOptions": "Plus d’options pour {{name}}",
     "name": "Nom de l’appareil",
+    "newDesktop": "Nouveau bureau",
+    "noAgents": "Aucun agent local",
     "noConnections": "Aucune connexion",
     "noConnectionsHelp": "Ajoutez une connexion pour accéder à cet appareil.",
     "noMatches": "Aucun appareil correspondant",
@@ -6010,8 +6019,10 @@
     "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet appareil. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions en cours peuvent rester ouvertes.",
     "sharingScope": "Partagé avec",
     "specificMembers": "Membres spécifiques",
+    "staleUsage": "Données obsolètes",
     "stopAndAsk": "Arrêter et demander la prochaine fois",
     "stopNetworkAccess": "Arrêter l’accès réseau",
+    "systemUsage": "Utilisation du système",
     "taskHint": "Que dois-je faire sur cet appareil ?",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",

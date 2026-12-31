@@ -102,7 +102,7 @@ function desktopMount(
           if (
             status === "controlling" &&
             client &&
-            element.closest("[hidden]")
+            element.closest("[hidden], [inert]")
           ) {
             client.control(false);
             return;
@@ -119,6 +119,7 @@ function desktopMount(
           "abort",
           () => {
             set(current$, undefined);
+            set(status$, "connecting");
             set(displays$, undefined);
             set(syncClipboard$);
           },

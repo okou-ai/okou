@@ -4,6 +4,7 @@ import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
+import { focusAfterTabClose } from "../view-router.ts";
 import { onDomEventFn } from "../utils.ts";
 import {
   authenticatedSessionKey$,
@@ -22,13 +23,8 @@ import {
   directoryFullscreen$,
   sharedThreadPreview$,
 } from "../okou-page/workspace-directory-panel.ts";
-import {
-  isNodeTab,
-  isPanel,
-  panelPath,
-  type PanelType,
-} from "../panel-routes.ts";
-import { computerCatalog$ } from "../remote-device-directory.ts";
+import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter, sideChatId } from "../route.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
@@ -48,7 +44,7 @@ import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 // Fullscreen tools render their own controls outside the split frame.
 export const panelFullscreen$ = computed((get) => {
   const type = get(panelRouter.searchParams$).get("pnl_type");
-  if (isNodeTab(type)) {
+  if (type === "node") {
     return get(sidebarViewport.active$);
   }
   if (type === "image") {
@@ -63,6 +59,9 @@ export const panelFullscreen$ = computed((get) => {
 
 function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
+  if (path?.type === "node") {
+    return "node";
+  }
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
     path?.type === "mail"
@@ -93,9 +92,6 @@ export const activePanelTabId$ = computed((get) => {
 
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
-    if (isNodeTab(type)) {
-      return $.remoteDevices.usage.computer;
-    }
     switch (type) {
       case "skill": {
         return $.workflows.common.workflow;
@@ -103,7 +99,7 @@ function panelLabel(type: PanelType) {
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
-      case "device": {
+      case "node": {
         return $.remoteDevices.usage.computer;
       }
       case "sharedThread": {
@@ -200,9 +196,9 @@ const panelTitle$ = computed(async (get) => {
   if (type === "chat") {
     return get(chatPanelTitle$);
   }
-  if (type === "device" || isNodeTab(type)) {
+  if (type === "node") {
     const id = params.get("pnl_connectionId");
-    return (await get(computerCatalog$)).find((device) => {
+    return (await get(remoteDeviceDirectory$)).find((device) => {
       return (
         device.id === params.get("pnl_deviceId") ||
         device.connections.some((connection) => {
@@ -229,6 +225,7 @@ const savedPanelTabs$ = computed(async (get) => {
 // because a menu can still show the last list while navigation settles.
 function canRestore(tab: PanelTab, main: string | null) {
   return (
+    isPanel(tab.icon) &&
     tab.icon !== "start" &&
     (!main || sideChatId(new URLSearchParams(tab.query)) !== main)
   );
@@ -291,7 +288,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   if (get(desktopWorkspaceMode$)) {
     for (const tab of await get(savedPanelTabs$)) {
       const id = new URLSearchParams(tab.query).get("pnl_connectionId");
-      if (id && isNodeTab(tab.icon)) {
+      if (id && tab.icon === "node") {
         devices.set(id, tab);
       }
     }
@@ -399,33 +396,6 @@ export const switchPanelTab$ = command(
   },
 );
 
-function focusAfterClose(
-  trigger: HTMLElement,
-  id: string,
-  current?: { count: number; neighbor?: PanelTab },
-) {
-  // The strip disappears when one tab remains. Move focus before React
-  // removes its owner, using the same neighbor as the navigation command.
-  const list = trigger.closest('[role="tablist"]');
-  if (!list || !trigger.matches(":focus-visible")) {
-    return;
-  }
-  const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
-  const index = tabs.findIndex((item) => {
-    return item.dataset.tabId === id;
-  });
-  const next = current
-    ? tabs.find((item) => {
-        return item.dataset.tabId === current.neighbor?.id;
-      })
-    : (tabs[index + 1] ?? tabs[index - 1]);
-  const target =
-    (current?.count ?? tabs.length) > 2 && next
-      ? next
-      : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
-  target?.focus({ preventScroll: true });
-}
-
 export const closePanelTab$ = command(
   async (
     { get, set },
@@ -459,7 +429,10 @@ export const closePanelTab$ = command(
           return row.id === id;
         });
         neighbor = tabs[index + 1] ?? tabs[index - 1];
-        focusAfterClose(trigger, id, { count: tabs.length, neighbor });
+        focusAfterTabClose(id, trigger, {
+          count: tabs.length,
+          neighborId: neighbor?.id,
+        });
         break;
       }
       const next = new URLSearchParams(neighbor?.query);
@@ -468,7 +441,7 @@ export const closePanelTab$ = command(
       }
       set(panelRouter.navigate$, next, "close");
     } else {
-      focusAfterClose(trigger, id);
+      focusAfterTabClose(id, trigger);
       set(persist$, id, null);
     }
     toast.success(

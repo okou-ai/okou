@@ -760,6 +760,7 @@ function projectAccounts(
   rows: readonly ConnectorAccountRow[],
   snapshot: ConnectorRuntimeAuthLookup | null,
   options?: ConnectorAccountProjectionOptions,
+  scopeCheck?: { readonly gmailFilters: boolean },
 ) {
   const now = nowDate();
   return rows.flatMap((row) => {
@@ -767,7 +768,7 @@ function projectAccounts(
       row,
       snapshot,
       now,
-      undefined,
+      scopeCheck,
       options,
     );
     return connection ? [connection] : [];
@@ -783,8 +784,22 @@ export function connectorAccountsByIds(
 ): Computed<Promise<readonly ConnectorAccountConnection[]>> {
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
+  const filters$ =
+    options?.scopeCheckFor && gmailFilterScopeEnabled(options.scopeCheckFor);
   return computed(async (get) => {
-    return projectAccounts(await get(rows$), await get(authLookup$), options);
+    const rows = await get(rows$);
+    const scopeCheck = filters$
+      ? {
+          gmailFilters:
+            rows.some((row) => {
+              return (
+                row.connectorSlug !== null &&
+                isGmailConnector(row.connectorSlug)
+              );
+            }) && (await get(filters$)),
+        }
+      : undefined;
+    return projectAccounts(rows, await get(authLookup$), options, scopeCheck);
   });
 }
 

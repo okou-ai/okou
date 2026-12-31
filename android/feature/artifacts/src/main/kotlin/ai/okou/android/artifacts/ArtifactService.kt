@@ -49,6 +49,8 @@ import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -372,6 +374,10 @@ class ArtifactService(
     private val directorySource = ArtifactDirectorySource()
 
     val directoryAvailable = directorySource.available
+    private val favoriteWrites = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val favoriteChanges = favoriteWrites.asSharedFlow()
+    internal val localFavorites
+        get() = directorySource.current?.favoriteTimes
 
     fun closeDirectory() = directorySource.close()
 
@@ -387,9 +393,12 @@ class ArtifactService(
         val previous = directorySource.current?.snapshot
         var next = previous
         do {
-            val page = transport.read(service) { syncArtifacts(it, next?.throughSeq) }
+            val page =
+                transport.read(service) {
+                    syncArtifacts(it, next?.throughSeq, next?.favorites?.throughSeq ?: -1L)
+                }
             next = withContext(Dispatchers.Default) { page.applyTo(next, owner, workspace) }
-        } while (page.more)
+        } while (page.more || page.favorites?.more == true)
         if (next === previous) return null
         installDirectory(next)
         return next
@@ -400,7 +409,10 @@ class ArtifactService(
         cursor: String?,
         limit: Int = 40,
     ): ArtifactPage {
-        if (query.filter == ArtifactFilter.Favorites) {
+        val directory = directorySource.read()
+        // Drop Android's list and status reads once directory-only APIs are
+        // neither serving traffic nor retained for production rollback.
+        if (query.filter == ArtifactFilter.Favorites && directory.favoriteTimes == null) {
             val page =
                 transport.read(service) {
                     artifactFavorites(
@@ -429,12 +441,17 @@ class ArtifactService(
                 )
             }
         }
-        val directory = directorySource.read()
         return withContext(Dispatchers.Default) { directory.page(query, cursor, limit) }
     }
 
-    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> =
-        transport.read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }.favorites
+    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> {
+        localFavorites?.let { times ->
+            return ids.associateWith { it in times }
+        }
+        return transport
+            .read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }
+            .favorites
+    }
 
     internal suspend fun resolveFavorite(url: String) =
         transport.read(service) { resolveArtifactFavorite(it, url) }
@@ -449,6 +466,7 @@ class ArtifactService(
                 transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
             }
         if (confirmed != id) throw ApiFailure.IncompatibleResponse()
+        if (localFavorites != null) favoriteWrites.tryEmit(Unit)
     }
 
     internal suspend fun delete(id: String) {

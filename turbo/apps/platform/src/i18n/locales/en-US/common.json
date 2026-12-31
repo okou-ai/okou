@@ -70,6 +70,9 @@
     "total": "Total tokens"
   },
   "appShell": {
+    "closeMainTab": "Close tab",
+    "homeTab": "Home",
+    "mainTabs": "Main tabs",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
@@ -89,6 +92,7 @@
       "me": "Me",
       "navigation": "Main navigation"
     },
+    "reopenTab": "Reopen closed tab",
     "shortcutHelp": {
       "close": "Close keyboard shortcuts",
       "description": "Available shortcuts on this page",
@@ -5925,6 +5929,7 @@
     "deleteDevice": "Delete device",
     "deleteTitle": "Delete {{device}}?",
     "devicePermissions": "Device permissions",
+    "disk": "Disk",
     "empty": "No remote devices yet.",
     "extendAccess": "Extend access",
     "find": "Search devices",
@@ -5932,10 +5937,14 @@
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
+    "localAgents": "Local agents",
     "mac": "Mac",
+    "memory": "Memory",
     "minutesLeft": "{{minutes}}m left",
     "moreOptions": "More options for {{name}}",
     "name": "Device name",
+    "newDesktop": "New desktop",
+    "noAgents": "No local agents",
     "noConnections": "No connections",
     "noConnectionsHelp": "Add a connection to reach this device.",
     "noMatches": "No matching devices",
@@ -5965,8 +5974,10 @@
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this device can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing connections may stay open.",
     "sharingScope": "Sharing scope",
     "specificMembers": "Specific members",
+    "staleUsage": "Out of date",
     "stopAndAsk": "Stop and ask next time",
     "stopNetworkAccess": "Stop network access",
+    "systemUsage": "System usage",
     "taskHint": "What should I do on this device?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",

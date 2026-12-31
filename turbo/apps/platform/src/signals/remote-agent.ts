@@ -51,6 +51,9 @@ function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
   const session$ = computed((get) => {
+    if (!standalone && get(params$).get("pnl_tool") !== "agent") {
+      return undefined;
+    }
     const target = get(currentCatalogTarget$);
     if (target !== undefined) {
       return target?.name;
@@ -64,6 +67,9 @@ function createSelection(standalone: boolean) {
     const params = new URLSearchParams(get(params$));
     params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
+      if (!standalone) {
+        params.set("pnl_tool", "agent");
+      }
       params.set(key, name);
     } else {
       params.delete(key);
@@ -271,6 +277,10 @@ export function createAgentPanel(
       return;
     }
     const requested = get(session$);
+    if (location === "sidebar" && !requested) {
+      set(phase$, "empty");
+      return;
+    }
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
     });
@@ -351,36 +361,45 @@ export function createAgentPanel(
       };
     }),
     ...dialog,
-    sync$: command(
-      (
-        { get, set },
-        connectionId: string,
-        selectionChanged: boolean,
-        signal: AbortSignal,
-      ) => {
-        if (
-          !get(connection.opened$) ||
-          (selectionChanged && get(currentCatalogTarget$) !== undefined)
-        ) {
-          set(connection.open$, connectionId, signal);
-          return;
-        }
-        const phase = get(phase$);
-        // Removing the name from a live panel selects the same default as
-        // opening it. A stop or detach clears the name after leaving "ready".
-        if (
-          selectionChanged &&
-          (phase === "ready" ||
-            ((phase === "unavailable" || phase === "empty") && get(session$)))
-        ) {
-          set(attach$);
-        }
-      },
-    ),
+    sync$: agentSync(connection, phase$, session$, attach$),
     action$,
   });
 }
 
+function agentSync(
+  connection: ReturnType<typeof createTerminalStream>,
+  phase$: State<Phase>,
+  session$: Computed<string | undefined>,
+  attach$: Command<void, []>,
+) {
+  return command(
+    (
+      { get, set },
+      connectionId: string,
+      selectionChanged: boolean,
+      signal: AbortSignal,
+      passive?: boolean,
+    ) => {
+      if (
+        !get(connection.opened$) ||
+        (!passive && get(phase$) === "denied" && selectionChanged) ||
+        (selectionChanged && get(currentCatalogTarget$) !== undefined)
+      ) {
+        set(connection.open$, connectionId, signal, passive);
+        return;
+      }
+      const phase = get(phase$);
+      // An explicit selection can arrive while the list is already open.
+      if (
+        selectionChanged &&
+        (phase === "ready" ||
+          ((phase === "unavailable" || phase === "empty") && get(session$)))
+      ) {
+        set(attach$);
+      }
+    },
+  );
+}
 export const standaloneAgent = createAgentPanel("standalone");
 
 // Detach and the final catalog can arrive in either order. A viewer can

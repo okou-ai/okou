@@ -101,13 +101,18 @@ function legacyWorkspaceGuidance(
   gmailMcp: boolean,
 ) {
   const { driveMcpOnly, slidesMcpOnly, gmailMcpOnly } = matches.access;
-  const editor = workspaceReplacements.get(slug);
+  const official = workspaceReplacements.get(slug);
   if (
-    (slug === "google-docs" || slug === "google-sheets") &&
-    editor &&
-    requiresWorkspaceService(editor, matches.access)
+    slug !== "google-drive" &&
+    slug !== "gmail" &&
+    official &&
+    requiresWorkspaceService(official, matches.access)
   ) {
-    return `Use ${editor} for agent tasks. Check the selected account with okou mcp list --json. Stop if access is unavailable.`;
+    const trigger =
+      slug === "google-calendar"
+        ? `Keep existing Calendar ${workflowTerms.noun} triggers on their original connection. `
+        : "";
+    return `${trigger}Use ${official} for agent tasks. Check the selected account with okou mcp list --json. Stop if access is unavailable.`;
   }
   if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
     return `Keep google-drive for existing ${workflowTerms.noun} triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.`;
@@ -146,6 +151,8 @@ async function searchDefinitions(
     slidesMcpOnly,
     docsMcpOnly,
     sheetsMcpOnly,
+    calendarMcpOnly,
+    contactsMcpOnly,
   } = await searchConnectors(keyword, limit);
   const run = googleAgentRequirements();
   const results = connectors.map(
@@ -171,6 +178,8 @@ async function searchDefinitions(
       slidesMcpOnly: slidesMcpOnly || run.slidesMcpOnly,
       docsMcpOnly: docsMcpOnly || run.docsMcpOnly,
       sheetsMcpOnly: sheetsMcpOnly || run.sheetsMcpOnly,
+      calendarMcpOnly: calendarMcpOnly || run.calendarMcpOnly,
+      contactsMcpOnly: contactsMcpOnly || run.contactsMcpOnly,
     },
   };
 }

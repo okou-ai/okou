@@ -185,7 +185,7 @@ test("a pre-live API keeps saved computers read-only until the legacy directory 
   });
 });
 
-function mockResourceDirectory() {
+function mockResourceDirectory(supportsTerminal = true) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -205,7 +205,7 @@ function mockResourceDirectory() {
               id: deviceId,
               kind: "desktop",
               displayName: "Build Mac",
-              supportsTerminal: true,
+              supportsTerminal,
               supportsRemoteDesktop: true,
               lastSeenAt: null,
             },
@@ -216,8 +216,12 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice(direct = false, endResources?: () => boolean) {
-  mockResourceDirectory();
+function mockResourceDevice(
+  direct = false,
+  endResources?: () => boolean,
+  supportsTerminal = false,
+) {
+  mockResourceDirectory(supportsTerminal);
   const sample = {
     host: "office",
     os: "macOS",
@@ -395,6 +399,11 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     details.findByRole("meter", { name: "CPU" }),
   ).resolves.toHaveAttribute("aria-valuenow", "17");
   expect(details.getByTitle("macOS · office")).toBeInTheDocument();
+  const usage = await findFastControl("button", /System usage/);
+  expect(usage).toHaveAttribute("aria-expanded", "false");
+  expect(details.queryByText("12 × CPU · Load 1.0")).toBeNull();
+  click(usage);
+  expect(usage).toHaveAttribute("aria-expanded", "true");
   expect(details.getByText("12 × CPU · Load 1.0")).toBeInTheDocument();
   // Live usage belongs to Dashboard only, with no duplicate in the toolbar.
   expect(details.getAllByText("17%")).toHaveLength(1);
@@ -431,6 +440,7 @@ test("a direct connection appears between the browser and the computer", async (
   const dashboard = within(
     await screen.findByRole("region", { name: "Build Mac" }),
   );
+  click(await findFastControl("button", /System usage/));
   const direct = await dashboard.findByText("Direct");
   expect(dashboard.getByText("Browser")).toAppearBefore(direct);
   expect(direct).toAppearBefore(dashboard.getByText("Computer"));
@@ -564,7 +574,7 @@ test("the sidebar opens one resource stream and closes independently", async () 
 test.each(["Terminal", "Desktop"])(
   "the dashboard shows live resources before %s requests verification",
   async (tab) => {
-    mockResourceDevice();
+    mockResourceDevice(false, undefined, true);
     mockResourceHost();
     context.mocks.api(orgContract.reverification, ({ respond }) => {
       return respond(200, { enabled: true, required: true });
@@ -582,11 +592,17 @@ test.each(["Terminal", "Desktop"])(
     await screen.findByTitle("macOS · office");
     expect(verifySession).not.toHaveBeenCalled();
 
-    click(await findFastControl("tab", tab));
+    click(await findFastControl("button", "Dashboard"));
+    click(
+      await findFastControl(
+        "menuitem",
+        tab === "Terminal" ? "New terminal" : "New desktop",
+      ),
+    );
     await waitFor(() => {
       expect(verifySession).toHaveBeenCalledTimes(1);
     });
-    click(await findFastControl("tab", "Build Mac · Dashboard"));
+    click(await findFastControl("button", "Build Mac"));
     await screen.findByTitle("macOS · office");
     expect(verifySession).toHaveBeenCalledTimes(1);
   },
@@ -594,7 +610,7 @@ test.each(["Terminal", "Desktop"])(
 
 test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
   const user = userEvent.setup();
-  mockResourceDirectory();
+  mockResourceDirectory(false);
   mockResourceHost();
   const tickets: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {

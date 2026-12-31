@@ -258,7 +258,7 @@ function useOpenDevice() {
   return (resource: DirectoryResource) => {
     open(
       resource,
-      resource.type === "dashboard"
+      resource.type === "node" && resource.connectionId
         ? tabs?.get(resource.connectionId)
         : undefined,
     );
@@ -313,15 +313,20 @@ function DeviceRow({
       actions={<DeviceOptions device={device} row={row} surface="sidebar" />}
       selected={
         !collapsed &&
-        (params.get("pnl_deviceId") === device.id ||
-          params.get("pnl_connectionId") === paired?.id)
+        params.get("pnl_type") === "node" &&
+        (params.has("pnl_deviceId")
+          ? params.get("pnl_deviceId") === device.id
+          : device.connections.some((connection) => {
+              return connection.id === params.get("pnl_connectionId");
+            }))
       }
       onClick={() => {
-        if (offline) {
-          open({ type: "device", deviceId: device.id });
-        } else {
-          open({ type: "dashboard", connectionId: paired.id });
-        }
+        open({
+          type: "node",
+          deviceId: device.id,
+          connectionId:
+            device.connections.length === 1 ? paired?.id : undefined,
+        });
       }}
     />
   );
@@ -657,7 +662,8 @@ function AgentRows() {
               }
               selected={
                 !collapsed &&
-                params.get("pnl_type") === "agent" &&
+                params.get("pnl_type") === "node" &&
+                params.get("pnl_tool") === "agent" &&
                 params.get("pnl_connectionId") === row.host &&
                 params.get("pnl_agentRef") === row.instanceId
               }

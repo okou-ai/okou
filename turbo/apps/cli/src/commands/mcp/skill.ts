@@ -33,7 +33,26 @@ const sheetGuidance = {
     "Verify the source tab and the destination spreadsheet before copying data between files.",
 } as const;
 
-function fileServiceGuidance(
+const calendarGuidance = {
+  list_calendars:
+    "Check the calendar ID before selecting a calendar. The list can omit shared calendars.",
+  list_events:
+    "Use list_events for a specific calendar or time window. Only apply time bounds the user requested.",
+  search_events:
+    "Use search_events for open-ended topic searches on the primary calendar.",
+  suggest_time:
+    "Report omittedAttendees as unknown. Suggested slots do not account for those calendars.",
+  create_event:
+    "Check calendar, time zone and guests before creating an event. Verify the returned event ID before any further action.",
+  update_event:
+    "Check the current event and intended recurrence instance. Change only the requested fields.",
+  delete_event:
+    "Verify the event ID and whether the request covers one occurrence or the series before deleting.",
+  respond_to_event:
+    "Confirm the intended RSVP and any comment before responding.",
+} as const;
+
+function workspaceServiceGuidance(
   slug: string,
   tools: Awaited<ReturnType<typeof listConnectorTools>>,
 ) {
@@ -55,6 +74,23 @@ function fileServiceGuidance(
       docs ? documentGuidance : sheetGuidance,
     )) {
       if (names.has(name)) lines.push(tip);
+    }
+  } else if (slug === "google-workspace-calendar-mcp") {
+    lines.push(
+      "Raw free/busy, calendar management and access control changes are unavailable. Keep existing triggers on the original Calendar account.",
+      "Event changes can notify guests by default. Never invite, notify or respond without explicit authorization.",
+    );
+    for (const [name, tip] of Object.entries(calendarGuidance)) {
+      if (names.has(name)) lines.push(tip);
+    }
+  } else if (slug === "google-workspace-people-mcp") {
+    lines.push(
+      "Read only your own profile or search contacts and the Workspace directory. Contact writes, full enumeration and groups are unavailable.",
+    );
+    if (names.has("search_contacts") || names.has("search_directory_people")) {
+      lines.push(
+        "Present the matching details and wait for explicit user confirmation before passing search results to any other tool, even for a single match. This includes drafts, invitations and scheduling.",
+      );
     }
   } else if (slug === "google-workspace-slides-mcp") {
     lines.push(
@@ -105,7 +141,7 @@ export async function generateMcpSkill(slug: string) {
         isWorkspaceRoute(route, slug) && route.toolPermissions !== undefined
       );
     })
-      ? fileServiceGuidance(slug, tools)
+      ? workspaceServiceGuidance(slug, tools)
       : []),
     ...(isGmailConnector(slug) &&
     tools.some((tool) => {

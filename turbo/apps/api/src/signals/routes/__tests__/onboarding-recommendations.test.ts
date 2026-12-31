@@ -109,7 +109,12 @@ test("onboarding-recommendations-001 starts an owned job and shows its bounded s
 async function connect(
   actor: ApiTestUser,
   connectorSlug:
-    "gmail" | "github" | "google-drive" | "google-docs" | "google-sheets",
+    | "gmail"
+    | "github"
+    | "google-drive"
+    | "google-docs"
+    | "google-sheets"
+    | "google-calendar",
 ) {
   createRouteMocks(context).clerk.session(
     actor.userId,
@@ -453,20 +458,60 @@ test("keeps Gmail capability hints without mailbox reads under remediation", asy
   expect(captured.latest?.raw).not.toContain("Recent email subject");
 });
 
+test.each([true, false])(
+  "onboarding samples upcoming events only outside Calendar remediation (%s)",
+  async (enabled) => {
+    const actor = createBddApi(context).user();
+    mockGoogleDriveConnectorOAuth();
+    await connect(actor, "google-calendar");
+    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+      _googleCalendarOAuthRemediation: enabled,
+      _googleOAuthRemediation: !enabled,
+    });
+    let reads = 0;
+    server.use(
+      http.get(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        () => {
+          reads++;
+          return HttpResponse.json({
+            items: [{ summary: "Planning session" }],
+          });
+        },
+      ),
+    );
+    const captured = mockRecommendationModel({
+      title: "Prepare for planning",
+      rationale: "Review upcoming meetings.",
+      label: "Prepare",
+      prompt: "Draft an agenda for my next meeting.",
+    });
+    await accept(
+      recommendations.start({
+        headers: authHeaders(),
+        body: { industry: "operations", locale: "en-US" },
+      }),
+      [202],
+    );
+    expect(reads).toBe(enabled ? 0 : 1);
+    expect(
+      captured.latest?.raw.includes("Upcoming event: Planning session"),
+    ).toBe(!enabled);
+  },
+);
+
 test.each([
-  ["google-drive", "_googleOAuthRemediation", true, true],
-  ["google-drive", "_googleOAuthRemediation", false, false],
-  ["google-drive", "_googleOAuthRemediation", false, true],
-  ["google-docs", "_googleOAuthRemediation", true, true],
-  ["google-sheets", "_googleOAuthRemediation", true, true],
-  ["google-docs", "_googleDocsOAuthRemediation", true, true],
-  ["google-sheets", "_googleSheetsOAuthRemediation", true, true],
+  ["google-drive", true, true],
+  ["google-drive", false, false],
+  ["google-drive", false, true],
+  ["google-docs", true, true],
+  ["google-sheets", true, true],
 ] as const)(
-  "%s only samples recent files when permitted (%s at collection %s and completion %s)",
-  async (slug, key, enabled, enabledAtCompletion) => {
+  "%s only samples recent files when permitted (remediation at collection %s and completion %s)",
+  async (slug, enabled, enabledAtCompletion) => {
     const actor = createBddApi(context).user();
     await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-      [key]: enabled,
+      _googleOAuthRemediation: enabled,
     });
     mockGoogleDriveConnectorOAuth();
     await connect(actor, slug);
@@ -498,7 +543,7 @@ test.each([
     }
     if (enabled !== enabledAtCompletion) {
       await createConnectorBddApi(context).updateFeatureSwitches(actor, {
-        [key]: enabledAtCompletion,
+        _googleOAuthRemediation: enabledAtCompletion,
       });
     }
     if (enabledAtCompletion) {

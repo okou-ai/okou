@@ -59,6 +59,10 @@ final class PermissionCardResources {
       for read in live.values.compactMap(\.value) { read.deactivate() }
     }
 
+    func invalidate() {
+      for read in live.values.compactMap(\.value) { read.invalidate() }
+    }
+
     func close() {
       closed = true
       active = false
@@ -91,7 +95,10 @@ final class PermissionCardResources {
         action.member.workspaceID, action.member.userID, action.threadID.lowercased(),
         action.connectorSlug
       ]),
-      didFail: didFail, load: { [commands] in try await commands.permissions.load(action) })
+      didFail: didFail,
+      load: { [commands] in
+        try await commands.permissions.load(action, forDisplay: commands.connectorAccess)
+      })
   }
 
   func read(
@@ -101,13 +108,22 @@ final class PermissionCardResources {
       key: Key(
         [action.member.workspaceID, action.member.userID, action.threadID.lowercased()]
           + action.items.flatMap { [$0.connectorSlug, $0.permission] }),
-      didFail: didFail, load: { [commands] in try await commands.batchPermissions.load(action) })
+      didFail: didFail,
+      load: { [commands] in
+        try await commands.batchPermissions.load(action, forDisplay: commands.connectorAccess)
+      })
   }
 
   func activate() {
     singles.activate()
     batches.activate()
   }
+
+  func invalidate() {
+    singles.invalidate()
+    batches.invalidate()
+  }
+
   func deactivate() {
     singles.deactivate()
     batches.deactivate()

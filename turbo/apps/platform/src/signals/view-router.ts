@@ -51,3 +51,33 @@ export const revealViewTab$ = onRef(
     window.addEventListener("resize", reveal, { signal });
   }),
 );
+
+export function focusAfterTabClose(
+  id: string,
+  trigger: HTMLElement,
+  current?: { count: number; neighborId?: string },
+) {
+  // When the last pair becomes a single view the entire strip disappears.
+  // Move keyboard focus before React removes its owner.
+  const list = trigger.closest('[role="tablist"]');
+  if (list && trigger.matches(":focus-visible")) {
+    const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const index = tabs.findIndex((item) => {
+      return item.dataset.tabId === id;
+    });
+    // A pending removal can leave a stale neighbor in the rendered strip.
+    const next = current
+      ? tabs.find((tab) => {
+          return tab.dataset.tabId === current.neighborId;
+        })
+      : (tabs[index + 1] ?? tabs[index - 1]);
+    const target =
+      (current?.count ?? tabs.length) > 2 && next
+        ? next
+        : (list
+            .closest("[data-main-tabs]")
+            ?.querySelector<HTMLElement>("[data-new-tab]") ??
+          list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]'));
+    target?.focus({ preventScroll: true });
+  }
+}

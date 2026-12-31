@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useGet, useSet, useLoadable } from "ccstate-react";
+import { useGet, useSet, useLoadable, useLoadableState } from "ccstate-react";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
@@ -292,10 +292,10 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const selected = useGet(signals.selected$);
   const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);
-  const operation = useLoadable(signals.operation$);
+  const operation = useLoadableState(signals.operation$);
   const submit = useSet(signals.submit$);
   const signal = useViewSignal();
-  const pending = operation.state === "loading";
+  const pending = operation === "loading";
   const view = load.state === "hasData" ? load.data : null;
   const dialog = view?.dialog;
   const approve = dialog?.actions.find((action) => {
@@ -312,7 +312,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
   const error = useApprovalError(
     load.state === "hasError" || (load.state === "hasData" && !view),
     view?.status === "pending",
-    operation.state === "hasError",
+    operation === "hasError",
     changed,
   );
   const title =

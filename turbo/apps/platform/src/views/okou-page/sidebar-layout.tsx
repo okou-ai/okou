@@ -658,8 +658,8 @@ function useWorkspacePanel(): WorkspacePanel {
       fullscreen: nodeFullscreen,
       content: (
         <RemoteNodeSidebar
-          key={node.connectionId}
-          connectionId={node.connectionId}
+          key={JSON.stringify([node.deviceId, node.connectionId])}
+          target={node}
           onClose={close}
         />
       ),

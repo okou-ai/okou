@@ -9,9 +9,9 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 export interface AgentToolsPromptInputs {
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled: boolean;
-  readonly workspaceMcpOnly?: boolean;
-  readonly docsMcpOnly?: boolean;
-  readonly sheetsMcpOnly?: boolean;
+  readonly workspaceMcpOnly: boolean;
+  readonly calendarMcpOnly?: boolean;
+  readonly contactsMcpOnly?: boolean;
   readonly workflowAsSkills: boolean;
   readonly approvalPresentationEnabled: boolean;
   readonly bankingEnabled: boolean;
@@ -59,26 +59,35 @@ function isManagedToolEnabled(
 }
 
 function googleToolsGuidance(args: AgentToolsPromptInputs) {
+  if (
+    !args.workspaceMcpOnly &&
+    !args.calendarMcpOnly &&
+    !args.contactsMcpOnly
+  ) {
+    return [];
+  }
   const item = args.workflowAsSkills ? "skill" : "workflow";
-  const anyEnabled =
-    args.workspaceMcpOnly || args.docsMcpOnly || args.sheetsMcpOnly;
   return [
+    args.calendarMcpOnly &&
+      `Use only google-workspace-calendar-mcp for Google Calendar. Verify calendar, time zone and guests before edits. Invites and notifications require explicit authorization. Keep existing Calendar ${item} triggers on the original connection. Raw free/busy and calendar or ACL management are unavailable.`,
+    args.contactsMcpOnly &&
+      "Use only google-workspace-people-mcp for Google Contacts. Only your profile, contact search and directory search are supported. Show matches and wait for explicit user confirmation before passing search results to any other tool, even for one match.",
+    (args.calendarMcpOnly || args.contactsMcpOnly) &&
+      "If Google requests approval, share the exact link and wait. Resume the saved call once. Stop on expiry or uncertainty.",
     args.workspaceMcpOnly &&
       `For Drive agent tasks use only google-workspace-drive-mcp. Upload with --upload-file and contentMimeType, download with --output-file. Preserve the original format unless asked to convert. Resume once with the same file after approval. Drive may omit files ineligible for AI access. Refer users to Drive for revoking or reducing access, ownership transfers, restoring and permanently deleting files. Keep existing Drive ${item} triggers on their original connection.`,
     args.workspaceMcpOnly &&
       "Use only google-workspace-slides-mcp to read or update a presentation by ID. An existing link needs no Drive search. Finding, creating or exporting a deck requires separate Drive access. If unavailable, ask for an existing link or have the user create the deck. Verify both selected accounts before creating a deck to edit. Do not switch accounts, share a file or create another copy to resolve a permission error.",
-    args.docsMcpOnly &&
+    args.workspaceMcpOnly &&
       "Use only google-workspace-docs-mcp for Google Docs. Read the document before editing and use its current revision for update_doc.",
-    args.sheetsMcpOnly &&
+    args.workspaceMcpOnly &&
       "Use only google-workspace-sheets-mcp for Google Sheets. Check tab names and ranges before writing. Use update_formulas for formulas and update_values for values.",
-    (args.docsMcpOnly || args.sheetsMcpOnly) &&
+    args.workspaceMcpOnly &&
       "Use the ID in an existing Docs or Sheets link directly. Finding, creating or exporting a file requires separate Drive access. Verify both accounts before creation. If Drive is unavailable, ask for a link. Share the exact approval link and wait. Resume the saved call once. Never duplicate a file or switch accounts after an error.",
-    anyEnabled &&
-      "For each service requiring these tools, verify its selected account with okou mcp list --json and okou mcp list-tools <slug> --json. Never use REST, scripts or tokens as a fallback. Stop on missing access, refusal, unsupported operations or unknown outcomes.",
+    "For each service requiring these tools, verify its selected account with okou mcp list --json and okou mcp list-tools <slug> --json. Never use REST, scripts or tokens as a fallback. Stop on missing access, refusal, unsupported operations or unknown outcomes.",
     args.workspaceMcpOnly &&
       `For Gmail, use only the official MCP tools through okou mcp list --json and okou mcp --help. Never use direct REST, scripts or bearer tokens for Gmail data. Stop on refusal or policy blocks. Return the exact approval link and wait for the user. When adding a Gmail ${item} automation, pass the user's exact requested email with --gmail-mailbox. If the CLI returns a review link, return it unchanged on its own line and stop. Approval creates the trigger. Verify it without adding it again. In web chat, when Gmail MCP identifies an attachment but cannot return its bytes, run okou mail request-attachments --connection-id <id> --message-id <id> --from <sender> --file <filenames...> with the exact Gmail MCP connection, sender and files from one message. Return only the approval URL issued by that command, unchanged. Wait for the approved files in a new run. Never call the approval endpoint yourself. For other missing tools or missing identifiers ask the user to complete the action in Google or attach the specific file in this chat. Never infer approval. For explicit Gmail forwards use only the listed forward tool with the original messageId and exact recipients. Google keeps original attachments. Share a confirmation only when Google requests it. Resume the saved call once. Stop on denial, expiry, missing access or an unknown outcome. Never substitute another write. Web Gmail new mail and replies stay draft-only. Use create_draft with all files and replyToMessageId for replies, then okou mail link (or okou mail batch-send for multiple drafts) with the draft IDs. For revisions, provide the revised text and ask the user to edit the same draft in Gmail. Do not overwrite the draft or create a duplicate. Wait for confirmation and refresh the review before sending.`,
-    anyEnabled &&
-      "For other Google Workspace services, follow the connector skill and permissions.",
+    "For other Google Workspace services, follow the connector skill and permissions.",
   ];
 }
 

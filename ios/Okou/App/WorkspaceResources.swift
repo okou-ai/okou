@@ -75,12 +75,15 @@ final class WorkspaceResources {
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
-    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
-      featureSnapshot.current?.isEnabled("connectorLocalSync") == true
-    }
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
+    let graph = store
+    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
+      if let current = featureSnapshot.current { return current.isEnabled("connectorLocalSync") }
+      let switches = try await featureSnapshot.available(whileRefreshing: graph.get(features.value))
+      return switches.isEnabled("connectorLocalSync")
+    }
     remoteDevices = RemoteDeviceResources(
       client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       sleep: sleep,

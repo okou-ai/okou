@@ -1663,7 +1663,7 @@ test("the activity panel shows the plan, connectors and computers beside the thi
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe(RUN_PATH);
   const params = new URLSearchParams(location.search);
-  expect(params.get("pnl_type")).toBe("dashboard");
+  expect(params.get("pnl_type")).toBe("node");
   expect(params.get("pnl_connectionId")).toBe(computer);
   expect(params.get("pnl_threadId")).toBe(RUN_THREAD_ID);
   service.completeRun();

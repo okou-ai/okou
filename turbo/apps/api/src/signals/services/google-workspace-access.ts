@@ -33,52 +33,25 @@ export function workspaceMcpOnly(
 export function googleAgentAccess(context: FeatureSwitchContext) {
   return {
     workspaceMcpOnly: workspaceMcpOnly(context),
-    docsMcpOnly: workspaceMcpOnly(context, "google-docs"),
-    sheetsMcpOnly: workspaceMcpOnly(context, "google-sheets"),
+    calendarMcpOnly: workspaceMcpOnly(context, "google-calendar"),
+    contactsMcpOnly: workspaceMcpOnly(context, "google-contacts"),
   };
 }
 
-export function hasLegacyWorkspaceSkill(slug: string) {
-  return workspaceReplacements.has(slug);
+// Gmail also has MCP routes on its original connection and needs a route check.
+export function isLegacyWorkspaceConnector(slug: string) {
+  return slug !== "gmail" && workspaceReplacements.has(slug);
 }
 
-export function hidesLegacyWorkspaceSkill(
-  slug: string,
-  access: ReturnType<typeof googleAgentAccess>,
-) {
-  if (slug === "gmail" || slug === "google-drive") {
-    return access.workspaceMcpOnly;
-  }
-  if (slug === "google-docs") {
-    return access.docsMcpOnly;
-  }
-  if (slug === "google-sheets") {
-    return access.sheetsMcpOnly;
-  }
-  return false;
-}
-
-export function isLegacyFileConnector(slug: string) {
-  return (
-    slug === "google-drive" ||
-    slug === "google-docs" ||
-    slug === "google-sheets"
-  );
-}
-
-// The Docs and Sheets collectors also list recent Drive files before sampling
-// their contents. This does not govern user-initiated editor calls.
+// Only automatic collection is covered here. Interactive use and Workflow
+// Trigger registration, polling and delivery keep the original connection.
 export function blocksWorkspaceOnboarding(
   slug: string,
   context: FeatureSwitchContext,
 ) {
-  if (isGmailConnector(slug)) {
-    return workspaceMcpOnly(context);
-  }
   return (
-    isLegacyFileConnector(slug) &&
-    (workspaceMcpOnly(context, DRIVE_MCP) ||
-      (slug !== "google-drive" && workspaceMcpOnly(context, slug)))
+    (isGmailConnector(slug) || isLegacyWorkspaceConnector(slug)) &&
+    workspaceMcpOnly(context, slug)
   );
 }
 

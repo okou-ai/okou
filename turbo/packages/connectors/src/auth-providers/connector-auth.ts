@@ -82,7 +82,7 @@ import { googleCalendarProvider } from "./connectors/google-calendar/provider";
 import { googleCloudProvider } from "./connectors/google-cloud/provider";
 import { googleContactsProvider } from "./connectors/google-contacts/provider";
 import { googleDocsProvider } from "./connectors/google-docs/provider";
-import { googleFileProvider } from "./connectors/google-drive/provider";
+import { googleWorkspaceProvider } from "./connectors/google-drive/provider";
 import { googleFormsProvider } from "./connectors/google-forms/provider";
 import { googlePlayProvider } from "./connectors/google-play/provider";
 import { googleMapsProvider } from "./connectors/google-maps/provider";
@@ -987,27 +987,37 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeRefreshProviderEntry(
     "google-drive",
     "oauth",
-    googleFileProvider("google-drive"),
+    googleWorkspaceProvider("google-drive"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-drive-mcp",
     "oauth",
-    googleFileProvider("google-workspace-drive-mcp"),
+    googleWorkspaceProvider("google-workspace-drive-mcp"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-slides-mcp",
     "oauth",
-    googleFileProvider("google-workspace-slides-mcp"),
+    googleWorkspaceProvider("google-workspace-slides-mcp"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-docs-mcp",
     "oauth",
-    googleFileProvider("google-workspace-docs-mcp"),
+    googleWorkspaceProvider("google-workspace-docs-mcp"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-sheets-mcp",
     "oauth",
-    googleFileProvider("google-workspace-sheets-mcp"),
+    googleWorkspaceProvider("google-workspace-sheets-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-calendar-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-calendar-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-people-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-people-mcp"),
   ),
   authCodeRefreshProviderEntry("google-forms", "oauth", googleFormsProvider),
   authCodeRefreshProviderEntry("google-maps", "oauth", googleMapsProvider),

@@ -22,7 +22,7 @@ import {
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
-import { googleRemediationSwitch } from "@okouai/core/feature-switch-key";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { requestDriveReview$ } from "../chat-page/drive-review.ts";
 import { locale$ } from "../locale.ts";
@@ -280,7 +280,7 @@ type PickerChoice =
   | { readonly kind: "other" };
 
 const connectorRequired$ = computed(async (get) => {
-  return (await get(featureSwitches$))[googleRemediationSwitch("google-drive")];
+  return (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
 });
 const pickerSession$ = command(
   async (

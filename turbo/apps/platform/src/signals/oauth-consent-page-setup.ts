@@ -8,6 +8,8 @@ import { enableViewportZoom } from "../lib/viewport-pinch.ts";
 import { OAuthConsentPage } from "../views/oauth-consent-page/oauth-consent-page.tsx";
 import { AuthV1Pending } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { clerk$, clerkUser$, ensureClerkUiLoaded$ } from "./auth.ts";
+import { MCP_SIGNUP_FRAGMENT, mcpConsentRequest } from "./mcp-request.ts";
+import { hash$, searchParams$ } from "./route.ts";
 import { updatePage$ } from "./react-router.ts";
 import { createDeferredPromise } from "./utils.ts";
 
@@ -21,9 +23,16 @@ const verifyConsent$ = command(
     if (!verified) {
       return false;
     }
+    const clientId =
+      get(hash$) === MCP_SIGNUP_FRAGMENT
+        ? mcpConsentRequest(get(searchParams$))?.oauthClientId
+        : undefined;
     await accept(
       get(apiClient$)(orgContract).verifyConsent({
-        body: {},
+        body:
+          clientId && clientId.length <= 2048
+            ? { mcpSignupClientId: clientId }
+            : {},
         fetchOptions: { signal },
       }),
       [200],

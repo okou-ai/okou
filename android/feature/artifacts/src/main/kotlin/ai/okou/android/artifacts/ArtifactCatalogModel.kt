@@ -775,8 +775,7 @@ private constructor(
 
     internal fun favoriteChanged(id: String, added: Boolean) {
         if (added) {
-            // A new relation changes ordering and may match any keyword. Only the server
-            // knows its timestamp and the file name used for search.
+            // A new relation changes ordering and may match any keyword.
             catalogs.keys.removeAll { it.filter == ArtifactFilter.Favorites }
         } else {
             updateRows(setOf(id), removeFavorite = true)
@@ -808,8 +807,10 @@ private constructor(
                 page.items.mapNotNull {
                     when {
                         it.id !in ids -> it
-                        favorites && !removeFavorite && query.keyword.isBlank() ->
-                            unavailableFavorite(it.id, it.listedAt)
+                        favorites &&
+                            service.localFavorites == null &&
+                            !removeFavorite &&
+                            query.keyword.isBlank() -> unavailableFavorite(it.id, it.listedAt)
                         else -> null
                     }
                 }
@@ -1258,7 +1259,12 @@ private constructor(
         }
 
     fun directoryChanged() {
-        if (activeCatalogState.query.filter != ArtifactFilter.Favorites) readCatalog()
+        actions.directoryChanged()
+        if (
+            activeCatalogState.query.filter != ArtifactFilter.Favorites ||
+                service.localFavorites != null
+        )
+            readCatalog()
     }
 
     private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
@@ -1295,7 +1301,11 @@ private constructor(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce && query.filter == ArtifactFilter.Favorites)
+            if (
+                debounce &&
+                    query.filter == ArtifactFilter.Favorites &&
+                    service.localFavorites == null
+            )
                 delay(ArtifactCatalogSearchDebounceMillis)
             if (!isAuthorized()) return@launch
             try {

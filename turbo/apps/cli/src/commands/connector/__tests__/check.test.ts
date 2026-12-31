@@ -122,6 +122,26 @@ it.each([
     "google-workspace-sheets-mcp",
     "OKOU_GOOGLE_SHEETS_MCP_ONLY",
   ],
+  [
+    "google-calendar",
+    "Calendar",
+    "https://www.googleapis.com/calendar",
+    "/v3/users/me/calendarList",
+    "GOOGLE_CALENDAR_TOKEN",
+    "events.read",
+    "google-workspace-calendar-mcp",
+    "OKOU_GOOGLE_CALENDAR_MCP_ONLY",
+  ],
+  [
+    "google-contacts",
+    "Contacts",
+    "https://people.googleapis.com",
+    "/v1/people:searchContacts",
+    "GOOGLE_CONTACTS_TOKEN",
+    "people.searchContacts",
+    "google-workspace-people-mcp",
+    "OKOU_GOOGLE_CONTACTS_MCP_ONLY",
+  ],
 ] as const)(
   "directs %s (%s) diagnostics and grant requests for %s to the matching service",
   async (slug, label, base, path, token, permission, official, flag) => {

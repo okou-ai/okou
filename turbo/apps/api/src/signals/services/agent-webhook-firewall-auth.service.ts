@@ -1,6 +1,6 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
-  isLegacyFileConnector,
+  isLegacyWorkspaceConnector,
   workspaceMcpService,
   permitsGmailEndpoint,
   workspaceMcpOnly,
@@ -3972,7 +3972,7 @@ async function rejectsFirewallSources(
         !permitsGmailEndpoint(args.body.mcpRequest?.endpoint))
     );
   });
-  if (!legacyGmail && !sources.some(isLegacyFileConnector)) {
+  if (!legacyGmail && !sources.some(isLegacyWorkspaceConnector)) {
     return false;
   }
   const context = await readFirewallFeatureSwitchContext(
@@ -3983,7 +3983,9 @@ async function rejectsFirewallSources(
   return (
     (legacyGmail && workspaceMcpOnly(context)) ||
     sources.some((slug) => {
-      return isLegacyFileConnector(slug) && workspaceMcpOnly(context, slug);
+      return (
+        isLegacyWorkspaceConnector(slug) && workspaceMcpOnly(context, slug)
+      );
     })
   );
 }
