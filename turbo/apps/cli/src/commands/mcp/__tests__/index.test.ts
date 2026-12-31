@@ -328,6 +328,26 @@ describe("okou mcp command", () => {
         "http://localhost:3000" + actionPath,
       );
     });
+    it("includes a continuation only when there is follow-up work in this chat", async () => {
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", crypto.randomUUID());
+      const resumePrompt = "Summarize the completed delivery.";
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "request-drive-upload",
+        "--connection-id",
+        CONNECTOR_ID,
+        "--folder-id",
+        "team-folder",
+        "--file-id",
+        crypto.randomUUID(),
+        "--callback-prompt",
+        resumePrompt,
+      ]);
+      expect(issuedActions).toMatchObject([
+        { resumePrompt, request: { actionType: "drive.upload" } },
+      ]);
+    });
   });
 
   function stubAccountTool(

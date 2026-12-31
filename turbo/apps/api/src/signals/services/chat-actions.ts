@@ -1,8 +1,4 @@
-import {
-  driveUploadDialog$,
-  driveUploadEnabled$,
-  driveProgress,
-} from "./drive-upload-action";
+import { driveUploadDialog$, currentDriveDialog$ } from "./drive-upload-action";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
@@ -822,8 +818,7 @@ export const createChatAction$ = command(
   ) => {
     if (
       input.request.actionType === "drive.upload" &&
-      (get(organizationAuthContext$).tokenType !== "agent" ||
-        input.resumePrompt)
+      get(organizationAuthContext$).tokenType !== "agent"
     ) {
       return;
     }
@@ -932,18 +927,8 @@ function applyCurrentPolicy(
   return true;
 }
 
-function actionStatus(row: ActionRow): ChatActionView["status"] {
-  const expired = row.expiresAt.getTime() <= now();
-  const status =
-    expired && row.actionType === "drive.upload" && row.outcome === "approved"
-      ? "expired"
-      : (row.outcome ?? (expired ? "expired" : "pending"));
-
-  return status;
-}
-
 const currentDialog$ = command(
-  async (
+  (
     { set },
     {
       row,
@@ -963,13 +948,7 @@ const currentDialog$ = command(
     signal: AbortSignal,
   ) => {
     if (request.actionType === "drive.upload") {
-      if (
-        !issued.driveUpload ||
-        !(await set(driveUploadEnabled$, owner, signal))
-      ) {
-        return;
-      }
-      return issued;
+      return set(currentDriveDialog$, row, issued, signal);
     }
     return status === "pending"
       ? set(
@@ -1027,7 +1006,8 @@ export const loadChatAction$ = command(
         return;
       }
     }
-    const status = actionStatus(row);
+    const status =
+      row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
     const dialog = await set(
       currentDialog$,
       { row, owner, request, issued, grouped, status },
@@ -1053,9 +1033,6 @@ export const loadChatAction$ = command(
         expiresAt: row.expiresAt.toISOString(),
         status,
         continued: row.continuationEventId !== null,
-        ...(request.actionType === "drive.upload"
-          ? { driveProgress: driveProgress(row) }
-          : {}),
         dialog,
       },
     };

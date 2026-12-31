@@ -72,6 +72,7 @@ export const driveProgressSchema = object({
   files: record(
     id,
     zEnum([
+      "queued",
       "uploading",
       "uploaded",
       "failed",
@@ -236,6 +237,7 @@ const detailGroup = object({
 
 export const chatActionDialogSchema = object({
   driveUpload: driveUpload.optional(),
+  driveProgress: driveProgressSchema.optional(),
   connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),
@@ -252,6 +254,7 @@ export const chatActionDialogSchema = object({
       object({ id: literal("open") }).strict(),
       object({ id: literal("respond") }).strict(),
       object({ id: literal("continue") }).strict(),
+      object({ id: literal("drive.review") }).strict(),
     ]),
   ),
 }).strict();
@@ -271,8 +274,7 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
   }).strict(),
   object({ choice: literal("continue") }).strict(),
   object({
-    choice: literal("upload"),
-    fileId: id,
+    choice: literal("drive.review"),
     revision: int().nonnegative(),
     authorizedConnectionId: id.optional(),
     answer: driveAnswerSchema.optional(),
@@ -335,6 +337,5 @@ export const chatActionViewSchema = object({
   ]),
   expiresAt: iso.datetime(),
   continued: boolean(),
-  driveProgress: driveProgressSchema.optional(),
 }).strict();
 export type ChatActionView = Infer<typeof chatActionViewSchema>;

@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type {
   ChatAction,
   ChatActionDecision,
@@ -13,11 +13,13 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { chatActionRequests as actions } from "@okouai/db/schema/chat-action-request";
-import { nowDate } from "../../lib/time";
-import { publishChatThreadDetailChangedSafely$ } from "../external/realtime";
+import { backgroundJobs as jobs } from "@okouai/db/schema/background-job";
+import { chatActionChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { backgroundJobDatabaseNow } from "./background-job.service";
+import { hasChatLaunchTail, publishDriveUpload } from "../external/chat-launch";
+import { publishMemberSignal$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { settle } from "../utils";
 import {
   driveActionDenied$,
   matchingDriveOAuth$,
@@ -31,18 +33,18 @@ import {
   type ActionRow,
 } from "./chat-action-continuation";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import {
-  type DriveSaveResponse,
-  snapshotDriveFile$,
-  syncArtifactToGoogleDrive$,
-} from "./google-drive-artifact-sync.service";
+import { snapshotDriveFile$ } from "./google-drive-artifact-sync.service";
 import { uploadFingerprint } from "./google-drive-review.service";
 import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
 
 type Request = Extract<ChatAction, { actionType: "drive.upload" }>;
-type Upload = Extract<ChatActionDecision, { choice: "upload" }>;
+type Review = Extract<ChatActionDecision, { choice: "drive.review" }>;
+export const driveJob = {
+  kind: "chat-drive-upload",
+  handlerVersion: 1,
+} as const;
 
-export const driveUploadEnabled$ = command(
+const driveUploadEnabled$ = command(
   async ({ set }, owner: ActionOwner, signal: AbortSignal) => {
     const context = await set(
       loadUserFeatureSwitchContext$,
@@ -57,7 +59,7 @@ export const driveUploadEnabled$ = command(
   },
 );
 
-const selectedAccount$ = command(
+export const selectedDriveUploadAccount$ = command(
   async (
     { set },
     owner: ActionOwner,
@@ -119,7 +121,7 @@ export const driveUploadDialog$ = command(
       return;
     }
     const account = await set(
-      selectedAccount$,
+      selectedDriveUploadAccount$,
       owner,
       args.connectionId,
       threadId,
@@ -144,7 +146,7 @@ export const driveUploadDialog$ = command(
     return {
       title: "Upload to Google Drive",
       description: account.email,
-      actions: [{ id: "deny" }],
+      actions: [{ id: "approve", durations: [] }, { id: "deny" }],
       reviewRequired: true,
       details: [],
       driveUpload: {
@@ -161,126 +163,185 @@ export const driveUploadDialog$ = command(
   },
 );
 
-export function driveProgress(row: ActionRow): DriveProgress | undefined {
-  return row.result && "drive" in row.result
-    ? driveProgressSchema.parse(row.result.drive)
-    : undefined;
+function ownedJob(row: ActionRow) {
+  return and(
+    eq(jobs.id, row.id),
+    eq(jobs.kind, driveJob.kind),
+    eq(jobs.handlerVersion, driveJob.handlerVersion),
+    eq(jobs.orgId, row.orgId),
+    eq(jobs.userId, row.userId),
+  );
 }
 
-function canSubmit(progress: DriveProgress, decision: Upload) {
-  if (
-    progress.revision !== decision.revision ||
-    Object.values(progress.files).some((status) => {
-      return (
-        status === "uploading" ||
-        status === "refused" ||
-        status === "unconfirmed"
-      );
-    })
-  ) {
-    return false;
+// The issued snapshot is immutable. Only the job can add progress or request a
+// provider response. Reading it must never start or resume a transfer.
+export const currentDriveDialog$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    issued: ChatActionDialog,
+    signal: AbortSignal,
+  ): Promise<ChatActionDialog | undefined> => {
+    if (!issued.driveUpload || !(await set(driveUploadEnabled$, row, signal))) {
+      return;
+    }
+    if (!row.openedAt) {
+      return issued;
+    }
+    const [job] = await set(writeDb$)
+      .select({ checkpoint: jobs.checkpoint, status: jobs.status })
+      .from(jobs)
+      .where(ownedJob(row));
+    signal.throwIfAborted();
+    if (!job || job.status === "failed") {
+      return row.outcome ? { ...issued, actions: [] } : undefined;
+    }
+    const driveProgress = driveProgressSchema.parse(job.checkpoint);
+    const review =
+      driveProgress.review ||
+      Object.values(driveProgress.files).includes("failed");
+    return {
+      ...issued,
+      driveProgress,
+      actions: review ? [{ id: "drive.review" }] : [],
+    };
+  },
+);
+
+export const notifyDriveUpload$ = command(
+  ({ set }, owner: ActionOwner, id: string) => {
+    return set(publishMemberSignal$, owner, chatActionChangedEvent(id));
+  },
+);
+
+// Reserve the action and insert the queue item in one statement. A competing
+// cancellation or approval can never leave an accepted action without a job.
+const approveBatch$ = command(
+  async ({ set }, row: ActionRow, signal: AbortSignal) => {
+    const input = {
+      authorizedConnectionId: row.dialog.driveUpload?.memberConnectionId,
+    };
+    const checkpoint: DriveProgress = { revision: 1, files: {} };
+    const { rowCount } = await set(writeDb$).execute(sql`
+    WITH accepted AS (
+      UPDATE ${actions} SET opened_at=statement_timestamp()
+      WHERE ${ownerCondition(row, row.id)} AND action_type='drive.upload' AND schema_version=1
+      AND outcome IS NULL AND opened_at IS NULL AND expires_at>statement_timestamp()
+      AND EXISTS (${sourceQuery(row)}) RETURNING id,org_id,user_id
+    )
+    INSERT INTO ${jobs} (id,kind,handler_version,org_id,user_id,input,checkpoint)
+    SELECT id,${driveJob.kind},${driveJob.handlerVersion},org_id,user_id,
+      ${JSON.stringify(input)}::jsonb,${JSON.stringify(checkpoint)}::jsonb FROM accepted
+  `);
+    signal.throwIfAborted();
+    return rowCount === 1;
+  },
+);
+
+function reviewTarget(
+  progress: DriveProgress,
+  decision: Review,
+  grant: string | undefined,
+) {
+  if (decision.revision !== progress.revision) {
+    return;
   }
-  const previous = progress.files[decision.fileId];
-  const prompt = progress.review;
-  if (prompt) {
-    if (prompt.fileId !== decision.fileId || previous !== "review") {
+  const review = progress.review;
+  if (review?.approval) {
+    if (
+      !decision.authorizedConnectionId &&
+      decision.answer?.requestId === review.approval.requestId
+    ) {
+      return review.fileId;
+    }
+    return;
+  }
+  if (review?.oauth) {
+    if (
+      !decision.answer &&
+      grant &&
+      decision.authorizedConnectionId === grant
+    ) {
+      return review.fileId;
+    }
+    return;
+  }
+  if (decision.answer || decision.authorizedConnectionId) {
+    return;
+  }
+  return Object.keys(progress.files).find((id) => {
+    return progress.files[id] === "failed";
+  });
+}
+
+const resumeBatch$ = command(
+  async (
+    { set },
+    row: ActionRow,
+    progress: DriveProgress,
+    { decision, grant }: { decision: Review; grant: string | undefined },
+    signal: AbortSignal,
+  ) => {
+    const fileId = reviewTarget(progress, decision, grant);
+    if (!fileId) {
       return false;
     }
-    return prompt.approval
-      ? decision.answer?.requestId === prompt.approval.requestId
-      : !!prompt.oauth && !decision.answer && !!decision.authorizedConnectionId;
-  }
-  return !decision.answer && (!previous || previous === "failed");
-}
-
-function checkFile(row: ActionRow, view: ChatActionView, decision: Upload) {
-  const { request, dialog } = view;
-  const batch = dialog.driveUpload;
-  const file = batch?.files.find((item) => {
-    return item.id === decision.fileId;
-  });
-  const threadId = row.chatThreadId;
-  if (
-    request.actionType !== "drive.upload" ||
-    !threadId ||
-    row.resumeOn !== "never" ||
-    (view.status !== "pending" && view.status !== "approved") ||
-    !batch ||
-    !file ||
-    (!file.resumable && decision.authorizedConnectionId)
-  ) {
-    return;
-  }
-  const prior =
-    view.status === "pending" ? { revision: 0, files: {} } : view.driveProgress;
-  if (!prior || !canSubmit(prior, decision)) {
-    return;
-  }
-
-  const { connectionId, folderId } = request.arguments;
-
-  return { file, batch, threadId, prior, connectionId, folderId };
-}
-
-function recordResult(
-  claim: DriveProgress,
-  fileId: string,
-  response: DriveSaveResponse | undefined,
-) {
-  const progress: DriveProgress = {
-    revision: claim.revision,
-    files: { ...claim.files },
-  };
-
-  if (response?.status === 200) {
-    progress.files[fileId] = "uploaded";
-  } else if (
-    response?.status === 403 &&
-    ("approval" in response.body || "oauth" in response.body)
-  ) {
-    progress.files[fileId] = "review";
-    progress.review = {
-      fileId,
-      ...("approval" in response.body
-        ? { approval: response.body.approval }
-        : { oauth: response.body.oauth }),
+    const checkpoint: DriveProgress = {
+      revision: progress.revision + 1,
+      files: { ...progress.files, [fileId]: "queued" },
     };
-  } else if (
-    response?.status === 503 &&
-    response.body.error.code === "GOOGLE_DRIVE_UPLOAD_UNAVAILABLE"
-  ) {
-    progress.files[fileId] = "failed";
-  } else {
-    progress.files[fileId] =
-      !response || response.status === 503 ? "unconfirmed" : "refused";
-  }
+    const response = decision.answer
+      ? { answer: decision.answer }
+      : { authorizedConnectionId: decision.authorizedConnectionId };
+    const changed = await set(writeDb$)
+      .update(jobs)
+      .set({
+        status: "pending",
+        checkpoint,
+        input: sql`${jobs.input} || ${JSON.stringify(response)}::jsonb`,
+        availableAt: backgroundJobDatabaseNow,
+        updatedAt: backgroundJobDatabaseNow,
+        completedAt: null,
+      })
+      .where(
+        and(
+          ownedJob(row),
+          eq(jobs.status, "completed"),
+          eq(jobs.checkpoint, progress),
+          sql`EXISTS (SELECT 1 FROM ${actions} WHERE ${ownerCondition(row, row.id)}
+      AND opened_at IS NOT NULL AND outcome IS NULL AND expires_at>statement_timestamp()
+      AND EXISTS (${sourceQuery(row)}))`,
+        ),
+      );
+    signal.throwIfAborted();
+    return changed.rowCount === 1;
+  },
+);
 
-  return progress;
-}
-
-// Persist the claim before any provider call. A lost response leaves an
-// occupied slot. A second tab, refresh or stale click cannot replay that PUT.
-export const saveReviewedDriveFile$ = command(
+export const submitDriveUpload$ = command(
   async (
     { get, set },
     current: { row: ActionRow; view: ChatActionView },
-    decision: Upload,
+    decision: ChatActionDecision,
     signal: AbortSignal,
-  ): Promise<ChatActionView | undefined> => {
+  ) => {
     const { row, view } = current;
-    if (get(organizationAuthContext$).tokenType !== "session") {
-      return;
+    const { request, dialog } = view;
+    const batch = dialog.driveUpload;
+    if (
+      get(organizationAuthContext$).tokenType !== "session" ||
+      !row.chatThreadId ||
+      request.actionType !== "drive.upload" ||
+      !batch ||
+      view.status !== "pending"
+    ) {
+      return false;
     }
-    const checked = checkFile(row, view, decision);
-    if (!checked) {
-      return;
-    }
-    const { file, batch, threadId, prior, connectionId, folderId } = checked;
     const account = await set(
-      selectedAccount$,
+      selectedDriveUploadAccount$,
       row,
-      connectionId,
-      threadId,
+      request.arguments.connectionId,
+      row.chatThreadId,
       signal,
     );
     if (
@@ -288,100 +349,28 @@ export const saveReviewedDriveFile$ = command(
       account.account !== batch.account ||
       account.email !== batch.email
     ) {
-      return;
+      return false;
     }
-    const claim: DriveProgress = {
-      revision: prior.revision + 1,
-      files: { ...prior.files, [file.id]: "uploading" },
-    };
-    const [claimed] = await set(writeDb$)
-      .update(actions)
-      .set({
-        outcome: "approved",
-        resolvedAt: row.resolvedAt ?? nowDate(),
-        result: { drive: claim },
-      })
-      .where(
-        and(
-          ownerCondition(row, row.id),
-          eq(actions.actionType, "drive.upload"),
-          gt(actions.expiresAt, nowDate()),
-          sql`EXISTS (${sourceQuery(row)})`,
-          row.result
-            ? and(
-                eq(actions.outcome, "approved"),
-                eq(actions.result, row.result),
-              )
-            : isNull(actions.outcome),
-        ),
-      )
-      .returning({ id: actions.id });
+    const accepted =
+      decision.choice === "approve" && !row.openedAt
+        ? await set(approveBatch$, row, signal)
+        : decision.choice === "drive.review" &&
+          dialog.driveProgress &&
+          (await set(
+            resumeBatch$,
+            row,
+            dialog.driveProgress,
+            { decision, grant: account.memberConnectionId },
+            signal,
+          ));
+    if (!accepted) {
+      return false;
+    }
+    if (hasChatLaunchTail()) {
+      publishDriveUpload(row.id);
+    }
+    await set(notifyDriveUpload$, row, row.id);
     signal.throwIfAborted();
-    if (!claimed) {
-      return;
-    }
-
-    const result = await settle(
-      set(
-        syncArtifactToGoogleDrive$,
-        {
-          orgId: row.orgId,
-          userId: row.userId,
-          chatThreadId: threadId,
-          connectionId,
-          artifactId: file.id,
-          mode: "original",
-          answer: decision.answer,
-          authorizedConnectionId: decision.authorizedConnectionId,
-          batch: {
-            folderId,
-            actionId: row.id,
-            revision: file.revision,
-            subject: account.subject,
-          },
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    const progress = recordResult(
-      claim,
-      file.id,
-      result.ok ? result.value : undefined,
-    );
-    const status = batch.files.every((item) => {
-      return progress.files[item.id] === "uploaded";
-    })
-      ? "completed"
-      : "approved";
-    const [saved] = await set(writeDb$)
-      .update(actions)
-      .set({ outcome: status, result: { drive: progress } })
-      .where(
-        and(
-          ownerCondition(row, row.id),
-          eq(actions.outcome, "approved"),
-          eq(actions.result, { drive: claim }),
-        ),
-      )
-      .returning({ id: actions.id });
-    signal.throwIfAborted();
-    if (!saved) {
-      return;
-    }
-    if (status === "completed") {
-      await set(
-        publishChatThreadDetailChangedSafely$,
-        { orgId: row.orgId, userId: row.userId },
-        threadId,
-      );
-    }
-    return {
-      ...view,
-      dialog: { ...view.dialog, actions: [] },
-      status,
-      driveProgress: progress,
-    };
+    return true;
   },
 );

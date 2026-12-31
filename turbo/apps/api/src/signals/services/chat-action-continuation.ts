@@ -171,12 +171,13 @@ export const decisionWrite$ = command(
       claim(resource) {
         const completed =
           [
+            "drive.upload",
             "email.review",
             "wallet.approval",
             "connector.connect",
             "channel.connect",
           ].includes(row.actionType) && !denied;
-        const result = sql`resolved_at=${nowDate().toISOString()}::timestamptz,outcome=${denied ? "denied" : completed ? "completed" : "approved"},result=${JSON.stringify(completed ? { receipt: row.actionType === "email.review" ? "sent" : row.actionType === "wallet.approval" ? "approved" : "connected" } : decision)}::jsonb,continuation_event_id=${eventId}::uuid`;
+        const result = sql`resolved_at=${nowDate().toISOString()}::timestamptz,outcome=${denied ? "denied" : completed ? "completed" : "approved"},result=${JSON.stringify(completed ? { receipt: completionReceipt(row.actionType) } : decision)}::jsonb,continuation_event_id=${eventId}::uuid`;
         return sql`UPDATE ${actions} SET ${result}
    WHERE ${ownerCondition(row, row.id)} AND schema_version=1 AND expires_at>${nowDate().toISOString()}::timestamptz
    AND ${explicit ? sql`outcome IS NULL AND resume_on='explicit' AND continuation_event_id IS NULL` : sql`outcome IS NULL`}
@@ -186,6 +187,23 @@ export const decisionWrite$ = command(
     };
   },
 );
+
+function completionReceipt(type: string) {
+  switch (type) {
+    case "drive.upload": {
+      return "uploaded";
+    }
+    case "email.review": {
+      return "sent";
+    }
+    case "wallet.approval": {
+      return "approved";
+    }
+    default: {
+      return "connected";
+    }
+  }
+}
 
 function continuationText(row: ActionRow, denied: boolean) {
   return row.actionType === "mcp.elicitation" && row.resumePrompt

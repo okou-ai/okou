@@ -158,21 +158,16 @@ Preserve user-facing action URLs exactly, including every query parameter.
 Rendering or opening a link must not execute an action whose owner requires
 explicit user confirmation.
 
-### Google Drive upload review
+For work that can outlive the page, commit the member's decision and the
+durable job together. The server owns execution order and receipts. The
+card observes the same resource as the direct route, refreshes on scoped
+notifications and reconnects, and can be closed after confirmation.
+Reading progress must never advance the job.
 
-When a Web Chat upload exceeds the inline Drive limit, the Run can request
-one review for all originals using `okou mcp request-drive-upload`. Pass the
-selected Drive MCP connection, the ID of one existing destination folder and
-up to 100 completed Okou file IDs. Return the issued action URL unchanged.
-Issuing or reading an action never writes to Drive.
-
-The signed-in member reviews the account, folder link, file names and sizes.
-The page requests one server transfer at a time and must stay open to advance
-the batch. Large files use the member's resumable upload flow with a matching
-Google identity. Small files retain any Google MCP confirmation. Each write
-rechecks the account and file revision and claims its slot before contacting
-Drive. A second tab or an interrupted response cannot replay that slot.
-Only a confirmed preparation failure offers a manual retry.
+Bind any further provider challenge to the current job revision. Recheck
+access and the approved resources before each write. If the outcome of an
+external write is unknown, stop for reconciliation. Queue an optional chat
+continuation only when the approved work has confirmed results.
 
 ### Run-scoped attachment approval
 

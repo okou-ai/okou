@@ -4,6 +4,7 @@ import {
   type ApprovalPresentation,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
+import { resolveActionCallback } from "../connector/action-url";
 import { approvalOption } from "../../lib/approval";
 
 export const driveUploadCommand = new Command("request-drive-upload")
@@ -20,6 +21,10 @@ export const driveUploadCommand = new Command("request-drive-upload")
     "--file-id <ids...>",
     "Okou file IDs from this user's completed uploads",
   )
+  .option(
+    "--callback-prompt <text>",
+    "Only for remaining work after all files arrive. Do not repeat the upload.",
+  )
   .option("--json")
   .addHelpText(
     "after",
@@ -35,6 +40,7 @@ Never request a second copy after a refusal or an uncertain upload.`,
       folderId: string;
       fileId: string[];
       approval?: ApprovalPresentation;
+      callbackPrompt?: string;
       json?: boolean;
     }) => {
       const action = chatActionSchema.parse({
@@ -45,7 +51,15 @@ Never request a second copy after a refusal or an uncertain upload.`,
           fileIds: options.fileId,
         },
       });
-      const url = await requestChatAction(action, undefined, options.approval);
+      const callback =
+        options.callbackPrompt === undefined
+          ? undefined
+          : resolveActionCallback(options.callbackPrompt);
+      const url = await requestChatAction(
+        action,
+        callback?.prompt,
+        options.approval,
+      );
       console.log(options.json ? JSON.stringify({ url }) : url);
     },
   );

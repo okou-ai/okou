@@ -58,6 +58,9 @@ export const setupActionPage$ = command(
       return;
     }
     const request = view.status === "pending" ? view.request : undefined;
+    if (request?.actionType === "drive.upload") {
+      set(signals.subscribeDrive$, signal);
+    }
     let content: ReactNode = createElement(ApprovalCard, { signals });
     if (request?.actionType === "connector.authorize") {
       await set(

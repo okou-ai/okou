@@ -3,6 +3,11 @@ import { currentRequestRuntime } from "../../lib/request-runtime";
 
 export const CHAT_LAUNCH_CHANNEL = "okou.chat.launch.v1";
 
+export const DRIVE_UPLOAD_CHANNEL = "okou.chat.drive-upload.v1";
+export function publishDriveUpload(actionId: string): void {
+  channel(DRIVE_UPLOAD_CHANNEL).publish(actionId);
+}
+
 export const COMPLETION_PUSH_CHANNEL = "okou.chat.completion-push.v1";
 
 export function publishCompletionPush(terminalEventId: string): void {

@@ -1,4 +1,4 @@
-import { saveReviewedDriveFile$ } from "../services/drive-upload-action";
+import { submitDriveUpload$ } from "../services/drive-upload-action";
 import { openChannelAction$ } from "../services/chat-action-channels";
 import { dispatchChatAction$ } from "../services/dispatch-chat-action";
 import {
@@ -87,8 +87,12 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     get(queryOf(chatActionsContract.get)).details === "grouped",
   );
-  return result ? { status: 200 as const, body: result.view } : missing;
+  return actionResponse(result);
 });
+
+function actionResponse(result: { view: ChatActionView } | undefined) {
+  return result ? { status: 200 as const, body: result.view } : missing;
+}
 
 function validChoice(view: ChatActionView, decision: ChatActionDecision) {
   const option = view.dialog.actions.find((item) => {
@@ -182,7 +186,8 @@ const commit$ = command(
         }
       }
     }
-    let resource = sql`TRUE`;
+    // A cancellation can only beat the first approval, never an accepted transfer.
+    let resource = sql`(${chatActionRequests.actionType} <> 'drive.upload' OR ${chatActionRequests.openedAt} IS NULL)`;
     if (decision.choice === "continue") {
       if (
         request.actionType !== "bank.access" ||
@@ -419,13 +424,6 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const { row, view } = current;
   const decision = body.data;
-  if (decision.choice === "upload") {
-    const result = await set(saveReviewedDriveFile$, current, decision, signal);
-    if (!result) {
-      return changed;
-    }
-    return { status: 200 as const, body: result };
-  }
   if (row.outcome) {
     return { status: 200 as const, body: view };
   }
@@ -441,6 +439,19 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   if (decision.choice === "open") {
     return set(openAction$, row, view, signal);
+  }
+  if (
+    view.request.actionType === "drive.upload" &&
+    decision.choice !== "deny"
+  ) {
+    const submitted = await set(submitDriveUpload$, current, decision, signal);
+    signal.throwIfAborted();
+    if (!submitted) {
+      return changed;
+    }
+    const accepted = await set(loadChatAction$, owner, actionId, signal);
+    signal.throwIfAborted();
+    return actionResponse(accepted);
   }
   const won =
     decision.choice === "respond"

@@ -1,5 +1,7 @@
 import { detach, Reason } from "../utils.ts";
-import { nextDriveUpload$ } from "./drive-upload.ts";
+import { chatActionChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
+import { prepareDriveReview$ } from "./drive-upload.ts";
 import {
   createMailDraftCardSignalsRegistry,
   type MailDraftSignals,
@@ -108,14 +110,21 @@ function openHandoff(
 // document URL stays the action URL. Draft IDs never come from Markdown.
 type Review = { draft: MailDraftSignals } | { batch: MailDraftBatchSignals };
 
-function createMailReview(
+function createActionSubscriptions(
   descriptor: ActionDescriptor,
-  view$: Computed<Promise<ChatActionView | null>>,
+  { view$, subscribeDrive$ }: ReturnType<typeof createActionState>,
 ) {
   const mail$ = state<Review | null>(null);
   const prepare$ = command(async ({ get, set }, signal: AbortSignal) => {
     const view = await get(view$);
     signal.throwIfAborted();
+    if (
+      view?.status === "pending" &&
+      view.request.actionType === "drive.upload"
+    ) {
+      set(subscribeDrive$, signal);
+      return;
+    }
     if (
       !descriptor.threadId ||
       view?.status !== "pending" ||
@@ -146,7 +155,7 @@ function createMailReview(
   return {
     // The thread registry owns a single subscription even if the same
     // action is mounted in multiple messages or in both panes.
-    subscribeMail$: command(({ set }, signal: AbortSignal) => {
+    subscribe$: command(({ set }, signal: AbortSignal) => {
       detach(set(prepare$, signal), Reason.Deferred);
     }),
     mail$: computed((get) => {
@@ -238,66 +247,41 @@ function createActionState(descriptor: ActionDescriptor) {
       ? validateAction(descriptor, response.body)
       : null;
   });
-  return { view$, saved$, selected$, details$, changed$, reload$, params };
-}
-
-function createDriveSubmission(
-  descriptor: ActionDescriptor,
-  { saved$, details$, changed$, reload$ }: ReturnType<typeof createActionState>,
-) {
-  // Only an explicit member click starts or continues a batch. Loading an
-  // action URL must never schedule another upload.
-  return command(
-    async ({ get, set }, initial: ChatActionView, signal: AbortSignal) => {
-      set(details$, null);
-      set(changed$, false);
-      let current = initial;
-      let grant = current.dialog.driveUpload?.memberConnectionId;
-      while (current.status === "pending" || current.status === "approved") {
-        const body = await set(nextDriveUpload$, current, grant, signal);
-        signal.throwIfAborted();
-        if (!body) {
-          return;
-        }
-        grant = body.authorizedConnectionId ?? grant;
-        const response = await accept(
-          get(apiClient$)(chatActionsContract).decide({
-            params: { actionId: descriptor.actionId },
-            body,
-            fetchOptions: { signal },
-          }),
-          [200, 404, 409],
-          signal,
-          { showErrorToast: false },
-        );
-        signal.throwIfAborted();
-        if (response.status !== 200) {
-          set(saved$, undefined);
-          set(reload$, (n) => {
-            return n + 1;
-          });
-          set(changed$, true);
-          return;
-        }
-        current = validateAction(descriptor, response.body);
-        set(saved$, current);
-        const status = current.driveProgress?.files[body.fileId];
-        if (
-          body.answer?.choice === "DENY_ONCE" ||
-          (status !== "uploaded" && status !== "review")
-        ) {
-          return;
-        }
-      }
-    },
-  );
+  const invalidate$ = command(({ set }) => {
+    set(saved$, undefined);
+    set(reload$, (n) => {
+      return n + 1;
+    });
+  });
+  const subscribeDrive$ = command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "member",
+        topic: chatActionChangedEvent(actionId),
+        invalidations: [invalidate$],
+        reconcile: true,
+      },
+      signal,
+    );
+  });
+  return {
+    view$,
+    saved$,
+    selected$,
+    details$,
+    changed$,
+    reload$,
+    params,
+    invalidate$,
+    subscribeDrive$,
+  };
 }
 
 export function createChatActionSignals(descriptor: ActionDescriptor) {
   const action = createActionState(descriptor);
   const { view$, saved$, selected$, details$, changed$, reload$, params } =
     action;
-  const upload$ = createDriveSubmission(descriptor, action);
   const submit$ = command(
     async (
       { get, set },
@@ -307,12 +291,6 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     ) => {
       const view = await get(view$);
       signal.throwIfAborted();
-      if (
-        view?.request.actionType === "drive.upload" &&
-        decision.choice === "approve"
-      ) {
-        return set(upload$, view, signal);
-      }
       if (view?.status !== "pending") {
         return;
       }
@@ -328,9 +306,14 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
           return;
         }
       }
-      const body =
-        decision.choice === "approve" &&
-        view.request.actionType === "remote.access"
+      const review = decision.choice === "drive.review";
+      if (review) {
+        set(details$, null);
+      }
+      const body = review
+        ? await set(prepareDriveReview$, view, decision, signal)
+        : decision.choice === "approve" &&
+            view.request.actionType === "remote.access"
           ? {
               ...decision,
               reviewedPolicy: view.dialog.actions
@@ -340,6 +323,10 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
                 ?.durations.join(","),
             }
           : decision;
+      signal.throwIfAborted();
+      if (!body) {
+        return;
+      }
       const response = await accept(
         get(apiClient$)(chatActionsContract).decide({
           params,
@@ -361,16 +348,24 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         return;
       }
       if (response.status === 409) {
-        set(saved$, undefined);
+        set(action.invalidate$);
         set(changed$, true);
         set(selected$, undefined);
-        set(reload$, (n) => {
-          return n + 1;
-        });
-        set(details$, surface);
+        set(
+          details$,
+          view.request.actionType === "drive.upload" ? null : surface,
+        );
         return;
       }
-      set(saved$, validateAction(descriptor, response.body));
+      // A fast worker can publish the next receipt before the POST returns.
+      if (
+        view.request.actionType === "drive.upload" &&
+        response.body.status === "pending"
+      ) {
+        set(action.invalidate$);
+      } else {
+        set(saved$, validateAction(descriptor, response.body));
+      }
       set(changed$, false);
       set(details$, null);
     },
@@ -378,7 +373,8 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
   return {
     ...descriptor,
     view$,
-    ...createMailReview(descriptor, view$),
+    ...createActionSubscriptions(descriptor, action),
+    subscribeDrive$: action.subscribeDrive$,
     icon$: createApprovalIcon(view$),
     // A return to chat only triggers another authenticated read.
     watchReturn$: watchReturn(reload$),
@@ -410,7 +406,7 @@ export function createChatActionRegistry() {
     },
     createChatActionSignals,
     (signals) => {
-      return signals.subscribeMail$;
+      return signals.subscribe$;
     },
   );
 }

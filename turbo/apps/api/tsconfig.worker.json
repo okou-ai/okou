@@ -18,6 +18,7 @@
     "src/__tests__/worker-lifecycle.test.ts",
     "src/__tests__/worker-host.ts",
     "src/signals/routes/__tests__/global-cron-effect.test.ts",
+    "src/signals/routes/__tests__/artifact-drive-view-authorization.test.ts",
     "src/signals/routes/__tests__/private-artifact-uploads.test.ts",
     "src/signals/routes/__tests__/android-push-delivery.test.ts",
     "src/worker-runtime.d.ts",

@@ -17,10 +17,7 @@ import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { byteFormats$ } from "../../signals/locale-formatters.ts";
 import { formatArtifactBytes } from "./artifact-display.ts";
-import {
-  ChatActionCardBody,
-  ChatActionCard,
-} from "./components/chat-action-card.tsx";
+import { ChatActionCardBody } from "./components/chat-action-card.tsx";
 import { ApprovalGroups } from "./approval-groups.tsx";
 import { DriveReviewDialog } from "./drive-review-dialog.tsx";
 
@@ -28,7 +25,6 @@ type Batch = NonNullable<ChatActionDialog["driveUpload"]>;
 
 type CardProps = {
   readonly standalone: boolean;
-
   readonly view: ChatActionView;
   readonly batch: Batch;
   readonly folderId: string;
@@ -46,45 +42,57 @@ function useBatchState({ view, batch, description, error }: CardProps) {
   const total = batch.files.reduce((sum, file) => {
     return sum + file.size;
   }, 0);
-  const states = view.driveProgress?.files ?? {};
+  const progress = view.dialog.driveProgress;
+  const states = progress?.files ?? {};
   const done = Object.values(states).filter((status) => {
     return status === "uploaded";
   }).length;
   const stopped = Object.values(states).some((status) => {
-    return (
-      status === "unconfirmed" || status === "refused" || status === "uploading"
-    );
+    return status === "unconfirmed" || status === "refused";
   });
   const failed = batch.files.find((file) => {
     return states[file.id] === "failed";
   });
-  const active = view.status === "pending" || view.status === "approved";
+  const active =
+    view.status === "pending" &&
+    view.dialog.actions.some((action) => {
+      return action.id === (progress ? "drive.review" : "approve");
+    });
   const title = t(($) => {
     return $.artifacts.googleDrive.upload;
   });
-  const summary =
-    view.status === "pending"
+  const count = batch.files.length;
+  let summary = description;
+  if (view.status === "completed") {
+    summary = t(
+      ($) => {
+        return $.artifacts.googleDrive.syncedFiles;
+      },
+      { count },
+    );
+  } else if (view.status === "pending") {
+    summary = progress
       ? t(
+          ($) => {
+            return $.artifacts.googleDrive.batchProgress;
+          },
+          { done, total: count },
+        )
+      : t(
           ($) => {
             return $.artifacts.googleDrive.batchCount;
           },
-          { count: batch.files.length },
-        )
-      : view.status === "approved"
-        ? t(
-            ($) => {
-              return $.artifacts.googleDrive.batchProgress;
-            },
-            { done, total: batch.files.length },
-          )
-        : view.status === "completed"
-          ? t(
-              ($) => {
-                return $.artifacts.googleDrive.syncedFiles;
-              },
-              { count: batch.files.length },
-            )
-          : description;
+          { count },
+        );
+    if (progress?.review) {
+      summary =
+        t(($) => {
+          return $.artifacts.googleDrive.batchReview;
+        }) +
+        " · " +
+        summary;
+    }
+  }
   const notice = stopped
     ? t(($) => {
         return $.artifacts.googleDrive.batchStopped;
@@ -102,7 +110,7 @@ function useBatchState({ view, batch, description, error }: CardProps) {
     states,
     active,
     title,
-    stopped,
+    progress,
     notice,
     failed,
     label: summary + " · " + formatArtifactBytes(total, formats),
@@ -114,7 +122,7 @@ function FileList({
   states,
 }: {
   batch: Batch;
-  states: NonNullable<ChatActionView["driveProgress"]>["files"];
+  states: NonNullable<ChatActionDialog["driveProgress"]>["files"];
 }) {
   const { t } = useTranslation();
   const formats = useGet(byteFormats$);
@@ -131,7 +139,12 @@ function FileList({
     failed: t(($) => {
       return $.artifacts.actions.retry;
     }),
-    uploading: check,
+    uploading: t(($) => {
+      return $.artifacts.googleDrive.batchUploading;
+    }),
+    queued: t(($) => {
+      return $.artifacts.googleDrive.batchQueued;
+    }),
     unconfirmed: check,
     refused: check,
   };
@@ -166,7 +179,7 @@ export function DriveUploadCard(props: CardProps) {
   const { t } = useTranslation();
   const { standalone, view, batch, folderId, pending, open, show, decide } =
     props;
-  const { states, active, title, stopped, notice, failed, label } =
+  const { states, active, title, progress, notice, failed, label } =
     useBatchState(props);
   const folder = new URL(
     folderId === "root"
@@ -176,31 +189,30 @@ export function DriveUploadCard(props: CardProps) {
   folder.searchParams.set("authuser", batch.email);
 
   return (
-    <div className="@container w-full">
-      <ChatActionCard data-testid="chat-action-card">
-        <ChatActionCardBody
-          icon={<BrandGoogleDrive size={22} />}
-          title={title}
-          description={
-            <span role="status">
-              {label} · <bdi>{batch.email}</bdi>
-            </span>
-          }
-          error={notice}
+    <>
+      <ChatActionCardBody
+        icon={<BrandGoogleDrive size={22} />}
+        title={title}
+        description={
+          <span role="status">
+            {label} · <bdi>{batch.email}</bdi>
+          </span>
+        }
+        error={notice}
+      >
+        <Button
+          variant="neutral"
+          disabled={pending}
+          pending={pending}
+          onClick={() => {
+            show(true);
+          }}
         >
-          <Button
-            disabled={pending}
-            pending={pending}
-            onClick={() => {
-              show(true);
-            }}
-          >
-            {t(($) => {
-              return active ? $.chat.approval.review : $.chat.approval.details;
-            })}
-          </Button>
-        </ChatActionCardBody>
-      </ChatActionCard>
+          {t(($) => {
+            return active ? $.chat.approval.review : $.chat.approval.details;
+          })}
+        </Button>
+      </ChatActionCardBody>
       <Dialog open={open} onOpenChange={show}>
         <DialogContent maxWidth="md">
           <DialogHeader className="pr-6">
@@ -235,15 +247,17 @@ export function DriveUploadCard(props: CardProps) {
               {notice}
             </p>
           )}
-          {active && !stopped && (
+          {active && (
             <>
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.artifacts.googleDrive.batchNotice;
-                })}
-              </p>
+              {!progress && (
+                <p className="text-sm text-muted-foreground">
+                  {t(($) => {
+                    return $.artifacts.googleDrive.batchNotice;
+                  })}
+                </p>
+              )}
               <DialogFooter>
-                {view.status === "pending" && (
+                {!progress && (
                   <Button
                     variant="outline"
                     disabled={pending}
@@ -260,14 +274,25 @@ export function DriveUploadCard(props: CardProps) {
                   disabled={pending}
                   pending={pending}
                   onClick={() => {
-                    decide({ choice: "approve" });
+                    decide(
+                      progress
+                        ? {
+                            choice: "drive.review",
+                            revision: progress.revision,
+                          }
+                        : { choice: "approve" },
+                    );
                   }}
                 >
                   {failed
                     ? t(($) => {
                         return $.artifacts.actions.retry;
                       })
-                    : title}
+                    : progress
+                      ? t(($) => {
+                          return $.chat.actions.continue;
+                        })
+                      : title}
                 </Button>
               </DialogFooter>
             </>
@@ -275,6 +300,6 @@ export function DriveUploadCard(props: CardProps) {
         </DialogContent>
       </Dialog>
       {standalone && <DriveReviewDialog />}
-    </div>
+    </>
   );
 }

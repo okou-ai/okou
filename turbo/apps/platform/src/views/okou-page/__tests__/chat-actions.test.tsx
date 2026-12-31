@@ -1,3 +1,5 @@
+import { chatActionChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import { builtinConnectorsMainContract } from "@okouai/api-contracts/contracts/connectors";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { customConnector } from "./connector-page-test-helpers.ts";
@@ -338,7 +340,7 @@ function uploadButton(dialog: HTMLElement) {
   return submit;
 }
 
-function driveUploadRequest() {
+function driveUploadRequest(ready?: Promise<void>) {
   const small = crypto.randomUUID();
   const large = crypto.randomUUID();
   const memberConnectionId = crypto.randomUUID();
@@ -356,7 +358,7 @@ function driveUploadRequest() {
       title: "Upload to Google Drive",
       description: "owner@example.com",
       details: [],
-      actions: [{ id: "deny" }],
+      actions: [{ id: "approve", durations: [] }, { id: "deny" }],
       reviewRequired: true,
       driveUpload: {
         email: "owner@example.com",
@@ -381,33 +383,30 @@ function driveUploadRequest() {
       },
     },
   };
-  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+  context.mocks.api(chatActionsContract.get, async ({ respond }) => {
+    await ready;
     return respond(200, view);
   });
   return { view, small, large, memberConnectionId };
 }
 
-test("a Drive card reviews all originals once, then submits the large and small files against successive receipts", async () => {
+test("a Drive card preserves its frame and submits one decision across server progress and completion", async () => {
   const user = userEvent.setup();
-  const { view, small, large, memberConnectionId } = driveUploadRequest();
+  const ready = createDeferredPromise<void>(context.signal);
+  const { view, small, large } = driveUploadRequest(ready.promise);
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
     writes.push(body);
-    const complete = writes.length === 2;
-    return respond(200, {
-      ...view,
-      status: complete ? "completed" : "approved",
-      driveProgress: {
-        revision: writes.length,
-        files: {
-          [large]: "uploaded",
-          ...(complete ? { [small]: "uploaded" as const } : {}),
-        },
-      },
-    });
+    view.dialog.actions = [];
+    view.dialog.driveProgress = {
+      revision: 3,
+      files: { [large]: "uploaded", [small]: "uploading" },
+    };
+    return respond(200, view);
   });
   await chat(url);
   const card = await screen.findByTestId("chat-action-card");
+  ready.resolve();
   await user.click(await within(card).findByText("Review"));
   const dialog = await screen.findByRole("dialog");
   const review = within(dialog);
@@ -420,18 +419,23 @@ test("a Drive card reviews all originals once, then submits the large and small 
   );
   expect(writes).toStrictEqual([]);
   await user.click(uploadButton(dialog));
-  await expect(
-    screen.findByText(/Synced 2 files to Google Drive/u),
-  ).resolves.toBeVisible();
-  expect(writes).toStrictEqual([
-    {
-      choice: "upload",
-      fileId: large,
-      revision: 0,
-      authorizedConnectionId: memberConnectionId,
-    },
-    { choice: "upload", fileId: small, revision: 1 },
-  ]);
+  await within(card).findByText(/Uploaded 1 of 2/u);
+  await user.click(await within(card).findByText("Details"));
+  const progress = await screen.findByRole("dialog");
+  expect(within(progress).getByText("Uploading")).toBeVisible();
+  expect(within(progress).queryByText("Cancel")).toBeNull();
+  view.status = "completed";
+  view.dialog.driveProgress = {
+    revision: 4,
+    files: { [large]: "uploaded", [small]: "uploaded" },
+  };
+  context.mocks.ably.trigger(chatActionChangedEvent(id), {});
+  await within(progress).findByText(/Synced 2 files to Google Drive/u);
+  expect(screen.getByRole("dialog")).toBe(progress);
+  await user.keyboard("{Escape}");
+  await within(card).findByText(/Synced 2 files to Google Drive/u);
+  expect(screen.getByTestId("chat-action-card")).toBe(card);
+  expect(writes).toStrictEqual([{ choice: "approve" }]);
 });
 
 test("a standalone Drive review can cancel the entire selection without starting an upload", async () => {
@@ -456,19 +460,20 @@ test("a Drive review shows the uncertain file without submitting remaining items
   const writes: ChatActionDecision[] = [];
   context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
     writes.push(body);
-    return respond(200, {
-      ...view,
-      status: "approved",
-      driveProgress: { revision: 1, files: { [large]: "unconfirmed" } },
-    });
+    view.dialog.actions = [];
+    view.dialog.driveProgress = {
+      revision: 1,
+      files: { [large]: "unconfirmed" },
+    };
+    return respond(200, view);
   });
   await chat(url);
   const card = within(await screen.findByTestId("chat-action-card"));
   await user.click(await card.findByText("Review"));
   const dialog = await screen.findByRole("dialog");
   await user.click(uploadButton(dialog));
-  await screen.findByText(/Upload stopped/u);
-  await user.click(await screen.findByText("Review"));
+  await card.findByText(/Upload stopped/u);
+  await user.click(await card.findByText("Details"));
   const result = await screen.findByRole("dialog");
   expect(within(result).getByText("Check Drive")).toBeVisible();
   expect(
@@ -477,4 +482,47 @@ test("a Drive review shows the uncertain file without submitting remaining items
     }),
   ).toBeFalsy();
   expect(writes).toHaveLength(1);
+});
+
+test("reopening a paused standalone Drive action waits for the member to confirm the exact account", async () => {
+  const user = userEvent.setup();
+  const { view, large, memberConnectionId } = driveUploadRequest();
+  const writes: ChatActionDecision[] = [];
+  view.dialog.actions = [{ id: "drive.review" }];
+  view.dialog.driveProgress = {
+    revision: 7,
+    files: { [large]: "review" },
+    review: {
+      fileId: large,
+      oauth: {
+        action: "confirm",
+        email: "owner@example.com",
+        connectionId: memberConnectionId,
+      },
+    },
+  };
+  context.mocks.api(chatActionsContract.decide, ({ respond, body }) => {
+    writes.push(body);
+    view.dialog.actions = [];
+    view.dialog.driveProgress = { revision: 8, files: { [large]: "queued" } };
+    return respond(200, view);
+  });
+  await setupPage({ context, path, host: "app.okou.ai" });
+  await screen.findByText(/Google needs your approval/u);
+  await user.click(await screen.findByText("Review"));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByText("Continue"),
+  );
+  const google = await screen.findByRole("dialog");
+  expect(writes).toStrictEqual([]);
+  expect(within(google).getByText(/Final cut.mp4/u)).toBeVisible();
+  await user.click(uploadButton(google));
+  await screen.findByText("Details");
+  expect(writes).toStrictEqual([
+    {
+      choice: "drive.review",
+      revision: 7,
+      authorizedConnectionId: memberConnectionId,
+    },
+  ]);
 });

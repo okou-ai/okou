@@ -5,67 +5,67 @@ import type {
 } from "@okouai/api-contracts/validators/chat-actions";
 import { requestDriveReview$ } from "./drive-review.ts";
 
-type Upload = Extract<ChatActionDecision, { choice: "upload" }>;
+type Review = Extract<ChatActionDecision, { choice: "drive.review" }>;
 
-// Resolve missing large-file consent before writing any smaller originals.
-// After a pause, finish the exact provider challenge before moving on.
-export const nextDriveUpload$ = command(
+// The server owns the batch and the paused file. A click can answer only
+// the challenge the member actually saw, or retry a failed preparation.
+export const prepareDriveReview$ = command(
   async (
     { set },
     view: ChatActionView,
-    grant: string | undefined,
+    decision: Review,
     signal: AbortSignal,
-  ): Promise<Upload | undefined> => {
-    const batch = view.dialog.driveUpload;
-    const progress = view.driveProgress;
-    const review = progress?.review;
-    if (!batch || (view.status !== "pending" && view.status !== "approved")) {
+  ): Promise<Review | undefined> => {
+    const {
+      driveProgress: progress,
+      driveUpload: batch,
+      actions,
+    } = view.dialog;
+    if (
+      !batch ||
+      !progress ||
+      progress.revision !== decision.revision ||
+      !actions.some((action) => {
+        return action.id === "drive.review";
+      })
+    ) {
       return;
     }
-    const pending = batch.files.filter((file) => {
-      const status = progress?.files[file.id];
-      return !status || status === "failed";
-    });
-    const file = review
-      ? batch.files.find((item) => {
-          return item.id === review.fileId;
-        })
-      : (pending.find((item) => {
-          return item.resumable;
-        }) ?? pending[0]);
-    if (!file) {
-      return;
-    }
-
-    const decision: Upload = {
-      choice: "upload",
-      fileId: file.id,
-      revision: progress?.revision ?? 0,
-      ...(file.resumable && grant ? { authorizedConnectionId: grant } : {}),
+    const review = progress.review;
+    const body: Review = {
+      choice: "drive.review",
+      revision: progress.revision,
     };
-    if (review?.approval) {
+    if (!review) {
+      return body;
+    }
+    const filename = batch.files.find((file) => {
+      return file.id === review.fileId;
+    })?.name;
+    if (review.approval) {
       const choice = await set(
         requestDriveReview$,
-        { approval: review.approval, filename: file.name },
+        { approval: review.approval, filename },
         signal,
       );
       signal.throwIfAborted();
-      if (!choice) {
-        return;
+      if (choice) {
+        return {
+          ...body,
+          answer: { requestId: review.approval.requestId, choice },
+        };
       }
-      decision.answer = { requestId: review.approval.requestId, choice };
-    } else if (review?.oauth) {
+    } else if (review.oauth) {
       const consent = await set(
         requestDriveReview$,
-        { oauth: review.oauth, filename: file.name },
+        { oauth: review.oauth, filename },
         signal,
       );
       signal.throwIfAborted();
-      if (!consent) {
-        return;
+      if (consent) {
+        return { ...body, authorizedConnectionId: consent };
       }
-      decision.authorizedConnectionId = consent;
     }
-    return decision;
+    return;
   },
 );

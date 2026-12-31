@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useGet, useSet, useLoadable } from "ccstate-react";
+import { useGet, useSet, useLoadable, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   ConnectorIcon,
@@ -93,64 +93,69 @@ export function ApprovalCard({
       </div>
     );
   }
-  if (view?.request.actionType === "drive.upload" && view.dialog.driveUpload) {
-    return (
-      <DriveUploadCard
-        standalone={!signals.threadId}
-        view={view}
-        batch={view.dialog.driveUpload}
-        folderId={view.request.arguments.folderId}
-        open={open}
-        show={state.show}
-        decide={decide}
-        description={description}
-        error={error}
-        pending={pending}
-      />
-    );
-  }
+  const drive =
+    view?.request.actionType === "drive.upload"
+      ? view.request.arguments
+      : undefined;
   const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
       <ChatActionCard data-testid="chat-action-card">
-        <ChatActionCardBody
-          icon={
-            oauth ? (
-              <ConnectorConfirmationIcon signals={signals} />
-            ) : (
-              <ShieldCheck aria-hidden size={22} />
-            )
-          }
-          title={
-            oauth
-              ? t(($) => {
-                  return $.chat.connectorConfirmation.title;
-                })
-              : title
-          }
-          description={
-            oauth && view.status === "pending"
-              ? t(($) => {
-                  return $.chat.connectorConfirmation.description;
-                })
-              : description
-          }
-          error={error}
-        >
-          <ApprovalControls signals={signals} state={state} />
-        </ChatActionCardBody>
+        {drive && view?.dialog.driveUpload ? (
+          <DriveUploadCard
+            standalone={!signals.threadId}
+            view={view}
+            batch={view.dialog.driveUpload}
+            folderId={drive.folderId}
+            open={open}
+            show={state.show}
+            decide={decide}
+            description={description}
+            error={error}
+            pending={pending}
+          />
+        ) : (
+          <ChatActionCardBody
+            icon={
+              oauth ? (
+                <ConnectorConfirmationIcon signals={signals} />
+              ) : (
+                <ShieldCheck aria-hidden size={22} />
+              )
+            }
+            title={
+              oauth
+                ? t(($) => {
+                    return $.chat.connectorConfirmation.title;
+                  })
+                : title
+            }
+            description={
+              oauth && view.status === "pending"
+                ? t(($) => {
+                    return $.chat.connectorConfirmation.description;
+                  })
+                : description
+            }
+            error={error}
+          >
+            <ApprovalControls signals={signals} state={state} />
+          </ChatActionCardBody>
+        )}
       </ChatActionCard>
-      <Dialog open={open} onOpenChange={state.show}>
-        <DialogContent maxWidth="md">
-          <ApprovalDetails state={state} />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <ApprovalFooter state={state} />
-        </DialogContent>
-      </Dialog>
+      {!drive && (
+        <Dialog open={open} onOpenChange={state.show}>
+          <DialogContent maxWidth="md">
+            <ApprovalDetails state={state} />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <ApprovalFooter state={state} />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -298,13 +303,29 @@ function ApprovalControls({
   );
 }
 
+function useApprovalView(signals: ChatActionSignals) {
+  const load = useLoadable(signals.view$);
+  const last = useLastLoadable(signals.view$);
+  // Preserve the same Drive review when the subscription attaches and when
+  // receipts change. Hide stale permission policies for other approvals.
+  if (
+    load.state === "loading" &&
+    last.state === "hasData" &&
+    last.data?.actionId === signals.actionId &&
+    last.data.request.actionType === "drive.upload"
+  ) {
+    return last;
+  }
+  return load;
+}
+
 function useApproval(signals: ChatActionSignals, surface: object) {
   const setDetails = useSet(signals.setDetails$);
   function show(open: boolean) {
     setDetails(surface, open);
   }
   const { t } = useTranslation();
-  const load = useLoadable(signals.view$);
+  const load = useApprovalView(signals);
   const selected = useGet(signals.selected$);
   const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);

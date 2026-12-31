@@ -1453,7 +1453,8 @@ const uploadArtifactWithToken$ = command(
     }
     // Workers derive Content-Length from native R2 streams. Node's fetch
     // needs the length and duplex option for a streamed request body.
-    const nodeStream = !Buffer.isBuffer(body) && !currentRequestRuntime();
+    const streamed = !Buffer.isBuffer(body);
+    const nodeStream = streamed && !currentRequestRuntime();
     const response = await settle(
       driveFetch(
         location,
@@ -1468,7 +1469,7 @@ const uploadArtifactWithToken$ = command(
                   "Content-Range": `bytes 0-${String(byteLength - 1)}/${String(byteLength)}`,
                 }),
           },
-          ...(nodeStream ? { duplex: "half" } : {}),
+          ...(streamed ? { duplex: "half" } : {}),
           body,
           signal,
         },
