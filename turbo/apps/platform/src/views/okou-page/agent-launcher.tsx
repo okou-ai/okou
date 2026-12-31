@@ -230,7 +230,7 @@ function SessionHistory() {
   const { t } = useTranslation();
   const { sessions, agents, phase, failed } = useGet(agentLauncher.view$);
   const send = useSet(agentLauncher.action$);
-  const create = useSet(agentLauncher.create$);
+  const create = useSet(agentLauncher.createSession$);
   const ended = sessions.filter((s) => {
     return s.state === "ended";
   });
@@ -315,8 +315,8 @@ function Preparation() {
   const { phase, intent, target, canInstall, agents, failed } = useGet(
     agentLauncher.view$,
   );
-  const dialog = useGet(agentLauncher.dialog$);
-  const setup = useSet(agentLauncher.showDialog$);
+  const dialog = useGet(agentLauncher.draft$);
+  const setup = useSet(agentLauncher.installOptions$);
   const pick = useSet(agentLauncher.pick$);
   const signal = useViewSignal();
   if (!target) {
@@ -344,7 +344,9 @@ function Preparation() {
         <Button
           variant="outline"
           onClick={() => {
-            return pick(target, signal);
+            if ("name" in target) {
+              return pick(target, signal);
+            }
           }}
         >
           {t(($) => {
@@ -357,7 +359,7 @@ function Preparation() {
   if (intent === "history") {
     return <SessionHistory />;
   }
-  if (!dialog || !agents.length) {
+  if (!dialog || ("name" in target && !agents.length)) {
     return canInstall ? (
       <AgentChoices panel={agentLauncher} />
     ) : (
@@ -373,14 +375,15 @@ function Preparation() {
   }
   return (
     <SessionForm
-      panel={agentLauncher}
       deviceId={target.id}
       pending={phase !== "empty"}
       failed={failed}
       onInstall={
-        canInstall && agents.length < localAgent.options.length
+        "name" in target &&
+        canInstall &&
+        agents.length < localAgent.options.length
           ? () => {
-              setup(null);
+              setup();
             }
           : undefined
       }
@@ -390,71 +393,68 @@ function Preparation() {
 
 export function AgentLauncher() {
   const { t } = useTranslation();
-  const mount = useSet(agentLauncher.mount$);
   const { intent, target, phase, installation } = useGet(agentLauncher.view$);
   const show = useSet(agentLauncher.show$);
   const busy = phase === "pending" || installation?.status === "pending";
   return (
-    <div ref={mount} className="contents">
-      <Dialog
-        open={intent !== null}
-        onOpenChange={(open, details) => {
-          if (!open) {
-            if (busy) {
-              details.cancel();
-              return;
-            }
-            show(null);
+    <Dialog
+      open={intent !== null}
+      onOpenChange={(open, details) => {
+        if (!open) {
+          if (busy) {
+            details.cancel();
+            return;
           }
-        }}
+          show(null);
+        }
+      }}
+    >
+      <DialogContent
+        maxWidth="sm"
+        hideWhenNestedOpen
+        showCloseButton={!busy}
+        contentClassName="ph-no-capture"
       >
-        <DialogContent
-          maxWidth="sm"
-          hideWhenNestedOpen
-          showCloseButton={!busy}
-          contentClassName="ph-no-capture"
-        >
-          <DialogHeader>
-            <DialogTitle>
+        <DialogHeader>
+          <DialogTitle>
+            {t(($) => {
+              return intent === "history"
+                ? $.localAgent.sessionHistory
+                : $.localAgent.create;
+            })}
+          </DialogTitle>
+          {!target && (
+            <DialogDescription>
               {t(($) => {
                 return intent === "history"
-                  ? $.localAgent.sessionHistory
-                  : $.localAgent.create;
+                  ? $.localAgent.historyHint
+                  : $.localAgent.pickComputer;
               })}
-            </DialogTitle>
-            {!target && (
-              <DialogDescription>
-                {t(($) => {
-                  return intent === "history"
-                    ? $.localAgent.historyHint
-                    : $.localAgent.pickComputer;
-                })}
-              </DialogDescription>
-            )}
-          </DialogHeader>
-          {target && (
-            <div className="flex min-w-0 items-center gap-2 border-b border-divider pb-2 text-sm">
-              <Laptop size={16} />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {target.name}
-              </span>
-              <Button
-                variant="quiet"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  return show(intent);
-                }}
-              >
-                {t(($) => {
-                  return $.localAgent.change;
-                })}
-              </Button>
-            </div>
+            </DialogDescription>
           )}
-          {intent && <Preparation />}
-        </DialogContent>
-      </Dialog>
-    </div>
+        </DialogHeader>
+        {target && "name" in target && (
+          <div className="flex min-w-0 items-center gap-2 border-b border-divider pb-2 text-sm">
+            <Laptop size={16} />
+            <span className="min-w-0 flex-1 truncate font-medium">
+              {target.name}
+            </span>
+            <Button
+              variant="quiet"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                return show(intent);
+              }}
+            >
+              {t(($) => {
+                return $.localAgent.change;
+              })}
+            </Button>
+          </div>
+        )}
+        {intent && <Preparation />}
+      </DialogContent>
+    </Dialog>
   );
 }

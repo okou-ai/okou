@@ -331,7 +331,7 @@ function CaptureResolution({
         {format(current)}
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" localPortal>
+      <DropdownMenuContent align="end">
         <DisplayChoices signals={signals} />
         {choices}
         <PrivacyChoices signals={signals} />
@@ -561,10 +561,8 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
-  const monitor = useSet(signals.monitor$);
   const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
-  const generation = useGet(signals.generation$);
   const catalog = useGet(signals.displays$);
   const connected = phase === "watching" || phase === "controlling";
   return (
@@ -608,13 +606,8 @@ export function RemoteDesktop({
       )}
       <PanelBody scrollable={false} className="ph-no-capture relative">
         <div
-          key={generation}
-          data-device-id={deviceId}
           ref={mount}
-          className={cn(
-            "absolute inset-0 flex items-center justify-center [container-type:size]",
-            !connected && "invisible",
-          )}
+          className={cn("absolute inset-0", !connected && "invisible")}
         />
         {connected && catalog && !catalog.ready && (
           <div
@@ -632,10 +625,7 @@ export function RemoteDesktop({
           </div>
         )}
         {connected && (
-          <div
-            ref={embedded ? monitor : undefined}
-            className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2"
-          >
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-col gap-2">
             {embedded &&
               (!catalog?.privacy || catalog.privacy.current === "off") && (
                 <VisibilityNotice preview={preview} />

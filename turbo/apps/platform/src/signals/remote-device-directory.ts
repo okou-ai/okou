@@ -1,13 +1,9 @@
-import { resetSignal } from "./utils.ts";
-import { onExpiry } from "./wait-until-expiry.ts";
-import { now } from "../lib/time.ts";
 import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
   RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { naturalCollator$ } from "./locale-formatters.ts";
@@ -37,11 +33,11 @@ export const directoryRevision$ = computed((get) => {
   return get(revision$);
 });
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
-  set(syncComputers$);
   set(recentAccess$, null);
   set(revision$, (current) => {
     return current + 1;
   });
+  set(syncComputers$);
 });
 
 export const hasPersonalComputer$ = computed(async (get) => {
@@ -57,106 +53,11 @@ export const hasPersonalComputer$ = computed(async (get) => {
   return body.hasComputer;
 });
 
-interface DirectorySnapshot {
-  readonly session: string | null;
-  readonly revision: number;
-  readonly devices: RemoteDirectoryDevice[];
-}
-
-const inventory$ = computed(async (get): Promise<DirectorySnapshot> => {
-  const session = get(authenticatedSessionKey$);
-  const revision = get(directoryRevision$);
-  if (!session) {
-    return { session, revision, devices: [] };
-  }
-  const directory = await get(syncedComputers$);
-  if (directory) {
-    return { session, revision, devices: directory };
-  }
-  // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
-  const { body } = await accept(
-    get(apiClient$)(remoteDevicesContract).list(),
-    [200],
-  );
-  return { session, revision, devices: body.devices.map(readDirectoryItem) };
-});
-
-function accessDeadlines(devices: readonly RemoteDirectoryDevice[]) {
-  const deadlines: number[] = [];
-  for (const device of devices) {
-    if (device.accessExpiresAt) {
-      deadlines.push(Date.parse(device.accessExpiresAt));
-    }
-    for (const service of device.services ?? []) {
-      if (service.expiresAt) {
-        deadlines.push(Date.parse(service.expiresAt));
-      }
-    }
-  }
-  return deadlines.sort((a, b) => {
-    return a - b;
-  });
-}
-
-// A directory read arms the authenticated session's clock. Neither installing
-// the clock nor reaching a deadline should start a list request.
-const clock$ = state<{
-  schedule: (snapshot: DirectorySnapshot) => void;
-} | null>(null);
-const replaceDeadline$ = resetSignal();
-const expiredAt$ = state(0);
-export const accessExpiry$ = computed((get) => {
-  return get(expiredAt$);
-});
-
-export const setupAccessExpiry$ = command(
-  ({ get, set }, owner: AbortSignal) => {
-    owner.throwIfAborted();
-    set(clock$, {
-      schedule({ session, revision, devices }) {
-        if (
-          owner.aborted ||
-          session !== get(authenticatedSessionKey$) ||
-          revision !== get(directoryRevision$)
-        ) {
-          return;
-        }
-        const signal = set(replaceDeadline$, owner);
-        const deadlines = accessDeadlines(devices);
-        function scheduleNext() {
-          const time = now();
-          const next = deadlines.find((at) => {
-            return at > time;
-          });
-          if (next !== undefined) {
-            onExpiry(
-              next,
-              () => {
-                set(expiredAt$, next);
-                scheduleNext();
-              },
-              signal,
-            );
-          }
-        }
-        scheduleNext();
-      },
-    });
-    owner.addEventListener(
-      "abort",
-      () => {
-        set(clock$, null);
-      },
-      { once: true },
-    );
-  },
-);
-
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const clock = get(clock$);
-  const snapshot = await get(inventory$);
-  clock?.schedule(snapshot);
-  return snapshot.devices;
+export const remoteDeviceDirectory$ = computed((get) => {
+  const read = get(syncedComputers$);
+  return read?.key === get(authenticatedSessionKey$)
+    ? read.result
+    : Promise.resolve([]);
 });
 
 export function terminalDevice(

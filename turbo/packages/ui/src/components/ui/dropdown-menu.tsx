@@ -76,10 +76,7 @@ type DropdownMenuPositionerProps = Pick<
 >;
 
 type DropdownMenuContentProps = MenuPrimitive.Popup.Props &
-  DropdownMenuPositionerProps & {
-    /** Keep the popup inside its fullscreen ancestor. */
-    localPortal?: boolean;
-  };
+  DropdownMenuPositionerProps;
 
 // Concentric corners: an inner radius must equal the outer radius minus the gap
 // between them, or the two arcs cross instead of nesting. This surface is 12px
@@ -100,7 +97,6 @@ const DropdownMenuContent = React.forwardRef<
       collisionBoundary,
       collisionPadding,
       disableAnchorTracking,
-      localPortal,
       positionMethod = "fixed",
       side = "bottom",
       sideOffset = 4,
@@ -109,9 +105,8 @@ const DropdownMenuContent = React.forwardRef<
     },
     ref,
   ) => {
-    const host = React.useRef<HTMLDivElement>(null);
-    const portal = (
-      <DropdownMenuPortal container={localPortal ? host : undefined}>
+    return (
+      <DropdownMenuPortal>
         <MenuPrimitive.Backdrop {...popupDragBackdropProps} />
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
@@ -147,15 +142,6 @@ const DropdownMenuContent = React.forwardRef<
           }}
         </SafeAreaCollisionPadding>
       </DropdownMenuPortal>
-    );
-    return localPortal ? (
-      // Keep the portal out of flex layout so opening on mouse down cannot
-      // move the trigger out from under the pointer before mouse up.
-      <div ref={host} className="absolute">
-        {portal}
-      </div>
-    ) : (
-      portal
     );
   },
 );

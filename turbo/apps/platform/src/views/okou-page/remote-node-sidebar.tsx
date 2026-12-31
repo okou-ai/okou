@@ -1,3 +1,4 @@
+import { useNodePanel } from "./use-node-panel.ts";
 import { Button, cn, PanelBody, PanelHeader } from "@okouai/ui";
 import type {
   RemoteDeviceConnection,
@@ -5,14 +6,12 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
-import { useDeviceAccessTime } from "./device-access-expiry.tsx";
 import { popOutMacAgent$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import type { NodeTool } from "../../signals/panel-routes.ts";
 import { panelRouteParams$ } from "../../signals/route.ts";
 import {
-  nodePanel,
+  nodePanel$,
   panelDevice$,
   type RemotePanelTarget,
 } from "../../signals/remote-node.ts";
@@ -32,13 +31,12 @@ import {
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { AgentList, AgentPanel } from "./remote-agent.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
-import { useDeviceHost } from "./remote-device-directory.tsx";
-import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
 function usePopout(tab: NodeTool, deviceId: string) {
+  const nodePanel = useNodePanel();
   // The destination must follow the selection, even before the host attaches.
   const params = useGet(panelRouteParams$);
   const session = useGet(nodePanel.terminal.sessionId$);
@@ -89,6 +87,7 @@ interface NodeProps {
 }
 
 function EmptyTerminal() {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const shell = useGet(nodePanel.terminal.terminalView$);
   const create = useSet(nodePanel.newTerminal$);
@@ -119,9 +118,10 @@ function SessionViews({
   terminal,
   desktop,
 }: SessionProps) {
+  const nodePanel = useNodePanel();
   const disconnect = useSet(nodePanel.disconnect$);
-  const terminalOpen = useGet(nodePanel.terminalOpen$);
-  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const terminalOpen = useGet(nodePanel.terminal.opened$);
+  const desktopOpen = useGet(nodePanel.desktop.opened$);
   const home = tool === "dashboard";
   const phase = useGet(nodePanel.desktop.phase$);
   const shell = useGet(nodePanel.terminal.terminalView$);
@@ -185,9 +185,10 @@ function useConfirmViewer(
   terminal?: boolean,
   desktop?: boolean,
 ) {
+  const nodePanel = useNodePanel();
   const mac = useGet(thisMac$);
-  const terminalOpen = useGet(nodePanel.terminalOpen$);
-  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const terminalOpen = useGet(nodePanel.terminal.opened$);
+  const desktopOpen = useGet(nodePanel.desktop.opened$);
   if (
     requested === "terminal" &&
     mac !== undefined &&
@@ -202,14 +203,9 @@ function useConfirmViewer(
 }
 
 function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
+  const nodePanel = useNodePanel();
   const id = connection.id;
-  const mac = useGet(thisMac$);
-  const { terminal, desktop } = getNodeCapabilities(
-    device,
-    connection,
-    useDeviceAccessTime(),
-    mac,
-  );
+  const { terminal, desktop } = useGet(nodePanel.allowed$);
   const agent = !!connection.supportsAgent && !!connection.supportsTerminal;
   const supported = {
     terminal,
@@ -221,14 +217,12 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
   const tool = supported[requested] ? requested : "dashboard";
   const popout = usePopout(tool, id);
   const select = useSet(nodePanel.select$);
-  const mount = useSet(nodePanel.mount$);
-  const shown = useSet(nodePanel.dashboardShown$);
 
   const loading = useGet(nodePanel.loading$);
   const home = tool === "dashboard";
   const confirm = useConfirmViewer(requested, terminal, desktop);
   return (
-    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {home && loading && !confirm ? (
         <DashboardSkeleton />
       ) : (
@@ -241,6 +235,9 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
             desktop={desktop}
             agent={agent}
             popout={popout}
+            onDashboard={() => {
+              return select("dashboard");
+            }}
             onClose={onClose}
           />
           {confirm ? (
@@ -260,7 +257,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
               )}
             >
               {home && (
-                <div ref={shown} className="shrink-0">
+                <div className="shrink-0">
                   <SystemUsage
                     name={device.displayName}
                     supported={!!device.supportsResources}
@@ -297,11 +294,10 @@ export function RemoteNodeSidebar({
 }) {
   const { t } = useTranslation();
   const result = useLastLoadable(panelDevice$);
-  const time = useDeviceAccessTime();
+  const panel = useGet(nodePanel$);
   const data = result.state === "hasData" ? result.data : undefined;
   const device = data?.device;
   const connection = data?.connection;
-  const host = useDeviceHost(connection);
   const title =
     device?.displayName ??
     t(($) => {
@@ -309,7 +305,7 @@ export function RemoteNodeSidebar({
     });
   return (
     <RemoteViewport sidebar label={title}>
-      {result.state === "loading" ? (
+      {result.state === "loading" || (connection && !data.offline && !panel) ? (
         <DashboardSkeleton />
       ) : !device ? (
         <>
@@ -323,18 +319,9 @@ export function RemoteNodeSidebar({
             })}
           </p>
         </>
-      ) : connection && host?.status !== "offline" ? (
+      ) : connection && !data.offline ? (
         <ConnectedNode
-          key={JSON.stringify([
-            connection.id,
-            device.ownerAccess,
-            deviceAccessAllowed(device, time, "exec"),
-            deviceAccessAllowed(device, time, "desktop"),
-            connection.supportsTerminal,
-            connection.supportsAgent,
-            connection.supportsRemoteDesktop,
-            device.supportsResources,
-          ])}
+          key={connection.id}
           device={device}
           connection={connection}
           requested={target.type}

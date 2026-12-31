@@ -1,5 +1,5 @@
 import pLimit from "p-limit";
-import { syncVisibleGitFolders$ } from "./project-git.ts";
+import { syncProjectFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
@@ -150,7 +150,7 @@ function createProjectState() {
     }
     if (!sameMetadataEvents(current, result)) {
       set(events$, result);
-      set(syncVisibleGitFolders$);
+      set(syncProjectFolders$);
     }
     if (result.events.length > 0) {
       set(edits.creates.reconcile$);
@@ -178,7 +178,7 @@ function createProjectState() {
       signal.throwIfAborted();
       if (get(events$) === null) {
         set(events$, cached);
-        set(syncVisibleGitFolders$);
+        set(syncProjectFolders$);
       }
     }
     await set(sync$, signal);
@@ -481,7 +481,7 @@ export const reorderProject$ = command(
     const owner = get(projectState$);
     const eventId = operation();
     set(owner.moves.append$, { id: eventId, updates });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
     // Only matching persistent events settle these page-local moves.
     await owner.orderWrites(async () => {
       signal.throwIfAborted();
@@ -546,7 +546,7 @@ export const setProjectArchived$ = command(
       lastArchivedAt: archived ? createdAt : project?.lastArchivedAt,
       createdAt,
     });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).update({
@@ -564,7 +564,7 @@ export const markProjectDeletedOptimistically$ = command(
   ({ get, set }, projectId: string, eventId: string) => {
     const owner = get(projectState$);
     set(owner.deletes.append$, { id: eventId, projectId });
-    set(syncVisibleGitFolders$);
+    set(syncProjectFolders$);
   },
 );
 export const deleteProjectWithEventId$ = command(

@@ -1,6 +1,7 @@
+import { agentLauncher } from "./agent-launcher.ts";
 import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
-import { nodePanel } from "./remote-node.ts";
+import { nodePanel$ } from "./remote-node.ts";
 import { standaloneAgent } from "./remote-agent.ts";
 import { standaloneTerminal } from "./remote-terminal.ts";
 import { inPanelControls } from "./chat-page/panel-controls.ts";
@@ -8,8 +9,11 @@ import { panelRouteParams$, toggleNodeFullscreen$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
 function createRemoteViewport(sidebar: boolean) {
-  const agent = sidebar ? nodePanel.agent : standaloneAgent;
-  const terminal = sidebar ? nodePanel.terminal : standaloneTerminal;
+  const viewers$ = computed((get) => {
+    return sidebar
+      ? get(nodePanel$)
+      : { terminal: standaloneTerminal, agent: standaloneAgent };
+  });
   const expanded$ = state(false);
   const active$ = computed((get) => {
     return sidebar
@@ -27,8 +31,11 @@ function createRemoteViewport(sidebar: boolean) {
     // ignore resize, and the stream lifetime is independent of this layout.
     animationFrame(
       () => {
-        set(terminal.resize$);
-        set(agent.resize$);
+        const panel = get(viewers$);
+        if (panel) {
+          set(panel.terminal.resize$);
+          set(panel.agent.resize$);
+        }
       },
       { signal },
     );
@@ -50,15 +57,16 @@ function createRemoteViewport(sidebar: boolean) {
         element.ownerDocument.addEventListener(
           "keydown",
           (event) => {
+            const panel = get(viewers$);
             if (
               event.key !== "Escape" ||
               event.isComposing ||
               event.keyCode === 229 ||
               event.defaultPrevented ||
               element.ownerDocument.fullscreenElement ||
-              (!get(active$) &&
-                !(sidebar && get(nodePanel.terminal.inputEnabled$))) ||
-              get(agent.dialog$) ||
+              !get(active$) ||
+              get(agentLauncher.intent$) ||
+              (panel && get(panel.agent.ending$)) ||
               !(event.target instanceof Element) ||
               (!element.contains(event.target) &&
                 event.target !== element.ownerDocument.body &&
@@ -71,11 +79,7 @@ function createRemoteViewport(sidebar: boolean) {
             }
             event.preventDefault();
             event.stopPropagation();
-            if (sidebar && get(nodePanel.terminal.inputEnabled$)) {
-              set(nodePanel.terminal.stopInput$);
-            } else {
-              set(toggle$, signal);
-            }
+            set(toggle$, signal);
           },
           { capture: true, signal },
         );

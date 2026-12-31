@@ -1,4 +1,4 @@
-import { AgentEmpty, AgentLauncher } from "./agent-launcher.tsx";
+import { AgentEmpty } from "./agent-launcher.tsx";
 import {
   openCatalogSession$,
   sidebarAgents$,
@@ -56,7 +56,6 @@ import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import { now } from "../../lib/time.ts";
-import { directoryDeviceTabs$ } from "../../signals/chat-page/panel-tabs.ts";
 import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSearchParams$ } from "../../signals/route.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
@@ -257,13 +256,10 @@ function useDeviceGrant(
 }
 
 export function useOpenDevice() {
-  const tabs = useLastResolved(directoryDeviceTabs$);
+  const signal = useViewSignal();
   const open = useSet(openDirectoryResource$);
   return (resource: DirectoryResource) => {
-    open(
-      resource,
-      resource.type === "node" ? tabs?.get(resource.deviceId) : undefined,
-    );
+    detach(open(resource, signal), Reason.DomCallback);
   };
 }
 
@@ -548,7 +544,9 @@ function ArtifactRows() {
     const rows = groups.get(label) ?? [];
     rows.push(
       <ArtifactRow
-        open={open}
+        open={(resource) => {
+          detach(open(resource, page), Reason.DomCallback);
+        }}
         key={artifact.id}
         entry={entry}
         artifact={artifact}
@@ -710,7 +708,6 @@ export function WorkspaceDirectory({
   if (section === "agents") {
     return (
       <div key={session} className="flex min-h-0 flex-1 flex-col">
-        <AgentLauncher />
         <AgentRows />
       </div>
     );

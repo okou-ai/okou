@@ -207,7 +207,7 @@ export function RemoteSessionBar({
             {mode}
             <Menu size={16} aria-hidden />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal className="min-w-44">
+          <DropdownMenuContent align="end" className="min-w-44">
             {menu}
           </DropdownMenuContent>
         </DropdownMenu>
