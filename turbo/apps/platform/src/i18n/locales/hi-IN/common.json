@@ -115,6 +115,8 @@
         "sendMessage": "मेसेज भेजें",
         "setIcon": "आइकन सेट करें (Ctrl+Shift+1-9)",
         "showShortcuts": "शॉर्टकट दिखाएँ",
+        "switchToNextPanel": "अगला पैनल",
+        "switchToPreviousPanel": "पिछला पैनल",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
         "togglePanelPin": "पैनल पिन / अनपिन करें",
         "togglePin": "चैट पिन / अनपिन करें",

@@ -115,6 +115,8 @@
         "sendMessage": "メッセージを送信する",
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
+        "switchToNextPanel": "次のパネル",
+        "switchToPreviousPanel": "前のパネル",
         "togglePanel": "右パネルの表示切り替え",
         "togglePanelPin": "パネルのピン留め／解除",
         "togglePin": "チャットをピン留め／解除する",

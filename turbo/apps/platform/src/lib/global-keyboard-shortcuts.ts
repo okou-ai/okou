@@ -128,6 +128,12 @@ export function shortcutSystemName(platform: ShortcutPlatform | null) {
   return platform ? systemNames[platform] : null;
 }
 
+const shiftedPunctuation: Readonly<Record<string, string>> = {
+  "?": "/",
+  "{": "[",
+  "}": "]",
+};
+
 // Keep recording consistent with matchShortcut, including shifted punctuation
 // and Option keys that produce symbols on macOS.
 export function recordShortcut(
@@ -142,8 +148,8 @@ export function recordShortcut(
     return "";
   }
   let key = event.key.toLowerCase();
-  if (key === "?") {
-    key = "/";
+  if (event.shiftKey && Object.hasOwn(shiftedPunctuation, key)) {
+    key = shiftedPunctuation[key];
   } else if (
     mac &&
     event.altKey &&

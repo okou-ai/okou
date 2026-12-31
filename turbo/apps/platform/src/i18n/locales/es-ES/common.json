@@ -116,6 +116,8 @@
         "sendMessage": "Enviar mensaje",
         "setIcon": "Asignar icono (Ctrl+Mayús+1-9)",
         "showShortcuts": "Mostrar atajos de teclado",
+        "switchToNextPanel": "Panel siguiente",
+        "switchToPreviousPanel": "Panel anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
         "togglePanelPin": "Fijar / desfijar panel",
         "togglePin": "Fijar / desfijar chat",

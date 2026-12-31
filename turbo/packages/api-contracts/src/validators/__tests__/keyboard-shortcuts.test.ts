@@ -5,6 +5,9 @@ test.each([
   { rename: "x" },
   { rename: "mod+k" },
   { rename: "mod+alt+s" },
+  { rename: "mod+shift+[" },
+  { switchToPreviousPanel: "mod+shift+]" },
+  { switchToNextPanel: "mod+shift+{" },
   { rename: "mod+j", newChat: "mod+j" },
   { rename: "f2" },
   { rename: "mod+shift+e" },
@@ -21,6 +24,18 @@ test("freeing a default allows another action to claim it", () => {
   const update = {
     platform: "mac",
     overrides: { newChat: null, rename: "mod+n", newProject: "ctrl+j" },
+  };
+  expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
+});
+
+test("both bracket shortcuts can be reassigned after clearing or changing their owners", () => {
+  const update = {
+    platform: "mac",
+    overrides: {
+      switchToPreviousPanel: "mod+shift+]",
+      switchToNextPanel: null,
+      togglePanelPin: "mod+shift+[",
+    },
   };
   expect(shortcutUpdateSchema.parse(update)).toStrictEqual(update);
 });
