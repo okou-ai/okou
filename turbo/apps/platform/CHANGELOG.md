@@ -14,6 +14,45 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.20.0](https://github.com/okou-ai/okou/compare/app-v1.19.0...app-v1.20.0) (2026-12-31)
+
+
+### Features
+
+* **core:** release realtime drafts and sandbox peer services ([#61949](https://github.com/okou-ai/okou/issues/61949)) ([d4563f2](https://github.com/okou-ai/okou/commit/d4563f2b59e481131094c1f6387bf40017394b62))
+
+
+### Bug Fixes
+
+* **app:** align mac fullscreen panel header and add panel fullscreen shortcut ([#61925](https://github.com/okou-ai/okou/issues/61925)) ([60a825c](https://github.com/okou-ai/okou/commit/60a825c4ccea85eb213cd05f863f5d082752db4d))
+* **app:** fill dashboard desktop preview card with cover framing ([#61933](https://github.com/okou-ai/okou/issues/61933)) ([bb8315a](https://github.com/okou-ai/okou/commit/bb8315a850903c825a65c105619811a355f68dfa))
+
+
+### Refactoring
+
+* **api:** remove unused telegram link status service inputs ([#61936](https://github.com/okou-ai/okou/issues/61936)) ([8187c88](https://github.com/okou-ai/okou/commit/8187c88bbac30cd61180288f0812e9e8699562c7))
+* **app:** follow device presence for agent list subscriptions ([#61909](https://github.com/okou-ai/okou/issues/61909)) ([43f8fa4](https://github.com/okou-ai/okou/commit/43f8fa4350c0d82e299d0932298ecc4ba3ebc6e1))
+* **app:** keep file-local view helpers and types private ([#61914](https://github.com/okou-ai/okou/issues/61914)) ([2d8c1cc](https://github.com/okou-ai/okou/commit/2d8c1ccc859fd3dbba2f806bd437ece92f752be2))
+* **app:** narrow platform internal exports and preview bypass helpers ([#61939](https://github.com/okou-ai/okou/issues/61939)) ([ff11cf6](https://github.com/okou-ai/okou/commit/ff11cf63c1b5630bea0e600f5657ef8f375c5779))
+* **app:** prune dead signal branches, unused factory members, and expired 404 fallback ([#61964](https://github.com/okou-ai/okou/issues/61964)) ([490a114](https://github.com/okou-ai/okou/commit/490a114494db08e155d5fcc9c3e1696919f2d018))
+* **app:** prune dead view props, unused replay fixtures, and tombstone assertions ([#61971](https://github.com/okou-ai/okou/issues/61971)) ([27739f8](https://github.com/okou-ai/okou/commit/27739f8bb004dc122acc653d0a1c958d23bd9b51))
+* **app:** remove retired firewall-allow guard and keep file-local signals private ([#61952](https://github.com/okou-ai/okou/issues/61952)) ([7d0a034](https://github.com/okou-ai/okou/commit/7d0a034c419d8a6672f9aaaaae6e69a39059d8da))
+* **app:** remove unused Ably mock helpers and stale ESLint ignore ([#61960](https://github.com/okou-ai/okou/issues/61960)) ([eb8a8fe](https://github.com/okou-ai/okou/commit/eb8a8fea8dccbaafacdf9249105920988145d352))
+* **app:** remove unused i18n copy keys and dead extract patterns ([#61941](https://github.com/okou-ai/okou/issues/61941)) ([f321d6d](https://github.com/okou-ai/okou/commit/f321d6d0c9107e938223af5b228f4f68809c2922))
+* **app:** remove unused signal client options and connector lookups ([#61932](https://github.com/okou-ai/okou/issues/61932)) ([bd5d404](https://github.com/okou-ai/okou/commit/bd5d4041cfb41581a8c5093e5811619c0e5458cd))
+* **app:** remove unused view component variants and dead props ([#61935](https://github.com/okou-ai/okou/issues/61935)) ([d1fc249](https://github.com/okou-ai/okou/commit/d1fc24909c1ffe1c4073e844c4ffb8692a902cd6))
+* **app:** remove unused Window.__vitest_index__ declaration from env.ts ([#61954](https://github.com/okou-ai/okou/issues/61954)) ([f93e41d](https://github.com/okou-ai/okou/commit/f93e41dccc8042e8205fa8e9e8ec30d9e1081b33))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.4.1
+    * @okouai/connectors bumped to 3.43.0
+    * @okouai/core bumped to 8.1083.0
+    * @okouai/ui bumped to 1.42.3
+
 ## [1.19.0](https://github.com/okou-ai/okou/compare/app-v1.18.1...app-v1.19.0) (2026-12-31)
 
 
