@@ -32,7 +32,11 @@ interface Owner {
 }
 const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
-const opening$ = state<Promise<void> | null>(null);
+const opening$ = state<{
+  member: Promise<boolean>;
+  parent: AbortSignal;
+  read: Promise<void>;
+} | null>(null);
 const initialRead$ = state<Promise<void> | null>(null);
 const artifactOwner$ = computed((get) => {
   const current = get(current$);
@@ -131,18 +135,18 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     }),
     { once: true },
   );
-  const stored = await cache.read();
-  signal.throwIfAborted();
-  if (key !== get(authenticatedSessionKey$)) {
-    return;
+  try {
+    const stored = await cache.read();
+    signal.throwIfAborted();
+    if (key !== get(authenticatedSessionKey$)) {
+      return;
+    }
+    set(current$, { scope, key, cache, signal, directory: stored });
+  } finally {
+    if (get(current$)?.cache !== cache) {
+      await cache.close();
+    }
   }
-  set(current$, {
-    scope,
-    key,
-    cache,
-    signal,
-    directory: stored,
-  });
   set(reconcileDirectory$);
 });
 
@@ -157,7 +161,7 @@ export const runArtifactDirectory$ = command(
     set(current$, null);
     set(initialRead$, null);
     const opening = set(openDirectory$, signal);
-    set(opening$, opening);
+    set(opening$, { member, parent, read: opening });
     await opening;
     signal.throwIfAborted();
     if (!get(artifactOwner$)) {
@@ -177,9 +181,21 @@ export const runArtifactDirectory$ = command(
   },
 );
 
+// A failed IndexedDB read never installed an owner for reconciliation.
+export const retryDirectory$ = command(async ({ get, set }) => {
+  if (get(artifactOwner$)) {
+    set(reconcileDirectory$);
+    return;
+  }
+  const opening = get(opening$);
+  if (opening && !opening.parent.aborted) {
+    await set(runArtifactDirectory$, opening.member, opening.parent);
+  }
+});
+
 export const localArtifacts$ = computed(async (get) => {
   if (!get(artifactOwner$)?.directory) {
-    await get(opening$);
+    await get(opening$)?.read;
     await get(initialRead$);
   }
   const directory = get(artifactOwner$)?.directory;
