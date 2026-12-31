@@ -24,7 +24,7 @@ import {
   setDirectedConnectCustomDialogKey$,
 } from "../../signals/connectors-page/directed-connect-slug.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { Loader2 } from "lucide-react";
+import { Loader2, UserRound } from "lucide-react";
 import { platformOkouMarkDarkImg } from "../../lib/static-assets.ts";
 import { ConnectActionGroup, PageShell } from "./connect-page-shell.tsx";
 import {
@@ -59,11 +59,35 @@ function DirectedReturnLink({ secondary }: { readonly secondary: boolean }) {
   );
 }
 
-function ConnectedApps({ icon }: { readonly icon: ReactNode }) {
+const CONNECTOR_ICON_SIZE = 38;
+
+function ConnectionIcons({
+  icon,
+  isConnected,
+  isConnecting,
+}: {
+  readonly icon: ReactNode;
+  readonly isConnected: boolean;
+  readonly isConnecting: boolean;
+}) {
   const tile =
     "grid size-14.5 place-items-center rounded-[17px] border border-border bg-card shadow-surface";
+  const colors = isConnected
+    ? {
+        outer: "fill-[#c5e4d9] dark:fill-[#376256]",
+        middle: "fill-[#91d7bb] dark:fill-[#448b70]",
+        inner: "fill-[#5cbe99] dark:fill-[#57ad89]",
+        disc: "fill-[#daf7e9] dark:fill-[#143f34]",
+      }
+    : {
+        outer: "fill-[#dedbd8] dark:fill-[#524f4d]",
+        middle: "fill-[#c7c4c0] dark:fill-[#6c6966]",
+        inner: "fill-[#aba9a6] dark:fill-[#93918c]",
+        disc: "fill-[#f4f2f0] dark:fill-[#423f3b]",
+      };
+  const PendingIcon = isConnecting ? Loader2 : UserRound;
   return (
-    <div className="flex h-17.5 items-center" aria-hidden>
+    <div className="flex h-17.5 items-center">
       <div className={tile}>
         <img
           src={platformOkouMarkDarkImg}
@@ -73,25 +97,38 @@ function ConnectedApps({ icon }: { readonly icon: ReactNode }) {
           className="dark:invert"
         />
       </div>
-      <svg width="84" height="64" viewBox="-42 -32 84 64">
-        <g className="fill-[#c5e4d9] dark:fill-[#376256]">
+      <svg width="84" height="64" viewBox="-42 -32 84 64" aria-hidden>
+        <g className={colors.outer}>
           <circle cx="-36" r="1.65" />
           <circle cx="36" r="1.65" />
         </g>
-        <g className="fill-[#91d7bb] dark:fill-[#448b70]">
+        <g className={colors.middle}>
           <circle cx="-28.5" r="1.65" />
           <circle cx="28.5" r="1.65" />
         </g>
-        <g className="fill-[#5cbe99] dark:fill-[#57ad89]">
+        <g className={colors.inner}>
           <circle cx="-21" r="1.65" />
           <circle cx="21" r="1.65" />
         </g>
-        <circle r="15" className="fill-[#daf7e9] dark:fill-[#143f34]" />
-        <path
-          className="fill-[#00855c] dark:fill-[#65e0ad]"
-          transform="translate(0 -0.12) scale(0.97)"
-          d="M-7.75 1.12C-8.37 .51 -8.37 -.46 -7.77 -1.09C-7.15 -1.73 -6.14 -1.74 -5.51 -1.13L-2.05 2.21L5.55 -5.29C6.14 -5.87 7.1 -5.87 7.7 -5.29C8.31 -4.69 8.33 -3.74 7.76 -3.11L-.78 5.54C-1.48 6.25 -2.58 6.25 -3.29 5.56Z"
-        />
+        <circle r="15" className={colors.disc} />
+        {isConnected ? (
+          <path
+            className="fill-[#00855c] dark:fill-[#65e0ad]"
+            transform="translate(0 -0.12) scale(0.97)"
+            d="M-7.75 1.12C-8.37 .51 -8.37 -.46 -7.77 -1.09C-7.15 -1.73 -6.14 -1.74 -5.51 -1.13L-2.05 2.21L5.55 -5.29C6.14 -5.87 7.1 -5.87 7.7 -5.29C8.31 -4.69 8.33 -3.74 7.76 -3.11L-.78 5.54C-1.48 6.25 -2.58 6.25 -3.29 5.56Z"
+          />
+        ) : (
+          <PendingIcon
+            x={-8}
+            y={-8}
+            size={16}
+            strokeWidth={2.25}
+            className={cn(
+              "text-[#64615f] dark:text-[#e2dfd9]",
+              isConnecting && "motion-safe:animate-spin",
+            )}
+          />
+        )}
       </svg>
       <div className={tile}>{icon}</div>
     </div>
@@ -141,7 +178,9 @@ function DirectedConnectCardContent({
       disabled={isConnecting || !canConnect}
       onClick={onConnect}
     >
-      {isConnecting && <Loader2 className="animate-spin" aria-hidden />}
+      {isConnected && isConnecting && (
+        <Loader2 className="motion-safe:animate-spin" aria-hidden />
+      )}
       {isConnecting
         ? t(($) => {
             return reconnect
@@ -164,22 +203,13 @@ function DirectedConnectCardContent({
         className="flex w-full flex-col items-center gap-4 text-center wrap-anywhere"
         aria-live="polite"
       >
-        {isConnected ? (
-          <ConnectedApps icon={icon} />
-        ) : (
-          <div className="flex size-16 items-center justify-center rounded-2xl bg-gray-50">
-            {icon}
-          </div>
-        )}
+        <ConnectionIcons
+          icon={icon}
+          isConnected={isConnected}
+          isConnecting={isConnecting}
+        />
         <div className="w-full space-y-2">
-          <h1
-            className={cn(
-              "font-semibold text-balance text-foreground",
-              isConnected
-                ? "text-[22px] leading-[1.28] tracking-[-0.035em] [&:lang(zh)]:tracking-[-0.02em] max-[390px]:text-xl"
-                : "text-xl tracking-tight",
-            )}
-          >
+          <h1 className="text-[22px] leading-[1.28] font-semibold tracking-[-0.035em] text-balance text-foreground max-[390px]:text-xl [&:lang(zh)]:tracking-[-0.02em]">
             {title}
           </h1>
           {description && (
@@ -236,7 +266,7 @@ function DirectedConnectCard() {
         icon={
           <ConnectorIcon
             icon={item.icon}
-            size={isConnected ? 38 : 40}
+            size={CONNECTOR_ICON_SIZE}
             loading="eager"
           />
         }
@@ -344,7 +374,7 @@ function CustomDirectedConnectCard({
             id={connector.id}
             iconDataUrl={connector.iconDataUrl}
             displayName={connector.displayName}
-            size={isConnected ? 38 : 40}
+            size={CONNECTOR_ICON_SIZE}
           />
         }
         account={account}
@@ -418,7 +448,7 @@ function CustomDirectedReconnectCard({
             id={status.connector.id}
             iconDataUrl={status.connector.iconDataUrl}
             displayName={status.connector.displayName}
-            size={isConnected ? 38 : 40}
+            size={CONNECTOR_ICON_SIZE}
           />
         }
         connectorLabel={status.connector.displayName}
