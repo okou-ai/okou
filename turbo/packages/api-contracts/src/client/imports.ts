@@ -992,6 +992,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "grok-device-auth",
+    contracts: ["grokDeviceAuthContract"],
+    bindings: [],
+  },
+  {
     module: "health",
     contracts: ["healthContract"],
     bindings: [],

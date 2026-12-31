@@ -6,7 +6,10 @@ export interface DeviceAuthSessionPublication {
   readonly id: string;
   readonly userId: string;
   readonly source:
-    "claude-code-device-auth" | "codex-device-auth" | "antigravity-device-auth";
+    | "claude-code-device-auth"
+    | "codex-device-auth"
+    | "antigravity-device-auth"
+    | "grok-device-auth";
 }
 
 /** Pure SQL; the credential-owning command executes this before committing. */

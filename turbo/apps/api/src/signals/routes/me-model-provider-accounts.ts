@@ -12,7 +12,6 @@ import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
-import { userFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   activatePersonalModelProviderAccount$,
   disconnectPersonalModelProviderAccounts$,
@@ -67,17 +66,12 @@ const activateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const featureSwitchContext = await get(
-    userFeatureSwitchContext(auth.orgId, auth.userId),
-  );
-  signal.throwIfAborted();
   const params = get(
     pathParamsOf(personalModelProviderAccountsByIdContract.delete),
   );
   const result = await set(
     disconnectPersonalModelProviderAccounts$,
     {
-      featureSwitchContext,
       orgId: auth.orgId,
       userId: auth.userId,
       selection: { kind: "account", id: params.id },

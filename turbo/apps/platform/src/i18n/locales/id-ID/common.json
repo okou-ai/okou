@@ -6280,16 +6280,25 @@
         "codex": {
           "connectedToast": "ChatGPT terhubung",
           "connectTitle": "Hubungkan Codex",
-          "deviceCode": "Kode perangkat",
           "expired": "Sesi koneksi Codex kedaluwarsa. Mulai lagi untuk mencoba kembali.",
           "freePlanRejected": "Paket ChatGPT gratis tidak dapat menggunakan Codex melalui {{brandName}}. Tingkatkan ke Plus atau Pro lalu coba lagi.",
-          "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke OpenAI saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
           "invalidTokenFormat": "Codex menghasilkan format token masuk yang tidak dikenali {{brandName}}. Perbarui Codex lalu coba lagi.",
-          "openApproval": "Buka halaman persetujuan",
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
           "regionUnavailable": "Langganan ini tidak tersedia di wilayah Anda saat ini.",
           "signIn": "Masuk dengan ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "Salin dulu kode perangkat dengan tombol salin, lalu buka halaman persetujuan. Lalu tempel kode perangkat ke {{provider}} saat diminta. Terakhir, setujui akses dan biarkan dialog ini tetap terbuka sampai {{brandName}} selesai menyambungkan.",
+          "label": "Kode perangkat",
+          "openApproval": "Buka halaman persetujuan"
+        },
+        "grok": {
+          "connectedToast": "Grok terhubung",
+          "connectTitle": "Hubungkan Grok",
+          "reconnectAction": "Hubungkan ulang Grok",
+          "reconnectTitle": "Hubungkan ulang Grok",
+          "signIn": "Masuk dengan Grok"
         },
         "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou.",
         "subscriptionScopeNotice": "Langganan Anda hanya digunakan untuk menjalankan tugas Anda sendiri di komputer cloud Okou.",
@@ -6327,6 +6336,7 @@
         "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "estimatedUsage": "Perkiraan hingga Codex melaporkan penggunaan.",
         "globalReset": "Reset global",
+        "grokTitle": "Grok",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "noAccounts": "Belum ada akun terhubung.",

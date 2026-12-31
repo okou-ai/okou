@@ -29,7 +29,9 @@ import {
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { CircleDashed, EllipsisVertical, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { i18n } from "../../../../i18n/index.ts";
 import {
   fallbackSubscriptionUsage,
   formatSubscriptionPlan,
@@ -45,6 +47,11 @@ import {
   openAntigravitySignIn$,
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
 import { openClaudeCodeDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/claude-code-device-auth.ts";
+import {
+  grokAccounts$,
+  grokSignInEnabled$,
+  openGrokSignIn$,
+} from "../../../../signals/okou-page/settings/grok-device-auth.ts";
 import { openCodexDeviceAuthDialogPersonal$ } from "../../../../signals/okou-page/settings/codex-device-auth.ts";
 import {
   activatePersonalOAuthCredentialAccount$,
@@ -101,15 +108,7 @@ function PersonalModelsHeading() {
   );
 }
 
-type PersonalProviderAccountGroup = {
-  readonly type: PersonalSubscriptionProviderType;
-  readonly title: string;
-  readonly canAdd: boolean;
-  readonly accounts: readonly SettingsAccount[];
-};
-
 function OAuthAccountGroupsSection() {
-  const { t } = useTranslation();
   const providersLoadable = useLastLoadable(settingsProviders$);
   const openClaudeCodeDeviceAuthDialog = useSet(
     openClaudeCodeDeviceAuthDialogPersonal$,
@@ -123,9 +122,14 @@ function OAuthAccountGroupsSection() {
   const setResetDialog = useSet(setSettingsCodexResetDialog$);
   const pageSignal = useGet(pageSignal$);
 
-  const isLoading = providersLoadable.state === "loading";
-  const providers =
-    providersLoadable.state === "hasData" ? providersLoadable.data : [];
+  if (providersLoadable.state !== "hasData") {
+    return (
+      <AutoPersonalAccountsReadState
+        failed={providersLoadable.state === "hasError"}
+      />
+    );
+  }
+  const providers = providersLoadable.data;
   const groupTypes: readonly PersonalSubscriptionProviderType[] =
     canAddAntigravity ||
     providers.some((provider) => {
@@ -133,36 +137,6 @@ function OAuthAccountGroupsSection() {
     })
       ? PERSONAL_SUBSCRIPTION_PROVIDERS
       : SUBSCRIPTION_PROVIDERS;
-  const groupTitles: Readonly<
-    Record<PersonalSubscriptionProviderType, string>
-  > = {
-    "codex-oauth-token": t(($) => {
-      return $.settings.models.personal.codexTitle;
-    }),
-    "claude-code-oauth-token": t(($) => {
-      return $.settings.models.personal.claudeTitle;
-    }),
-    antigravity: t(($) => {
-      return $.settings.models.antigravity.title;
-    }),
-  };
-  const accountGroups: readonly PersonalProviderAccountGroup[] = groupTypes.map(
-    (type) => {
-      const accounts = providers.filter((provider) => {
-        return provider.type === type;
-      });
-      return {
-        type,
-        title: groupTitles[type],
-        canAdd:
-          (type !== "antigravity" || canAddAntigravity) &&
-          accounts.every((account) => {
-            return account.hideAccountIdentity === true;
-          }),
-        accounts,
-      };
-    },
-  );
 
   const openAccountAuth = (
     type: PersonalSubscriptionProviderType,
@@ -182,33 +156,62 @@ function OAuthAccountGroupsSection() {
     detach(request, Reason.DomCallback);
   };
 
-  if (providersLoadable.state !== "hasData") {
-    return (
-      <AutoPersonalAccountsReadState
-        failed={providersLoadable.state === "hasError"}
-      />
-    );
-  }
   return (
     <section className="flex flex-col gap-3">
       <PersonalModelsHeading />
       <TooltipProvider delay={100}>
-        <PersonalProviderAccountsTable
-          accountGroups={accountGroups}
-          onConnect={openAccountAuth}
-          isLoading={isLoading}
-          onReconnect={openAccountAuth}
-          onDisconnect={(account, fallbackIndex) => {
-            setDisconnectDialog({ account, fallbackIndex });
-          }}
-          onReset={(account) => {
-            setResetDialog({
-              open: true,
-              resetCredits: account.subscriptionResetCredits ?? null,
-              accountId: account.id,
+        {groupTypes.map((type) => {
+          const accounts = providers.filter((provider) => {
+            return provider.type === type;
+          });
+          const canAdd =
+            (type !== "antigravity" || canAddAntigravity) &&
+            accounts.every((account) => {
+              return account.hideAccountIdentity === true;
             });
-          }}
-        />
+          const globalResetAt = accounts.find((account) => {
+            return account.globalResetAt;
+          })?.globalResetAt;
+          return (
+            <PersonalProviderCard
+              key={type}
+              type={type}
+              count={accounts.length}
+              canAdd={canAdd}
+              globalResetAt={globalResetAt}
+              onAdd={() => {
+                openAccountAuth(type);
+              }}
+            >
+              {accounts.map((account, index) => {
+                return (
+                  <OAuthAccountTableRow
+                    key={account.id}
+                    account={account}
+                    fallbackIndex={index + 1}
+                    onReconnect={() => {
+                      openAccountAuth(type, account.id);
+                    }}
+                    onDisconnect={() => {
+                      setDisconnectDialog({
+                        account,
+                        fallbackIndex: index + 1,
+                      });
+                    }}
+                    onReset={() => {
+                      setResetDialog({
+                        open: true,
+                        resetCredits: account.subscriptionResetCredits ?? null,
+                        accountId: account.id,
+                      });
+                    }}
+                  />
+                );
+              })}
+            </PersonalProviderCard>
+          );
+        })}
+        <GrokAccounts />
       </TooltipProvider>
       <PersonalAccountDisconnectDialogController />
       <CodexResetDialogController />
@@ -265,13 +268,13 @@ function AutoPersonalAccountsReadState({
 }
 
 function ConnectPersonalAccountAction({
-  group,
+  count,
   isLoading,
   onAdd,
 }: {
-  readonly group: PersonalProviderAccountGroup;
+  readonly count: number;
   readonly isLoading: boolean;
-  readonly onAdd: (type: PersonalSubscriptionProviderType) => void;
+  readonly onAdd: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -283,10 +286,8 @@ function ConnectPersonalAccountAction({
       variant="neutral"
       size="sm"
       className="w-8 gap-1.5 px-0 @[25rem]:w-auto @[25rem]:px-3"
-      disabled={isLoading || group.accounts.length >= 10}
-      onClick={() => {
-        onAdd(group.type);
-      }}
+      disabled={isLoading || count >= 10}
+      onClick={onAdd}
     >
       <Plus />
       <span className="sr-only @[25rem]:not-sr-only">
@@ -298,78 +299,108 @@ function ConnectPersonalAccountAction({
   );
 }
 
-function PersonalProviderAccountsTable({
-  accountGroups,
-  onConnect,
-  isLoading,
-  onReconnect,
-  onDisconnect,
-  onReset,
-}: {
-  readonly accountGroups: readonly PersonalProviderAccountGroup[];
-  readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
-  readonly isLoading: boolean;
-  readonly onReconnect: (
-    type: PersonalSubscriptionProviderType,
-    modelProviderId: string,
-  ) => void;
-  readonly onDisconnect: (
-    account: ModelProviderResponse,
-    fallbackIndex: number,
-  ) => void;
-  readonly onReset: (account: ModelProviderResponse) => void;
-}) {
+function GrokAccounts() {
+  const result = useLastLoadable(grokAccounts$);
+  const enabled = useLastLoadable(grokSignInEnabled$);
+  const open = useSet(openGrokSignIn$);
+  const setDisconnect = useSet(setPersonalAccountDisconnectDialog$);
+  const [activation, activate] = useLoadableSet(
+    activatePersonalOAuthCredentialAccount$,
+  );
+  const pageSignal = useGet(pageSignal$);
+  if (result.state !== "hasData") {
+    return null;
+  }
+  const accounts = result.data;
+  const canAdd = enabled.state === "hasData" && enabled.data;
+  if (!canAdd && accounts.length === 0) {
+    return null;
+  }
+  const pending = activation.state === "loading";
   return (
-    <div className="flex flex-col gap-3">
-      {accountGroups.map((group) => {
+    <PersonalProviderCard
+      type="grok"
+      count={accounts.length}
+      canAdd={canAdd}
+      pending={pending}
+      onAdd={() => {
+        detach(open({ mode: "connect" }, pageSignal), Reason.DomCallback);
+      }}
+    >
+      {accounts.map((account, index) => {
         return (
-          <PersonalProviderAccountTable
-            key={group.type}
-            group={group}
-            onConnect={onConnect}
-            isLoading={isLoading}
-            onReconnect={onReconnect}
-            onDisconnect={onDisconnect}
-            onReset={onReset}
-          />
+          <div key={account.id} className={PERSONAL_ACCOUNT_ROW_CLASS}>
+            <div className={cn(ACCOUNT_IDENTITY_CLASS, "@2xl:col-span-4")}>
+              <OAuthAccountActivateButton
+                actionPending={pending}
+                detail={null}
+                accessibleIdentity={account.label}
+                visibleIdentity={account.label}
+                isActive={account.isActive}
+                onActivate={() => {
+                  detach(
+                    activate({ type: "grok", id: account.id }, pageSignal),
+                    Reason.DomCallback,
+                  );
+                }}
+              />
+              <OAuthAccountIdentity
+                identity={account.label}
+                needsReconnect={false}
+              />
+            </div>
+            <div className={ACCOUNT_MENU_CLASS}>
+              <OAuthAccountMenu
+                actionPending={pending}
+                onReconnect={() => {
+                  detach(
+                    open(
+                      { mode: "reconnect", modelProviderId: account.id },
+                      pageSignal,
+                    ),
+                    Reason.DomCallback,
+                  );
+                }}
+                onDisconnect={() => {
+                  setDisconnect({
+                    account: { ...account, type: "grok" },
+                    fallbackIndex: index + 1,
+                  });
+                }}
+              />
+            </div>
+          </div>
         );
       })}
-    </div>
+    </PersonalProviderCard>
   );
 }
 
 const CODEX_RESET_URL = "https://codex-reset.com/";
 
-function PersonalProviderAccountTable({
-  group,
-  onConnect,
-  isLoading,
-  onReconnect,
-  onDisconnect,
-  onReset,
+function PersonalProviderCard({
+  type,
+  count,
+  canAdd,
+  pending = false,
+  globalResetAt,
+  onAdd,
+  children,
 }: {
-  readonly group: PersonalProviderAccountGroup;
-  readonly onConnect: (type: PersonalSubscriptionProviderType) => void;
-  readonly isLoading: boolean;
-  readonly onReconnect: (
-    type: PersonalSubscriptionProviderType,
-    modelProviderId: string,
-  ) => void;
-  readonly onDisconnect: (
-    account: ModelProviderResponse,
-    fallbackIndex: number,
-  ) => void;
-  readonly onReset: (account: ModelProviderResponse) => void;
+  readonly type: PersonalSubscriptionProviderType | "grok";
+  readonly count: number;
+  readonly canAdd: boolean;
+  readonly pending?: boolean;
+  readonly globalResetAt?: string | null;
+  readonly onAdd: () => void;
+  readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const headingId = `personal-provider-accounts-${group.type}`;
+  const headingId = `personal-provider-accounts-${type}`;
   const dateFormat = useGet(monthDayTimeFormat$);
-  const globalResetAt = group.accounts.find((account) => {
-    return account.globalResetAt;
-  })?.globalResetAt;
   // A provider without accounts is a single row: the status sits under its
   // name instead of reserving an empty table body.
-  const empty = !isLoading && group.accounts.length === 0;
+  const empty = count === 0;
 
   return (
     <section aria-labelledby={headingId} className="@container">
@@ -381,14 +412,14 @@ function PersonalProviderAccountTable({
           )}
         >
           <span className="flex size-5 shrink-0 items-center justify-center">
-            <ProviderIcon type={group.type} size={20} />
+            <ProviderIcon type={type} size={20} />
           </span>
           <div className="min-w-0 flex-1">
             <h4
               id={headingId}
               className="text-sm font-medium text-foreground wrap-anywhere"
             >
-              {group.title}
+              {personalProviderTitle(type)}
             </h4>
             {globalResetAt && (
               <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] text-muted-foreground">
@@ -419,43 +450,23 @@ function PersonalProviderAccountTable({
               </p>
             )}
           </div>
-          {group.canAdd && (
+          {canAdd && (
             <ConnectPersonalAccountAction
-              group={group}
-              isLoading={isLoading}
-              onAdd={onConnect}
+              count={count}
+              isLoading={pending}
+              onAdd={onAdd}
             />
           )}
         </div>
-        {!empty && (
-          <div role="table" aria-labelledby={headingId} className="pb-1.5">
-            {!isLoading && <AccountColumnHeaders />}
-            <div role="rowgroup">
-              {isLoading ? (
-                <OAuthAccountTableRowSkeleton />
-              ) : (
-                group.accounts.map((account, index) => {
-                  return (
-                    <OAuthAccountTableRow
-                      key={account.id}
-                      account={account}
-                      fallbackIndex={index + 1}
-                      onReconnect={() => {
-                        onReconnect(group.type, account.id);
-                      }}
-                      onDisconnect={() => {
-                        onDisconnect(account, index + 1);
-                      }}
-                      onReset={() => {
-                        onReset(account);
-                      }}
-                    />
-                  );
-                })
-              )}
+        {!empty &&
+          (type === "grok" ? (
+            <div className="pb-1.5">{children}</div>
+          ) : (
+            <div role="table" aria-labelledby={headingId} className="pb-1.5">
+              <AccountColumnHeaders />
+              <div role="rowgroup">{children}</div>
             </div>
-          </div>
-        )}
+          ))}
       </div>
     </section>
   );
@@ -522,31 +533,52 @@ function nonBlank(value: string | null | undefined): string | null {
 }
 
 function personalProviderTitle(
-  type: ModelProviderResponse["type"],
-  t: ReturnType<typeof useTranslation>["t"],
+  type: ModelProviderResponse["type"] | "grok",
 ): string {
   switch (type) {
     case "codex-oauth-token": {
-      return t(($) => {
+      return i18n.t(($) => {
         return $.settings.models.personal.codexTitle;
       });
     }
     case "claude-code-oauth-token": {
-      return t(($) => {
+      return i18n.t(($) => {
         return $.settings.models.personal.claudeTitle;
       });
     }
+    case "grok": {
+      return i18n.t(($) => {
+        return $.settings.models.personal.grokTitle;
+      });
+    }
     case "antigravity": {
-      return t(($) => {
+      return i18n.t(($) => {
         return $.settings.models.antigravity.title;
       });
     }
     default: {
-      return t(($) => {
+      return i18n.t(($) => {
         return $.settings.models.personal.disconnectAccount;
       });
     }
   }
+}
+
+function useAccountCreditBalance(account: SettingsAccount) {
+  const numberFormat = useGet(numberFormat$);
+  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
+  const credits = account.subscriptionCredits;
+  if (
+    account.needsReconnect ||
+    !credits ||
+    (!credits.unlimited && credits.balance === null)
+  ) {
+    return undefined;
+  }
+  return formatSubscriptionCredits(account, {
+    number: numberFormat,
+    twoDecimalMax: twoDecimalMaxFormat,
+  })?.text;
 }
 
 function OAuthAccountTableRow({
@@ -569,7 +601,7 @@ function OAuthAccountTableRow({
   const pageSignal = useGet(pageSignal$);
   const actionPending = activation.state === "loading";
   const onActivate = () => {
-    detach(activate(account.id, pageSignal), Reason.DomCallback);
+    detach(activate(account, pageSignal), Reason.DomCallback);
   };
   const usage = fallbackSubscriptionUsage(account);
   const hasUsage = !account.needsReconnect && usage !== null;
@@ -584,6 +616,7 @@ function OAuthAccountTableRow({
       },
       { number: fallbackIndex },
     );
+  const creditBalance = useAccountCreditBalance(account);
   const plan = formatSubscriptionPlan(account);
   const detail =
     visibleIdentity === null || visibleWorkspace === visibleIdentity
@@ -606,7 +639,8 @@ function OAuthAccountTableRow({
           onActivate={onActivate}
         />
         <OAuthAccountIdentity
-          account={account}
+          needsReconnect={account.needsReconnect}
+          creditBalance={creditBalance}
           detail={detail}
           identity={visibleIdentity}
           updatedAt={
@@ -853,36 +887,26 @@ function OAuthAccountActivateButton({
 }
 
 function OAuthAccountIdentity({
-  account,
-  detail,
   identity,
+  detail,
+  needsReconnect,
+  creditBalance,
   updatedAt,
 }: {
-  readonly updatedAt: string | null | undefined;
-  readonly account: ModelProviderResponse;
-  readonly detail: string | null | undefined;
   readonly identity: string | null;
+  readonly detail?: string | null;
+  readonly needsReconnect: boolean;
+  readonly creditBalance?: string;
+  readonly updatedAt?: string | null;
 }) {
   const { t } = useTranslation();
-  const numberFormat = useGet(numberFormat$);
-  const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
-  const statusLabel = account.needsReconnect
+  const statusLabel = needsReconnect
     ? t(($) => {
         return $.settings.models.personal.status.stale;
       })
     : t(($) => {
         return $.settings.models.personal.status.connected;
       });
-  const credits = account.subscriptionCredits;
-  const creditBalance =
-    !account.needsReconnect &&
-    credits &&
-    (credits.unlimited || credits.balance !== null)
-      ? formatSubscriptionCredits(account, {
-          number: numberFormat,
-          twoDecimalMax: twoDecimalMaxFormat,
-        })
-      : null;
 
   return (
     <div className="min-w-0">
@@ -917,11 +941,9 @@ function OAuthAccountIdentity({
       >
         <ConnectorEntryStatus
           label={
-            creditBalance === null
-              ? statusLabel
-              : `${statusLabel} · ${creditBalance.text}`
+            creditBalance ? `${statusLabel} · ${creditBalance}` : statusLabel
           }
-          tone={account.needsReconnect ? "warning" : "success"}
+          tone={needsReconnect ? "warning" : "success"}
           className="text-pretty @max-2xl:gap-1 [&>span]:whitespace-normal"
         />
         {updatedAt && now() - Date.parse(updatedAt) >= STALE_USAGE_MS && (
@@ -1040,9 +1062,11 @@ function PersonalAccountDisconnectDialogController() {
   }
 
   const identity =
-    nonBlank(dialog.account.accountEmail) ??
-    nonBlank(dialog.account.workspaceName) ??
-    personalProviderTitle(dialog.account.type, t);
+    dialog.account.type === "grok"
+      ? dialog.account.label
+      : (nonBlank(dialog.account.accountEmail) ??
+        nonBlank(dialog.account.workspaceName) ??
+        personalProviderTitle(dialog.account.type));
 
   const confirmDisconnect = () => {
     detach(disconnectAccount(pageSignal), Reason.DomCallback);

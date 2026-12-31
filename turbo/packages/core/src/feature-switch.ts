@@ -380,6 +380,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Allow adding a personal Google AI subscription.",
     enabled: true,
   },
+  [FeatureSwitchKey.GrokSubscription]: {
+    maintainer: "liangyou@okou.ai",
+    description: "Allow adding a personal Grok subscription.",
+    enabled: false,
+  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",

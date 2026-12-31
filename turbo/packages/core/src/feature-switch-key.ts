@@ -47,6 +47,7 @@ export enum FeatureSwitchKey {
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
   GeminiAntigravity = "geminiAntigravity",
+  GrokSubscription = "_grokSubscription",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   HideChatReplyAvatar = "hideChatReplyAvatar",

@@ -142,9 +142,9 @@ function CodexDeviceAuthBody({
           <p>
             {t(
               ($) => {
-                return $.settings.models.deviceAuth.codex.instructions;
+                return $.settings.models.deviceAuth.deviceCode.instructions;
               },
-              { brandName },
+              { brandName, provider: "OpenAI" },
             )}
           </p>
           <code
@@ -171,7 +171,7 @@ function CodexDeviceAuthBody({
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-muted-foreground">
               {t(($) => {
-                return $.settings.models.deviceAuth.codex.deviceCode;
+                return $.settings.models.deviceAuth.deviceCode.label;
               })}
             </span>
             <CopyButton type="button" text={session?.verificationCode ?? ""} />
@@ -184,7 +184,7 @@ function CodexDeviceAuthBody({
             data-testid="codex-device-auth-open"
           >
             {t(($) => {
-              return $.settings.models.deviceAuth.codex.openApproval;
+              return $.settings.models.deviceAuth.deviceCode.openApproval;
             })}
           </a>
         </div>

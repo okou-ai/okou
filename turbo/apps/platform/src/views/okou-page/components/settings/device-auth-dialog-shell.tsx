@@ -25,6 +25,7 @@ export function DeviceAuthDialogShell({
   close,
   iconType,
   title,
+  variant = "terminal",
   showPlanUsageNotice,
   children,
 }: {
@@ -32,6 +33,7 @@ export function DeviceAuthDialogShell({
   readonly close: (signal: AbortSignal) => Promise<void>;
   readonly iconType: ComponentProps<typeof ProviderIcon>["type"];
   readonly title: ReactNode;
+  readonly variant?: "terminal" | "device-code";
   readonly showPlanUsageNotice?: boolean;
   readonly children: ReactNode;
 }) {
@@ -42,6 +44,7 @@ export function DeviceAuthDialogShell({
   if (!open) {
     return null;
   }
+  const isTerminal = variant === "terminal";
   return (
     <Dialog
       open
@@ -52,7 +55,7 @@ export function DeviceAuthDialogShell({
       }}
     >
       <DialogContent
-        maxWidth={820}
+        maxWidth={isTerminal ? 820 : "md"}
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
@@ -61,12 +64,18 @@ export function DeviceAuthDialogShell({
           <div className="flex items-center gap-3 pr-7 text-left">
             <ProviderIcon type={iconType} size={20} />
             <DialogTitle>
-              <span aria-hidden="true">
-                {t(($) => {
-                  return $.settings.models.deviceAuth.terminalTitle;
-                })}
-              </span>
-              <span className="sr-only">{title}</span>
+              {isTerminal ? (
+                <>
+                  <span aria-hidden="true">
+                    {t(($) => {
+                      return $.settings.models.deviceAuth.terminalTitle;
+                    })}
+                  </span>
+                  <span className="sr-only">{title}</span>
+                </>
+              ) : (
+                title
+              )}
             </DialogTitle>
           </div>
           {showPlanUsageNotice ? (
@@ -79,11 +88,13 @@ export function DeviceAuthDialogShell({
         </DialogHeader>
 
         {children}
-        <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
-          {t(($) => {
-            return $.settings.models.deviceAuth.subscriptionScopeNotice;
-          })}
-        </p>
+        {isTerminal ? (
+          <p className="text-xs leading-5 text-muted-foreground mac-window:select-text">
+            {t(($) => {
+              return $.settings.models.deviceAuth.subscriptionScopeNotice;
+            })}
+          </p>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

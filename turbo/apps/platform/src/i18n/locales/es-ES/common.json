@@ -6353,16 +6353,25 @@
         "codex": {
           "connectedToast": "ChatGPT conectado",
           "connectTitle": "Conectar Codex",
-          "deviceCode": "Código del dispositivo",
           "expired": "La sesión de conexión con Codex ha caducado. Empieza de nuevo para reintentarlo.",
           "freePlanRejected": "Los planes gratuitos de ChatGPT no permiten usar Codex mediante {{brandName}}. Mejora a Plus o Pro e inténtalo de nuevo.",
-          "instructions": "Primero copia el código del dispositivo con el botón de copiar y abre la página de aprobación. Luego pega el código del dispositivo en OpenAI cuando te lo pidan. Finalmente, aprueba el acceso y mantén este diálogo abierto mientras {{brandName}} termina la conexión.",
           "invalidTokenFormat": "Codex generó un formato de token de inicio de sesión que {{brandName}} no reconoce. Actualiza Codex e inténtalo de nuevo.",
-          "openApproval": "Abrir la página de aprobación",
           "reconnectAction": "Volver a conectar ChatGPT",
           "reconnectTitle": "Volver a conectar Codex",
           "regionUnavailable": "Esta suscripción no está disponible en tu región actual.",
           "signIn": "Iniciar sesión con ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "Primero copia el código del dispositivo con el botón de copiar y abre la página de aprobación. Luego pega el código del dispositivo en {{provider}} cuando te lo pidan. Finalmente, aprueba el acceso y mantén este diálogo abierto mientras {{brandName}} termina la conexión.",
+          "label": "Código del dispositivo",
+          "openApproval": "Abrir la página de aprobación"
+        },
+        "grok": {
+          "connectedToast": "Grok conectado",
+          "connectTitle": "Conectar Grok",
+          "reconnectAction": "Volver a conectar Grok",
+          "reconnectTitle": "Volver a conectar Grok",
+          "signIn": "Inicia sesión con Grok"
         },
         "planUsageNotice": "Las tareas que ejecutes con este plan cuentan para su límite de uso y no consumen créditos de Okou.",
         "subscriptionScopeNotice": "Tu suscripción solo se usa para ejecutar tus tareas en tu ordenador en la nube de Okou.",
@@ -6400,6 +6409,7 @@
         "disconnectTitle": "¿Desconectar {{account}}?",
         "estimatedUsage": "Estimación hasta que Codex informe del uso.",
         "globalReset": "Restablecimiento global",
+        "grokTitle": "Grok",
         "loadError": "No se pudieron cargar tus cuentas.",
         "loadingAccounts": "Cargando cuentas…",
         "noAccounts": "No hay cuentas conectadas.",

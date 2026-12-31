@@ -24,6 +24,10 @@ const SETTINGS_ICON_ASSETS = {
     path: "views/zero-page/components/settings/icons/github-4a739019d805.svg",
     invertInDarkMode: true,
   },
+  grok: {
+    path: "views/okou-page/components/settings/icons/grok-3e365844ae7f.svg",
+    invertInDarkMode: true,
+  },
   imessage: {
     path: "views/zero-page/components/settings/icons/imessage-5275a5a9cb9a.svg",
     invertInDarkMode: false,

@@ -438,6 +438,8 @@ runs:
         add_doppler_config GOOGLE_ADS_DEVELOPER_TOKEN
         add_oauth_client_config_key CODEX_OAUTH_CLIENT_ID
         add_oauth_client_config_key CLAUDE_CODE_OAUTH_CLIENT_ID
+        # The Grok sign-in preview stays unavailable without an authorized client.
+        add_doppler_config GROK_OAUTH_CLIENT_ID
         # Optional while the staff-only Antigravity pilot is unconfigured.
         add_env ANTIGRAVITY_OAUTH_CLIENT_ID "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_ID)"
         add_env ANTIGRAVITY_OAUTH_CLIENT_SECRET "$(doppler_secret ANTIGRAVITY_OAUTH_CLIENT_SECRET)"

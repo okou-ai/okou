@@ -77,6 +77,14 @@ export const ApiError = {
     status: 503 as const,
     code: "REQUEST_DEADLINE_EXCEEDED",
   },
+  GROK_SIGN_IN_DENIED: {
+    status: 400 as const,
+    code: "GROK_SIGN_IN_DENIED",
+  },
+  GROK_SIGN_IN_EXPIRED: {
+    status: 400 as const,
+    code: "GROK_SIGN_IN_EXPIRED",
+  },
   CODEX_AUTH_JSON_SHAPE_INVALID: {
     status: 400 as const,
     code: "CODEX_AUTH_JSON_SHAPE_INVALID",

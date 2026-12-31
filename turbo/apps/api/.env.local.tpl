@@ -12,6 +12,9 @@ CLERK_WEBHOOK_SIGNING_SECRET=op://Development/clerk/CLERK_WEBHOOK_SIGNING_SECRET
 # CODEX_OAUTH_CLIENT_ID=
 # CLAUDE_CODE_OAUTH_CLIENT_ID=
 
+# Grok sign-in requires an authorized xAI OAuth client.
+# GROK_OAUTH_CLIENT_ID=
+
 # Optional: external MCP resource server.
 # Use the exact MCP resource and issuer configured in Clerk.
 # MCP_RESOURCE_URL=https://api.example.test/mcp

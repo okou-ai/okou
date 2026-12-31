@@ -6280,16 +6280,25 @@
         "codex": {
           "connectedToast": "ChatGPT에 연결됨",
           "connectTitle": "Codex 연결",
-          "deviceCode": "기기 코드",
           "expired": "Codex 연결 세션이 만료되었습니다. 다시 시작하여 재시도하세요.",
           "freePlanRejected": "무료 ChatGPT 플랜은 {{brandName}}를 통한 Codex 사용이 불가합니다. Plus 또는 Pro로 업그레이드 후 다시 시도하세요.",
-          "instructions": "먼저 복사 버튼으로 기기 코드를 복사한 다음 승인 페이지를 여세요. 그런 다음 요청 시 OpenAI에 기기 코드를 붙여넣으세요. 마지막으로 접근을 승인하고 {{brandName}}가 연결을 완료할 때까지 이 대화창을 열어두세요.",
           "invalidTokenFormat": "Codex가 {{brandName}}에서 인식하지 못하는 로그인 토큰 형식을 생성했습니다. Codex를 업데이트하고 다시 시도하세요.",
-          "openApproval": "승인 페이지 열기",
           "reconnectAction": "ChatGPT 재연결",
           "reconnectTitle": "Codex 재연결",
           "regionUnavailable": "현재 계신 지역에서는 이 구독을 사용할 수 없습니다.",
           "signIn": "ChatGPT로 로그인"
+        },
+        "deviceCode": {
+          "instructions": "먼저 복사 버튼으로 기기 코드를 복사한 다음 승인 페이지를 여세요. 그런 다음 요청 시 {{provider}}에 기기 코드를 붙여넣으세요. 마지막으로 접근을 승인하고 {{brandName}}가 연결을 완료할 때까지 이 대화창을 열어두세요.",
+          "label": "기기 코드",
+          "openApproval": "승인 페이지 열기"
+        },
+        "grok": {
+          "connectedToast": "Grok 연결됨",
+          "connectTitle": "Grok 연결",
+          "reconnectAction": "Grok 다시 연결",
+          "reconnectTitle": "Grok 재연결",
+          "signIn": "Grok으로 로그인"
         },
         "planUsageNotice": "이 요금제로 실행한 작업은 요금제 사용량에 포함되며 Okou 크레딧을 소모하지 않아요.",
         "subscriptionScopeNotice": "구독은 내 Okou 클라우드 컴퓨터에서 내 작업을 실행하는 데만 사용됩니다.",
@@ -6327,6 +6336,7 @@
         "disconnectTitle": "{{account}}의 연결을 해제할까요?",
         "estimatedUsage": "Codex에서 사용량을 알려줄 때까지 추정치가 표시됩니다.",
         "globalReset": "전체 초기화",
+        "grokTitle": "Grok",
         "loadError": "계정을 불러오지 못했습니다.",
         "loadingAccounts": "계정 불러오는 중…",
         "noAccounts": "연결된 계정이 없습니다.",

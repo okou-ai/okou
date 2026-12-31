@@ -4,12 +4,15 @@ import { platformOkouMarkDarkImg } from "../../../../lib/static-assets.ts";
 import { ConnectorIcon } from "./connector-icons.tsx";
 import { settingsIcon } from "./settings-icon-assets.ts";
 
+type ProviderIconType = ModelProviderType | "grok";
+
 const PROVIDER_ICONS: Readonly<
-  Partial<Record<ModelProviderType, PublicConnectorCatalogIcon>>
+  Partial<Record<ProviderIconType, PublicConnectorCatalogIcon>>
 > = Object.freeze({
   "claude-code-oauth-token": settingsIcon("anthropic"),
   "codex-oauth-token": settingsIcon("openai"),
   antigravity: settingsIcon("antigravity"),
+  grok: settingsIcon("grok"),
   "built-in": { url: platformOkouMarkDarkImg, invertInDarkMode: true },
 });
 
@@ -18,7 +21,7 @@ export function ProviderIcon({
   size,
   className,
 }: {
-  type: ModelProviderType | undefined;
+  type: ProviderIconType | undefined;
   size?: number;
   className?: string;
 }) {

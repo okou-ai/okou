@@ -713,8 +713,16 @@ data class RecoverySubscriptionsSubscriptionsItem(
 )
 
 @Serializable
+data class RecoverySubscriptionsGrokAccountsItem(
+    val `id`: String,
+    val `label`: String,
+    val `isActive`: Boolean,
+)
+
+@Serializable
 data class RecoverySubscriptions(
     val `subscriptions`: List<RecoverySubscriptionsSubscriptionsItem>,
+    val `grokAccounts`: List<RecoverySubscriptionsGrokAccountsItem>? = null,
 )
 
 @Serializable

@@ -6304,16 +6304,25 @@
         "codex": {
           "connectedToast": "ChatGPT connected",
           "connectTitle": "Connect Codex",
-          "deviceCode": "Device code",
           "expired": "Codex connection session expired. Start again to retry.",
           "freePlanRejected": "Free ChatGPT plans cannot use Codex via {{brandName}}. Upgrade to Plus or Pro and try again.",
-          "instructions": "First copy the device code using the copy button, then open the approval page. Then paste the device code into OpenAI when prompted. Finally approve access and keep this dialog open while {{brandName}} finishes the connection.",
           "invalidTokenFormat": "Codex produced a login token format {{brandName}} does not recognize. Update Codex and try again.",
-          "openApproval": "Open approval page",
           "reconnectAction": "Reconnect ChatGPT",
           "reconnectTitle": "Re-connect Codex",
           "regionUnavailable": "This subscription is unavailable in your current region.",
           "signIn": "Sign in with ChatGPT"
+        },
+        "deviceCode": {
+          "instructions": "First copy the device code using the copy button, then open the approval page. Then paste the device code into {{provider}} when prompted. Finally approve access and keep this dialog open while {{brandName}} finishes the connection.",
+          "label": "Device code",
+          "openApproval": "Open approval page"
+        },
+        "grok": {
+          "connectedToast": "Grok connected",
+          "connectTitle": "Connect Grok",
+          "reconnectAction": "Reconnect Grok",
+          "reconnectTitle": "Reconnect Grok",
+          "signIn": "Sign in with Grok"
         },
         "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits.",
         "subscriptionScopeNotice": "Your subscription is used only to run your tasks on your Okou cloud computer.",
@@ -6351,6 +6360,7 @@
         "disconnectTitle": "Disconnect {{account}}?",
         "estimatedUsage": "Estimated until Codex reports usage.",
         "globalReset": "Global reset",
+        "grokTitle": "Grok",
         "loadError": "Couldn’t load your accounts.",
         "loadingAccounts": "Loading accounts…",
         "noAccounts": "No accounts connected.",

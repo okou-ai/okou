@@ -13,7 +13,6 @@ import {
 import { getModelProviderCodexCatalogForModel } from "../../lib/okou-codex-catalog";
 import { command } from "ccstate";
 import { notFound } from "../../lib/error";
-import { userFeatureSwitchContext } from "./feature-switches.service";
 
 import {
   type BuiltInModelRuntimeRoute,
@@ -33,7 +32,7 @@ import {
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
 export const deleteUserModelProvider$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -44,16 +43,11 @@ export const deleteUserModelProvider$ = command(
     if (!isPersonalSubscriptionProviderType(args.type)) {
       return notFound("Resource not found");
     }
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(args.orgId, args.userId),
-    );
-    signal.throwIfAborted();
     return await set(
       disconnectPersonalModelProviderAccounts$,
       {
         ...args,
         selection: { kind: "provider", type: args.type },
-        featureSwitchContext,
       },
       signal,
     );
