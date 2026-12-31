@@ -340,9 +340,20 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Controlla in Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_many": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "I file originali verranno caricati nella cartella indicata con questo Account Google. Dopo la conferma puoi chiudere la pagina. Torna qui se Google richiede la tua autorizzazione.",
+      "batchProgress": "Caricati {{done}} di {{total}}",
+      "batchQueued": "In coda",
+      "batchReview": "Google richiede la tua autorizzazione",
+      "batchStopped": "Caricamento interrotto. Controlla la cartella in Drive prima di avviare una nuova richiesta.",
+      "batchUploading": "Caricamento in corso",
       "connect": "Connetti Google Drive",
       "conversionUnconfirmed": "Impossibile confermare la conversione Google. Controlla Drive prima di riprovare.",
       "largeFileAccess": "Questo file richiede una connessione separata a Google Drive. Usa lo stesso Account Google per caricarlo.",
+      "myDrive": "Il mio Drive",
       "openDocs": "Apri in Google Docs",
       "openDrive": "Apri in Google Drive",
       "openSheets": "Apri in Google Sheets",
@@ -357,6 +368,7 @@
       "upload": "Carica su Google Drive",
       "uploadDocs": "Carica su Google Docs",
       "uploadSheets": "Carica su Google Sheets",
+      "uploadTo": "Carica in",
       "viewIt": "Visualizza"
     },
     "jsonPreview": {

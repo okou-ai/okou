@@ -339,9 +339,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive में देखें",
+      "batchCount_one": "{{count}} फ़ाइल",
+      "batchCount_other": "{{count}} फ़ाइलें",
+      "batchNotice": "इस Google खाते से मूल फ़ाइलें लिंक किए गए फ़ोल्डर में अपलोड होंगी। पुष्टि के बाद आप पेज बंद कर सकते हैं। अगर Google को आपकी अनुमति चाहिए तो इस कार्ड पर वापस आएँ।",
+      "batchProgress": "{{total}} में से {{done}} अपलोड हुए",
+      "batchQueued": "कतार में",
+      "batchReview": "Google को आपकी अनुमति चाहिए",
+      "batchStopped": "अपलोड रुक गया। नया अनुरोध करने से पहले Drive में फ़ोल्डर देखें।",
+      "batchUploading": "अपलोड हो रहा है",
       "connect": "Google Drive कनेक्ट करें",
       "conversionUnconfirmed": "Google रूपांतरण की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Drive देखें।",
       "largeFileAccess": "इस फ़ाइल को अपलोड करने के लिए उसी Google खाते से Google Drive को अलग से कनेक्ट करें।",
+      "myDrive": "मेरी ड्राइव",
       "openDocs": "Google Docs में खोलें",
       "openDrive": "Google Drive में खोलें",
       "openSheets": "Google Sheets में खोलें",
@@ -355,6 +365,7 @@
       "upload": "Google Drive पर अपलोड करें",
       "uploadDocs": "Google Docs पर अपलोड करें",
       "uploadSheets": "Google Sheets पर अपलोड करें",
+      "uploadTo": "अपलोड का स्थान",
       "viewIt": "देखें"
     },
     "jsonPreview": {

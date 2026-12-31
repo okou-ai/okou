@@ -120,9 +120,16 @@ export function workerHost(options?: {
   };
 }
 
-/** Capture the producer's actual diagnostics so tests can delay or replay the batch. */
 export function captureCompletionPushes() {
-  const name = "okou.chat.completion-push.v1";
+  return captureWorkerTrace("okou.chat.completion-push.v1");
+}
+
+export function captureDriveUploads() {
+  return captureWorkerTrace("okou.chat.drive-upload.v1");
+}
+
+/** Capture the producer's actual diagnostics so tests can delay or replay the batch. */
+function captureWorkerTrace(name: string) {
   const events: { channel: string; message: unknown; timestamp: number }[] = [];
   const capture = (message: unknown) => {
     events.push({ channel: name, message, timestamp: now() });

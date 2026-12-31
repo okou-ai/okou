@@ -2116,11 +2116,15 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
             batchId: string().optional(),
           }).optional(),
         }),
-        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
-          actions: array(
-            object({ id: string(), durations: array(string()).optional() }),
-          ),
-        }),
+        // The native card opens the canonical review URL for Drive. Its
+        // generic dialog does not read the file list or Google form.
+        dialog: chatActionsContract.get.responses[200].shape.dialog
+          .omit({ driveUpload: true, driveProgress: true })
+          .extend({
+            actions: array(
+              object({ id: string(), durations: array(string()).optional() }),
+            ),
+          }),
       }),
   },
   {

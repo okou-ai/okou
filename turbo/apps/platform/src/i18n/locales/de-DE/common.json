@@ -339,9 +339,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Drive prüfen",
+      "batchCount_one": "{{count}} Datei",
+      "batchCount_other": "{{count}} Dateien",
+      "batchNotice": "Die Originaldateien werden mit diesem Google-Konto in den verlinkten Ordner hochgeladen. Nach der Bestätigung kannst du die Seite schließen. Falls Google deine Zustimmung benötigt, kehre hierher zurück.",
+      "batchProgress": "{{done}} von {{total}} hochgeladen",
+      "batchQueued": "In der Warteschlange",
+      "batchReview": "Google benötigt deine Zustimmung",
+      "batchStopped": "Upload gestoppt. Prüfe den Ordner in Drive vor einer neuen Anfrage.",
+      "batchUploading": "Wird hochgeladen",
       "connect": "Verbinden Sie Google Drive",
       "conversionUnconfirmed": "Die Google-Konvertierung konnte nicht bestätigt werden. Prüfe Drive vor einem erneuten Versuch.",
       "largeFileAccess": "Für diese Datei ist eine separate Verbindung zu Google Drive erforderlich. Verwende für den Upload dasselbe Google-Konto.",
+      "myDrive": "Meine Ablage",
       "openDocs": "In Google Docs öffnen",
       "openDrive": "In Google Drive öffnen",
       "openSheets": "In Google Sheets öffnen",
@@ -355,6 +365,7 @@
       "upload": "Auf Google Drive hochladen",
       "uploadDocs": "In Google Docs hochladen",
       "uploadSheets": "In Google Sheets hochladen",
+      "uploadTo": "Hochladen in",
       "viewIt": "Ansehen"
     },
     "jsonPreview": {

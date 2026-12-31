@@ -339,9 +339,19 @@
       "video": "影片"
     },
     "googleDrive": {
+      "batchCheck": "請在 Drive 中核對",
+      "batchCount_one": "{{count}} 個檔案",
+      "batchCount_other": "{{count}} 個檔案",
+      "batchNotice": "將使用此 Google 帳戶把原始檔案上傳到上方的資料夾。確認後可關閉頁面。如果 Google 需要授權，請回到這張卡片繼續。",
+      "batchProgress": "已上傳 {{done}} / {{total}} 個檔案",
+      "batchQueued": "等待上傳",
+      "batchReview": "需要 Google 授權",
+      "batchStopped": "上傳已停止。再次提出要求前，請先在 Google 雲端硬碟中檢查目的地資料夾。",
+      "batchUploading": "正在上傳",
       "connect": "連線 Google Drive",
       "conversionUnconfirmed": "無法確認 Google 轉換結果，請檢查雲端硬碟後再重試。",
       "largeFileAccess": "上傳此大型檔案需要另外連結 Google Drive。請使用上方的 Google 帳戶。",
+      "myDrive": "我的雲端硬碟",
       "openDocs": "在 Google 文件中開啟",
       "openDrive": "在 Google Drive 中開啟",
       "openSheets": "在 Google 試算表中開啟",
@@ -355,6 +365,7 @@
       "upload": "上傳到 Google Drive",
       "uploadDocs": "上傳至 Google 文件",
       "uploadSheets": "上傳至 Google 試算表",
+      "uploadTo": "上傳至",
       "viewIt": "查看檔案"
     },
     "jsonPreview": {

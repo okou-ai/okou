@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   RealtimeDrafts = "realtimeDrafts",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  DriveUploadReview = "driveUploadReview",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",
   QwenImage35 = "qwenImage35",

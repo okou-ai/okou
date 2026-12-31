@@ -29,6 +29,8 @@ export const approvalGuidance = {
     "Explain the requested Workspace task and its impact. Okou displays the exact account, operation and inputs for a single use.",
   "gmail.trigger":
     "The rule runs on future matches. Unfiltered new-message rules match every incoming message. The review URL occupies its own line in the originating reply.",
+  "drive.upload":
+    "Explain why the files are being saved together. Okou shows the destination, account and file list.",
   "gmail.attachment":
     "This is one-time access. The user sees the sender and filenames. Review requires the exact URL on its own line in the originating reply.",
   "subscription.reset":

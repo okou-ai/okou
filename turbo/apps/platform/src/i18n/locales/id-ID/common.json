@@ -339,9 +339,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Periksa Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "File asli akan diunggah ke folder tertaut dengan akun Google ini. Anda dapat menutup halaman setelah mengonfirmasi. Kembali ke sini jika Google meminta persetujuan Anda.",
+      "batchProgress": "{{done}} dari {{total}} diupload",
+      "batchQueued": "Dalam antrean",
+      "batchReview": "Google memerlukan persetujuan Anda",
+      "batchStopped": "Upload terhenti. Periksa folder di Drive sebelum membuat permintaan baru.",
+      "batchUploading": "Mengunggah",
       "connect": "Hubungkan Google Drive",
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
+      "myDrive": "Drive Saya",
       "openDocs": "Buka di Google Docs",
       "openDrive": "Buka di Google Drive",
       "openSheets": "Buka di Google Sheets",
@@ -355,6 +365,7 @@
       "upload": "Unggah ke Google Drive",
       "uploadDocs": "Unggah ke Google Docs",
       "uploadSheets": "Unggah ke Google Sheets",
+      "uploadTo": "Upload ke",
       "viewIt": "Lihat"
     },
     "jsonPreview": {

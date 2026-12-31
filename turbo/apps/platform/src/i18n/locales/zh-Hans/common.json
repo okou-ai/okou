@@ -339,9 +339,19 @@
       "video": "视频"
     },
     "googleDrive": {
+      "batchCheck": "请在 Drive 中核对",
+      "batchCount_one": "{{count}} 个文件",
+      "batchCount_other": "{{count}} 个文件",
+      "batchNotice": "将使用此 Google 账号把原文件上传到上面的文件夹。确认后可关闭页面。如果 Google 需要授权，回到这张卡片即可继续。",
+      "batchProgress": "已上传 {{done}} / {{total}} 个文件",
+      "batchQueued": "等待上传",
+      "batchReview": "需要 Google 授权",
+      "batchStopped": "上传已停止。再次发起请求前，请先在 Google 云端硬盘中检查目标文件夹。",
+      "batchUploading": "正在上传",
       "connect": "连接 Google Drive",
       "conversionUnconfirmed": "无法确认 Google 转换结果，请检查云端硬盘后再重试。",
       "largeFileAccess": "上传此大文件需要单独连接 Google Drive。请使用上方的 Google 账号。",
+      "myDrive": "我的云端硬盘",
       "openDocs": "在 Google 文档中打开",
       "openDrive": "在 Google Drive 中打开",
       "openSheets": "在 Google 表格中打开",
@@ -355,6 +365,7 @@
       "upload": "上传到 Google Drive",
       "uploadDocs": "上传到 Google 文档",
       "uploadSheets": "上传到 Google 表格",
+      "uploadTo": "上传至",
       "viewIt": "查看文件"
     },
     "jsonPreview": {

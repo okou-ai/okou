@@ -339,9 +339,19 @@
       "video": "ビデオ"
     },
     "googleDrive": {
+      "batchCheck": "ドライブで確認",
+      "batchCount_one": "ファイル {{count}} 件",
+      "batchCount_other": "ファイル {{count}} 件",
+      "batchNotice": "この Google アカウントで元のファイルをリンク先のフォルダにアップロードします。確認後はページを閉じてもかまいません。Google の承認が必要な場合はこのカードに戻ってください。",
+      "batchProgress": "{{total}} 件中 {{done}} 件をアップロード済み",
+      "batchQueued": "アップロード待ち",
+      "batchReview": "Google の承認が必要です",
+      "batchStopped": "アップロードが停止しました。再度リクエストする前に、ドライブでフォルダを確認してください。",
+      "batchUploading": "アップロード中",
       "connect": "Google Drive を接続します",
       "conversionUnconfirmed": "Google での変換結果を確認できませんでした。再試行する前にドライブを確認してください。",
       "largeFileAccess": "このファイルのアップロードには、別途 Google ドライブへの接続が必要です。上記と同じ Google アカウントを使用してください。",
+      "myDrive": "マイドライブ",
       "openDocs": "Google ドキュメントで開く",
       "openDrive": "Google Drive で開く",
       "openSheets": "Google スプレッドシートで開く",
@@ -355,6 +365,7 @@
       "upload": "Google Drive にアップロード",
       "uploadDocs": "Google ドキュメントにアップロード",
       "uploadSheets": "Google スプレッドシートにアップロード",
+      "uploadTo": "アップロード先",
       "viewIt": "開く"
     },
     "jsonPreview": {
