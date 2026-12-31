@@ -3222,21 +3222,30 @@ function ComposerSendButton({
   const sendModeLoadable = useLastLoadable(sendMode$);
   const sendMode =
     sendModeLoadable.state === "hasData" ? sendModeLoadable.data : "enter";
+  // Unmounting a shared tooltip trigger cancels pending hovers elsewhere,
+  // including the chat header when a reply finishes.
   if (action === "stop") {
+    const stopLabel = t(($) => {
+      return $.chat.actions.stop;
+    });
     return (
-      <Button
-        showTooltip
-        size="icon-sm"
-        shape={shape}
-        variant="interrupt"
-        className="shrink-0"
-        onClick={onActivate}
-        aria-label={t(($) => {
-          return $.chat.actions.stop;
-        })}
+      <TooltipHint
+        delay={200}
+        render={
+          <Button
+            size="icon-sm"
+            shape={shape}
+            variant="interrupt"
+            className="shrink-0"
+            onClick={onActivate}
+            aria-label={stopLabel}
+          >
+            <Square />
+          </Button>
+        }
       >
-        <Square />
-      </Button>
+        <p className="text-xs">{stopLabel}</p>
+      </TooltipHint>
     );
   }
   const sendLabel = t(($) => {
