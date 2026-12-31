@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
 
@@ -31,10 +31,10 @@ export async function validatePermanentComputerUseHostStorage(
       (
         await client.query(`SELECT attname FROM pg_catalog.pg_attribute
         WHERE attrelid = 'public.computer_use_hosts'::regclass
-          AND attname = 'token_hash' AND NOT attisdropped`)
+          AND attname IN ('token_hash', 'connection_generation') AND NOT attisdropped`)
       ).rows,
       [],
-      "The retired host credential must be physically absent",
+      "Retired host columns must be physically absent",
     );
     assert.equal(
       (
@@ -50,7 +50,6 @@ export async function validatePermanentComputerUseHostStorage(
       .returning();
     assert.ok(created);
     assert.equal(created.hostKind, "desktop");
-    assert.equal(created.connectionGeneration, 0);
     assert.equal(created.status, "online");
     assert.equal(created.accessAllowed, false);
     assert.equal(created.accessExpiresAt, null);
@@ -74,12 +73,10 @@ export async function validatePermanentComputerUseHostStorage(
         ),
         set: {
           sessionId: "sess_reconnected",
-          connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         },
       })
       .returning();
     assert.equal(reconnected?.id, created.id);
-    assert.equal(reconnected?.connectionGeneration, 1);
     assert.equal(reconnected?.sessionId, "sess_reconnected");
     assert.equal(reconnected?.accessAllowed, true);
     assert.deepEqual(reconnected?.createdAt, created.createdAt);
@@ -130,7 +127,6 @@ export async function validatePermanentComputerUseHostStorage(
       .where(eq(computerUseHosts.id, created.id))
       .returning();
     assert.equal(revoked?.status, "offline");
-    assert.equal(revoked?.connectionGeneration, 1);
     assert.equal(revoked?.nodeCredentialHash, null);
     const credentialHash = `gw-hash-${randomUUID()}`;
     const [replacement] = await db
@@ -178,7 +174,7 @@ export async function validatePermanentComputerUseHostStorage(
       "A replacement must preserve the historical revoked host",
     );
     console.log(
-      "Current host storage preserves installation identity, session generations and revoked history",
+      "Current host storage preserves installation identity, session replacement and revoked history",
     );
   } finally {
     try {

@@ -1,3 +1,5 @@
+import { chatActionsRoutes } from "../chat-actions";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
@@ -77,6 +79,7 @@ const MANUAL_MCP_ENDPOINT = "https://manual-mcp.example.test/server";
 const app = setupApp({
   context,
   routes: [
+    ...chatActionsRoutes,
     ...chatThreadCreateRoutes,
     ...chatEventsRoutes,
     ...chatConnectorAccessRoutes,
@@ -541,9 +544,24 @@ describe("Chat connector execution runs", () => {
       expect(reauth.body.kind).toBe("reconnect");
       if (reauth.body.kind === "reconnect") {
         expect(reauth.body.connectionId).toBe(accountA);
-        expect(new URL(reauth.body.authorizationUrl).pathname).toContain(
-          `/reconnect/${accountA}`,
+        const url = new URL(reauth.body.authorizationUrl);
+        expect(url.pathname + url.search + url.hash).toMatch(
+          /^\/actions\/[0-9a-f-]{36}$/u,
         );
+        const review = await accept(
+          app(chatActionsContract).get({
+            headers: signIn(actor),
+            params: { actionId: url.pathname.slice(9) },
+          }),
+          [200],
+        );
+        expect(review.body.request).toStrictEqual({
+          actionType: "connector.connect",
+          arguments: {
+            connectorSlug: MANUAL_MCP_TARGET.connectorSlug,
+            connectionId: accountA,
+          },
+        });
       }
       expect(updatedInventory.body.accounts).toContainEqual({
         target: MANUAL_MCP_TARGET,

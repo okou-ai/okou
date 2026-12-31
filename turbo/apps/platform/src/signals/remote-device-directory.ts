@@ -1,3 +1,4 @@
+import { syncComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
@@ -33,6 +34,7 @@ export const directoryRevision$ = computed((get) => {
   return get(revision$);
 });
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
+  set(syncComputers$);
   set(recentAccess$, null);
   set(revision$, (current) => {
     return current + 1;
@@ -55,7 +57,6 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
 export function terminalDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
   connectionId: string,
-  agentsEnabled = false,
 ) {
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
@@ -66,7 +67,7 @@ export function terminalDevice(
     return c.id === connectionId;
   });
   const terminal = !!connection?.supportsTerminal;
-  const agent = terminal && !!connection?.supportsAgent && agentsEnabled;
+  const agent = terminal && !!connection?.supportsAgent;
   return { device, connection, terminal, agent };
 }
 

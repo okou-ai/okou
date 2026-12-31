@@ -133,6 +133,13 @@ function ArtifactDialogGenericFileBody({
           })}
         </p>
       </div>
+      {downloadLoadable.state === "hasError" && (
+        <p role="alert" className="text-xs text-destructive">
+          {t(($) => {
+            return $.artifacts.toasts.downloadFailed;
+          })}
+        </p>
+      )}
       <Button
         type="button"
         size="sm"
@@ -289,7 +296,6 @@ function ArtifactPreviewDialogThreadResolver({
   );
   return (
     <ArtifactPreviewDialogContent
-      actionsPending={detail.state === "loading"}
       artifact={item?.file}
       imageNavigation={imageNavigationActions}
       preview={preview}
@@ -298,12 +304,10 @@ function ArtifactPreviewDialogThreadResolver({
 }
 
 function ArtifactPreviewDialogActions({
-  actionsPending,
   artifact,
   fullscreen,
   preview,
 }: {
-  actionsPending: boolean;
   artifact: ChatThreadArtifactFile | undefined;
   fullscreen: boolean;
   preview: AttachmentLightboxState;
@@ -321,17 +325,11 @@ function ArtifactPreviewDialogActions({
   const showShare = preview.shareAvailable !== false;
   const showSplitView = preview.splitViewAvailable !== false;
   const openInSplitView = () => {
-    openLightboxInSplitView(preview, rootSignal);
+    detach(openLightboxInSplitView(preview, rootSignal), Reason.DomCallback);
   };
   return (
     <ArtifactPreviewActionGroup
       key={preview.url}
-      metadataPending={actionsPending}
-      shareAvailable={showShare}
-      sharePending={share.state === "loading"}
-      shareUrl={shareUrl}
-      surface="dialog"
-      url={preview.url}
       splitView={
         showSplitView && (
           <ArtifactDialogSplitViewButton onClick={openInSplitView} />
@@ -349,16 +347,14 @@ function ArtifactPreviewDialogActions({
         )
       }
       openWindow={
-        share.state === "hasData" && (
-          <ArtifactWindowAction
-            url={preview.url}
-            publication={
-              preview.artifactKind === "hosted-site" ||
-              preview.artifactKind === "presentation-html"
-            }
-            shareUrl={shareUrl}
-          />
-        )
+        <ArtifactWindowAction
+          url={preview.url}
+          publication={
+            preview.artifactKind === "hosted-site" ||
+            preview.artifactKind === "presentation-html"
+          }
+          shareUrl={shareUrl}
+        />
       }
       close={<ArtifactPreviewCloseButton />}
     >
@@ -398,11 +394,9 @@ function ArtifactPreviewDialogActions({
 }
 
 function ArtifactPreviewDialogHeaderActions({
-  actionsPending,
   artifact,
   preview,
 }: {
-  actionsPending: boolean;
   artifact: ChatThreadArtifactFile | undefined;
   preview: AttachmentLightboxState;
 }) {
@@ -410,7 +404,6 @@ function ArtifactPreviewDialogHeaderActions({
 
   return (
     <ArtifactPreviewDialogActions
-      actionsPending={actionsPending}
       artifact={artifact}
       fullscreen={fullscreen}
       preview={preview}
@@ -441,12 +434,10 @@ function ArtifactPreviewDialogBody({
 }
 
 function ArtifactPreviewDialogContent({
-  actionsPending = false,
   artifact,
   imageNavigation,
   preview,
 }: {
-  actionsPending?: boolean;
   artifact: ChatThreadArtifactFile | undefined;
   imageNavigation?: ArtifactImageNavigationActions;
   preview: AttachmentLightboxState;
@@ -481,7 +472,6 @@ function ArtifactPreviewDialogContent({
             <PanelSubtitle>{subtitle}</PanelSubtitle>
           </PanelHeading>
           <ArtifactPreviewDialogHeaderActions
-            actionsPending={actionsPending}
             artifact={artifact}
             preview={preview}
           />

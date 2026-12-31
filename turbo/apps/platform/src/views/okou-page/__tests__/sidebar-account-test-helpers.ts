@@ -1,3 +1,4 @@
+import { expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
@@ -58,6 +59,19 @@ export async function openAccountMenu(): Promise<HTMLElement> {
   const accountButton = await findAccountMenuTrigger();
   click(accountButton);
   return screen.findByRole("menu");
+}
+
+// Channels leaves the current page while keeping the workspace and its panel mounted.
+export async function openWorkspaceChannels(userName = "Test User") {
+  click(await screen.findByLabelText(userName));
+  const menu = await screen.findByRole("menu");
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  click(await within(settings).findByText("Channels"));
+  await screen.findByRole("heading", { name: "Other channels" });
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
 }
 
 export function setupAddAccountPage(context: TestContext): Promise<void> {

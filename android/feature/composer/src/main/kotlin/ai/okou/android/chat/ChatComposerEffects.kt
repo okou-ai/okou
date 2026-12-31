@@ -299,7 +299,7 @@ internal fun ComposerPendingEntryEffect(
             }
             PendingComposerEntryKind.StartVoice -> {
                 if (voiceBusy) {
-                    // Leave an active voice capture or transcription untouched.
+                    // Leave an active recording or voice send untouched.
                 } else {
                     val controls = voice?.takeIf { voiceAvailable }
                     if (controls != null) {

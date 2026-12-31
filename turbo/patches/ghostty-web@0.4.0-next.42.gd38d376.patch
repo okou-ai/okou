@@ -1,0 +1,31 @@
+diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
+--- a/dist/ghostty-web.js
++++ b/dist/ghostty-web.js
+@@ -2958,13 +2958,6 @@
+         await i.exists() && (E = await i.arrayBuffer());
+       } catch (i) {
+         C.push(`Bun.file: ${g(i)}`);
+-      }
+-    if (!E)
+-      try {
+-        const D = await (await import("./__vite-browser-external-2447137e.js")).readFile(A);
+-        E = D.buffer.slice(D.byteOffset, D.byteOffset + D.byteLength);
+-      } catch (i) {
+-        C.push(`fs: ${g(i)}`);
+       }
+     if (!E) {
+       let i;
+@@ -5226,6 +5219,13 @@
+         if (g.clippedEnd && E.index + E[0].length === g.text.length || g.clippedStart && nA.URL_RUN.test(g.text.slice(0, E.index)))
+           continue;
++        // A vt100 snapshot can turn a single OSC 8 link into hard-separated
++        // rows. Do not activate the prefix or append unselected output.
++        if (E.index === 0 && E[0].length === this.terminal.cols && /^https?:\/\//i.test(E[0])) {
++          const next = this.terminal.buffer.active.getLine(A + 1)?.translateToString(true);
++          if (next && !next.includes("://") && nA.URL_RUN.test(next))
++            continue;
++        }
+         const C = E[0].replace(nA.TRAILING_PUNCTUATION, "");
+         if (C.length <= 8 || /^[a-z]+:\/\/$/i.test(C))
+           continue;
+         const i = g.range(E.index, C.length);

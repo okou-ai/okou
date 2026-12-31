@@ -20,13 +20,12 @@ import {
   backLinkRef$,
   deleteMailDraft$,
 } from "../../signals/chat-page/mail-panel.ts";
-import { ProjectGitPanel } from "../projects/project-git.tsx";
 
 import { ComputersPanel } from "./computers-panel.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import type { UIEvent as ReactUIEvent } from "react";
 import { ExternalLink } from "lucide-react";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Panel,
@@ -57,7 +56,9 @@ import { MailDraftPanel } from "./mail-draft-panel.tsx";
 import { MailDraftBatchPanel } from "./mail-draft-batch.tsx";
 import { ThreadMailLink } from "./thread-mail.tsx";
 import { artifactSidebarSyncTarget } from "./artifact-actions.tsx";
+import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
 import {
+  PendingArtifactPanel,
   ArtifactSidebar,
   ArtifactSidebarContent,
 } from "./artifact-sidebar.tsx";
@@ -133,8 +134,8 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
     ) : (
       <ArtifactCatalogGrid
         artifacts={artifacts}
-        onOpen={(artifactId) => {
-          openCatalogArtifact(artifactId);
+        onOpen={(artifact) => {
+          openCatalogArtifact(artifact);
         }}
       />
     );
@@ -169,6 +170,7 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
+  const image = useGet(imagePreviewRequested$);
   return (
     <Panel
       aria-label={t(($) => {
@@ -177,6 +179,7 @@ function ThreadArtifactUnavailable({ thread }: { readonly thread: ToolPanel }) {
       data-testid="thread-sidebar-artifact-unavailable"
     >
       <ThreadPanelHeader
+        image={image}
         title={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
@@ -231,7 +234,7 @@ function ThreadSharedArtifactDetail({
 }
 
 function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
-  const { t } = useTranslation();
+  const image = useGet(imagePreviewRequested$);
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
@@ -248,22 +251,16 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   };
   if (detailLoadable.state === "loading") {
     return (
-      <Panel
-        aria-label={t(($) => {
-          return $.artifacts.sidebar.singularTitle;
-        })}
+      <PendingArtifactPanel
+        image={image}
+        onBack={backToArtifacts}
+        onClose={close}
+        fullscreenState={fullscreenState}
       >
-        <ThreadPanelHeader
-          title={t(($) => {
-            return $.artifacts.sidebar.singularTitle;
-          })}
-          onBack={backToArtifacts}
-          onClose={close}
-        />
         <PanelBody scrollable={false} className="px-4 py-4">
           <Skeleton className="h-full w-full" />
         </PanelBody>
-      </Panel>
+      </PendingArtifactPanel>
     );
   }
 
@@ -346,6 +343,9 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
 export function MailPanel({ target }: { target: MailPanelTarget }) {
   const close = useSet(closeMailPanel$);
   const session = useGet(authenticatedSessionKey$);
+  if (target.type === "batch-preview") {
+    return <BatchPreview target={target} onClose={close} />;
+  }
   return target.type === "email-batch" ? (
     <MailDraftBatchPanel
       key={target.signals.batchId}
@@ -361,6 +361,35 @@ export function MailPanel({ target }: { target: MailPanelTarget }) {
       ])}
       target={target}
     />
+  );
+}
+
+function BatchPreview({
+  target,
+  onClose,
+}: {
+  target: Extract<MailPanelTarget, { type: "batch-preview" }>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const batch = useLoadable(target.signals.storedBatch$);
+  const unavailable =
+    batch.state === "hasError" || (batch.state === "hasData" && !batch.data);
+  return (
+    <Panel aria-busy={!unavailable}>
+      <ThreadPanelHeader
+        title={t(($) => {
+          return $.chat.mail.batch.review;
+        })}
+        onClose={onClose}
+      />
+      <PanelBody>
+        {unavailable &&
+          t(($) => {
+            return $.chat.mail.unavailable;
+          })}
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -447,25 +476,6 @@ function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
   );
 }
 
-export function GitPanel({
-  projectId,
-  onClose,
-}: {
-  projectId: string;
-  onClose: () => void;
-}) {
-  return (
-    <Panel>
-      <ProjectGitPanel
-        projectId={projectId}
-        header={(title) => {
-          return <ThreadPanelHeader title={title} onClose={onClose} />;
-        }}
-      />
-    </Panel>
-  );
-}
-
 function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const close = useClosePanel(thread.panel.close$);
@@ -482,7 +492,8 @@ function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
 }
 
 function AttachmentPanel({ thread }: { thread: ToolPanel }) {
-  const attachment = useLastLoadable(toolAttachment$);
+  const attachment = useLoadable(toolAttachment$);
+  const image = useGet(imagePreviewRequested$);
   const active = useGet(thread.panel.fullscreen$);
   const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
   const close = useClosePanel(thread.panel.close$);
@@ -493,7 +504,18 @@ function AttachmentPanel({ thread }: { thread: ToolPanel }) {
     return <ThreadArtifactUnavailable thread={thread} />;
   }
   if (attachment.state !== "hasData" || !attachment.data) {
-    return null;
+    return (
+      <PendingArtifactPanel
+        image={image}
+        fullscreenState={{ active, toggle }}
+        attachmentId={thread.panel.attachment?.id}
+        onClose={close}
+      >
+        <PanelBody scrollable={false} className="p-4">
+          <Skeleton className="h-full w-full" />
+        </PanelBody>
+      </PendingArtifactPanel>
+    );
   }
   return (
     <ArtifactSidebar

@@ -106,20 +106,20 @@ public struct ComputerStreamGrant: Codable, Equatable, Sendable {
 
 /// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
-  public let connectionGeneration: Int
+  public let endpointId: String
   public let hostId: String
   public let v3Channel: String
   public let irohRelays: [String]?
   public let irohRelayToken: String?
 
   public init(
-    connectionGeneration: Int,
+    endpointId: String,
     hostId: String,
     v3Channel: String,
     irohRelays: [String]? = nil,
     irohRelayToken: String? = nil
   ) {
-    self.connectionGeneration = connectionGeneration
+    self.endpointId = endpointId
     self.hostId = hostId
     self.v3Channel = v3Channel
     self.irohRelays = irohRelays
@@ -491,6 +491,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public let supportsTerminal: Bool?
       public let supportsAgent: Bool?
+      public let supportsAgentCatalog: Bool?
       public let supportsBrowser: Bool?
       public let supportsRemoteDesktop: Bool?
       public let id: String
@@ -501,6 +502,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public init(
         supportsTerminal: Bool? = nil,
         supportsAgent: Bool? = nil,
+        supportsAgentCatalog: Bool? = nil,
         supportsBrowser: Bool? = nil,
         supportsRemoteDesktop: Bool? = nil,
         id: String,
@@ -510,6 +512,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ) {
         self.supportsTerminal = supportsTerminal
         self.supportsAgent = supportsAgent
+        self.supportsAgentCatalog = supportsAgentCatalog
         self.supportsBrowser = supportsBrowser
         self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
@@ -521,6 +524,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       private enum CodingKeys: String, CodingKey {
         case supportsTerminal = "supportsTerminal"
         case supportsAgent = "supportsAgent"
+        case supportsAgentCatalog = "supportsAgentCatalog"
         case supportsBrowser = "supportsBrowser"
         case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
@@ -533,6 +537,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         supportsTerminal = try container.decodeIfPresent(Bool.self, forKey: .supportsTerminal)
         supportsAgent = try container.decodeIfPresent(Bool.self, forKey: .supportsAgent)
+        supportsAgentCatalog = try container.decodeIfPresent(
+          Bool.self, forKey: .supportsAgentCatalog)
         supportsBrowser = try container.decodeIfPresent(Bool.self, forKey: .supportsBrowser)
         supportsRemoteDesktop = try container.decodeIfPresent(
           Bool.self, forKey: .supportsRemoteDesktop)
@@ -553,6 +559,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(supportsTerminal, forKey: .supportsTerminal)
         try container.encodeIfPresent(supportsAgent, forKey: .supportsAgent)
+        try container.encodeIfPresent(supportsAgentCatalog, forKey: .supportsAgentCatalog)
         try container.encodeIfPresent(supportsBrowser, forKey: .supportsBrowser)
         try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
@@ -909,57 +916,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
   public init(devices: [DevicesElement]) {
     self.devices = devices
-  }
-}
-
-/// `POST /api/me/model-providers` success body.
-public struct PersonalModelProviderUpsertResult: Codable, Equatable, Sendable {
-  public struct Provider: Codable, Equatable, Sendable {
-    /// Known wire values are constants; unknown values decode with their raw string.
-    public struct TypeValue: RawRepresentable, Codable, Hashable, Sendable {
-      public let rawValue: String
-
-      public init(rawValue: String) {
-        self.rawValue = rawValue
-      }
-
-      public static let claudeCodeOauthToken = Self(rawValue: "claude-code-oauth-token")
-      public static let openrouterCodex = Self(rawValue: "openrouter-codex")
-      public static let codexOauthToken = Self(rawValue: "codex-oauth-token")
-      public static let antigravity = Self(rawValue: "antigravity")
-      public static let builtIn = Self(rawValue: "built-in")
-
-      /// Every value the contract declared when this file was generated.
-      public static let knownValues: [TypeValue] = [
-        .claudeCodeOauthToken,
-        .openrouterCodex,
-        .codexOauthToken,
-        .antigravity,
-        .builtIn,
-      ]
-    }
-
-    public let id: String
-    public let type: TypeValue
-    public let accountEmail: String?
-    public let planType: String?
-
-    public init(
-      id: String, type: TypeValue, accountEmail: String? = nil, planType: String? = nil
-    ) {
-      self.id = id
-      self.type = type
-      self.accountEmail = accountEmail
-      self.planType = planType
-    }
-  }
-
-  public let provider: Provider
-  public let created: Bool
-
-  public init(provider: Provider, created: Bool) {
-    self.provider = provider
-    self.created = created
   }
 }
 

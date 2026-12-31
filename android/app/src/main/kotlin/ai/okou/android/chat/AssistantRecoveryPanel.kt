@@ -9,9 +9,8 @@ import ai.okou.android.WorkspaceConversationEditorActions
 import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.rememberShortDateTime
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settings.parseQuotaResetAt
+import ai.okou.android.settings.rememberSubscriptionResetTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -249,7 +248,7 @@ internal fun AssistantRecoveryPanel(
                         RecoveryNote(
                             stringResource(
                                 if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
-                                    R.string.recovery_checking_reset
+                                    SettingsR.string.recovery_checking_reset
                                 else R.string.recovery_working,
                             ),
                             announced = true,
@@ -257,7 +256,7 @@ internal fun AssistantRecoveryPanel(
                     }
                 unknownReset || unresolvedOther ->
                     RecoveryNote(
-                        stringResource(R.string.recovery_reset_unknown),
+                        stringResource(SettingsR.string.recovery_reset_unknown),
                         announced = true,
                     )
                 attempt?.submitted == true ->
@@ -270,7 +269,7 @@ internal fun AssistantRecoveryPanel(
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
                 attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
-                    RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
+                    RecoveryNote(stringResource(SettingsR.string.recovery_no_credit), error = true)
             }
             if (showInlineActions)
                 ConversationActionButtons {
@@ -309,11 +308,12 @@ internal fun AssistantRecoveryPanel(
                             unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting
                         val resetIdleLabel =
                             stringResource(
-                                if (isCheckRetry) R.string.recovery_reset_retry
+                                if (isCheckRetry) SettingsR.string.recovery_reset_retry
                                 else R.string.recovery_reset,
                             )
                         val resetPendingLabel =
-                            if (isCheckRetry) stringResource(R.string.recovery_checking_reset)
+                            if (isCheckRetry)
+                                stringResource(SettingsR.string.recovery_checking_reset)
                             else workingLabel
                         val pendingReset =
                             recoveryProgress == RecoveryOperationPhase.Resetting ||
@@ -384,11 +384,11 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
         }
     val facts = buildList {
         data.usage.account?.visibleName?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_account), it))
+            add(RecoveryFact(stringResource(SettingsR.string.recovery_account), it))
         }
         for (value in data.usage.resetTimes) {
-            recoveryDate(value)?.let {
-                add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
+            rememberSubscriptionResetTime(value)?.let {
+                add(RecoveryFact(stringResource(SettingsR.string.recovery_reset_time), it))
             }
         }
         data.usage.account?.subscriptionResetCredits?.let {
@@ -404,12 +404,6 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
         }
     }
     RecoveryFacts(facts)
-}
-
-@Composable
-internal fun recoveryDate(value: String?): String? {
-    val time = remember(value) { parseQuotaResetAt(value)?.toEpochMilliseconds() }
-    return time?.let { rememberShortDateTime(it) }
 }
 
 @Composable

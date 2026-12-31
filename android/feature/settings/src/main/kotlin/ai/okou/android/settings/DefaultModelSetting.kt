@@ -122,7 +122,7 @@ private fun DefaultModelContent(
                 ?: record.confirmedLabel?.takeIf { record.confirmed.selectedModel == selectedId }
                 ?: selectedId
     SettingsTrigger(
-        visible = !usingAuto || !confirmedAuto || options.choices.any { it.canSelect },
+        visible = !usingAuto || !confirmedAuto || options.hasSelectableChoices,
         fallbackFocus = fallbackFocus,
         keepOpenWhenHidden = true,
         content = { dismiss ->
@@ -175,8 +175,8 @@ private fun DefaultModelSheet(
     }
     ModelPickerSheet(
         title = title,
-        choices = state.options?.choices,
-        selectedId = state.selected?.id ?: state.selectedModel.takeUnless(::isAutoDefaultModel),
+        options = state.options,
+        selectedId = modelPickerId(state.selectedModel),
         effort = state.effort,
         fast = state.fast,
         select = model::select,
@@ -194,18 +194,12 @@ enum class ModelPickerPage {
     Models,
 }
 
-enum class ModelSpeed {
-    Standard,
-    Fast,
-    Ultrafast,
-}
-
 private val SelectableModelSpeeds = listOf(ModelSpeed.Standard, ModelSpeed.Fast)
 
 @Composable
 fun ModelPickerSheet(
     title: String,
-    choices: List<DefaultModelChoice>?,
+    options: DefaultModelOptions?,
     selectedId: String?,
     effort: ModelEffort?,
     fast: Boolean,
@@ -246,7 +240,7 @@ fun ModelPickerSheet(
         ModelPickerContent(
             page = shown,
             openPage = { page = it },
-            choices = choices,
+            options = options,
             selectedId = selectedId,
             effort = effort,
             speed = if (fast) ModelSpeed.Fast else ModelSpeed.Standard,
@@ -270,7 +264,7 @@ fun ModelPickerSheet(
 fun ModelPickerContent(
     page: ModelPickerPage,
     openPage: (ModelPickerPage) -> Unit,
-    choices: List<DefaultModelChoice>?,
+    options: DefaultModelOptions?,
     selectedId: String?,
     effort: ModelEffort?,
     speed: ModelSpeed,
@@ -289,7 +283,7 @@ fun ModelPickerContent(
             stringResource(UiR.string.chat_list_first_load_failed),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-    if (choices == null) {
+    if (options == null) {
         if (!catalogUnavailable)
             SettingsPlaceholder(
                 visible = rememberContentReadSkeleton(catalogReadStartedAt),
@@ -299,7 +293,7 @@ fun ModelPickerContent(
     when (page) {
         ModelPickerPage.Settings ->
             ModelForm(
-                choices.firstOrNull { it.id == selectedId },
+                options.choice(selectedId),
                 selectedId,
                 effort,
                 speed,
@@ -316,7 +310,7 @@ fun ModelPickerContent(
                 backFocus = backFocus,
             )
         ModelPickerPage.Models ->
-            ModelList(choices, selectedId, selectionKnown, focusedModel) { id ->
+            ModelList(options, selectedId, selectionKnown, focusedModel) { id ->
                 // A pointer activation can select a row without a keyboard focus event.
                 focusedModel.value = id.orEmpty()
                 haptics(OkouHaptic.Selection)
@@ -378,7 +372,7 @@ private fun ModelForm(
             OkouValuePicker(
                 label = stringResource(R.string.settings_model_effort),
                 options = efforts,
-                selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
+                selected = model.resolveEffort(effort) ?: efforts.first(),
                 optionLabel = { stringResource(it.title) },
                 onSelect = selectEffort,
                 modifier = Modifier.testTag("chat-model-effort"),
@@ -420,7 +414,7 @@ private fun FastUsageNote(multiplier: Double?) {
 /** Okou's own models first and without a header, then each company's under its mark. */
 @Composable
 private fun ModelList(
-    choices: List<DefaultModelChoice>,
+    options: DefaultModelOptions,
     selectedId: String?,
     selectionKnown: Boolean,
     focusedModel: MutableState<String?>,
@@ -428,13 +422,13 @@ private fun ModelList(
 ) {
     SettingsChoiceFocus(
         focusedModel,
-        initialKey = choices.firstOrNull { it.id == selectedId && it.canSelect }?.id.orEmpty(),
-        isAvailable = { id -> id.isEmpty() || choices.any { it.id == id && it.canSelect } },
+        initialKey = options.selectableChoice(selectedId)?.id.orEmpty(),
+        isAvailable = { id -> id.isEmpty() || options.selectableChoice(id) != null },
         revealOnOpen = true,
     ) { optionFocus ->
         Column(Modifier.selectableGroup()) {
             for (provider in ModelProvider.entries) {
-                val models = choices.filter { it.provider == provider }
+                val models = options.choices.filter { it.provider == provider }
                 val builtIn = provider == ModelProvider.BUILT_IN
                 if (!builtIn && models.isEmpty()) continue
                 key(provider) {

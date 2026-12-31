@@ -8,6 +8,7 @@ import { fetchPreviewText } from "../text-preview.ts";
 
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { apiClient$ } from "../api-client.ts";
+import { closeArtifactPanelMenu$ } from "../artifact-preview-actions.ts";
 import { panelSession$ } from "../chat-page/panel-location.ts";
 import {
   resolveArtifactSiteSidebarPreview,
@@ -65,6 +66,8 @@ export function createCatalogPreviewSetup$(catalog: ArtifactCatalogSelection) {
     async ({ set }, payload: unknown, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (set(catalog.invalidateDetail$, payload)) {
+        // A refreshed selection may no longer allow the same actions.
+        set(closeArtifactPanelMenu$);
         await set(refresh$, signal);
       }
       return false;

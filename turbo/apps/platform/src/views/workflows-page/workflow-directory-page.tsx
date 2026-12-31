@@ -6,6 +6,7 @@ import {
   surfaceVariants,
   Badge,
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -21,6 +22,8 @@ import { useTranslation } from "react-i18next";
 import { SearchField } from "../okou-page/search-field.tsx";
 
 import { i18n } from "../../i18n/index.ts";
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import {
@@ -42,6 +45,7 @@ import {
 } from "../../signals/workflows-page/workflows-signals.ts";
 import { Link } from "../router/link.tsx";
 import { emptyWorkflowImg } from "../okou-page/platform-assets.ts";
+import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
@@ -69,9 +73,10 @@ function WorkflowRow({
 }) {
   const title = workflowTitle(workflow);
   return (
-    <article className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover sm:flex-nowrap">
+    <article className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3 py-3 text-left text-foreground transition-colors hover:bg-state-hover @xl:flex-nowrap">
       <WorkflowTooltip workflow={workflow}>
         <Link
+          data-directory-item=""
           pathname={ROUTES.workflowDetailAutomations}
           options={{ pathParams: { workflowId: workflow.id } }}
           aria-label={i18n.t(
@@ -80,7 +85,7 @@ function WorkflowRow({
             },
             { title },
           )}
-          className="flex min-w-0 flex-1 basis-full items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:basis-auto"
+          className="flex min-w-0 flex-1 basis-full items-center gap-3 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring @xl:basis-auto"
         >
           <WorkflowRowIcon entries={entries} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -120,7 +125,7 @@ function WorkflowRow({
           </span>
         </Link>
       </WorkflowTooltip>
-      <div className="ml-11 flex min-w-0 items-center gap-3 sm:ml-auto sm:max-w-[45%] sm:shrink-0">
+      <div className="ml-11 flex min-w-0 items-center gap-3 @xl:ml-auto @xl:max-w-[45%] @xl:shrink-0">
         <ConnectorCell entries={entries} />
         <VisibilityIcon workflow={workflow} />
       </div>
@@ -216,7 +221,7 @@ function WorkflowListPanel({
   readonly automationEntriesByWorkflowId: WorkflowAutomationEntryMap;
 }) {
   return (
-    <section className="min-h-[520px]">
+    <section className="@container">
       {loading ? (
         <WorkflowIndexSkeleton />
       ) : workflows && workflows.length > 0 ? (
@@ -479,6 +484,25 @@ function nextWorkflowRun(entries: readonly WorkflowAutomationEntry[]): number {
   }, Number.POSITIVE_INFINITY);
 }
 
+function useDirectoryLabels() {
+  const { t } = useTranslation();
+  const sidebar = useGet(desktopWorkspaceMode$);
+  if (sidebar) {
+    const title = t(($) => {
+      return $.appShell.sidebar.workspace.skills;
+    });
+    return { title, heading: title };
+  }
+  return {
+    title: t(($) => {
+      return $.workflows.common.workflows;
+    }),
+    heading: t(($) => {
+      return $.workflows.list.title;
+    }),
+  };
+}
+
 function WorkflowFilterBar({
   sortMode,
 }: {
@@ -486,6 +510,7 @@ function WorkflowFilterBar({
 }) {
   const { t } = useTranslation();
   const setSortMode = useSet(setWorkflowSortMode$);
+  const labels = useDirectoryLabels();
   const searchQuery = useGet(workflowSearchQuery$);
   const setSearchQuery = useSet(setWorkflowSearchQuery$);
   const searchLabel = t(($) => {
@@ -495,12 +520,11 @@ function WorkflowFilterBar({
   return (
     <div
       role="group"
-      aria-label={t(($) => {
-        return $.workflows.common.workflows;
-      })}
+      aria-label={labels.title}
       className="@container flex items-center gap-2"
     >
       <SearchField
+        id="workspace-directory-search"
         type="search"
         className="flex-1 @[520px]:max-w-sm"
         value={searchQuery}
@@ -555,7 +579,8 @@ function WorkflowEmptyAction({
       type="button"
       variant="outline"
       size="sm"
-      className="mt-4 gap-2"
+      // The sidebar is narrower than this label, which wraps there.
+      className="mt-4 h-auto min-h-8 max-w-full gap-2 whitespace-normal py-1"
       onClick={onImportSkills}
     >
       <Download size={14} />
@@ -566,9 +591,24 @@ function WorkflowEmptyAction({
   );
 }
 
-export function WorkflowDirectoryPage() {
+function DirectoryDescription({
+  introduceSkills,
+}: {
+  readonly introduceSkills: boolean;
+}) {
   const { t } = useTranslation();
-  const brandName = useGet(brandName$);
+  const asSkills = useGet(workflowAsSkills$);
+  return asSkills && introduceSkills
+    ? t(($) => {
+        return $.workflows.list.skillsIntroduction;
+      })
+    : t(($) => {
+        return $.workflows.list.directoryDescription;
+      });
+}
+
+function WorkflowList() {
+  const { t } = useTranslation();
   const filter = useGet(workflowFilter$);
   const automationFilter = useGet(workflowAutomationFilter$);
   const filtered = filter !== "all" || automationFilter !== "all";
@@ -625,10 +665,65 @@ export function WorkflowDirectoryPage() {
     : null;
 
   return (
+    <WorkflowListPanel
+      workflows={filteredWorkflows}
+      loading={loading}
+      emptyTitle={t(($) => {
+        return searching || filtered
+          ? $.workflows.list.noResults
+          : $.workflows.list.noWorkflows;
+      })}
+      emptyDescription={
+        searching || filtered
+          ? t(($) => {
+              return $.workflows.list.empty.search;
+            })
+          : t(($) => {
+              return $.workflows.list.empty.all;
+            })
+      }
+      emptyAction={
+        <WorkflowEmptyAction
+          onImportSkills={importSkills}
+          searching={searching}
+          filtered={filtered}
+        />
+      }
+      automationEntriesByWorkflowId={automationEntriesByWorkflowId}
+    />
+  );
+}
+
+export function WorkflowSidebar() {
+  const importSkills = useImportSkills();
+  const sortMode = useGet(workflowSortMode$);
+  return (
+    <>
+      <div
+        className={cn(SIDEBAR_INSET_CLASS, "flex shrink-0 flex-col gap-2 pb-2")}
+      >
+        <WorkflowFilterBar sortMode={sortMode} />
+        <WorkflowsHeaderActions onImportSkills={importSkills} />
+      </div>
+      <PageScrollArea className="px-2 pb-2">
+        <WorkflowList />
+      </PageScrollArea>
+    </>
+  );
+}
+
+export function WorkflowDirectoryPage({
+  introduceSkills,
+}: {
+  readonly introduceSkills: boolean;
+}) {
+  const brandName = useGet(brandName$);
+  const labels = useDirectoryLabels();
+  const sortMode = useGet(workflowSortMode$);
+  const importSkills = useImportSkills();
+  return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <title>{`${t(($) => {
-        return $.workflows.common.workflows;
-      })} | ${brandName}`}</title>
+      <title>{`${labels.title} | ${brandName}`}</title>
       <main className="flex min-h-0 flex-1 flex-col">
         {/* The header and the filter bar stand above the scroll region, so the
           search and filters stay in reach of a long list without pinning a
@@ -641,14 +736,10 @@ export function WorkflowDirectoryPage() {
                 actions when there is no room for both. */}
               <div className="hidden min-w-0 flex-[1_1_16rem] flex-col gap-2 md:flex">
                 <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                  {t(($) => {
-                    return $.workflows.list.title;
-                  })}
+                  {labels.heading}
                 </h1>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  {t(($) => {
-                    return $.workflows.list.directoryDescription;
-                  })}
+                  <DirectoryDescription introduceSkills={introduceSkills} />
                 </p>
               </div>
               {/* h-9 actions sit 4px above the 28px title line so both share a
@@ -662,32 +753,7 @@ export function WorkflowDirectoryPage() {
         </div>
         <PageScrollArea className="px-4 pb-safe-or-8 pt-5 sm:px-6">
           <div className="mx-auto max-w-[900px]">
-            <WorkflowListPanel
-              workflows={filteredWorkflows}
-              loading={loading}
-              emptyTitle={t(($) => {
-                return searching || filtered
-                  ? $.workflows.list.noResults
-                  : $.workflows.list.noWorkflows;
-              })}
-              emptyDescription={
-                searching || filtered
-                  ? t(($) => {
-                      return $.workflows.list.empty.search;
-                    })
-                  : t(($) => {
-                      return $.workflows.list.empty.all;
-                    })
-              }
-              emptyAction={
-                <WorkflowEmptyAction
-                  onImportSkills={importSkills}
-                  searching={searching}
-                  filtered={filtered}
-                />
-              }
-              automationEntriesByWorkflowId={automationEntriesByWorkflowId}
-            />
+            <WorkflowList />
           </div>
         </PageScrollArea>
       </main>

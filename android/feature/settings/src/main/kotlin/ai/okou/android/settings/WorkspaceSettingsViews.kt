@@ -10,6 +10,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMonoFontFamily
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -677,19 +678,17 @@ fun SettingsPlaceholder(
     visible: Boolean,
     layoutReference: (@Composable () -> Unit)? = null,
 ) {
-    val semantics =
-        if (visible && loadingLabel != null)
-            Modifier.semantics { contentDescription = loadingLabel }
-        else Modifier
-    Box(Modifier.alpha(if (visible) 1f else 0f).then(semantics)) {
-        SettingsGroup {
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (layoutReference != null) {
-                    Box(Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
-                        layoutReference()
+    OkouSkeletonGroup(visible, loadingLabel) { modifier ->
+        Box(modifier) {
+            SettingsGroup {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (layoutReference != null) {
+                        Box(Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
+                            layoutReference()
+                        }
                     }
+                    SettingsRowPlaceholder()
                 }
-                SettingsRowPlaceholder()
             }
         }
     }
@@ -1244,7 +1243,7 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-fun ModelAccountQuotaRow(
+internal fun ModelAccountQuotaRow(
     quota: ModelAccountQuota,
     nowMillis: Long,
     modifier: Modifier = Modifier,
@@ -1275,7 +1274,7 @@ fun ModelAccountQuotaRow(
 
 /** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
-fun rememberModelAccountResetClock(
+internal fun rememberModelAccountResetClock(
     account: ModelAccountSubscription,
     deadlines: List<Instant>,
     nowMillis: () -> Long = System::currentTimeMillis,

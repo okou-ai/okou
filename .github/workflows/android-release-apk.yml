@@ -152,7 +152,7 @@ jobs:
           if [[ "$PACKAGE_FORMAT" == apk ]]; then
             bash .github/scripts/artifacts/build-okou-android-apk.sh "$ANDROID_VERSION" "$RUNNER_TEMP/android-release"
           else
-            bash .github/scripts/artifacts/build-okou-android-aab.sh
+            bash .github/scripts/artifacts/build-okou-android-aab.sh -PokouProfileable=true
             mkdir -p "$RUNNER_TEMP/android-release"
             gzip -n -c android/app/build/outputs/mapping/play/mapping.txt \
               > "$RUNNER_TEMP/android-release/okou-android-$ANDROID_VERSION-mapping.txt.gz"
@@ -226,6 +226,7 @@ jobs:
             printf -- "- Commit: \`%s\`\n" "$GITHUB_SHA"
             printf -- "- Version: \`%s\` (\`versionCode\` \`%s\`)\n" "$ANDROID_VERSION" "$VERSION_CODE"
             printf -- "- Signed %s SHA-256: \`%s\`\n" "${PACKAGE_FORMAT^^}" "$sha256"
+            printf -- "- Shell profiling enabled for simpleperf on Android 10+\n"
             printf -- "- Sentry: enabled (\`SENTRY_DSN_ANDROID\` configured; R8 mapping uploaded by ProGuard UUID)\n"
             printf -- "- Signed %s: [Download \`%s\`](%s) (retained 1 day)\n" "${PACKAGE_FORMAT^^}" "$package" "$PACKAGE_ARTIFACT_URL"
             printf -- "- R8 mapping: [Download \`okou-android-%s-mapping.txt.gz\`](%s) (retained 1 day)\n" "$ANDROID_VERSION" "$MAPPING_ARTIFACT_URL"

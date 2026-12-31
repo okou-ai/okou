@@ -199,9 +199,9 @@ reader share that registration until the Run is unregistered.
 
 The [production rollback workflow](../../.github/workflows/rollback-production.yml)
 can roll back Runner and API in parallel. The
-[Runner target](../../.github/rollback-floors/runner-batched-control) must
+[Runner target](../../.github/rollback-floors/production) must
 handle all four actions using only the serving API's HTTP requests. The
-[API target](../../.github/rollback-floors/runner-http-control-api) must
+[API target](../../.github/rollback-floors/production) must
 deliver them to both running and draining Runners.
 
 ## Recover an incomplete mount in a retained Home

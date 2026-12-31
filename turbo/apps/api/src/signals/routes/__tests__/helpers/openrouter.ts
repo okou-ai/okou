@@ -19,10 +19,11 @@ export const openRouterTextRequestSchema = object({
   ),
   max_tokens: number().int().positive(),
   temperature: number().optional(),
-  reasoning: object({
-    effort: zEnum(["minimal", "low"]),
-    exclude: literal(true),
-  }),
+  provider: object({
+    zdr: literal(true),
+    require_parameters: literal(true),
+    allow_fallbacks: literal(false).optional(),
+  }).optional(),
   response_format: object({
     type: literal("json_schema"),
     json_schema: object({ schema: record(string(), zUnknown()) }),
@@ -31,6 +32,17 @@ export const openRouterTextRequestSchema = object({
 
 export function openRouterTextRequest(value: unknown) {
   return openRouterTextRequestSchema.parse(value);
+}
+
+export function isFollowupRequest(
+  request: ReturnType<typeof openRouterTextRequest>,
+) {
+  return request.messages.some((message) => {
+    return (
+      message.role === "user" &&
+      message.content.startsWith("Completed turn context (JSON):\n")
+    );
+  });
 }
 
 export function openRouterTextResponse(text: string, finish = "stop") {
@@ -78,7 +90,6 @@ export interface OpenRouterVoiceRequest {
       }[];
     },
   ];
-  readonly reasoning: { readonly effort: string };
   readonly max_tokens: number;
   readonly temperature: number;
   readonly response_format: {

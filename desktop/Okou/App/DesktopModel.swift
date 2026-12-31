@@ -4,6 +4,7 @@ import Combine
 import Darwin
 import IOKit.pwr_mgt
 import OkouCore
+import Security
 
 struct DesktopConfiguration: Decodable {
   let platformUrl: URL
@@ -35,9 +36,12 @@ struct DesktopConfiguration: Decodable {
     let previewID =
       isDevelopmentPreview
       ? ProcessInfo.processInfo.environment["OKOU_DESKTOP_PREVIEW_PROFILE"] : nil
+    let applicationIdentifier = SecTaskCreateFromSelf(nil).flatMap {
+      SecTaskCopyValueForEntitlement($0, "com.apple.application-identifier" as CFString, nil) as? String
+    }
     return try DesktopProfile(
       directory: support.appendingPathComponent(name), bundleIdentifier: bundleID,
-      previewID: previewID)
+      previewID: previewID, applicationIdentifier: applicationIdentifier)
   }
 }
 
@@ -68,6 +72,8 @@ final class DesktopModel: ObservableObject {
     didSet { if oldValue != showWorkspaces { didChange?() } }
   }
   @Published var signingIn = false
+  @Published var showSignInSheet = false
+  private var signInDismissal: CheckedContinuation<Void, Never>?
   @Published var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
@@ -92,10 +98,6 @@ final class DesktopModel: ObservableObject {
       helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
-  @Published var antigravityAvailable = false
-  @Published var subscriptionSyncing = false
-  @Published var subscriptionSyncMessage: String?
-  @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
   var availableUpdateVersion: String?
   @Published var showDiagnostics = false
@@ -121,11 +123,26 @@ final class DesktopModel: ObservableObject {
   private var host: HostRuntime!
   let chat: DesktopChat
   enum ChatPane { case opening, failure, permissions, chrome }
-  @Published var chatPane: ChatPane = .opening
+  @Published var chatPane: ChatPane = .opening {
+    didSet { if oldValue != chatPane { didChange?() } }
+  }
   var showChat: (() -> Void)?
+  var destination: DesktopSessionState.Destination {
+    if preparing { return .connecting }
+    if showWorkspaces { return .workspace }
+    if signingIn && signedIn { return .connecting }
+    return sessionCoordinator.state.destination
+  }
   var chatIdentity: DesktopSessionIdentity? {
-    guard workspaceReady, !preparing, !showWorkspaces else { return nil }
+    guard workspaceReady, destination == .chat else { return nil }
     return sessionCoordinator.state.webChatIdentity
+  }
+  var showsWelcome: Bool {
+    guard !compatibility.required else { return false }
+    switch destination {
+    case .signIn, .connecting, .retry: return true
+    case .workspace, .status, .chat: return false
+    }
   }
   private var localConnectionKey: String? {
     guard let identity = lastSessionIdentity, let org = identity.organizationId else { return nil }
@@ -146,18 +163,15 @@ final class DesktopModel: ObservableObject {
         keepAwake: keepAwake, accessibility: permissions["accessibility"].bool == true,
         screenRecording: permissions["screenRecording"].bool == true, accessUpdating: accessUpdating,
         accessError: accessError, profiles: chromeProfiles, chromeNotice: chromeNotice,
-        email: email, workspace: organization ?? "", antigravity: antigravityAvailable,
-        syncing: subscriptionSyncing, syncMessage: subscriptionSyncMessage, syncError: subscriptionSyncError))
+        email: email, workspace: organization ?? ""))
   }
   private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
-  private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
   private var permissionEvents: PermissionEvents?
   private var permissionRevision = 0
-  private var subscriptionSyncTask: Task<Void, Never>?
   private(set) var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
@@ -173,15 +187,21 @@ final class DesktopModel: ObservableObject {
     chatIdentity == nil ? WindowMode.visible(computersAvailable: computersAvailable) : [.logs, .settings]
   }
   func canShow(_ mode: WindowMode) -> Bool {
-    guard !preparing, workspaceReady else { return false }
+    guard workspaceReady, destination == .status || destination == .chat else { return false }
     switch mode {
-    case .status: return chatIdentity == nil && (permissionsReady || computersAvailable)
+    case .status: return destination == .status && (permissionsReady || computersAvailable)
     // Viewing another computer does not require permission to capture this Mac.
     case .computers: return computersAvailable
     case .logs, .settings: return permissionsReady || chatIdentity != nil
     }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
+  var canReconnect: Bool {
+    startupComplete && !preparing && ready && (runtime.status == "offline" || runtime.status == "error")
+  }
+  private var shouldStartHost: Bool {
+    canReconnect && !busy && !sessionCoordinator.requiresReconnect
+  }
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
   var accessPhase: RemoteDeviceAccessPhase { accessState?.phase(at: accessNow) ?? .off }
   var logEntries: [CommandLogEntry] {
@@ -191,13 +211,17 @@ final class DesktopModel: ObservableObject {
   }
   var statusLabel: String {
     [
-      "offline": "Offline", "online": String(localized: "Online"), "connecting": String(localized: "Connecting…"),
-      "stopping": String(localized: "Disconnecting…"), "disabled": "Disabled",
-      "error": "Error",
+      "offline": String(localized: "Offline"), "online": String(localized: "Online"),
+      "connecting": String(localized: "Connecting…"),
+      "stopping": String(localized: "Disconnecting…"), "disabled": String(localized: "Disabled"),
+      "error": String(localized: "Connection error"),
     ][runtime.status] ?? runtime.status
   }
 
-  init(configuration: DesktopConfiguration, profile: DesktopProfile) throws {
+  init(
+    configuration: DesktopConfiguration, profile: DesktopProfile,
+    send: @escaping @MainActor @Sendable (DesktopEvent) -> Void
+  ) throws {
     self.configuration = configuration
     self.profile = profile
     guard
@@ -225,7 +249,8 @@ final class DesktopModel: ObservableObject {
       appVersion: version, hostTicketKeys: previewCredential?.isEmpty == false)
     chromeNode = node
     chat = DesktopChat(
-      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview)
+      previewCredential: previewCredential, usePreviewGateway: configuration.isDevelopmentPreview,
+      send: send)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -294,16 +319,8 @@ final class DesktopModel: ObservableObject {
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
-        self.antigravityAvailable = state.antigravityAvailable
         self.configureChrome(available: state.chromeAvailable && state.signedIn)
         self.error = state.error
-        if identityChanged || !state.antigravityAvailable {
-          self.subscriptionSyncTask?.cancel()
-          self.subscriptionSyncTask = nil
-          self.subscriptionSyncing = false
-          self.subscriptionSyncMessage = nil
-          self.subscriptionSyncError = nil
-        }
         if state.updateRequired {
           self.compatibilityRevision += 1
           self.compatibility.reject(minimum: state.minimumSupportedVersion)
@@ -333,13 +350,11 @@ final class DesktopModel: ObservableObject {
   static func configureAuthentication(
     _ configuration: DesktopConfiguration, profile: DesktopProfile
   ) {
-    // Start a new login after Electron migration. Native releases reuse this
-    // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
       options: .init(
         keychainConfig: .init(
-          service: profile.keychainService, prefersDataProtectionForDeviceToken: true)))
+          service: profile.keychainService, accessGroup: profile.keychainAccessGroup)))
   }
   func start() {
     applyKeepAwake()
@@ -408,16 +423,17 @@ final class DesktopModel: ObservableObject {
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
+    dismissSignInSheet()
     requestRequiredUpdate?()
     didChange?()
   }
   func startHostIfSupported() async {
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await checkCompatibility()
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await drainTask?.value
     drainTask = nil
-    guard !preparing, wantsOnline, ready, !online else { return }
+    guard shouldStartHost else { return }
     await host.start()
   }
   func retryRequiredUpgrade() {
@@ -509,14 +525,31 @@ final class DesktopModel: ObservableObject {
       self.scheduleAccessTick()
     }
   }
-  func signIn() {
+  func retryConnection() {
+    perform {
+      await self.sessionCoordinator.synchronize(refreshSource: !self.clerkSession.snapshot.loaded)
+    }
+  }
+  func signIn(appleInBrowser: Bool = false) {
+    guard destination == .signIn, !compatibility.required else { return }
     perform {
       self.signingIn = true
       defer { self.signingIn = false }
-      self.sessionCoordinator.setOnlineIntent(true)
       try await self.sessionCoordinator.transition {
-        _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        guard self.startupComplete, !self.compatibility.required else { return }
+        if appleInBrowser {
+          // Developer ID builds lack the entitlement for Clerk's native Apple button.
+          _ = try await Clerk.shared.auth.startHostedAuth(prefersEphemeralWebBrowserSession: true)
+        } else {
+          // Clerk may publish an active session before its post-auth steps finish.
+          // Wait for the sheet to close before verifying or presenting a workspace.
+          await withCheckedContinuation { continuation in
+            self.signInDismissal = continuation
+            self.showSignInSheet = true
+          }
+        }
       }
+      guard self.startupComplete, !self.compatibility.required else { return }
       if self.organizationID == nil && self.signedIn {
         self.loadWorkspaces()
         if self.organizations.count == 1, let only = self.organizations.first {
@@ -524,6 +557,11 @@ final class DesktopModel: ObservableObject {
         } else { self.showWorkspaces = true }
       }
     }
+  }
+  func dismissSignInSheet() {
+    showSignInSheet = false
+    signInDismissal?.resume()
+    signInDismissal = nil
   }
   func openOkou(onOpened: () -> Void) {
     if NSWorkspace.shared.open(configuration.platformUrl) {
@@ -533,21 +571,23 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openChat(
-    settings: Bool, onRequest: @escaping (DesktopChatRequest) -> Void,
+    settings: Bool,
+    onRequest: @escaping (DesktopChatRequest) -> Void,
     onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
   ) {
     guard let identity = chatIdentity else { return }
     chat.open(
-      identity: identity, destination: configuration.platformUrl, source: clerkSession,
-      settings: settings, onRequest: onRequest, onOpened: onOpened, onFailure: onFailure)
+      identity: identity, destination: configuration.platformUrl, session: sessionCoordinator,
+      preferences: preferences, settings: settings, onRequest: onRequest,
+      onOpened: onOpened, onFailure: onFailure)
   }
   func signOut() {
     chat.stop()
+    try? preferences.setChatSession(nil)
     computers.reset()
     perform {
       self.showWorkspaces = false
       self.organizations = []
-      self.sessionCoordinator.setOnlineIntent(false)
       try await self.sessionCoordinator.transition {
         var remoteError: Error?
         do { try await Clerk.shared.auth.signOut() } catch { remoteError = error }
@@ -557,14 +597,12 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    guard !busy else { return }
     chat.stop()
     computers.reset()
-    perform {
-      self.sessionCoordinator.setOnlineIntent(false)
-      await self.host.stop()
-      self.loadWorkspaces()
-      self.showWorkspaces = true
-    }
+    error = nil
+    loadWorkspaces()
+    showWorkspaces = true
   }
   private func loadWorkspaces() {
     organizations = (Clerk.shared.user?.organizationMemberships ?? []).map {
@@ -593,8 +631,6 @@ final class DesktopModel: ObservableObject {
     guard let session = Clerk.shared.session?.id else {
       throw DesktopFailure("unauthenticated", "Sign in before selecting a workspace")
     }
-    // A direct switch must not bring a manually disconnected Mac back online.
-    if owner == nil { sessionCoordinator.setOnlineIntent(true) }
     try await sessionCoordinator.transition {
       if let owner {
         guard self.clerkSession.snapshot.identity == owner, self.isMember(of: id)
@@ -604,22 +640,15 @@ final class DesktopModel: ObservableObject {
     }
     showWorkspaces = false
   }
-  func goOnline() {
+  func reconnect() {
+    guard canReconnect, let identity = lastSessionIdentity else { return }
     perform {
       await self.sessionCoordinator.synchronize()
       await self.refreshPermissions()
-      guard self.ready else {
-        throw DesktopFailure(
-          "permission_denied", "Complete account and permissions setup before going online")
-      }
-      self.sessionCoordinator.setOnlineIntent(true)
-      await self.host.stop()
-      Task { await self.startHostIfSupported() }
+      // The host may have recovered while the session and permissions were checked.
+      guard self.canReconnect, self.lastSessionIdentity == identity else { return }
+      await self.sessionCoordinator.prepareForReconnect()
     }
-  }
-  func goOffline() {
-    sessionCoordinator.setOnlineIntent(false)
-    perform { await self.host.stop() }
   }
   func refreshPermissions() async {
     guard permissionEvents != nil else {
@@ -701,9 +730,19 @@ final class DesktopModel: ObservableObject {
     }
   }
 
+  func showChromeFolder() {
+    do {
+      try revealChromeExtension()
+      chromeNotice = nil
+    } catch {
+      chromeNotice = error.localizedDescription
+    }
+    didChange?()
+  }
+
   func revealChromeExtension() throws {
     guard chromeAvailable, ready, runtime.status == "online", let registration = chromeRegistration else {
-      throw DesktopFailure("chrome_unavailable", "Go online to connect Chrome.")
+      throw DesktopFailure("chrome_unavailable", "Reconnect this Mac to use Chrome.")
     }
     let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
     let manifest = directory.appendingPathComponent("manifest.json")
@@ -719,53 +758,6 @@ final class DesktopModel: ObservableObject {
     Task { await chromeNode.manageChrome(profile: profile.id, name: name) }
   }
 
-  func syncAntigravitySubscription() {
-    guard !subscriptionSyncing, !busy, antigravityAvailable, signedIn, organizationID != nil else {
-      return
-    }
-    let expectedIdentity = sessionCoordinator.state.identity
-    subscriptionSyncing = true
-    subscriptionSyncMessage = nil
-    subscriptionSyncError = nil
-    didChange?()
-    subscriptionSyncTask?.cancel()
-    subscriptionSyncTask = Task { [weak self] in
-      guard let self else { return }
-      let syncer = AntigravitySubscriptionSyncer(api: self.api) { [weak self] forceRefresh in
-        guard let self else { throw CancellationError() }
-        return try await self.sessionToken(forceRefresh: forceRefresh)
-      }
-      do {
-        let outcome = try await syncer.sync()
-        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
-          return
-        }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        if let email = outcome.accountEmail, !email.isEmpty {
-          self.subscriptionSyncMessage =
-            outcome.created ? "Added \(email)" : "Updated \(email)"
-        } else {
-          self.subscriptionSyncMessage =
-            outcome.created ? "Antigravity subscription added" : "Antigravity subscription updated"
-        }
-        self.didChange?()
-      } catch is CancellationError {
-        guard self.sessionCoordinator.state.identity == expectedIdentity else { return }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        self.didChange?()
-      } catch {
-        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
-          return
-        }
-        self.subscriptionSyncing = false
-        self.subscriptionSyncTask = nil
-        self.subscriptionSyncError = error.localizedDescription
-        self.didChange?()
-      }
-    }
-  }
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
@@ -828,16 +820,14 @@ final class DesktopModel: ObservableObject {
   func shutdown() async {
     chat.stop()
     computers.reset()
-    sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
     chromeConnectionTask?.cancel()
     startupComplete = false
+    dismissSignInSheet()
     permissionRevision += 1
     permissionEvents?.stop()
     permissionEvents = nil
-    subscriptionSyncTask?.cancel()
-    subscriptionSyncTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityWatcher.stop()

@@ -28,4 +28,5 @@
     <plurals name="chat_search_matches">
         <item quantity="other">%d개 일치</item>
     </plurals>
+    <string name="chat_search_skills">스킬</string>
 </resources>

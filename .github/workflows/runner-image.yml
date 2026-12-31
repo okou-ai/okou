@@ -55,27 +55,15 @@ jobs:
       pull-requests: read
     outputs:
       cli-artifact-id: ${{ steps.cli-input.outputs.artifact-id }}
-      release-skip: ${{ steps.identity.outputs.release-skip }}
-      skip-reason: ${{ steps.identity.outputs.skip-reason }}
       job-ref: ${{ steps.identity.outputs.job-ref }}
       head-sha: ${{ steps.identity.outputs.head-sha }}
       producer-head-sha: ${{ steps.identity.outputs.producer-head-sha }}
       pr-number: ${{ steps.identity.outputs.pr-number }}
       pr-head-ref: ${{ steps.identity.outputs.pr-head-ref }}
-      turbo-runner-consumer-needed: ${{ steps.needed.outputs.turbo-runner-consumer-needed }}
-      playwright-runner-consumer-needed: ${{ steps.needed.outputs.playwright-runner-consumer-needed }}
-      crates-runner-consumer-needed: ${{ steps.needed.outputs.crates-runner-consumer-needed }}
-      runner-image-consumer-needed: ${{ steps.needed.outputs.runner-image-consumer-needed }}
-      runner-image-inputs-changed: ${{ steps.needed.outputs.runner-image-inputs-changed }}
-      current-runner-image-needed: ${{ steps.needed.outputs.current-runner-image-needed }}
-      stable-runner-image-allowed: ${{ steps.needed.outputs.stable-runner-image-allowed }}
-      image-selection-reason: ${{ steps.needed.outputs.image-selection-reason }}
+      runner-image-needed: ${{ steps.needed.outputs.runner-image-needed }}
       runner-host-groups-matrix: ${{ steps.host-groups.outputs.matrix }}
-      runner-host-groups-configured: ${{ steps.host-group-presence.outputs.configured }}
-      runner-binary-compile-matrix: ${{ steps.binary-plan.outputs.compile-matrix }}
       runner-binary-hit-targets: ${{ steps.binary-plan.outputs.hit-targets }}
       runner-binary-hit-references: ${{ steps.binary-plan.outputs.hit-references }}
-      runner-binary-miss-count: ${{ steps.binary-plan.outputs.miss-count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,13 +124,13 @@ jobs:
           npm_config_prefer_offline: "true"
         run: |
           set -euo pipefail
+          CHANGED_FILES=$(git diff --name-only "$BASE_REF" HEAD)
           CHANGES_JSON=$(./scripts/changed.sh "$BASE_REF")
-          web_changed=$(echo "$CHANGES_JSON" | jq -r '."web" // false')
           platform_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/app" // false')
           api_changed=$(echo "$CHANGES_JSON" | jq -r '."api" // false')
           cli_changed=$(echo "$CHANGES_JSON" | jq -r '."@okouai/cli" // false')
 
-          if git diff --name-only "$BASE_REF" HEAD | grep -q "^crates/"; then
+          if grep -q "^crates/" <<<"$CHANGED_FILES"; then
             crates_changed=true
           else
             crates_changed=false
@@ -150,14 +138,13 @@ jobs:
 
           ci_changed=$(.github/scripts/runner/runner-image-context.sh ci-changed turbo "$BASE_REF")
 
-          if git diff --name-only "$BASE_REF" HEAD | grep -q "^e2e/"; then
+          if grep -q "^e2e/" <<<"$CHANGED_FILES"; then
             e2e_changed=true
           else
             e2e_changed=false
           fi
 
           EVENT_NAME="${{ github.event_name }}" \
-          WEB_CHANGED="$web_changed" \
           API_CHANGED="$api_changed" \
           CLI_CHANGED="$cli_changed" \
           CRATES_CHANGED="$crates_changed" \
@@ -181,44 +168,21 @@ jobs:
           set -euo pipefail
 
           ci_changed=$(.github/scripts/runner/runner-image-context.sh ci-changed crates "$BASE_REF")
-          echo "ci-changed=${ci_changed}" >> "$GITHUB_OUTPUT"
 
-          check_crate() {
-            local crate=$1
-            local output=$2
-            local var_name=$3
-            local rc=0
-            ./scripts/crate-changed.sh "$crate" "$BASE_REF" && rc=0 || rc=$?
-            if [ "$rc" -eq 0 ]; then
-              printf -v "$var_name" '%s' "true"
-              echo "${output}=true" >> "$GITHUB_OUTPUT"
-            elif [ "$rc" -eq 1 ]; then
-              printf -v "$var_name" '%s' "false"
-              echo "${output}=false" >> "$GITHUB_OUTPUT"
+          if ./scripts/crate-changed.sh runner "$BASE_REF"; then
+            runner_changed=true
+          else
+            rc=$?
+            if [ "$rc" -eq 1 ]; then
+              runner_changed=false
             else
               exit "$rc"
             fi
-          }
-
-          check_crate runner runner-changed runner_changed
+          fi
 
           CI_CHANGED="$ci_changed" \
           RUNNER_CHANGED="$runner_changed" \
           .github/scripts/runner/runner-image-context.sh crates-consumer
-
-      - name: Detect runner image input changes
-        id: image-inputs
-        if: steps.identity.outputs.release-skip != 'true'
-        env:
-          BASE_REF: ${{ steps.base.outputs.base-ref }}
-        run: |
-          set -euo pipefail
-
-          runner_image_ci_changed=$(.github/scripts/runner/runner-image-context.sh ci-changed runner-image "$BASE_REF")
-
-          RUNNER_CHANGED="${{ steps.crates.outputs.runner-changed }}" \
-          RUNNER_IMAGE_CI_CHANGED="$runner_image_ci_changed" \
-          .github/scripts/runner/runner-image-context.sh image-inputs
 
       - name: Detect runner host architecture groups
         id: host-group-presence
@@ -249,11 +213,10 @@ jobs:
           TURBO_RUNNER_CONSUMER_NEEDED: ${{ steps.turbo.outputs.turbo-runner-consumer-needed }}
           PLAYWRIGHT_RUNNER_CONSUMER_NEEDED: ${{ steps.turbo.outputs.playwright-runner-consumer-needed }}
           CRATES_RUNNER_CONSUMER_NEEDED: ${{ steps.crates.outputs.crates-runner-consumer-needed }}
-          RUNNER_IMAGE_INPUTS_CHANGED: ${{ steps.image-inputs.outputs.runner-image-inputs-changed }}
         run: .github/scripts/runner/runner-image-context.sh needed
 
       - name: Setup SSH via Cloudflare Tunnel
-        if: steps.needed.outputs.current-runner-image-needed == 'true'
+        if: steps.needed.outputs.runner-image-needed == 'true'
         uses: ./.github/actions/setup-ssh-tunnel
         with:
           ssh-user: ${{ vars.AWS_METAL_RUNNER_USER }}
@@ -265,12 +228,12 @@ jobs:
       - name: Resolve runner host architecture groups
         id: host-groups
         env:
-          CURRENT_RUNNER_IMAGE_NEEDED: ${{ steps.needed.outputs.current-runner-image-needed }}
+          RUNNER_IMAGE_NEEDED: ${{ steps.needed.outputs.runner-image-needed }}
           AWS_METAL_RUNNER_HOSTS: ${{ secrets.AWS_METAL_RUNNER_HOSTS }}
           METAL_USER: ${{ vars.AWS_METAL_RUNNER_USER }}
         run: |
           set -euo pipefail
-          if [ "$CURRENT_RUNNER_IMAGE_NEEDED" != "true" ]; then
+          if [ "$RUNNER_IMAGE_NEEDED" != "true" ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"
             echo "Skipping runner host architecture group resolution because runner image is not needed"
             exit 0
@@ -281,16 +244,17 @@ jobs:
           echo "Configured runner host architecture groups: $(jq -r 'map(.id) | join(",") // ""' <<<"$matrix")"
 
       - name: Build private source-bound CLI input
-        if: steps.needed.outputs.current-runner-image-needed == 'true'
+        if: steps.needed.outputs.runner-image-needed == 'true'
         uses: ./.github/actions/build-runner-cli
         with:
           source-sha: ${{ steps.identity.outputs.head-sha }}
+          ci-stable-version: "true"
         env:
           DEFAULT_SENTRY_DSN: ${{ vars.SENTRY_DSN_CLI }}
 
       - name: Upload private CLI build input
         id: cli-input
-        if: steps.needed.outputs.current-runner-image-needed == 'true'
+        if: steps.needed.outputs.runner-image-needed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-cli-${{ github.run_id }}-${{ github.run_attempt }}
@@ -304,7 +268,7 @@ jobs:
 
       - name: Plan runner binary reuse
         id: binary-plan
-        if: steps.needed.outputs.current-runner-image-needed == 'true'
+        if: steps.needed.outputs.runner-image-needed == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_DEFAULT_REGION: auto
@@ -330,7 +294,7 @@ jobs:
       ${{
         !cancelled() &&
         needs.prepare.result == 'success' &&
-        needs.prepare.outputs.current-runner-image-needed == 'true'
+        needs.prepare.outputs.runner-image-needed == 'true'
       }}
     permissions:
       actions: read

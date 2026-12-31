@@ -20,6 +20,7 @@ DECLARE
   active_runs jsonb;
   disabled_automations jsonb;
   deleted_id uuid;
+  detached_count bigint;
 BEGIN
   SELECT thread.id INTO authorized_id
   FROM public.chat_threads AS thread
@@ -94,6 +95,14 @@ BEGIN
   WHERE chat_thread_id = owned_thread.id;
   UPDATE public.workflow_user_automation_threads SET chat_thread_id = NULL
   WHERE chat_thread_id = owned_thread.id;
+
+  -- Publish the lost source explicitly before the FK can silently set it null.
+  WITH detached AS (
+    UPDATE public.artifacts SET chat_thread_id = NULL
+    WHERE chat_thread_id = owned_thread.id
+    RETURNING public.artifact_mutation(artifacts, false)
+  )
+  SELECT count(*) INTO detached_count FROM detached;
 
   DELETE FROM public.chat_threads WHERE id = owned_thread.id
   RETURNING id INTO deleted_id;

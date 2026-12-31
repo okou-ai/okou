@@ -1,9 +1,8 @@
+import { useCategoryOptions } from "./artifact-categories.ts";
+import { calendarDay } from "./calendar-day.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { KeyboardEvent, ReactNode } from "react";
-import type {
-  ArtifactCatalogCategory,
-  ArtifactSummary,
-} from "@okouai/api-contracts/contracts/artifact-catalog";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   useGet,
   useLastLoadable,
@@ -67,7 +66,7 @@ import {
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
   openArtifactFromTrigger$,
-  reloadArtifactCatalog$,
+  retryArtifactCatalog$,
   scrollArtifactCardIntoViewRef$,
   selectedArtifactCatalogCategory$,
   selectedArtifactCatalogKind$,
@@ -134,66 +133,6 @@ const LIBRARY_GRID_CLASS_NAME = "grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3";
  */
 const LIBRARY_ROW_CELL_CLASS_NAME =
   "relative transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:h-px before:bg-divider/50 first:before:left-3 last:before:right-3 in-[tr:first-child]:before:hidden";
-
-function useCategoryOptions() {
-  const { t } = useTranslation();
-  return [
-    {
-      value: "all",
-      label: t(($) => {
-        return $.artifacts.library.categories.all;
-      }),
-    },
-    {
-      value: "document",
-      label: t(($) => {
-        return $.artifacts.library.categories.document;
-      }),
-    },
-    {
-      value: "presentation",
-      label: t(($) => {
-        return $.artifacts.library.categories.presentation;
-      }),
-    },
-    {
-      value: "website",
-      label: t(($) => {
-        return $.artifacts.library.categories.website;
-      }),
-    },
-    {
-      value: "spreadsheet",
-      label: t(($) => {
-        return $.artifacts.library.categories.spreadsheet;
-      }),
-    },
-    {
-      value: "image",
-      label: t(($) => {
-        return $.artifacts.library.categories.image;
-      }),
-    },
-    {
-      value: "video",
-      label: t(($) => {
-        return $.artifacts.library.categories.video;
-      }),
-    },
-    {
-      value: "audio",
-      label: t(($) => {
-        return $.artifacts.library.categories.audio;
-      }),
-    },
-    {
-      value: "other",
-      label: t(($) => {
-        return $.artifacts.library.categories.other;
-      }),
-    },
-  ] satisfies { value: ArtifactCatalogCategory | "all"; label: string }[];
-}
 
 function ArtifactTimestamp({ value }: { readonly value: string }) {
   const exactFormat = useLastResolved(displayExactDateTimeFormat$);
@@ -300,7 +239,7 @@ function useArtifactPreview(artifact: ArtifactSummary) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      openArtifact(artifact.id, trigger);
+      openArtifact(artifact, trigger);
     },
   };
 }
@@ -1043,19 +982,6 @@ interface ArtifactDateGroup {
   readonly artifacts: CatalogRow[];
 }
 
-function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
-  const parts = formatter.formatToParts(date);
-  const component = (type: "year" | "month" | "day") => {
-    return Number(
-      parts.find((part) => {
-        return part.type === type;
-      })!.value,
-    );
-  };
-  // Compare calendar components, not elapsed 24-hour periods across DST.
-  return Date.UTC(component("year"), component("month") - 1, component("day"));
-}
-
 function groupArtifactsByDate(
   artifacts: readonly CatalogRow[],
   formatter: Intl.DateTimeFormat,
@@ -1251,7 +1177,7 @@ function ArtifactLibraryContent({
   const { t } = useTranslation();
   const content = useLastLoadable(artifactLibraryResults$);
   const first = useLoadableState(artifactCatalogFirstPage$);
-  const reload = useSet(reloadArtifactCatalog$);
+  const retry = useSet(retryArtifactCatalog$);
   if (first === "loading" || content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
@@ -1276,7 +1202,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            reload();
+            retry();
           }}
         >
           {t(($) => {

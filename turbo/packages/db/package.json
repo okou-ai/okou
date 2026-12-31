@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "3.56.4",
+  "version": "3.63.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -58,7 +58,6 @@
     "db:reset": "tsx scripts/reset-db.ts",
     "test:migration-consistency": "tsx scripts/test-migration-consistency-schema.ts",
     "test:migration-runner": "tsx scripts/test-migration-runner-timeouts.ts",
-    "test:project-sort-order-migration": "tsx scripts/test-project-sort-order-migration.ts",
     "lint:jsonb-contracts": "tsx scripts/check-jsonb-contracts.ts",
     "test:migration-smoke-diagnostics": "tsx scripts/test-migration-smoke-diagnostics.ts",
     "test:registry-resource-publication": "node scripts/test-registry-publication.mjs"
@@ -83,7 +82,7 @@
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "7.0.2001",
     "pg": "^8.23.1",
-    "tar": "^8.0.5",
+    "tar": "^8.2.2",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.1.2",

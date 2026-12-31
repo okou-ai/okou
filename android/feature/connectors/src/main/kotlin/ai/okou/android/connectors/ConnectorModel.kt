@@ -76,6 +76,23 @@ class ConnectorModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ConnectorUiState())
     val uiState = mutableState.asStateFlow()
+
+    fun directoryChanged() {
+        if (!authorized()) return
+        mutableState.update { state ->
+            val existing = state.connected
+            if (existing.confirmedAt != null) state
+            else state.copy(connected = existing.copy(data = service.directory.current?.overview()))
+        }
+    }
+
+    private fun ConnectorRead<Map<ConnectorTarget, ConnectedService>>.forDirectoryEntry():
+        ConnectorRead<Map<ConnectorTarget, ConnectedService>> {
+        val live = forEntry()
+        if (live.isConfirmed || !authorized()) return live
+        return live.copy(data = service.directory.current?.overview())
+    }
+
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
         private set
 
@@ -252,7 +269,7 @@ class ConnectorModel(
             },
             onFailure = { error, denied ->
                 val read = error.toConnectorRead<List<CustomConnectorDefinition>>(snapshotClock)
-                mutableState.update { state ->
+                updateDefinitions { state ->
                     state.copy(
                         customConnectors = read.retaining(state.customConnectors),
                         selectedPreview =
@@ -448,7 +465,7 @@ class ConnectorModel(
                         cached.copy(detail = read, permissions = deniedPermissions)
                     }
                 }
-                val previous = mutableState.getAndUpdate { state ->
+                val previous = updateDefinitions { state ->
                     state.copy(
                         detail = read,
                         permissions = deniedPermissions ?: state.permissions,
@@ -470,7 +487,7 @@ class ConnectorModel(
                 val editor =
                     if (denied) reconcileCustomEditorAfterRead(target, null)
                     else mutableState.value.customEditor
-                mutableState.update { state ->
+                updateDefinitions { state ->
                     state.copy(
                         detail = read.retaining(state.detail),
                         selectedPreview = state.selectedPreview.takeUnless { denied },
@@ -673,7 +690,7 @@ class ConnectorModel(
                     val refreshBrowse = browseChanged && loadBrowse
                     val refreshCustom = customChanged && loadCustom
                     if (refreshBrowse || refreshCustom) {
-                        mutableState.update {
+                        updateDefinitions {
                             it.copy(
                                 browse = if (refreshBrowse) it.browse.forEntry() else it.browse,
                                 customConnectors =
@@ -693,11 +710,11 @@ class ConnectorModel(
         }
         this.open = open
         if (open) {
-            mutableState.update { state ->
+            updateDefinitions { state ->
                 val accounts = state.accounts.confirmed().retaining(state.cachedAccounts).forEntry()
                 state.copy(
                     browse = if (loadBrowse) state.browse.forEntry() else state.browse,
-                    connected = state.connected.forEntry(),
+                    connected = state.connected.forDirectoryEntry(),
                     customConnectors =
                         if (loadCustom) state.customConnectors.forEntry()
                         else state.customConnectors,
@@ -728,8 +745,7 @@ class ConnectorModel(
     }
 
     private fun pauseReads() {
-        cancelReads()
-        impactRead.cancel()
+        cancelReads(keepScheduledRetry = open)
         authorization.pauseVerification()
         customAuthorization.pause()
     }
@@ -741,11 +757,11 @@ class ConnectorModel(
 
     fun enterDirectoryTab(scope: ConnectorDirectoryScope) {
         val wantsBrowse = scope == ConnectorDirectoryScope.All
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val matches = state.matches?.let { it.copy(entries = it.entries.forEntry()) }
             state.copy(
                 browse = if (wantsBrowse && loadBrowse) state.browse.forEntry() else state.browse,
-                connected = state.connected.forEntry(),
+                connected = state.connected.forDirectoryEntry(),
                 customConnectors =
                     if (loadCustom) state.customConnectors.forEntry() else state.customConnectors,
                 matches = matches,
@@ -862,7 +878,7 @@ class ConnectorModel(
         val cached = target?.let(recentServices::getFresh)
         val accounts = cached?.accounts?.forEntry()
         val detail = cached?.detail?.forEntry() ?: ConnectorRead()
-        mutableState.update {
+        updateDefinitions {
             it.copy(
                 target = target,
                 selectedPreview =
@@ -1156,11 +1172,10 @@ class ConnectorModel(
         }
     }
 
-    fun deleteCustomConnector(id: String): Boolean {
-        if (!canStartDefinitionAction()) return false
-        val definition = selectedCustomDefinition(id) ?: return false
-        if (definition.access?.owner != true) return false
-        val target = ConnectorTarget.Custom(id)
+    internal fun deleteCustomConnector(reviewed: CustomConnectorDeleteTarget): Boolean {
+        if (!canStartDefinitionAction() || mutableState.value.deleteTarget !== reviewed)
+            return false
+        val target = ConnectorTarget.Custom(reviewed.id)
         return authorization.changeDefinition(
             target = target,
             result = ConnectorResult.CustomDeleted,
@@ -1176,7 +1191,10 @@ class ConnectorModel(
             },
         ) {
             try {
-                service.deleteCustomConnector(id)
+                service.deleteCustomConnector(reviewed.id) {
+                    if (mutableState.value.deleteTarget !== reviewed)
+                        throw CancellationException("Connector changed before deletion")
+                }
             } catch (error: ApiFailure.Http) {
                 if (error.status != 404) throw error
             }
@@ -1514,7 +1532,7 @@ class ConnectorModel(
                 else -> reconcileCustomEditorAfterRead(editing, refresh[editing])
             }
         val created = refresh.created
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val detail = refresh.detail(state.target, state.detail)
             state.copy(
                 customConnectors = refresh.directory(),
@@ -1668,11 +1686,32 @@ class ConnectorModel(
 
     private fun selectedCustomDefinition(id: String): CustomConnectorDefinition? {
         val state = mutableState.value
-        val target = ConnectorTarget.Custom(id)
-        if (state.target != target || state.detail.failure == ConnectorReadFailure.Unavailable)
+        if (
+            state.target != ConnectorTarget.Custom(id) ||
+                state.detail.failure == ConnectorReadFailure.Unavailable
+        )
             return null
-        return state.detail.data?.customDefinition ?: state.userCustomByTarget?.get(target)
+        return state.customDefinition
     }
+
+    // Publish the selection and its delete target together. Collectors can skip intermediate
+    // values.
+    private fun updateDefinitions(change: (ConnectorUiState) -> ConnectorUiState) =
+        mutableState.getAndUpdate { previous ->
+            val next = change(previous)
+            val target =
+                next.customDefinition
+                    ?.takeIf {
+                        next.detail.failure != ConnectorReadFailure.Unavailable &&
+                            it.access?.owner == true
+                    }
+                    ?.let { definition ->
+                        previous.deleteTarget?.takeIf {
+                            it.id == definition.id && it.displayName == definition.displayName
+                        } ?: CustomConnectorDeleteTarget(definition.id, definition.displayName)
+                    }
+            if (target === previous.deleteTarget) next else next.copy(deleteTarget = target)
+        }
 
     private fun applyCustomAccessMode(
         target: ConnectorTarget.Custom,
@@ -1695,7 +1734,7 @@ class ConnectorModel(
         updateRecentService(target) { cached ->
             cached.copy(detail = cached.detail.copy(data = cached.detail.data?.withMode()))
         }
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val updatedCustom =
                 state.customConnectors.data?.map { definition ->
                     if (definition.target == target) definition.withMode() else definition
@@ -1766,7 +1805,7 @@ class ConnectorModel(
         memberPolicies.cancelService(target)
         memberPolicies.dismissPolicyFailures { it.target == target }
         recentServices.remove(target)
-        mutableState.update { state ->
+        updateDefinitions { state ->
             val isSelected = state.target == target
             state.copy(
                 customConnectors =
@@ -1826,17 +1865,22 @@ class ConnectorModel(
 
     fun dismissAction() = authorization.dismissAction()
 
-    private fun invalidateConnectionReads() {
-        detailRead.cancel()
-        accountsRead.cancel()
-        invalidateDirectoryConnectionReads()
+    internal fun clearInlineAuthorization() {
+        // The next owner can request the same accounts before the cancelled read unwinds.
+        authorization.pendingTarget()?.let { receiptAccountReads.remove(it.target) }
+        authorization.clear()
     }
 
-    private fun invalidateDirectoryConnectionReads() {
-        browseRead.cancel()
-        customConnectorsRead.cancel()
-        connectedRead.cancel()
-        inspectionRead.cancel()
+    private fun invalidateConnectionReads(keepScheduledRetry: Boolean = false) {
+        cancelDetailReads(keepScheduledRetry)
+        invalidateDirectoryConnectionReads(keepScheduledRetry)
+    }
+
+    private fun invalidateDirectoryConnectionReads(keepScheduledRetry: Boolean = false) {
+        browseRead.cancel(keepScheduledRetry)
+        customConnectorsRead.cancel(keepScheduledRetry)
+        connectedRead.cancel(keepScheduledRetry)
+        inspectionRead.cancel(keepScheduledRetry)
     }
 
     private fun pauseAccountReads() {
@@ -1856,15 +1900,16 @@ class ConnectorModel(
         deferredAccountsTarget = null
     }
 
-    private fun cancelReads() {
-        invalidateConnectionReads()
-        matchesRead.cancel()
-        permissions.cancelReads()
+    private fun cancelReads(keepScheduledRetry: Boolean = false) {
+        invalidateConnectionReads(keepScheduledRetry)
+        matchesRead.cancel(keepScheduledRetry)
+        permissions.cancelReads(keepScheduledRetry)
+        impactRead.cancel(keepScheduledRetry)
     }
 
-    private fun cancelDetailReads() {
-        detailRead.cancel()
-        accountsRead.cancel()
+    private fun cancelDetailReads(keepScheduledRetry: Boolean = false) {
+        detailRead.cancel(keepScheduledRetry)
+        accountsRead.cancel(keepScheduledRetry)
     }
 
     private fun replaceAccount(
@@ -2205,7 +2250,6 @@ class ConnectorModel(
 
     private fun cancelWorkExcept(callerJob: Job?) {
         cancelReads()
-        impactRead.cancel()
         customEditorIconJob = cancelOtherJob(customEditorIconJob, callerJob)
         customEditorSaveJob = cancelOtherJob(customEditorSaveJob, callerJob)
         permissions.cancelWritesExcept(callerJob)
@@ -2223,7 +2267,7 @@ class ConnectorModel(
         recentMatches.clear()
         recentServices.clear()
         if (evictPolicies) memberPolicies.clearAll(callerJob)
-        mutableState.update { state ->
+        updateDefinitions { state ->
             state.copy(
                 browse = ConnectorRead(),
                 connected = ConnectorRead(),

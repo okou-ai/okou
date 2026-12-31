@@ -25,6 +25,7 @@ import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chip
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
 import type { ImagePreviewMode } from "../../signals/image-preview-mode.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
@@ -248,9 +249,9 @@ function ImagePreviewActions({
   const { t } = useTranslation();
   const previewEnabled = useGet(imagePreviewModeEnabled$);
   const buttonClass =
-    "pointer-events-auto hidden size-8 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
+    "pointer-events-auto hidden size-8 shrink-0 bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled xl:inline-flex";
   return (
-    <div className="pointer-events-none absolute inset-x-2 top-2">
+    <div className="@container/image-actions pointer-events-none absolute inset-x-2 top-2">
       <ButtonGroup
         aria-label={label}
         className="ml-auto max-w-full gap-px [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100"
@@ -261,7 +262,7 @@ function ImagePreviewActions({
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-8 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
+            "grid size-8 shrink-0 place-items-center bg-overlay/50 text-on-filled group-hover/quote:bg-overlay/70",
             previewEnabled && "xl:hidden",
           )}
         >
@@ -309,6 +310,7 @@ function ImagePreviewActions({
 function useGalleryPreview() {
   const open = useSet(openMarkdownArtifact$);
   const openImage = useSet(openAttachmentLightbox$);
+  const rootSignal = useGet(rootSignal$);
   const signal = useGet(pageSignal$);
   const menu = useDesktopFileMenu();
   const preview = async (
@@ -316,9 +318,13 @@ function useGalleryPreview() {
     imagePreviewMode?: ImagePreviewMode,
   ) => {
     if (item.card) {
-      await open({ ...item.card, imagePreviewMode }, signal);
+      await open({ ...item.card, imagePreviewMode }, rootSignal, signal);
     } else if (item.kind === "image") {
-      await openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+      await openImage(
+        { ...galleryImageInput(item), imagePreviewMode },
+        rootSignal,
+        signal,
+      );
     }
   };
   return {

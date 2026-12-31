@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
 import { listWorkflows } from "../../lib/api/domains/workflows";
@@ -6,23 +7,23 @@ import { withErrorHandler } from "../../lib/command/with-error-handler";
 export const listCommand = new Command()
   .name("list")
   .alias("ls")
-  .description("List workspace workflows and private overrides")
+  .description(`List workspace ${workflowTerms.noun}s and private overrides`)
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou workflow list`,
+  okou ${workflowTerms.command} list`,
   )
   .action(
     withErrorHandler(async () => {
       const workflows = await listWorkflows();
 
       if (workflows.length === 0) {
-        console.log(chalk.dim("No workflows found"));
+        console.log(chalk.dim(`No ${workflowTerms.noun}s found`));
         console.log(
           chalk.dim(
-            "  Create one with: okou workflow create <name> --instruction <text>",
+            `  Create one with: okou ${workflowTerms.command} create <name> --instruction <text>`,
           ),
         );
         return;

@@ -372,8 +372,8 @@ describe("POST /api/mail/drafts/link", () => {
       throw new Error("Expected a linked draft");
     }
     const { mailDraftId } = first.body;
-    expect(first.body.mailDraftUrl).toBe(
-      `https://app.okou.ai/mail/drafts/${mailDraftId}`,
+    expect(first.body.mailDraftUrl).toMatch(
+      /^https:\/\/app\.okou\.ai\/actions\/[0-9a-f-]{36}$/u,
     );
     const draft = await draftOf(actor, mailDraftId);
     expect(draft).toMatchObject({
@@ -1500,8 +1500,8 @@ describe("mail draft batches", () => {
       title: "  Partner review  ",
     });
 
-    expect(batchUrl).toBe(
-      `https://app.okou.ai/mail/drafts/batch?batch=${batchId}`,
+    expect(batchUrl).toMatch(
+      /^https:\/\/app\.okou\.ai\/actions\/[0-9a-f-]{36}$/u,
     );
     const read = await readBatch(actor, batchId);
     expect(read.status).toBe(200);
@@ -2453,8 +2453,8 @@ describe("Active chat Run Gmail drafts", () => {
         [200],
       );
       const { mailDraftId, mailDraftUrl } = linkedByRun.body;
-      expect(mailDraftUrl).toBe(
-        `https://app.okou.ai/mail/drafts/${mailDraftId}`,
+      expect(mailDraftUrl).toMatch(
+        /^https:\/\/app\.okou\.ai\/actions\/[0-9a-f-]{36}$/u,
       );
 
       const [duplicateLink, draft, partResponse] = await Promise.all([

@@ -57,6 +57,7 @@ export function EmailCard() {
               })}
               {address ? (
                 <a
+                  data-mac-app-link=""
                   href={`mailto:${address}`}
                   className="block break-all underline underline-offset-4 hover:text-foreground"
                 >
@@ -95,7 +96,12 @@ export function EmailCard() {
                         <PopoverClose
                           nativeButton={false}
                           role="link"
-                          render={<a href={`mailto:${address}`} />}
+                          render={
+                            <a
+                              data-mac-app-link=""
+                              href={`mailto:${address}`}
+                            />
+                          }
                           className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground"
                         >
                           <Mail

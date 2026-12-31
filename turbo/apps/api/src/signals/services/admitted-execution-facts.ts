@@ -28,6 +28,7 @@ export interface AdmittedExecutionFacts {
   };
   readonly nodeAccess: boolean;
   readonly okouToken: string;
+  readonly workflowAsSkills: boolean;
   readonly workspaceMcpOnly?: boolean;
   readonly docsMcpOnly?: boolean;
   readonly sheetsMcpOnly?: boolean;

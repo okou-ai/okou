@@ -31,6 +31,109 @@ fn assert_busy(lease: &HomeImageLease, reason: &str) {
 }
 
 #[tokio::test(start_paused = true)]
+async fn replacement_checks_out_the_published_generation_within_the_original_window() {
+    for delay_ms in [84, 545, 900] {
+        let fixture = Fixture::new().await;
+        let producer = predecessor(&fixture).await;
+        let source = producer.run_id();
+        let gate = HomeImagePrepareLockTestGate::default();
+        // Independent cache owners share only the physical lock and image directory.
+        let receiver = fixture
+            .cache_under_pressure()
+            .with_prepare_lock_test_gate(gate.clone());
+        let started = Instant::now();
+        let mut checkout = Box::pin(receiver.prepare_with_policy(
+            request("thread"),
+            HomeImagePreparePolicy::TryCacheUntil(started + Duration::from_secs(1)),
+            Some(source),
+        ));
+        tokio::select! {
+            () = gate.wait_entered(Duration::from_secs(2)) => {}
+            _ = &mut checkout => panic!("checkout finished before publication"),
+        }
+        gate.release();
+        assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+        tokio::time::advance(Duration::from_millis(delay_ms)).await;
+        assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+        assert_eq!(
+            producer.promote().await.unwrap(),
+            HomeImagePromotionOutcome::Promoted
+        );
+        drop(producer);
+        let lease = checkout.await;
+        assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+        assert_eq!(
+            lease.source_identity().unwrap().image_generation,
+            source.to_string()
+        );
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn contended_checkout_honors_elapsed_budget_and_cancellation() {
+    let fixture = Fixture::new().await;
+    let path = fixture.cache.entry_lock_path(&fixture.key("external"));
+    let owner = runner_host::lock::try_acquire(path).await.unwrap();
+    for cancel_early in [true, false] {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let gate = HomeImagePrepareLockTestGate::default();
+        let cache = fixture
+            .cache
+            .clone()
+            .with_prepare_lock_test_gate(gate.clone());
+        let started = Instant::now();
+        let policy = HomeImagePreparePolicy::TryCacheUntil(started + Duration::from_secs(1));
+        tokio::time::advance(Duration::from_millis(650)).await;
+        let mut checkout = Box::pin(cache.prepare_for_run(
+            request("external"),
+            policy,
+            Some(runner_types::ids::RunId::new_v4()),
+            &cancel,
+        ));
+        tokio::select! {
+            () = gate.wait_entered(Duration::from_secs(2)) => {}
+            _ = &mut checkout => panic!("checkout did not observe the external owner"),
+        }
+        gate.release();
+        assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+        if cancel_early {
+            cancel.cancel();
+        }
+        assert_busy(&checkout.await, "unknown");
+        assert_eq!(
+            started.elapsed(),
+            Duration::from_millis(if cancel_early { 650 } else { 1_000 })
+        );
+    }
+    drop(owner);
+    assert_eq!(
+        fixture.lease("external").await.result(),
+        HomeCacheCheckoutResult::Miss
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn local_reclamation_cannot_extend_a_replacement_deadline() {
+    let fixture = Fixture::new().await;
+    let predecessor = predecessor(&fixture).await;
+    let _reclamation = predecessor.begin_reclamation().unwrap();
+    for budget in [Duration::ZERO, Duration::from_millis(75)] {
+        let started = Instant::now();
+        let lease = fixture
+            .cache
+            .prepare_with_policy(
+                request("thread"),
+                HomeImagePreparePolicy::TryCacheUntil(started + budget),
+                Some(predecessor.run_id()),
+            )
+            .await;
+        assert_busy(&lease, "finalizing");
+        assert_eq!(started.elapsed(), budget);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn checkout_waits_for_publication_and_retains_successor_promotion() {
     for policy in [LOCAL_WAIT, HomeImagePreparePolicy::TryCacheWithLockWait] {
         let fixture = Fixture::new().await;

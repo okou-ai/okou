@@ -6,6 +6,19 @@ if (
   process.isMainFrame &&
   process.argv.includes("--okou-origin=" + location.origin)
 ) {
+  // A missing entry module still counts as a successful HTML navigation.
+  document.addEventListener(
+    "error",
+    ({ target }) => {
+      if (
+        target instanceof HTMLScriptElement &&
+        target.type === "module" &&
+        !target.async
+      )
+        ipcRenderer.send("chat:failed", "load");
+    },
+    true,
+  );
   // Only a real context click in this frame can request one native popup.
   let contextClick;
   let settingsClick;
@@ -35,7 +48,22 @@ if (
   window.addEventListener(
     "click",
     (event) => {
-      if (event.isTrusted) settingsClick = new WeakRef(event);
+      if (!event.isTrusted) return;
+      // Only the isolated preload can send this IPC. Capture the original
+      // destination before page handlers run, including clicks on child icons.
+      const link = event.target.closest?.("a[data-mac-app-link]");
+      if (link && event.button === 0 && !event.defaultPrevented) {
+        event.preventDefault();
+        ipcRenderer.send("chat:app-link", link.getAttribute("href"));
+      }
+      // Pin the action and profile before page handlers run. Consume this
+      // click once, while it is still being dispatched.
+      const control = event.target.closest?.("button[data-mac-setting]");
+      settingsClick = {
+        event: new WeakRef(event),
+        action: control?.dataset.macSetting,
+        profileId: control?.dataset.macProfile,
+      };
     },
     true,
   );
@@ -69,6 +97,12 @@ if (
   // or the app subscription. Coalesce repeated requests across that boundary.
   let settings;
   let pendingSettings = false;
+  let pendingThread;
+  const threadListeners = new Set();
+  ipcRenderer.on("chat:thread", (_, id) => {
+    if (!threadListeners.size) pendingThread = id;
+    for (const listener of threadListeners) listener(id);
+  });
   const showSettings = () => {
     if (!computer || !listeners.size) {
       pendingSettings = true;
@@ -119,7 +153,7 @@ if (
         navigator.onLine &&
         !composing &&
         !document.querySelector(
-          '[role="dialog"], [aria-modal="true"], [role="alertdialog"]',
+          ':is([role="dialog"], [aria-modal="true"], [role="alertdialog"]):not([hidden], [hidden] *)',
         ) &&
         !Array.from(document.querySelectorAll("audio, video")).some(
           (media) => !media.paused && !media.muted,
@@ -133,20 +167,24 @@ if (
   });
 
   let menuCommand;
+  let newProject = false;
   let chatList = null;
   const menuState = () =>
-    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList);
+    ipcRenderer.send("chat:menu-state", !!menuCommand, chatList, newProject);
   ipcRenderer.on("chat:command", (_, action) => menuCommand?.(action));
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    setWorkspaceTitlebar: (enabled) =>
+      ipcRenderer.send("chat:workspace-titlebar", enabled),
     onWindowVisibilityChange: (listener) => {
       visibilityListeners.add(listener);
       listener(windowVisible);
       return () => visibilityListeners.delete(listener);
     },
     applicationMenu: {
-      subscribe: (run) => {
+      subscribe: (run, capabilities) => {
         menuCommand = run;
+        newProject = capabilities?.newProject === true;
         menuState();
         return () => {
           if (menuCommand !== run) return;
@@ -178,7 +216,7 @@ if (
         orgId,
         document.querySelector('meta[name="okou-app-version"]')?.content,
       ),
-    failed: () => ipcRenderer.send("chat:failed"),
+    failed: (reason) => ipcRenderer.send("chat:failed", reason),
     manageAccount: (action, organizationId) => {
       if (action === undefined) {
         ipcRenderer.send("chat:open", "settings");
@@ -200,23 +238,40 @@ if (
         ipcRenderer.send("chat:cancel-connector", attemptId),
     },
     computer: {
+      applySetting: (request) => {
+        if (
+          !settingsClick?.event.deref()?.eventPhase ||
+          !settingsClick.action ||
+          settingsClick.action !== request?.action ||
+          settingsClick.profileId !== request.profileId
+        )
+          return false;
+        settingsClick = undefined;
+        ipcRenderer.send("chat:setting", request);
+        return true;
+      },
       open: (action, connectionId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.
         if (action === "keepAwake" || action === "allowSleep") {
-          if (!settingsClick?.deref()?.eventPhase) return;
+          if (!settingsClick?.event.deref()?.eventPhase || settingsClick.action)
+            return;
           settingsClick = undefined;
         }
         ipcRenderer.send("chat:open", action, connectionId, sessionId);
       },
       subscribe: (onChange, onThread, onSettings) => {
-        const thread = (_, id) => onThread(id);
-        ipcRenderer.on("chat:thread", thread);
+        threadListeners.add(onThread);
         listeners.add(onChange);
         settings = onSettings;
         if (computer) onChange(computer);
+        if (pendingThread) {
+          const id = pendingThread;
+          pendingThread = undefined;
+          onThread(id);
+        }
         if (pendingSettings) showSettings();
         return () => {
-          ipcRenderer.off("chat:thread", thread);
+          threadListeners.delete(onThread);
           if (settings === onSettings) settings = undefined;
           listeners.delete(onChange);
         };

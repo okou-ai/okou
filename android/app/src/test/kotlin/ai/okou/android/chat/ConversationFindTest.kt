@@ -269,33 +269,31 @@ class ConversationFindTest {
     }
 
     @Test
-    fun unavailableActionUrlsAreExcludedFromFindExcerptsWhileKeepingVisibleLabelsAndBlockIndices() =
-        runTest {
-            val row = testHistoryEvent(seq = 1)
-            val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
-            val reply =
-                "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
-            val messages = listOf(textMessage(row, reply))
-            val context =
-                ConversationActionContext(row.threadId, orgId = "org_1", userId = "user_1")
-            suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
-                ConversationFindRows(msgs, listOf(row))
-                    .results(
-                        artifactCards = true,
-                        imageNames = emptyMap(),
-                        keyword = keyword,
-                        actionContext = context,
-                        artifactParser = WorkspaceArtifactParser,
-                        externalActions = WorkspaceExternalActions(),
-                    )
+    fun historicalLinksStaySearchableWhileLabelsAndBlockIndicesArePreserved() = runTest {
+        val row = testHistoryEvent(seq = 1)
+        val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
+        val reply =
+            "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."
+        val messages = listOf(textMessage(row, reply))
+        val context = ConversationActionContext(row.threadId, orgId = "org_1", userId = "user_1")
+        suspend fun find(keyword: String, msgs: List<HistoryMessage> = messages) =
+            ConversationFindRows(msgs, listOf(row))
+                .results(
+                    artifactCards = true,
+                    imageNames = emptyMap(),
+                    keyword = keyword,
+                    actionContext = context,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
 
-            assertTrue(find("connectors/accounts").isEmpty())
-            assertEquals(0, find("Approve GitHub").single().passage?.index)
-            assertTrue(find("(j0cekeay38.png)").isEmpty())
-            assertEquals(2, find("j0cekeay38.png").single().passage?.index)
-            assertEquals(3, find("Final visible").single().passage?.index)
+        assertEquals(1, find("connectors/accounts").single().passage?.index)
+        assertEquals(0, find("Approve GitHub").single().passage?.index)
+        assertTrue(find("(j0cekeay38.png)").isEmpty())
+        assertEquals(2, find("j0cekeay38.png").single().passage?.index)
+        assertEquals(3, find("Final visible").single().passage?.index)
 
-            val streamingTail = listOf(textMessage(row, "Pending $retired", streaming = true))
-            assertEquals(1, find("connectors/accounts", streamingTail).size)
-        }
+        val streamingTail = listOf(textMessage(row, "Pending $retired", streaming = true))
+        assertEquals(1, find("connectors/accounts", streamingTail).size)
+    }
 }

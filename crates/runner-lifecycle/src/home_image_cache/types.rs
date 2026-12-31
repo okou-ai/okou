@@ -72,6 +72,8 @@ pub enum HomeImagePreparePolicy {
     #[default]
     TryCacheWithLockWait,
     TryCacheWithoutLockWait,
+    /// A replacement may wait for the retiring process until this dispatch deadline.
+    TryCacheUntil(tokio::time::Instant),
     /// Wait only for active terminal reclamation of this home in this cache instance.
     TryCacheWaitForLocalReclamation,
 }

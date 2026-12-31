@@ -1,3 +1,5 @@
+import { SidebarReveal } from "./sidebar.tsx";
+import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
@@ -39,15 +41,10 @@ import {
   CapabilityTray,
   CapabilityCloseButton,
 } from "./composer-capability-tray.tsx";
-import {
-  CreateTemplatePage,
-  isCreateTask,
-  useTemplatePages,
-} from "./create-template-page.tsx";
+import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
-  useHolidayTemplates,
 } from "./holiday-template-page.tsx";
 import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
@@ -351,13 +348,7 @@ function BuildCapabilityCard({
   );
 }
 
-function CapabilityCards({
-  signals,
-  templatePages,
-}: {
-  readonly signals: ComposerSignals;
-  readonly templatePages: boolean;
-}) {
+function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
     return $.chat.capabilityHome.create.title;
@@ -400,7 +391,7 @@ function CapabilityCards({
               kind: "task",
               task: CREATE_TASKS[0].task,
               cover: true,
-              transition: !templatePages,
+              transition: false,
             });
           }}
         />
@@ -424,7 +415,7 @@ function CapabilityCards({
                   swap({
                     kind: "task",
                     task,
-                    transition: !templatePages,
+                    transition: false,
                   });
                 }}
               >
@@ -490,17 +481,11 @@ function homeContainerClassName({
 function CapabilityHomeOverview({
   signals,
   heading,
-  templatePages,
-  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly heading?: ReactNode;
-  readonly templatePages: boolean;
-  readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
-  const holidayEntry = holidayTemplates && (
-    <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
-  );
+  const holidayEntry = <HolidayTemplateEntry signals={signals} />;
   return (
     <div
       className={cn(
@@ -510,7 +495,7 @@ function CapabilityHomeOverview({
     >
       {heading === undefined ? (
         // The entry grows to the left, so it needs the row's right end here too.
-        holidayEntry && <div className="flex justify-end">{holidayEntry}</div>
+        <div className="flex justify-end">{holidayEntry}</div>
       ) : (
         // The holiday entry shares the greeting's line, so it takes no height
         // of its own.
@@ -523,7 +508,9 @@ function CapabilityHomeOverview({
           {holidayEntry}
         </div>
       )}
-      <CapabilityCards signals={signals} templatePages={templatePages} />
+      <HomeAgentSessions>
+        <CapabilityCards signals={signals} />
+      </HomeAgentSessions>
       <CapabilityHomeCompliance />
     </div>
   );
@@ -543,12 +530,9 @@ export function CapabilityHomeContent({
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
   const open = selected !== null;
-  const templatePages = useTemplatePages();
-  const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
-  const holidayPage =
-    holidayTemplates !== undefined && holidayOpen && selected === "website";
-  const createPage = templatePages && isCreateTask(selected);
+  const holidayPage = holidayOpen && selected === "website";
+  const createPage = isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
@@ -557,7 +541,7 @@ export function CapabilityHomeContent({
       }}
     />
   );
-  if (createPage && !holidayPage) {
+  if (!holidayPage && isCreateTask(selected)) {
     return (
       <main key="templates" className={TEMPLATE_PAGE_MAIN}>
         <CreateTemplatePage
@@ -604,19 +588,10 @@ export function CapabilityHomeContent({
         )}
       >
         {holidayPage ? (
-          <HolidayTemplatePage
-            signals={signals}
-            mode={holidayTemplates}
-            closeButton={closeButton}
-          />
+          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
         ) : selected === null ? (
-          <CapabilityHomeOverview
-            signals={signals}
-            heading={heading}
-            templatePages={templatePages}
-            holidayTemplates={holidayTemplates}
-          />
-        ) : (
+          <CapabilityHomeOverview signals={signals} heading={heading} />
+        ) : isCreateTask(selected) ? null : (
           <>
             {heading !== undefined && (
               <div
@@ -656,16 +631,19 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <ChatPageActions>
-          <div className="flex min-w-0 items-center gap-2">
-            <ChristmasOfferEntry />
-            <GetStartedEntry
-              onCreate={(kind) => {
-                detach(openCapability(kind, pageSignal), Reason.DomCallback);
-              }}
-            />
-          </div>
-        </ChatPageActions>
+        <>
+          <SidebarReveal />
+          <ChatPageActions>
+            <div className="flex min-w-0 items-center gap-2">
+              <ChristmasOfferEntry />
+              <GetStartedEntry
+                onCreate={(kind) => {
+                  detach(openCapability(kind, pageSignal), Reason.DomCallback);
+                }}
+              />
+            </div>
+          </ChatPageActions>
+        </>
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>

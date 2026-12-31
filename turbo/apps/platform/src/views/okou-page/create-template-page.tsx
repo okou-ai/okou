@@ -2,11 +2,6 @@ import type { ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { cn, Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
-import {
-  composerImageCategories$,
-  composerWebsiteCategories$,
-  presentationTemplatePage$,
-} from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -15,7 +10,6 @@ import { ComposerPresentationRecommendations } from "./chat-composer.tsx";
 import {
   ComposerDocumentTemplateCategories,
   ComposerImageTemplateCategories,
-  ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { ComposerVisualizationPage } from "./composer-visualization-options.tsx";
@@ -34,10 +28,6 @@ export function isCreateTask(selected: string | null): selected is CreateTask {
   return CREATE_TASKS.some(({ task }) => {
     return task === selected;
   });
-}
-
-export function useTemplatePages() {
-  return useGet(presentationTemplatePage$);
 }
 
 /**
@@ -71,8 +61,6 @@ export function CreateTemplatePage({
   readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
-  const imageCategories = useGet(composerImageCategories$);
-  const websiteCategories = useGet(composerWebsiteCategories$);
   const tabbed = useGet(signals.taskChips.home.kindTabs$);
   const open = useSet(signals.taskChips.home.openCreation$);
   const query = useGet(signals.taskChips.home.templateQuery$);
@@ -94,27 +82,14 @@ export function CreateTemplatePage({
       <ComposerPresentationRecommendations signals={signals} page={page} />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} page={page} />
-    ) : selected === "image" && imageCategories ? (
-      <ComposerImageTemplateCategories signals={signals} page={page} />
-    ) : selected === "website" && websiteCategories ? (
+    ) : selected === "website" ? (
       <ComposerWebsiteExamples signals={signals} page={page} />
     ) : selected === "visualization" ? (
       <ComposerVisualizationPage signals={signals} page={page} />
     ) : (
-      <ComposerTaskTemplates
-        page={page}
-        signals={signals}
-        selected={selected}
-      />
+      <ComposerImageTemplateCategories signals={signals} page={page} />
     );
-  // Only the catalogs that read the query offer a search; the uncategorised
-  // image and website shelves do not.
-  const searchable =
-    (selected !== "image" || imageCategories) &&
-    (selected !== "website" || websiteCategories);
-  const search = searchable && (
-    <TemplatePageSearch signals={signals} selected={selected} />
-  );
+  const search = <TemplatePageSearch signals={signals} selected={selected} />;
   const close = (
     <div className="flex h-10 shrink-0 items-center">{closeButton}</div>
   );

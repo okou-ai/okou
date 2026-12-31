@@ -1,0 +1,196 @@
+package ai.okou.android.settings
+
+import ai.okou.android.api.httpError
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SettingsReadRetryTest {
+    @Test
+    fun modelUsageKeepsItsRetryBudget() = runTest {
+        val service = RateLimitedReads(testScheduler)
+        val model = showModels(service)
+        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+            model.state.value.data
+        }
+    }
+
+    @Test
+    fun personalUsageKeepsItsRetryBudget() = runTest {
+        val service = RateLimitedReads(testScheduler)
+        val model = showCredits(service, CreditUsageTab.Mine)
+        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+            model.state.value.myData
+        }
+        assertFalse(model.state.value.mySyncPending)
+    }
+
+    @Test
+    fun teamUsageKeepsItsRetryBudget() = runTest {
+        val service = RateLimitedReads(testScheduler)
+        val model = showCredits(service, CreditUsageTab.Team)
+        checkRetries(service, model::setForeground, model::refreshIfVisible) {
+            model.state.value.teamData
+        }
+        assertEquals(CreditUsageTab.Team, model.state.value.selectedTab)
+    }
+
+    @Test
+    fun switchCatalogKeepsItsRetryBudget() = runTest {
+        val service = RateLimitedReads(testScheduler)
+        val model = showSwitches(service)
+        checkRetries(service, model::setForeground, model::refresh) { model.state.value.catalog }
+    }
+
+    @Test
+    fun leavingAPausedPageRetiresTheWaitBeforeReentry() = runTest {
+        val service = RateLimitedReads(testScheduler)
+        val model = showSwitches(service)
+        advanceTimeBy(1_000)
+        model.setForeground(false)
+        model.hide()
+        advanceTimeBy(1_000)
+        model.show()
+        runCurrent()
+        assertEquals(listOf(0L, 2_000L), service.times)
+        model.hide()
+    }
+
+    @Test
+    fun onlyARealResyncQueuesACatalogReadAfterARejectedWrite() = runTest {
+        for (resync in listOf(false, true)) {
+            val service = RateLimitedReads(testScheduler)
+            val confirmed = LabFeatureSwitchCatalog(emptyList())
+            service.catalog = confirmed
+            val notices = mutableListOf<SettingsNotice>()
+            val model = showSwitches(service, notices::add)
+            runCurrent()
+
+            service.catalog = null
+            model.refresh()
+            advanceTimeBy(1_000)
+            model.setForeground(false)
+            advanceTimeBy(1_000)
+            model.setForeground(true)
+            if (resync) model.refresh()
+            model.resetAll()
+            runCurrent()
+
+            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+            assertEquals(confirmed, model.state.value.catalog.value)
+            assertEquals(if (resync) 2 else 1, service.times.size)
+            model.hide()
+        }
+    }
+
+    private fun TestScope.checkRetries(
+        service: RateLimitedReads,
+        setForeground: (Boolean) -> Unit,
+        refresh: () -> Unit,
+        state: () -> SettingsRead<*>,
+    ) {
+        runCurrent()
+        advanceTimeBy(1_000)
+        setForeground(false)
+        advanceTimeBy(1_000)
+        setForeground(true)
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 18_000L), service.times)
+        assertFalse(state().unavailable)
+
+        refresh()
+        service.releaseLast.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 18_000L), service.times)
+        assertTrue(state().initialFailure)
+    }
+
+    @Test
+    fun changingTimezoneReplacesEveryUsageWaitImmediately() = runTest {
+        val models = RateLimitedReads(testScheduler)
+        val mine = RateLimitedReads(testScheduler)
+        val team = RateLimitedReads(testScheduler)
+        val modelUsage = showModels(models)
+        val personalUsage = showCredits(mine, CreditUsageTab.Mine)
+        val teamUsage = showCredits(team, CreditUsageTab.Team)
+        advanceTimeBy(2_000)
+        modelUsage.setTimezone("Asia/Shanghai")
+        personalUsage.setTimezone("Asia/Shanghai")
+        teamUsage.setTimezone("Asia/Shanghai")
+        runCurrent()
+        modelUsage.hide()
+        personalUsage.hide()
+        teamUsage.hide()
+        advanceUntilIdle()
+        for (service in listOf(models, mine, team)) {
+            assertEquals(listOf(0L, 2_000L), service.times)
+            assertEquals(listOf("UTC", "Asia/Shanghai"), service.timezones)
+        }
+    }
+
+    private fun TestScope.showModels(service: RateLimitedReads) =
+        ModelUsageSettings(this, service, { true }, { throw it }, {}, TestTimeSource()).apply {
+            show("UTC")
+        }
+
+    private fun TestScope.showCredits(service: RateLimitedReads, tab: CreditUsageTab) =
+        CreditUsageSettings(this, service, { true }, { throw it }, {}, TestTimeSource()).apply {
+            show("UTC", isAdmin = true, foreground = false)
+            selectTab(tab)
+            setForeground(true)
+        }
+
+    private fun TestScope.showSwitches(
+        service: RateLimitedReads,
+        notice: (SettingsNotice) -> Unit = { error("Unexpected notice $it") },
+    ) =
+        FeatureSwitchSettings(
+                scope = this,
+                service = service,
+                authorized = { true },
+                onSessionFailure = {},
+                notice = notice,
+                onEffective = {},
+                clock = TestTimeSource(),
+            )
+            .apply { show() }
+
+    private class RateLimitedReads(private val scheduler: TestCoroutineScheduler) :
+        ModelUsageService, CreditUsageService, FeatureSwitchService {
+        val times = mutableListOf<Long>()
+        val timezones = mutableListOf<String>()
+        val releaseLast = CompletableDeferred<Unit>()
+        var catalog: LabFeatureSwitchCatalog? = null
+
+        private suspend fun limited(timezone: String? = null): Nothing {
+            times += scheduler.currentTime
+            if (timezone != null) timezones += timezone
+            if (times.size == 3) releaseLast.await()
+            throw httpError(429, retryAfter = 9)
+        }
+
+        override suspend fun subscriptionTokenUsage(range: ModelUsageRange, timezone: String) =
+            limited(timezone)
+
+        override suspend fun usageRecord(
+            range: ModelUsageRange,
+            timezone: String,
+            page: Int,
+            pageSize: Int,
+        ) = limited(timezone)
+
+        override suspend fun usageMembers(range: ModelUsageRange, timezone: String) =
+            limited(timezone)
+
+        override suspend fun labFeatureSwitches() = catalog ?: limited()
+
+        override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
+            error("Unexpected toggle")
+
+        override suspend fun resetFeatureSwitches() = throw httpError(400)
+    }
+}

@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">Alur kerja</string>
     <string name="composer_personal_skill">Keahlian pribadi</string>
     <string name="composer_workspace_skill">Keahlian ruang kerja</string>
+    <string name="composer_project_skill">Keahlian proyek</string>
     <string name="composer_skills_loading">Memuat keahlian</string>
     <string name="composer_skills_failed">Tidak dapat memuat keahlian</string>
     <string name="composer_slash_no_match">Tidak ada alur kerja atau keahlian yang cocok</string>
+    <string name="composer_okou_skill">Skill Okou</string>
+    <string name="composer_skill_all">Semua skill</string>
+    <string name="composer_skill_empty">Tidak ada skill yang tersedia</string>
+    <string name="composer_skill_loading">Memuat skill</string>
+    <string name="composer_skill_no_match">Tidak ada skill yang cocok</string>
+    <string name="composer_skill_read_failed">Skill sementara tidak tersedia</string>
+    <string name="composer_skill_search">Cari skill</string>
+    <string name="composer_skill_title">Skill</string>
 </resources>

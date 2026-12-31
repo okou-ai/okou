@@ -1,3 +1,12 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { remoteDevicesRoutes } from "../remote-devices";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
+import { connectedConnectorsRoutes } from "../connected-connectors";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactCatalogRoutes } from "../artifact-catalog";
 import { DeleteObjectsCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
@@ -38,6 +47,7 @@ import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onbo
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
 import {
   runnersBuiltinFirewallCatalogContract,
+  runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
@@ -123,6 +133,7 @@ import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
+import { runnerCancellationRoutes } from "../runner-cancellation";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userExportRoutes } from "../user-export";
@@ -774,6 +785,161 @@ describe("chat event snapshots", () => {
     });
   }
 
+  async function expectDeviceRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      {
+        remoteDeviceLocalSync: true,
+      },
+    );
+    const devices = createComputerUseBddApi(context);
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    async function read(since?: number) {
+      const result = await accept(
+        client.read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    }
+    const installationId = randomUUID();
+    const { hostId } = await devices.startComputerUseHost(owner, {
+      installationId,
+    });
+    const before = await read();
+    expect(before.upserts).toMatchObject([{ id: hostId }]);
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, compact);
+    // The event has expired. Re-registration must compare against the checkpoint.
+    await devices.startComputerUseHost(owner, { installationId });
+    await expect(read(0)).resolves.toStrictEqual(before);
+    await devices.startComputerUseHost(owner, {
+      installationId,
+      hostName: "New name",
+    });
+    const after = await read(before.throughSeq);
+    expect(after).toMatchObject({
+      reset: false,
+      upserts: [{ id: hostId, displayName: "New name" }],
+    });
+    await expect(read()).resolves.toStrictEqual({ ...after, reset: true });
+  }
+
+  async function expectSharedArtifactRecovery(
+    owner: ApiTestUser,
+    sharedThreadId: string,
+    compact: () => Promise<unknown>,
+  ) {
+    const app = setupApp({ context, routes: artifactCatalogRoutes });
+    const read = async (since?: number) => {
+      const result = await accept(
+        app(artifactSyncContract).read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const before = await read();
+    const entry = before.upserts.find((row) => {
+      return row.artifact.sharedThreadId === sharedThreadId;
+    });
+    if (!entry) {
+      throw new Error("Missing shared conversation artifact");
+    }
+    mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+    await compact();
+    clearMockNow();
+    // Retention has retired the creation. An expired cursor needs a full replacement.
+    await expect(read(0)).resolves.toStrictEqual(before);
+    const artifactId = entry.artifact.id;
+    await accept(
+      app(artifactCatalogContract).delete({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const tail = await read(before.throughSeq);
+    expect(tail).toMatchObject({
+      reset: false,
+      deletes: [artifactId],
+      upserts: [],
+    });
+    // A new device must apply the tombstone on top of the stored snapshot.
+    const cold = await read();
+    expect(cold.throughSeq).toBe(tail.throughSeq);
+    expect(
+      cold.upserts.some((row) => {
+        return row.artifact.id === artifactId;
+      }),
+    ).toBeFalsy();
+  }
+
+  async function expectConnectorRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    const connectors = createConnectorBddApi(context);
+    const access = createChatConnectorAccessApi(context);
+    const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
+    await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
+    const account = await connectors.connectManualGrant(
+      owner,
+      "gitlab",
+      "api-token",
+      { accessToken: randomUUID() },
+    );
+    await access.applyPermissions(owner, {
+      target,
+      mode: "patch",
+      grants: [{ permission: "__unknown__", action: "deny" }],
+    });
+    const app = setupApp({ context, routes: connectedConnectorsRoutes });
+    const read = async (accountsSince?: number, permissionsSince?: number) => {
+      const response = await accept(
+        app(connectorSyncContract).read({
+          headers: signIn(owner),
+          query: { accountsSince, permissionsSince },
+        }),
+        [200],
+      );
+      return response.body;
+    };
+    const initial = await read();
+    expect(initial.accounts.upserts).toMatchObject([{ id: account.id }]);
+    expect(initial.permissions.upserts).toHaveLength(1);
+    await withMockNowForTest(now() + 2 * 24 * 60 * 60 * 1000, compact);
+    await expect(read(0, 0)).resolves.toStrictEqual(initial);
+    await access.applyPermissions(owner, {
+      target,
+      mode: "replace",
+      grants: [],
+    });
+    const suffix = await read(0, initial.permissions.throughSeq);
+    expect(suffix.accounts).toStrictEqual(initial.accounts);
+    expect(suffix.permissions).toMatchObject({
+      reset: false,
+      deletes: [initial.permissions.upserts[0]?.id],
+      upserts: [],
+    });
+    const cold = await read();
+    expect(cold.permissions).toMatchObject({
+      reset: true,
+      upserts: [],
+      deletes: [],
+      throughSeq: suffix.permissions.throughSeq,
+    });
+  }
+
   it("recovers unreadable chat snapshots after retention, replays the MCP sidebar and shares an archived message", async () => {
     const operator = await setupApp({
       context,
@@ -1059,6 +1225,21 @@ describe("chat event snapshots", () => {
       [200],
     );
     expect(read.body.messages).toMatchObject([{ content: source.content }]);
+    function compactDirectories() {
+      return accept(
+        operator(cronCompactChatThreadSnapshotsContract).compact({
+          headers: cronHeaders,
+        }),
+        [200],
+      );
+    }
+    await expectSharedArtifactRecovery(
+      owner,
+      created.body.id,
+      compactDirectories,
+    );
+    await expectDeviceRecovery(owner, compactDirectories);
+    await expectConnectorRecovery(owner, compactDirectories);
   });
 });
 
@@ -1269,6 +1450,23 @@ describe("chat event search projection", () => {
       ]);
       expect(missingWord.body.results).toStrictEqual([]);
       expect(single.body.results).toStrictEqual([]);
+
+      // Cover the live thread's range regardless of its generated ID.
+      for (let minute = 1; minute <= 8; minute++) {
+        const tick = await withMockNowForTest(
+          sweep.getTime() + minute * 60_000,
+          projectSearch,
+        );
+        expect(tick.orphanedThreads).toBe(0);
+      }
+      const afterRotation = await search(secondKeyword);
+      expect(afterRotation.body.results).toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+
+      await fixture.chat.deleteThread(actor, threadId);
+      const afterDelete = await search(secondKeyword);
+      expect(afterDelete.body.results).toStrictEqual([]);
     },
   );
 });
@@ -4258,6 +4456,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(terminal).toMatchObject([
         { eventType: "run.failed", failureReason: "unknown" },
       ]);
+      const runnerCancellationApi = setupApp({
+        context,
+        routes: runnerCancellationRoutes,
+      })(runnersCancellationContract);
+      const gone = {
+        protocolVersion: 1,
+        runId: launched.runId,
+        state: "gone",
+      };
+      const beforeLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(beforeLateComplete.body).toStrictEqual(gone);
       const late = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(execution.sandboxToken),
@@ -4266,6 +4482,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      const afterLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(afterLateComplete.body).toStrictEqual(gone);
       await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
         terminal,
       );

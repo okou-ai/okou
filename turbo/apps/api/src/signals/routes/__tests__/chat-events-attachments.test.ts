@@ -153,7 +153,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       reference: "brand-guides-v1/folio/6.webp",
     },
   ])(
-    "uses the selected $titleSnapshot layout in the active image run when image categories are enabled",
+    "uses the selected $titleSnapshot layout in the active image run",
     async ({
       titleSnapshot,
       illustrationStyleId,
@@ -162,9 +162,6 @@ describe("CHAT-02: generation templates and attachments", () => {
       additionalInfo,
     }) => {
       const { actor, tracker } = await setupEntitledMemberWithStorage();
-      await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.ComposerImageCategories]: true,
-      });
       const prompt = "Introduce the new collection.";
       const launched = await fixture.sendChatRun(actor, {
         prompt,
@@ -663,6 +660,33 @@ describe("CHAT-02: generation templates and attachments", () => {
     },
   );
 
+  it("uses skill terminology for completion notifications without editing a linked chat title", async () => {
+    const { actor, tracker } = await setupEntitledMemberWithStorage();
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.WorkflowAsSkills]: true,
+    });
+    const title = "Workflow launch";
+    const linked = await fixture.chat.createThread(actor, { title });
+    const launched = await fixture.sendChatRun(actor, {
+      prompt: "Coordinate with the linked chat",
+      userMessage: {
+        version: 1,
+        parts: [
+          { type: "text", text: "Coordinate with " },
+          { type: "chat_thread", threadId: linked.id, titleSnapshot: title },
+        ],
+      },
+    });
+    const exec = await fixture.runExecution(launched.runId);
+    tracker.track(launched.runId, exec.execution.sandboxToken);
+    expect(exec.execution.prompt).toContain(
+      `Chat thread "Workflow launch": CHAT_THREAD_ID=${linked.id}`,
+    );
+    expect(exec.execution.prompt).toContain(
+      "authorized chat-run-finished Skill automation",
+    );
+  });
+
   it(
     "chat-events-attachments-003 projects referenced passages without requiring every feedback note",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1048,6 +1072,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(runPrompt.split("# Inline Templates")).toHaveLength(2);
       expect(runPrompt).toContain("## Template #1 (illustration)");
       expect(runPrompt).toContain("## Template #2 (workflow)");
+      expect(runPrompt).toContain("create or remix a workflow");
       expect(runPrompt).toContain("## Template #3 (illustration)");
       expect(runPrompt).toContain("## Template #4 (presentation)");
       expect(runPrompt).toContain(

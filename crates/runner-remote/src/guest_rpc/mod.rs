@@ -357,7 +357,7 @@ async fn dispatch(
             return;
         }
     };
-    // The Guest waits for final telemetry receipts before exiting on cooperative cancel.
+    // The Guest flushes final telemetry before exiting on cooperative cancel.
     if request.method == runner_rpc_proto::TELEMETRY_METHOD {
         if let Some(sink) = telemetry {
             sink.dispatch(input, request, started, scope).await;

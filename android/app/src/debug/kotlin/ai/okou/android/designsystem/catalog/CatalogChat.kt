@@ -57,8 +57,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The Chat pattern page, mirroring iOS `OkouCatalogChatPage` section for section: the chat header,
- * the composer, its suggestions, dictation, Add to chat and the new chat greeting. Every sample
- * renders the composables the chat page uses, fed with sample state.
+ * the composer, its suggestions, voice recording, Add to chat and the new chat greeting. Every
+ * sample renders the composables the chat page uses, fed with sample state.
  */
 @Composable
 internal fun CatalogChat() {
@@ -83,7 +83,7 @@ internal fun CatalogChat() {
                 WorkflowSample()
             }
         }
-        OkouCatalogSection("Dictation", source = "Okou") { DictationSample() }
+        OkouCatalogSection("Voice recording", source = "Okou") { RecordingSample() }
         OkouCatalogSection("Add to chat", source = "Okou") {
             ComposerAddPage(takePhoto = {}, pickPhotos = {}, pickFiles = {}, clearDraft = {})
         }
@@ -255,7 +255,7 @@ private fun WorkflowSample() {
 
 /** Compare the recording actions in the same composer, without starting the microphone. */
 @Composable
-private fun DictationSample() {
+private fun RecordingSample() {
     val waveform = remember {
         VoiceWaveform(
             List(40) { index -> ((index * 37 % 11) / 10f) * if (index % 3 == 0) 0.4f else 1f },
@@ -263,12 +263,10 @@ private fun DictationSample() {
     }
     val recording = VoiceTray.Recording(waveform, canSend = true, live = false)
     VoiceTraySample(recording)
-    CatalogSampleLabel("Becoming text")
-    VoiceTraySample(VoiceTray.Converting)
-    CatalogSampleLabel("Voice only · Send recording")
-    VoiceTraySample(recording.copy(canTranscribe = false))
-    CatalogSampleLabel("Voice only · Save draft")
-    VoiceTraySample(recording.copy(canTranscribe = false, canSend = false))
+    CatalogSampleLabel("Sending recording")
+    VoiceTraySample(VoiceTray.Sending)
+    CatalogSampleLabel("Save draft")
+    VoiceTraySample(recording.copy(canSend = false))
 }
 
 @Composable
@@ -278,7 +276,6 @@ private fun VoiceTraySample(tray: VoiceTray) {
             tray,
             onDiscard = {},
             onSend = {},
-            onText = {},
             onSaveDraft = {},
         )
     }

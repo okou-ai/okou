@@ -1,3 +1,4 @@
+import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
@@ -36,6 +37,7 @@ export function ComputersDirectory() {
           <RemoteAccessDirectory />
         </div>
       </PageScrollArea>
+      <AgentPairingDialog />
     </main>
   );
 }

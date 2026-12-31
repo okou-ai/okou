@@ -1,3 +1,6 @@
+import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
+import { mockReview } from "./chat-action-fixture.ts";
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
@@ -102,7 +105,7 @@ async function mount({
   split = false,
   mobile = false,
   review = false,
-  keepPanel = false,
+  workspaceMode = false,
 } = {}) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
@@ -123,7 +126,7 @@ async function mount({
       },
     });
   });
-  const url = "https://app.okou.ai/mail/drafts/" + id(1);
+  const url = mailUrl(context, id(1));
   const move = {
     id: id(61),
     role: "assistant" as const,
@@ -154,11 +157,12 @@ async function mount({
   }
   await setupPage({
     context: app,
+    host: "app.okou.ai",
     path:
       "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
     featureSwitches: {
       [FeatureSwitchKey.GoogleOAuthRemediation]: review,
-      [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel,
+      [FeatureSwitchKey.WorkspaceMode]: workspaceMode,
     },
   });
   return mail;
@@ -241,7 +245,7 @@ test("A transcript link opens a standalone email over a filtered mail list", asy
   await press("Sent", list());
   await findFastControl("link", "Open email: Proposal 12", list());
 
-  click(await findFastControl("link", "email proposal"));
+  click(await findFastControl("button", "Open draft email: Proposal 1"));
   await screen.findByText("Message contents 1");
   expect(Object.fromEntries(params())).toStrictEqual({
     pnl_type: "mail",
@@ -259,8 +263,8 @@ test("A transcript link opens a standalone email over a filtered mail list", asy
 test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, while returning to a transcript email has no list backlink", async () => {
   await mount();
   const transcript = await findFastControl(
-    "link",
-    /email proposal|Proposal 1|Open.*email/i,
+    "button",
+    "Open draft email: Proposal 1",
   );
   click(transcript);
   await screen.findByText("Message contents 1");
@@ -308,7 +312,7 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
   ).resolves.toBeChecked();
   await press(/Close/);
   await expect(
-    findFastControl("link", /email proposal|Proposal 1|Open.*email/i),
+    findFastControl("button", "Open draft email: Proposal 1"),
   ).resolves.toBeVisible();
 });
 test("a dismissed Gmail review in Manage emails can be reopened without another send", async () => {
@@ -374,7 +378,7 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
 });
 
 test("an unfinished mail list read belongs to the panel across page navigation and cannot reopen it", async () => {
-  await mount({ keepPanel: true });
+  await mount({ workspaceMode: true });
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let reads = 0;
@@ -389,8 +393,8 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await manage();
   await started.promise;
   const emails = list();
-  click(await findFastControl("link", "Workflows"));
-  await screen.findByRole("heading", { name: "Workflows" });
+  await press("Pin panel", emails);
+  await openWorkspaceChannels();
   expect(emails).toBeInTheDocument();
   expect(reads).toBe(1);
 
@@ -398,7 +402,7 @@ test("an unfinished mail list read belongs to the panel across page navigation a
   await waitFor(() => {
     expect(emails).not.toBeInTheDocument();
   });
-  expect(location.pathname).toBe("/workflows");
+  expect(location.pathname).toBe("/works");
   expect(location.search).toBe("");
 });
 
@@ -693,13 +697,14 @@ test("Recipient-less registered drafts remain deletable in Manage emails", async
       {
         id: id(61),
         role: "assistant",
-        content: "https://app.okou.ai/mail/drafts/" + id(1),
+        content: mailUrl(context, id(1)),
         createdAt: stamp,
       },
     ],
   });
   await setupPage({
     context,
+    host: "app.okou.ai",
     path: "/chats/" + left,
   });
   await findFastControl("button", "Open draft email: Proposal 1");
@@ -764,13 +769,19 @@ test("Opening Manage emails with a batch card lists thread mails without fetchin
       {
         id: id(61),
         role: "assistant",
-        content: `https://app.okou.ai/mail/drafts/batch?batch=${batchId}`,
+        content:
+          "https://app.okou.ai" +
+          mockReview(context, {
+            actionType: "email.review",
+            arguments: { batchId },
+          }),
         createdAt: stamp,
       },
     ],
   });
   await setupPage({
     context,
+    host: "app.okou.ai",
     path: "/chats/" + left,
   });
   await screen.findByTestId("mail-draft-batch-card-shell");
@@ -801,7 +812,7 @@ test("thread-mail-010 Two browser Back operations restore right email detail the
 
 test("thread-mail-007 Back through narrow detail and list restores the visible message at the second paint on both trips", async () => {
   await mount({ mobile: true });
-  await findFastControl("link", /email proposal/i);
+  await findFastControl("button", "Open draft email: Proposal 1");
   const anchor = document.querySelector<HTMLElement>(
     "[data-chat-scroll-anchor-event-id]",
   )!;

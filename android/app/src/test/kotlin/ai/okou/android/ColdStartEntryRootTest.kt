@@ -4,6 +4,7 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
+import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
@@ -27,16 +28,10 @@ class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
     val instructionsRequested = CompletableDeferred<Unit>()
     val instructionsResponse = CompletableDeferred<PersonalInstructions>()
 
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val session = super.createWorkspaceSession(identity, tokens)
-        return object : WorkspaceSession by session {
-            override suspend fun personalInstructions(): PersonalInstructions {
-                instructionsRequested.complete(Unit)
-                return instructionsResponse.await()
-            }
+    init {
+        instructionsService = TestPersonalInstructionsService {
+            instructionsRequested.complete(Unit)
+            instructionsResponse.await()
         }
     }
 }
@@ -50,11 +45,14 @@ class ScopedSearchColdStartEntryApplication : FreshWorkspaceAccessApplication() 
     ): WorkspaceSession {
         val session = super.createWorkspaceSession(identity, tokens)
         return object : WorkspaceSession by session {
-            override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
-                artifactSearchStarted.complete(Unit)
-                tokens.token()
-                return session.searchArtifacts(keyword)
-            }
+            override val search =
+                object : WorkspaceSearchService by session.search {
+                    override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                        artifactSearchStarted.complete(Unit)
+                        tokens.token()
+                        return session.search.searchArtifacts(keyword)
+                    }
+                }
         }
     }
 }

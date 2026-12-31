@@ -45,7 +45,7 @@ Save changes immediately with the panel open. Keep the pending selection
 visible. Revert only failed edits with feedback in the panel or at the source.
 If the focused picker disappears move focus to `Model` or Back.
 
-**iOS** places the mark before the mic outside one-line mode and dictation. Use
+**iOS** places the mark before the mic outside one-line mode and recording. Use
 Okou or provider artwork, `cpu` when unknown and a `circle-alert` badge for
 attention. Preserve half height when pushing `Chat models` from
 `Model settings` and scroll to the selection. Show `Okou credits` for built-in
@@ -109,7 +109,10 @@ connection. An expired or replaced session clears its code and offers a fresh
 sign-in.
 
 - **ChatGPT** shows a compact loading row, then a selectable monospace
-  verification code. Offer `Try again` on Android or `Start again` on iOS.
+  verification code. If ChatGPT reports a regional restriction while connecting
+  or reconnecting, stop waiting for approval, hide any code and show
+  `This subscription is unavailable in your current region.`
+  Offer `Try again` on Android or `Start again` on iOS.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
@@ -201,7 +204,8 @@ Replace both chart and breakdown with
   labels.
 - Check independent defaults and drafts, dismissal and failed save recovery.
 - Verify account selection, identity changes, limits, reconnect and disconnect.
-- Check expired and rejected codes, including accessible error feedback.
+- Check accessible feedback for expired and rejected codes. Verify that a
+  regional restriction shows the reason even before a code is issued.
 - Distinguish missing, depleted and reset allowances and confirm a single reset
   cost.
 - Verify filters, keyboard chart navigation, RTL, large type and removal of

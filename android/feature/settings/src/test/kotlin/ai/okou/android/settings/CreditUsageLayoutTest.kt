@@ -3,12 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.*
 import ai.okou.android.settings.CreditUsageKind as Kind
 import ai.okou.android.settings.CreditUsagePagination as Pagination
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import kotlinx.coroutines.*
-import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
 
@@ -43,19 +38,21 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     fun narrowWidthAndLargeTextStackUsageRowsCleanly() {
-        renderUsage(sampleMineState(), showTeamTab = true, fontScale = 2f, widthDp = 320)
-        compose.assertNoVisualOverflow("Total credits", "Models", "Quarterly forecast")
+        renderUsage(sampleMineState(), showTeamTab = true)
+        for (label in listOf("Total credits", "Models", "Quarterly forecast")) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+            compose.assertNoVisualOverflow(label)
+        }
     }
 
     private fun renderUsage(
         state: CreditUsageState,
         showTeamTab: Boolean,
-        fontScale: Float? = null,
-        widthDp: Int? = null,
         onOpenChat: (String) -> Unit = {},
-    ) =
-        compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
+    ) = compose.setContent {
+        OkouTheme {
             CreditUsageContent(
                 workspaceName = "Acme",
                 state = state,
@@ -67,6 +64,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                 onOpenChat = onOpenChat,
             )
         }
+    }
 
     private fun teamState(snapshot: TeamUsageSnapshot) =
         CreditUsageState(CreditUsageTab.Team, timezone = "UTC", teamData = SettingsRead(snapshot))

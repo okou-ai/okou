@@ -1,3 +1,4 @@
+import { ownedConnection } from "../services/remote-device-access";
 import {
   mcpConnectContract,
   mcpDialerContract,
@@ -6,7 +7,7 @@ import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tun
 import {
   computerServicePolicy,
   remoteApprovalScope,
-  remoteBatchPath,
+  remoteBatchItems,
   type RemoteService,
   type ComputerService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -16,15 +17,12 @@ import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { command, computed } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
 import type { infer as Infer } from "zod";
-import { randomUUID } from "node:crypto";
-import { env } from "../../lib/env";
+import { issueChatAction$ } from "../services/chat-actions";
+
 import { mcpServerConfig } from "../../lib/mcp-server-config";
 import type { AgentIdentity } from "../../types/auth";
 import { remoteCredentialActive } from "../auth/remote";
-import {
-  requestRemoteBatch$,
-  readStandaloneRequest$,
-} from "../services/remote-batch-approval";
+import { readStandaloneRequest$ } from "../services/remote-batch-approval";
 import { httpError, conflict, providerUnavailable } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -51,10 +49,7 @@ import {
   type DialerPermit,
 } from "../services/mcp-dialer";
 import { signNodeTicket } from "../services/node-ticket";
-import {
-  ownedConnection,
-  readRemoteDeviceDirectory$,
-} from "../services/remote-device-directory";
+import { readRemoteDeviceDirectory$ } from "../services/remote-device-directory";
 
 const denied = httpError(
   403,
@@ -136,7 +131,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { host } = row;
   // Only a fresh enrollment has never started. Losing presence later must
   // not cause the agent to reinstall a service.
-  if (host.connectionGeneration === 0) {
+  if (!host.irohTransport) {
     return {
       status: 200 as const,
       body: {
@@ -223,9 +218,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
           connections: device.connections.map((connection) => {
             return {
               ...connection,
-              supportsAgent:
-                connection.supportsAgent === true &&
-                isFeatureEnabled(FeatureSwitchKey.LocalCodingAgents, features),
+              supportsAgent: connection.supportsAgent === true,
               supportsBrowser:
                 connection.supportsBrowser === true &&
                 isFeatureEnabled(
@@ -285,8 +278,7 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!scope) {
     return denied;
   }
-  const actionId = randomUUID();
-  const items = JSON.stringify([
+  const items = remoteBatchItems.parse([
     {
       deviceId,
       service,
@@ -297,26 +289,30 @@ const requestAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
   ]);
   const saved = await set(
-    requestRemoteBatch$,
+    issueChatAction$,
     agent.identity,
-    agent.active,
-    { actionId, items },
+    {
+      schemaVersion: 1,
+      request: { actionType: "remote.access", arguments: { items } },
+    },
+    {
+      source: { chatThreadId: null, sourceInputEventId: null },
+      active: agent.active,
+    },
     signal,
   );
   signal.throwIfAborted();
   if (!saved) {
     return denied;
   }
-  const url = new URL(remoteBatchPath, env("APP_URL"));
-  url.searchParams.set("actionId", actionId);
   return {
     status: 200 as const,
     body: {
       action: "ask",
       deviceId,
       service,
-      actionId,
-      authorizationUrl: url.href,
+      actionId: saved.actionId,
+      authorizationUrl: saved.url,
     },
   };
 });
@@ -380,7 +376,7 @@ const access$ = command(
     const chrome = scope === "svc:chrome" || scope === "svc:chrome-profiles";
     const localAgent = scope === "svc:agent-sessions";
     const terminal = localAgent || scope === "svc:agent-pty";
-    if (chrome || localAgent) {
+    if (chrome) {
       const features = await set(
         loadUserFeatureSwitchContext$,
         orgId,
@@ -388,14 +384,7 @@ const access$ = command(
         signal,
       );
       signal.throwIfAborted();
-      if (
-        !isFeatureEnabled(
-          chrome
-            ? FeatureSwitchKey.OkouChromeExtension
-            : FeatureSwitchKey.LocalCodingAgents,
-          features,
-        )
-      ) {
+      if (!isFeatureEnabled(FeatureSwitchKey.OkouChromeExtension, features)) {
         return { error: denied };
       }
     }
@@ -423,8 +412,7 @@ const access$ = command(
     if (
       grant.status !== "allowed" ||
       (grant.hostKind === "android" && scope !== "svc:fs" && scope !== "tcp") ||
-      !grant.serviceSessions ||
-      !grant.irohTransport
+      !grant.serviceSessions
     ) {
       return { error: denied };
     }
@@ -483,7 +471,6 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
     challenge,
     exp: expiresAt,
     endpointId: transport.endpointId,
-    generation: version.generation,
     memberId: version.memberId,
     revision: version[service],
   });
@@ -496,7 +483,6 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 function sameGrant(actor: DialerPermit, version: NodeAccessVersion) {
   return (
-    version.generation === actor.generation &&
     version.memberId === actor.memberId &&
     version[actor.service] === actor.revision
   );

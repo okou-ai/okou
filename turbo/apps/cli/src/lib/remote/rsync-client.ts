@@ -36,7 +36,6 @@ function writeRshShim(connectionId: string): string {
 
 export interface RemoteRsyncOptions {
   readonly connectionId: string;
-  readonly service?: "control" | "shared-control";
   readonly direction: RemoteTransferDirection;
   readonly sourcePath: string;
   readonly destinationPath: string;
@@ -44,16 +43,13 @@ export interface RemoteRsyncOptions {
 }
 
 /**
- * Transfers a file or directory over the connection's shared Control session
+ * Transfers a file or directory over the dedicated rsync Control session
  * using `rsync --rsh`, without opening any loopback TCP port on the host.
  */
 export async function runDesktopRemoteRsync(
   options: RemoteRsyncOptions,
 ): Promise<void> {
-  const sockPath = await ensureRemoteDaemon(
-    options.connectionId,
-    options.service ?? "control",
-  );
+  const sockPath = await ensureRemoteDaemon(options.connectionId, "rsync");
   const rshProgram = writeRshShim(options.connectionId);
 
   const remotePath =

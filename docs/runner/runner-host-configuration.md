@@ -57,7 +57,7 @@ its bounded observation window expires.
 
 A non-local Runner with `AXIOM_TOKEN_TELEMETRY` and `AXIOM_DATASET_SUFFIX`
 (`prod` or `dev`) shares one set of ingest clients across
-[Guest RPC](runner-rpc-transport.md#receipt-confirmed-guest-telemetry) and
+[Guest RPC](runner-rpc-transport.md#guest-telemetry) and
 host telemetry. Only the host holds the credential. Run-scoped uploads use
 the user and framework published with the assignment. Host operations without
 a current Run retain the official Runner attribution.
@@ -184,13 +184,19 @@ idle inventory. Cancelled or rejected transfers retain their full resource lease
 through destruction. This policy also applies after an activated blank completes its
 first run; the initial tenant-free blank preparation still skips reclamation.
 
-The API sends `completedPredecessorRunId` only to the process that owned the
-terminal Run. A direct successor waits up to 3 seconds for host finalization
-to start if that ID matches its local predecessor, or 600 ms if the ID is
-missing or mismatched. Both waits end earlier on cancellation or at the
-original dispatch deadline. This hint grants no Home or Sandbox access.
-A replacement process on the same host uses the separate
-`preferredHomeCheckout` hint for disk reuse.
+The API carries the known terminal Run ID in `completedPredecessorRunId` or in
+`preferredHomeCheckout.predecessorRunId` for a timed disk checkout. A direct
+successor waits up to 3 seconds for host finalization to start if that ID
+matches its local predecessor, or 600 ms if the ID is missing or mismatched.
+Both waits end earlier on cancellation or at the original dispatch deadline.
+The ID alone grants no Home or sandbox access.
+
+A replacement process on the same host can receive `preferredHomeCheckout`
+when the old process is draining or has just rejected the dispatch. The API
+bounds `waitUntil` by the original one-second Home window and the remaining
+delivery budget. After acceptance the Runner tries the entry lock immediately.
+Only contention can spend the remaining window. Disk checkout and eligible
+Session restore still require the expected source after the window expires.
 
 The handoff acceptance grace remains 1.5 seconds, starting from the later of
 predecessor finalization and successor wait initiation so late demand gets an

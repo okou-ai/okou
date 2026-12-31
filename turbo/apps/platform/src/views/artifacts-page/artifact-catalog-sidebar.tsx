@@ -10,10 +10,16 @@ import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
-import { fromArtifactsPanel$ } from "../../signals/artifacts-page/artifact-location.ts";
+import {
+  fromArtifactsPanel$,
+  imagePreviewRequested$,
+} from "../../signals/artifacts-page/artifact-location.ts";
 import { openThreadArtifacts$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
-import { ArtifactSidebarContent } from "../okou-page/artifact-sidebar.tsx";
+import {
+  PendingArtifactPanel,
+  ArtifactSidebarContent,
+} from "../okou-page/artifact-sidebar.tsx";
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 
 /**
@@ -37,6 +43,7 @@ export function ArtifactCatalogSidebar() {
   const { t } = useTranslation();
   const open = useGet(artifactCatalogSidebar.open$);
   const detail = useLoadable(artifactCatalogSidebar.detail$);
+  const image = useGet(imagePreviewRequested$);
   const fullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const toggleFullscreen = useTogglePanelFullscreen(
     artifactCatalogSidebar.toggleFullscreen$,
@@ -51,6 +58,25 @@ export function ArtifactCatalogSidebar() {
   if (!open) {
     return null;
   }
+  if (detail.state === "loading") {
+    return (
+      <ArtifactCatalogSidebarEntry>
+        <PendingArtifactPanel
+          image={image}
+          onBack={onBack}
+          onClose={close}
+          fullscreenState={{ active: fullscreen, toggle: toggleFullscreen }}
+        >
+          <PanelBody
+            scrollable={false}
+            className="flex items-center justify-center p-6 text-sm text-muted-foreground"
+          >
+            <Loader2 size={20} className="animate-spin" />
+          </PanelBody>
+        </PendingArtifactPanel>
+      </ArtifactCatalogSidebarEntry>
+    );
+  }
   if (
     detail.state !== "hasData" ||
     !detail.data ||
@@ -64,6 +90,7 @@ export function ArtifactCatalogSidebar() {
           })}
         >
           <ThreadPanelHeader
+            image={image}
             title={t(($) => {
               return $.artifacts.sidebar.singularTitle;
             })}
@@ -77,13 +104,9 @@ export function ArtifactCatalogSidebar() {
             scrollable={false}
             className="flex items-center justify-center p-6 text-sm text-muted-foreground"
           >
-            {detail.state === "loading" ? (
-              <Loader2 size={20} className="animate-spin" />
-            ) : (
-              t(($) => {
-                return $.artifacts.sidebar.unavailable;
-              })
-            )}
+            {t(($) => {
+              return $.artifacts.sidebar.unavailable;
+            })}
           </PanelBody>
         </Panel>
       </ArtifactCatalogSidebarEntry>

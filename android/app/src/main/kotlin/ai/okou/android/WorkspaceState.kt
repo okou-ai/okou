@@ -81,7 +81,6 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
-import ai.okou.android.workflows.WorkflowDraftHandoff
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
@@ -148,6 +147,7 @@ internal data class WorkspaceInputs(
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
+    val retryStartup: () -> Unit = {},
 )
 
 @Stable
@@ -408,6 +408,9 @@ internal class WorkspaceState(
     var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
+
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
 
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
@@ -794,7 +797,7 @@ internal fun rememberWorkspaceState(
     // Window configuration changes on resize. IME insets only change the space inside the panes.
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
-    val draftHandoff = models.workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val draftHandoff = models.workflowDrafts?.handoff?.collectAsStateWithLifecycle()?.value
     val customConnectorHubFlow =
         remember(models.connectors) {
             models.connectors
@@ -826,7 +829,13 @@ internal fun rememberWorkspaceState(
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
-            workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            workflowCreationPrompt =
+                stringResource(
+                    workflowLabel(
+                        R.string.workflow_creation_prompt,
+                        R.string.skill_creation_prompt,
+                    ),
+                ),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 

@@ -808,8 +808,8 @@ fn initial_connector_routing_variables(
 }
 
 impl ProxyRegistryHandle {
-    /// Observe a published registration without delaying sandbox preparation.
-    pub fn observe_registration(&self, publication: RegistryPublication) {
+    /// Observe published registry bytes without delaying startup or Home handoff.
+    pub fn observe_publication(&self, publication: RegistryPublication) {
         self.control.observe_registry(publication);
     }
 

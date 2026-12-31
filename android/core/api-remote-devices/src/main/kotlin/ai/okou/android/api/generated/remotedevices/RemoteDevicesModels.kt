@@ -92,6 +92,34 @@ data class ComputerStreamGrant(
 )
 
 @Serializable
+enum class RemoteDeviceSyncPageUpsertsItemHostKind {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("standalone") STANDALONE,
+    @SerialName("android") ANDROID,
+}
+
+@Serializable
+data class RemoteDeviceSyncPageUpsertsItem(
+    val `id`: String,
+    val `displayName`: String,
+    val `hostKind`: RemoteDeviceSyncPageUpsertsItemHostKind,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `supportedCapabilities`: List<String>,
+)
+
+@Serializable
+data class RemoteDeviceSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<RemoteDeviceSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("standalone") STANDALONE,
@@ -102,6 +130,7 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsAgent`: Boolean? = null,
+    val `supportsAgentCatalog`: Boolean? = null,
     val `supportsBrowser`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
@@ -419,11 +448,6 @@ object SetRemoteDeviceSharingRequestSerializer : KSerializer<SetRemoteDeviceShar
         }
     }
 }
-
-@Serializable
-data class ApproveRemoteConnectionRequest(
-    val `deviceId`: String,
-)
 
 @Serializable
 enum class ApproveRemoteBatchRequestExpiresIn {
@@ -746,6 +770,7 @@ data class RegisterNodeHostRequestIrohTransport(
     val `proofTimestamp`: Long,
     val `relayUrls`: List<String>? = null,
     val `directAddrs`: List<String>? = null,
+    val `endpointRegistration`: Boolean? = null,
 )
 
 @Serializable
@@ -763,7 +788,7 @@ data class RegisterNodeHostRequest(
 
 @Serializable
 data class NodeHostRegistration(
-    val `connectionGeneration`: Long,
+    val `endpointId`: String,
     val `hostId`: String,
     val `rendezvous`: CanonicalFalse,
     val `v3Channel`: String,
@@ -843,7 +868,7 @@ data class SyncNodeHostStateRequest(
     val `permissions`: SyncNodeHostStateRequestPermissions,
     val `irohTransport`: CanonicalOptional<SyncNodeHostStateRequestIrohTransport?> =
         CanonicalOptional.Absent,
-    val `connectionGeneration`: Long,
+    val `endpointId`: String,
     val `hostId`: String,
 )
 
@@ -856,8 +881,8 @@ data class NodeHostState(
 )
 
 @Serializable
-data class NodeHostGenerationRequest(
-    val `connectionGeneration`: Long,
+data class NodeHostEndpointRequest(
+    val `endpointId`: String,
     val `hostId`: String,
 )
 
@@ -874,7 +899,14 @@ data class NodeHostRealtimeToken(
 
 @Serializable
 data class NodeHostV3AccessRequest(
-    val `connectionGeneration`: Long,
+    val `endpointId`: String,
+    val `catalog`: Boolean? = null,
+)
+
+@Serializable
+data class NodeHostV3AccessCatalog(
+    val `url`: String,
+    val `key`: String,
 )
 
 @Serializable
@@ -886,9 +918,10 @@ data class NodeHostV3AccessMembersItem(
 
 @Serializable
 data class NodeHostV3Access(
+    val `catalog`: NodeHostV3AccessCatalog? = null,
     val `control`: Long,
     val `network`: Long,
-    val `generation`: Long,
+    val `endpointId`: String,
     val `members`: List<NodeHostV3AccessMembersItem>? = null,
 )
 

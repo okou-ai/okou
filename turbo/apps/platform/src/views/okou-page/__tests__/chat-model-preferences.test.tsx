@@ -158,7 +158,15 @@ test("chat-composer-model-panel-003 the model panel groups linked models and lis
   expect(ui.getByText(/ChatGPT plan/i)).toBeInTheDocument();
   await findModelOption("GPT 6 Astra", panel);
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
-  expect(ui.getByText("Connect")).toBeInTheDocument();
+  expect(ui.getByText(/Google AI plan/i)).toBeInTheDocument();
+  for (const provider of ["Claude", "Google AI"]) {
+    expect(
+      ui.getByLabelText(provider, { selector: "button" }),
+    ).toHaveTextContent("Connect");
+  }
+  expect(
+    ui.queryByLabelText("ChatGPT (Codex)", { selector: "button" }),
+  ).toBeNull();
 });
 
 test("the composer trigger displays shortName while the panel list keeps the full model name", async () => {
@@ -264,6 +272,9 @@ test.each([
         expiresIn: 600,
         interval: 5,
       });
+    });
+    context.mocks.api(codexDeviceAuthContract.complete, ({ respond }) => {
+      return respond(200, { status: "pending", errorMessage: null });
     });
     await setupPage({ context, path: "/" });
     const editor = await findComposerEditor();

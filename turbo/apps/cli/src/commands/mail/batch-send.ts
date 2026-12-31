@@ -1,3 +1,4 @@
+import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import { array, string, uuid } from "zod";
 import {
@@ -118,6 +119,7 @@ Notes:
         threadId,
         ...batch,
       });
+      await trustedActionUrl(batchUrl);
       if (opts.json) {
         console.log(JSON.stringify({ batchUrl, batchId, ...batch }, null, 2));
         return;

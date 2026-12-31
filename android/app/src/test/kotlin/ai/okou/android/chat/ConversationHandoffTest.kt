@@ -25,15 +25,15 @@ private val planReq = ConversationHandoff.Plan(planUrl)
 
 class ConversationHandoffRequestTest {
     @Test
-    fun classifiesOnlyTheTrustedFamiliesAndPreservesSignedLinks() {
+    fun providerLinksStayOrdinaryAndPlanLinksKeepTheirDestination() {
         val context = ConversationActionContext(thread)
         fun request(url: String) =
             (classifyConversationActionUrl(url, context) as? HandoffAction)?.request
 
-        assertEquals(spendReq, request(spend))
-        assertEquals(consentReq, request(consent))
+        assertNull(classifyConversationActionUrl(spend, context))
+        assertNull(classifyConversationActionUrl(consent, context))
         val stripe = "https://hooks.stripe.com/3d_secure_2/hosted/example"
-        assertEquals(ConversationHandoff.Hosted(stripe), request(stripe))
+        assertNull(classifyConversationActionUrl(stripe, context))
         for (invalid in
             listOf(
                 "https://hooks.stripe.com/3d_secure_2/hosted-elsewhere",
@@ -192,16 +192,23 @@ class ConversationHandoffTest {
     @Test
     fun walletStatusReadUsesRetryAfterAndStopsAtTheSharedRetryLimit() {
         val attempts = mutableListOf<Long>()
+        val last = gate()
         handoffTest({
             attempts += testScheduler.currentTime
             when (attempts.size) {
                 1 -> throw httpError(503, retryAfter = 1)
-                2,
-                3 -> throw httpError(503)
+                2 -> throw httpError(503)
+                3 -> {
+                    last.await()
+                    throw httpError(503)
+                }
                 else -> HandoffResult(HandoffStatus.Pending)
             }
         }) {
             scope.settleAfter { model.activate(spendReq) }
+            assertEquals(3, attempts.size)
+            refreshWallet()
+            release(last, settle = true)
             assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
             assertEquals(true, entry(spendReq)?.failed)
             refreshWallet()

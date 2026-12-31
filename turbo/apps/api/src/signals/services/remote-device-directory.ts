@@ -1,3 +1,8 @@
+import {
+  connectionFields,
+  ownedConnection,
+  type RemoteDeviceOwner,
+} from "./remote-device-access";
 import { sharedConnection } from "./remote-audience";
 import {
   remoteShares,
@@ -18,7 +23,7 @@ import {
   auditEvents,
   successfulComputerAccess,
 } from "@okouai/db/schema/audit-event";
-import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { HTTPException } from "hono/http-exception";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
@@ -31,6 +36,7 @@ import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/comput
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
+  NODE_AGENT_CATALOG,
   NODE_AGENT_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_AGENT_PTY_CAPABILITY,
@@ -41,26 +47,6 @@ import {
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-
-import type { RemoteDeviceOwner } from "./remote-device-access";
-
-export function connectionFields() {
-  return {
-    id: computerUseHosts.id,
-    displayName: computerUseHosts.displayName,
-    accessAllowed: computerUseHosts.accessAllowed,
-    accessExpiresAt: computerUseHosts.accessExpiresAt,
-  };
-}
-
-export function ownedConnection(owner: RemoteDeviceOwner, id?: string) {
-  return and(
-    eq(computerUseHosts.orgId, owner.orgId),
-    eq(computerUseHosts.userId, owner.userId),
-    id ? eq(computerUseHosts.id, id) : undefined,
-    isNull(computerUseHosts.revokedAt),
-  );
-}
 
 export function remoteDeviceView(
   row: Pick<
@@ -237,6 +223,15 @@ function sessionFeatures(
   };
 }
 
+function catalogFeatures(
+  capabilities: readonly string[],
+  agentGuard: SQL | undefined,
+  share: unknown,
+) {
+  return !share && !agentGuard && capabilities.includes(NODE_AGENT_CATALOG)
+    ? { supportsAgentCatalog: true }
+    : {};
+}
 function terminalFeatures(
   capabilities: readonly string[],
   agentGuard: SQL | undefined,
@@ -393,6 +388,7 @@ function directoryDevice(
         ...connection,
         supportsRemoteDesktop,
         ...terminalFeatures(row.capabilities, agentGuard, dialer),
+        ...catalogFeatures(row.capabilities, agentGuard, share),
         ...(dialer
           ? {
               supportsBrowser:

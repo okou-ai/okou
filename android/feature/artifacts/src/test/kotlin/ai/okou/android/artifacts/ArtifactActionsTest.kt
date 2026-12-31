@@ -131,6 +131,28 @@ class ArtifactActionsTest {
         }
 
     @Test
+    fun appendingFavoritesKeepsTheRedactedRowInPlaceAndAddsNewItemsOnce() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites") { request ->
+                if (request.requestUrl?.queryParameter("cursor") == null) {
+                    favoritesPage(relation, next = "page-2")
+                } else {
+                    favoritesPage(otherRelation, revokedRelation, otherRelation)
+                }
+            }
+            model.setActive(true, favorites)
+            val catalog = model.observeCatalog(favorites)
+            assertEquals("Notes", catalog.first { it.page != null }.page?.items?.single()?.title)
+
+            model.loadNext()
+            val page = checkNotNull(catalog.first { it.reading == null }.page)
+            assertEquals(listOf(id, otherId), page.items.map { it.id })
+            assertEquals(ArtifactKind.Unavailable, page.items.first().kind)
+            assertEquals(listOf("", "Report"), page.items.map { it.title })
+            assertNull(page.nextCursor)
+        }
+
+    @Test
     fun failedRefreshKeepsTheRedactionConfirmedByTheFirstPage() =
         withArtifactCatalogModel { api, model, _ ->
             api.serveFavorites(relation, otherRelation)

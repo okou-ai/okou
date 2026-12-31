@@ -55,6 +55,7 @@
     <string name="settings_account_invalid_code">붙여넣은 내용을 확인하고 다시 시도하세요.</string>
     <string name="settings_account_expired">로그인 시간이 만료되었습니다. 다시 시작하세요.</string>
     <string name="settings_account_link_failed">계정을 연결하지 못했습니다. 다시 시도하세요.</string>
+    <string name="settings_account_region_unavailable">현재 계신 지역에서는 이 구독을 사용할 수 없습니다.</string>
     <string name="settings_model_account_fallback">계정 %1$d</string>
     <string name="settings_account_switching">전환 중…</string>
     <string name="settings_account_switch_failed">계정을 전환하지 못했습니다.</string>

@@ -1,6 +1,7 @@
 import { getActiveToken } from "../api/config";
 import { getBaseUrl } from "../api/core/client-factory";
 import { createHash, randomUUID } from "node:crypto";
+import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { bridge, serveTunnelForward } from "./tunnel-forward";
 import type { RemoteJobStatus } from "./job";
@@ -34,7 +35,20 @@ import {
   ensurePrivateDir,
 } from "./paths";
 
-export type DaemonService = "control" | "shared-control" | "network" | "fs";
+const DAEMON_SERVICES = {
+  control: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
+  "shared-control": ["svc:exec", "svc:fs", "svc:meta"],
+  network: ["tcp"],
+  fs: ["svc:fs"],
+  rsync: ["svc:exec"],
+} satisfies Record<string, NodeTunnelService[]>;
+
+type DaemonService = keyof typeof DAEMON_SERVICES;
+
+function isDaemonService(value: string): value is DaemonService {
+  return Object.hasOwn(DAEMON_SERVICES, value);
+}
+
 const TREE_PROTOCOL = "okou-tree/1";
 export type DaemonRequest =
   | { readonly type: "resources"; readonly reason: string }
@@ -182,7 +196,6 @@ async function openFileStream(
   socket.once("error", stop);
   socket.once("close", stop);
   socket.once("end", stop);
-  await tunnel.beforeOpen?.();
   if (!tunnel.session.welcome.fsFeatures?.includes("tree")) {
     throw new Error("This device does not support native tree transfers");
   }
@@ -269,6 +282,9 @@ export async function serveRemoteDaemon(
   tunnel: CliTunnel,
   service: DaemonService,
 ): Promise<RemoteDaemonHandle> {
+  // A control timeout behind bulk data would abort every admitted transfer.
+  // Let the original ticket expire and drain these daemons instead.
+  if (service === "fs" || service === "rsync") tunnel.stopRenewal();
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
@@ -329,6 +345,12 @@ export async function serveRemoteDaemon(
           await openFileStream(socket, tunnel, log);
           return;
         }
+        if (service === "rsync") {
+          if (req.type !== "rsync")
+            throw new Error("Expected an rsync request");
+          await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
+          return;
+        }
         if (service === "network") {
           if (req.type !== "forward" || req.address === "svc:agent") {
             socket.destroy();
@@ -353,10 +375,6 @@ export async function serveRemoteDaemon(
             socket,
             randomUUID,
           );
-          return;
-        }
-        if (req.type === "rsync") {
-          await handleTunnelRsyncRequest(tunnel, req, socket, rest, log);
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
@@ -411,7 +429,7 @@ export async function serveRemoteDaemon(
   }
   function drain() {
     if (closing) return;
-    tunnel.stopRenewal?.();
+    tunnel.stopRenewal();
     draining.abort();
     void stopListening().catch(() => {
       log("Could not close expired V3 tunnel");
@@ -455,24 +473,11 @@ export async function runRemoteDaemonProcess(
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
 
-  if (
-    service !== "control" &&
-    service !== "shared-control" &&
-    service !== "fs" &&
-    service !== "network"
-  )
-    throw new Error("Invalid daemon service");
+  if (!isDaemonService(service)) throw new Error("Invalid daemon service");
   const tunnel = await openCliTunnel({
     connectionId,
     service: service === "network" ? "network" : "control",
-    services:
-      service === "network"
-        ? ["tcp"]
-        : service === "fs"
-          ? ["svc:fs"]
-          : service === "control"
-            ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
-            : ["svc:exec", "svc:fs", "svc:meta"],
+    services: DAEMON_SERVICES[service],
     log,
   });
   const handle = await serveRemoteDaemon(connectionId, tunnel, service);

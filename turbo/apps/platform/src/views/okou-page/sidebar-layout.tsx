@@ -1,7 +1,17 @@
+import { sidebarRouter } from "../../signals/route.ts";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
+import { workspaceModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import { RemoteSharingDialog } from "./remote-sharing.tsx";
+import { directoryFullscreen$ } from "../../signals/okou-page/workspace-directory-panel.ts";
+import { directoryPanel$ } from "../../signals/okou-page/workspace-directory.ts";
+import { WorkspaceConnectorPickerDialog } from "./workspace-connector-picker.tsx";
+import { WorkspaceSidebar } from "./workspace-sidebar.tsx";
+import { DirectoryPanel } from "./workspace-directory-panel.tsx";
 import { sidebarViewport } from "../../signals/remote-viewport.ts";
 import { DeviceDirectoryActions } from "./remote-device-directory.tsx";
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import { imagePreviewRequested$ } from "../../signals/artifacts-page/artifact-location.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import {
   useClosePanel,
@@ -19,11 +29,12 @@ import {
   mailPanelTarget$,
 } from "../../signals/chat-page/mail-panel.ts";
 import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
-import { MailPanel, GitPanel, ThreadPanelSlot } from "./thread-panel.tsx";
-import { gitProjectId$ } from "../../signals/projects/project-git.ts";
-import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import { MailPanel, ThreadPanelSlot } from "./thread-panel.tsx";
 import { remotePanel$ } from "../../signals/remote-node.ts";
-import { panelStartOpen$ } from "../../signals/chat-page/panel-location.ts";
+import {
+  panelStartOpen$,
+  sideChatId$,
+} from "../../signals/chat-page/panel-location.ts";
 import { WorkspacePanelStart } from "./workspace-panel-start.tsx";
 import { ImagePanel } from "./image-panel.tsx";
 import {
@@ -36,6 +47,7 @@ import {
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
+import { ConnectorAccessManagementDialog } from "./components/settings/connector-access-management-dialog.tsx";
 import { ConnectorAccountDialogs } from "./connector-account-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
@@ -51,6 +63,7 @@ import type { RouteKey } from "../../signals/route-paths.ts";
 import { Button, cn, Dialog, DialogContent } from "@okouai/ui";
 import {
   ChatListColumn,
+  SidebarReveal,
   Sidebar,
   ThreeColumnSearchDialogContainer,
 } from "./sidebar.tsx";
@@ -72,7 +85,10 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
 import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
 import { QueuePanel } from "../queue-page/queue-panel.tsx";
-import { isChatRoute } from "../../signals/okou-page/nav.ts";
+import {
+  isChatRoute,
+  macWorkspaceTitlebar$,
+} from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
 import { Link } from "../router/link.tsx";
@@ -80,6 +96,7 @@ import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
 import { SettingsDialogMount } from "./components/settings/settings-dialog.tsx";
 import {
   InstallBanner,
@@ -102,7 +119,7 @@ import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import {
-  pwaChatListVisible$,
+  homeDirectory$,
   mobileChatViewport$,
 } from "../../signals/okou-page/pwa-navigation.ts";
 import {
@@ -111,7 +128,6 @@ import {
   PwaBottomNavigation,
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
-import { NotFoundPage } from "../not-found-page.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
@@ -370,9 +386,21 @@ export function Workspace({
   chat: boolean;
 }) {
   const panel = useWorkspacePanel();
+  const sidebar = useGet(sidebarRouter.session$);
+  const unified = useGet(workspaceModeEnabled$);
   return (
     <PageLayout
-      sidebar={hasList ? <ChatListColumn /> : undefined}
+      sidebar={
+        unified ? (
+          sidebar && (
+            <ViewLifetime value={sidebar.signal}>
+              <WorkspaceSidebar />
+            </ViewLifetime>
+          )
+        ) : hasList ? (
+          <ChatListColumn />
+        ) : undefined
+      }
       panel={panel}
     >
       {children}
@@ -480,7 +508,7 @@ function useGalleryPanel(dialog: boolean) {
   if (location) {
     const current =
       gallery.state === "hasData" && gallery.data
-        ? selectGalleryEntry(gallery.data, location.imageId, false).current
+        ? selectGalleryEntry(gallery.data, location.imageId).current
         : undefined;
     const content = <ImagePanel location={location} />;
     return dialog
@@ -490,7 +518,8 @@ function useGalleryPanel(dialog: boolean) {
   return undefined;
 }
 
-function usePanelImageFilename(dialog: boolean) {
+function usePanelImage(dialog: boolean) {
+  const requested = useGet(imagePreviewRequested$);
   const tools = useGet(toolPanel$);
   const attachment = useLoadable(toolAttachment$);
   const detail = useLoadable(
@@ -505,14 +534,18 @@ function usePanelImageFilename(dialog: boolean) {
       : detail.state === "hasData" && detail.data
         ? artifactDetailPreview(detail.data)
         : undefined;
-  return ref?.kind === "image" ? ref.filename : undefined;
+  if (!ref) {
+    // Keep one surface while the details load, refresh or turn out missing.
+    return requested ? { filename: undefined } : undefined;
+  }
+  return ref.kind === "image" ? { filename: ref.filename } : undefined;
 }
 
-function useImageDialogPanel(panel: WorkspacePanel | undefined) {
+function useImageDialogPanel(panel: WorkspacePanel) {
   const dialog = useGet(imagePreviewMode$) === "dialog";
   const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
-  const filename = usePanelImageFilename(dialog);
+  const image = usePanelImage(dialog);
   const library = useGet(artifactCatalogSidebar.open$);
   const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const restore = useTogglePanelFullscreen(
@@ -528,12 +561,12 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
   if (gallery) {
     return gallery;
   }
-  if (!dialog || !panel?.open || !filename) {
+  if (!dialog || !panel.open || !image) {
     return panel;
   }
   return imageDialogPanel(
     panel.content,
-    filename,
+    image.filename,
     library ? libraryFullscreen : Boolean(panel.fullscreen),
     restore,
     closeArtifact,
@@ -550,16 +583,26 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const nodeFullscreen = useGet(sidebarViewport.active$);
-  const git = useGet(gitProjectId$);
   const close = useClosePanel(closeWorkspacePanel$);
 
-  const chat = useGet(sideChatVisible$);
+  const chat = useGet(sideChatId$);
   const queue = useGet(queuePanelOpen$);
   const start = useGet(panelStartOpen$);
+  const directory = useGet(directoryPanel$);
+  const directoryFullscreen = useGet(directoryFullscreen$);
+  if (directory) {
+    return {
+      open: true,
+      fullscreen: directoryFullscreen,
+      content: <DirectoryPanel type={directory} onClose={close} />,
+    };
+  }
   if (start) {
     return {
       open: true,
       content: <WorkspacePanelStart onClose={close} />,
+      // The guide takes over the toggle immediately, even on the first open.
+      animateEntry: false,
     };
   }
   if (library) {
@@ -603,12 +646,6 @@ function useWorkspacePanel(): WorkspacePanel {
   if (chat) {
     return { open: true, content: <SideChatPanel /> };
   }
-  if (git) {
-    return {
-      open: true,
-      content: <GitPanel projectId={git} onClose={close} />,
-    };
-  }
   if (node) {
     return {
       open: true,
@@ -632,23 +669,39 @@ function PageLayout({
 }: {
   readonly children: ReactNode;
   readonly sidebar?: ReactNode;
-  readonly panel?: WorkspacePanel;
+  readonly panel: WorkspacePanel;
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
-  const chatListVisible = useGet(pwaChatListVisible$);
+  const homeDirectory = useGet(homeDirectory$);
   const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const agentChatPage = activeRoute === "home";
+  const unified = useGet(workspaceModeEnabled$);
 
   const workspaceHeader = (
     <>
       <WorkspaceLoadNotice />
+      {activeRoute !== "chat" &&
+        activeRoute !== "home" &&
+        activeRoute !== "project" && (
+          <div
+            className={cn(
+              "shrink-0 [&>div]:mt-2",
+              titlebar
+                ? "pl-[max(0.75rem,var(--mac-workspace-start,0px))] pr-3 group-data-[chat-list=collapsed]/workspace-sheet:min-h-12"
+                : "empty:hidden mac-window:pl-[var(--mac-workspace-start,0px)] [&>div]:mx-3",
+            )}
+          >
+            <SidebarReveal />
+          </div>
+        )}
       <InstallBanner />
       <IosInstallModal />
       {pwaNavigation &&
         activeRoute !== "me" &&
-        !(agentChatPage && chatListVisible) && <MobileTopBar />}
+        !(agentChatPage && homeDirectory) && <MobileTopBar />}
     </>
   );
   // Keep the transcript mounted when rotation crosses the mobile breakpoint.
@@ -669,6 +722,7 @@ function PageLayout({
       sidebar={sidebar}
       panel={workspacePanel}
       header={workspaceHeader}
+      directoryRoot={unified && agentChatPage && homeDirectory}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
     >
@@ -677,8 +731,11 @@ function PageLayout({
   );
 }
 
-function AppLayoutInner({ children }: { children: ReactNode }) {
+export function AppLayout({ children }: { children: ReactNode }) {
+  const titlebar = useGet(macWorkspaceTitlebar$);
   const paletteColorTheme = useGet(paletteColorTheme$);
+  const unified = useGet(workspaceModeEnabled$);
+  const route = useGet(activeRoute$);
   const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
 
@@ -688,6 +745,9 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       data-slot="app-shell"
       className={cn(
         "box-border flex h-full max-h-full min-h-full w-full overflow-hidden bg-background pb-0",
+        // Fill the root's padding box. Portals and fullscreen panels still
+        // need the native safe area to keep their controls clear.
+        titlebar && "absolute inset-0",
         // The workspace's ground is the whole rail, not a thin frame, so it
         // sits one stop below the sheet in either theme.
         "md:bg-workspace-ground",
@@ -699,6 +759,10 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
     >
       <ProjectDialogs />
       <ConnectorAccountDialogs />
+      <ConnectorAccessManagementDialog />
+      {unified && <RemoteSharingDialog />}
+      {unified && <WorkspaceConnectorPickerDialog />}
+      {unified && route !== "connectors" && <CustomConnectorDirectoryDialogs />}
       <SettingsDialogMount />
       <PersonalSubscriptionDialogs />
       <ChatShortcutHelpDialog />
@@ -723,22 +787,5 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       )}
       {children}
     </div>
-  );
-}
-
-function SidebarRouteGuard({ children }: { children: ReactNode }) {
-  const activeRoute = useGet(activeRoute$);
-  const pwaNavigation = useGet(mobileChatViewport$);
-
-  return activeRoute === "me" && !pwaNavigation ? <NotFoundPage /> : children;
-}
-
-export function AppLayout({ children }: { children: ReactNode }) {
-  // Route availability updates the guard while the shell keeps its element
-  // identity. Route-specific workspace and navigation own their subscriptions.
-  return (
-    <SidebarRouteGuard>
-      <AppLayoutInner>{children}</AppLayoutInner>
-    </SidebarRouteGuard>
   );
 }

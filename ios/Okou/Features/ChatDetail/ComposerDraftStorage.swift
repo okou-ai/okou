@@ -16,6 +16,7 @@ extension ComposerDraftStore {
     var cleared: Bool
     var consumedVoiceID: UUID?
     var submitted: SubmittedDraft?
+    var creation: ChatCreationOptions?
   }
 
   typealias LocalRead = Result<LocalRecord?, Error>

@@ -61,7 +61,7 @@ enum OkouControl {
   static let rowLeadingSlot: CGFloat = 28
   /// Capacity bars (usage allowances).
   static let meterHeight: CGFloat = 6
-  /// Live dictation waveform: bar width, gap between bars, and the strip's height.
+  /// Live recording waveform: bar width, gap between bars, and the strip's height.
   static let waveformBar: CGFloat = 3
   static let waveformGap: CGFloat = 2
   static let waveformHeight: CGFloat = 28
@@ -83,12 +83,36 @@ enum OkouControl {
   /// cover under its heading for every kind, so results in a chat line up.
   static let resultWidth: CGFloat = 400
   static let coverAspect: CGFloat = 16.0 / 9.0
+  /// A portrait document page.
+  static let pageAspect: CGFloat = 8.5 / 11.0
+  /// Covers in the row above a new chat's composer: a slide or a site, a picture, a page. A
+  /// phone shows about two and a half; the smaller picture and page are for beside a keyboard.
+  static let templateCoverHeight: CGFloat = 90
+  static let templateSquare: CGFloat = 136
+  static let templateSquareCompact: CGFloat = 104
+  static let templatePageHeight: CGFloat = 190
+  static let templatePageCompact: CGFloat = 144
+  /// Below this height a new chat has room for one row of covers.
+  static let templateTrayRoom: CGFloat = 660
+  /// A template's pages fill a phone from edge to edge; an iPad stops them here.
+  static let templatePageWidth: CGFloat = 820
+  /// How far a slide fades while it waits to be drawn in another colour theme.
+  static let pendingOpacity: Double = 0.35
+  /// The panel over a full-screen template, on a screen wider than a phone.
+  static let floatingPanelWidth: CGFloat = 440
+  /// The widest a chosen template's card grows for a long name, before its remove button.
+  static let templateCardWidth: CGFloat = 240
   /// The "+" or chevron on a catalog card, inside a 44 pt target.
   static let addControl: CGFloat = 32
   /// A tile in a sideways media strip (Camera, a recent photo), and the pick mark on a photo.
   static let mediaTile: CGFloat = 88
   static let selectionMark: CGFloat = 22
   static let selectionMarkStroke: CGFloat = 1.5
+  /// The picture on a card above the composer; a 16:9 cover keeps the same height.
+  static let attachmentPicture: CGFloat = 40
+  static let attachmentCoverWidth: CGFloat = attachmentPicture * coverAspect
+  /// A colour theme's dot, inside its 44 pt target.
+  static let swatch: CGFloat = 28
   /// A loading chat's placeholder user bubble and text line (the web's h-10 and h-4).
   static let skeletonBubble: CGFloat = 40
   static let skeletonLine: CGFloat = 16
@@ -159,7 +183,7 @@ enum OkouMotion {
   static let greetingWordRise: CGFloat = 14
   static let greetingWordBlur: CGFloat = 8
   static let greetingWordBlurFloor: CGFloat = 0.5
-  /// One dictation level sample; the waveform scrolls one bar per sample.
+  /// One recording level sample; the waveform scrolls one bar per sample.
   static let waveformSample: TimeInterval = 0.05
   /// A skeleton's shimmer: one sweep of the light across the group, the band's width as a
   /// share of the group's, how much it lifts the grey, and its slant.

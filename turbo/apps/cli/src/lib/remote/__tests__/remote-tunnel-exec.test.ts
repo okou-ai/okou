@@ -342,6 +342,8 @@ describe("okou remote exec over the node tunnel", () => {
       ]);
       expect(first).toStrictEqual({ cores: 8 });
       expect(result.exitCode).toBe(3);
+      const transfer = await runRsyncSession(daemon.socketPath, "");
+      expect(JSON.parse(transfer)).toMatchObject({ ok: false });
       expect(node.clients.size).toBe(2);
       await forward.close();
       await expect(snapshot()).resolves.toStrictEqual({ cores: 8 });
@@ -642,7 +644,7 @@ describe("okou remote exec over the node tunnel", () => {
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "from-sandbox");
 
@@ -715,7 +717,7 @@ describe("okou remote exec over the node tunnel", () => {
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "");
 

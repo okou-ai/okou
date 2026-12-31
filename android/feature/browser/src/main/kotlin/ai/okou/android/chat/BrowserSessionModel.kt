@@ -87,7 +87,7 @@ class BrowserSessionModel(
     fun deactivate(threadId: String) {
         visibleCards.leave(threadId)
         if (!isVisible(threadId)) {
-            cancelRead(threadId)
+            reads[threadId]?.cancel(keepScheduledRetry = true)
             cancelScreenshot(threadId)
         }
     }
@@ -190,10 +190,6 @@ class BrowserSessionModel(
             }
             updateEntry(threadId) { it.copy(screenshot = loaded) }
         }
-    }
-
-    private fun cancelRead(threadId: String) {
-        reads.remove(threadId)?.cancel()
     }
 
     private fun updateEntry(threadId: String, transform: (Entry) -> Entry) {

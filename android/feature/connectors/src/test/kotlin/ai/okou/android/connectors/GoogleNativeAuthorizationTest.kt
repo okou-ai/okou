@@ -307,13 +307,165 @@ internal class NativeAuthorizationSheetTest {
     }
 
     @Test
-    fun sheetSkipsNativeAvailabilityChecksForNonNativeConnector() {
+    fun sheetUsesServerNegotiatedBrowserFlowForUnrelatedOAuthConnector() {
         val google = FakeGoogleNativeAuthorizer()
         val strava = FakeStravaNativeAuthorizer()
         runSheetScenario(authorizer = google, stravaAuthorizer = strava, slug = "slack") {
             fixture,
             model ->
-            assertBrowserFallback(fixture, model, listOf("slack" to null), CONNECTOR_OAUTH_ATTEMPT)
+            assertBrowserFallback(
+                fixture,
+                model,
+                listOf("slack" to "android"),
+                CONNECTOR_OAUTH_ATTEMPT,
+            )
+            assertEquals(1, google.checkCalls.get())
+            assertEquals(0, google.authorizeCalls.get())
+            assertEachCount(0, strava.checkCalls.get(), strava.launchCalls.get())
+        }
+    }
+
+    @Test
+    fun sheetCompletesGoogleNativeConsentForChromeExtension() {
+        val scopes =
+            listOf(
+                "https://www.googleapis.com/auth/chromewebstore",
+                "https://www.googleapis.com/auth/userinfo.email",
+            )
+        val authorizer =
+            FakeGoogleNativeAuthorizer(
+                onAuthorize = { GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE) },
+            )
+        runSheetScenario(
+            authorizer = authorizer,
+            slug = "chrome-extension",
+            extraGoogleNativeConnectors = mapOf("chrome-extension" to scopes),
+        ) { fixture, model ->
+            awaitCondition("chrome-extension native authorization to complete") {
+                model.uiState.value.action?.result == ConnectorResult.Authorized
+            }
+            assertEquals(1, authorizer.checkCalls.get())
+            assertEquals(1, authorizer.authorizeCalls.get())
+            val request = checkNotNull(authorizer.lastRequest.get())
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID, request.serverClientId)
+            assertEquals(scopes, request.scopes)
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, request.state)
+            assertEquals(
+                listOf("chrome-extension" to "android"),
+                fixture.oauthStartNativeAuthorizations.toList(),
+            )
+            assertEquals("chrome-extension", fixture.googleNativeCallbackRequests.single().first)
+            assertEquals(
+                CONNECTOR_EXTRA_GOOGLE_ACCOUNT,
+                model.uiState.value.action?.target?.connectionId,
+            )
+        }
+    }
+
+    @Test
+    fun sheetCompletesGoogleNativeConsentForWorkspaceDriveMcp() {
+        val scopes =
+            listOf(
+                "https://www.googleapis.com/auth/drive",
+                "https://www.googleapis.com/auth/userinfo.email",
+            )
+        val authorizer =
+            FakeGoogleNativeAuthorizer(
+                onAuthorize = { GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE) },
+            )
+        runSheetScenario(
+            authorizer = authorizer,
+            slug = "google-workspace-drive-mcp",
+            extraGoogleNativeConnectors = mapOf("google-workspace-drive-mcp" to scopes),
+        ) { fixture, model ->
+            awaitCondition("google-workspace-drive-mcp native authorization to complete") {
+                model.uiState.value.action?.result == ConnectorResult.Authorized
+            }
+            assertEquals(1, authorizer.checkCalls.get())
+            assertEquals(1, authorizer.authorizeCalls.get())
+            val request = checkNotNull(authorizer.lastRequest.get())
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID, request.serverClientId)
+            assertEquals(scopes, request.scopes)
+            assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, request.state)
+            assertEquals(
+                listOf("google-workspace-drive-mcp" to "android"),
+                fixture.oauthStartNativeAuthorizations.toList(),
+            )
+            assertEquals(
+                "google-workspace-drive-mcp",
+                fixture.googleNativeCallbackRequests.single().first,
+            )
+            assertEquals(
+                CONNECTOR_EXTRA_GOOGLE_ACCOUNT,
+                model.uiState.value.action?.target?.connectionId,
+            )
+        }
+    }
+
+    @Test
+    fun sheetSkipsNativeNegotiationForWorkspaceSlidesMcpWhenPlayServicesUnavailable() {
+        val scopes =
+            listOf(
+                "https://www.googleapis.com/auth/presentations",
+                "https://www.googleapis.com/auth/userinfo.email",
+            )
+        val authorizer = FakeGoogleNativeAuthorizer(available = false)
+        runSheetScenario(
+            authorizer = authorizer,
+            slug = "google-workspace-slides-mcp",
+            extraGoogleNativeConnectors = mapOf("google-workspace-slides-mcp" to scopes),
+        ) { fixture, model ->
+            assertBrowserFallback(fixture, model, listOf("google-workspace-slides-mcp" to null))
+            assertEquals(1, authorizer.checkCalls.get())
+            assertEquals(0, authorizer.authorizeCalls.get())
+        }
+    }
+
+    @Test
+    fun sheetFallsBackToBrowserForWorkspaceDocsMcpWhenNativeCannotLaunch() {
+        val scopes =
+            listOf(
+                "https://www.googleapis.com/auth/documents",
+                "https://www.googleapis.com/auth/userinfo.email",
+            )
+        val authorizer = FakeGoogleNativeAuthorizer()
+        runSheetScenario(
+            authorizer = authorizer,
+            slug = "google-workspace-docs-mcp",
+            extraGoogleNativeConnectors = mapOf("google-workspace-docs-mcp" to scopes),
+        ) { fixture, model ->
+            assertBrowserFallback(
+                fixture,
+                model,
+                listOf(
+                    "google-workspace-docs-mcp" to "android",
+                    "google-workspace-docs-mcp" to null,
+                ),
+            )
+            assertEquals(1, authorizer.authorizeCalls.get())
+            assertEquals(scopes, authorizer.lastRequest.get()?.scopes)
+        }
+    }
+
+    @Test
+    fun sheetSkipsNativeAvailabilityChecksForManualConnector() {
+        val google = FakeGoogleNativeAuthorizer()
+        val strava = FakeStravaNativeAuthorizer()
+        runSheetScenario(
+            authorizer = google,
+            stravaAuthorizer = strava,
+            slug = CONNECTOR_MANUAL_EXAMPLE,
+            includeGrantExamples = true,
+        ) { fixture, model ->
+            compose.onAllNodesWithTag("connector-input").onFirst().performTextInput("Workspace")
+            compose
+                .onNode(hasText("Connect account") and hasClickAction())
+                .assertIsEnabled()
+                .performClick()
+            awaitCondition("manual connector submission to complete") {
+                model.uiState.value.action?.result == ConnectorResult.Authorized
+            }
+            assertEquals(1, fixture.manualRequests.get())
             assertEachCount(0, google.checkCalls.get(), google.authorizeCalls.get())
             assertEachCount(0, strava.checkCalls.get(), strava.launchCalls.get())
         }
@@ -339,12 +491,17 @@ internal class NativeAuthorizationSheetTest {
 
     @Test
     fun sheetLaunchesStravaNativeAuthorizerOnceAndCompletesOnAppLinkReturn() {
+        val google = FakeGoogleNativeAuthorizer()
         val strava = FakeStravaNativeAuthorizer()
-        runSheetScenario(stravaAuthorizer = strava, slug = "strava") { fixture, model ->
+        runSheetScenario(authorizer = google, stravaAuthorizer = strava, slug = "strava") {
+            fixture,
+            model ->
             awaitCondition("Strava native app to launch once") {
                 val action = model.uiState.value.action
                 action?.authorization is ConnectorAuthorization.StravaNative && action.browserOpened
             }
+            assertEachCount(0, google.checkCalls.get(), google.authorizeCalls.get())
+            assertEquals(1, strava.checkCalls.get())
             assertEquals(1, strava.launchCalls.get())
             assertEquals(CONNECTOR_STRAVA_MOBILE_URL, strava.launchedUrl.get()?.toString())
             val expected = listOf("strava" to "android")
@@ -724,11 +881,19 @@ internal class NativeAuthorizationSheetTest {
         authorizer: GoogleNativeAuthorizer? = null,
         stravaAuthorizer: StravaNativeAuthorizer? = null,
         slug: String = "gmail",
+        includeGrantExamples: Boolean = false,
+        extraGoogleNativeConnectors: Map<String, List<String>> = emptyMap(),
         activityResultRegistry: ActivityResultRegistry? = null,
         accessLost: State<Boolean>? = null,
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
-        ConnectorApiFixture(includeStravaExample = stravaAuthorizer != null).use { fixture ->
+        val fixture =
+            ConnectorApiFixture(
+                includeGrantExamples = includeGrantExamples,
+                includeStravaExample = stravaAuthorizer != null,
+                extraGoogleNativeConnectors = extraGoogleNativeConnectors,
+            )
+        fixture.use {
             fixture.enableAndroidGoogleNative = authorizer != null
             fixture.enableAndroidStravaNative = stravaAuthorizer != null
             val store = ViewModelStore()
@@ -899,6 +1064,7 @@ internal class FakeGoogleNativeAuthorizer(
     val checkCalls = AtomicInteger()
     val authorizeCalls = AtomicInteger()
     val parseCalls = AtomicInteger()
+    val lastRequest = AtomicReference<ConnectorAuthorization.GoogleNative>()
 
     override fun isAvailable(context: Context) = available.also { checkCalls.incrementAndGet() }
 
@@ -907,6 +1073,7 @@ internal class FakeGoogleNativeAuthorizer(
         request: ConnectorAuthorization.GoogleNative,
     ): GoogleNativeAuthOutcome {
         authorizeCalls.incrementAndGet()
+        lastRequest.set(request)
         return onAuthorize(request)
     }
 

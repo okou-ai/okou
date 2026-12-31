@@ -256,4 +256,5 @@
     <string name="connector_category_memory_full">メモリ/トレース/評価</string>
     <string name="connector_category_voice">音声・オーディオ</string>
     <string name="connector_category_meetings_full">会議とスケジュール設定</string>
+    <string name="connector_custom_share_revoke_skills">他のメンバーはアクセスできなくなり、スキルが停止する場合があります。</string>
 </resources>

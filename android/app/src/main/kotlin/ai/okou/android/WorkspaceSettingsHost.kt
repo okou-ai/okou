@@ -23,26 +23,21 @@ import ai.okou.android.chat.startChatWebView
 import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.remotedevices.ComputerSessionHost
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.SettingsPlaceholder
+import ai.okou.android.settings.settingsTitle
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -60,35 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-@Composable
-internal fun settingsTitle(destination: SettingsDestination, licenseName: String?): String =
-    when (destination) {
-        SettingsDestination.Overview,
-        SettingsDestination.Instructions -> stringResource(R.string.settings)
-        SettingsDestination.ModelAccounts ->
-            stringResource(SettingsR.string.settings_model_accounts)
-        SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
-        SettingsDestination.CreditBalance ->
-            stringResource(SettingsR.string.settings_credit_balance)
-        SettingsDestination.MemberCreditBalances ->
-            stringResource(SettingsR.string.settings_credit_member_balances)
-        SettingsDestination.CreditUsage -> stringResource(UiR.string.okou_credit_usage)
-        SettingsDestination.ProactiveServices ->
-            stringResource(SettingsR.string.settings_proactive_services)
-        SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
-        SettingsDestination.DeveloperOptions ->
-            stringResource(SettingsR.string.settings_developer_options)
-        SettingsDestination.FeatureSwitches ->
-            stringResource(SettingsR.string.settings_feature_switches)
-        SettingsDestination.OpenSourceLicenses ->
-            stringResource(SettingsR.string.settings_open_source_licenses)
-        SettingsDestination.OpenSourceLicenseDetail ->
-            licenseName ?: stringResource(SettingsR.string.settings_open_source_licenses)
-        SettingsDestination.Account -> stringResource(SettingsR.string.settings_account_security)
-    }
 
 @Composable
 internal fun WorkspaceSettingsTopBar(
@@ -99,7 +66,7 @@ internal fun WorkspaceSettingsTopBar(
     settingsActions: @Composable (SettingsDestination) -> Unit,
 ) {
     WorkspaceDetailTopBar(
-        title = settingsTitle(destination, licenseName),
+        title = settingsTitle(destination, R.string.settings, licenseName),
         wrapTitle =
             destination == SettingsDestination.OpenSourceLicenses ||
                 destination == SettingsDestination.OpenSourceLicenseDetail,
@@ -117,9 +84,9 @@ internal fun WorkspaceSettingsTopBar(
 
 internal typealias SettingsPageContent =
     @Composable
-    ColumnScope.(
+    (
         SettingsDestination,
-        viewportHeight: Dp,
+        progress: @Composable () -> Unit,
         scroll: ScrollState,
         open: (SettingsDestination) -> Unit,
         close: () -> Unit,
@@ -179,16 +146,14 @@ internal fun WorkspaceSettingsScreenHost(
                 }
             }
             else ->
-                SettingsPage(scroll, progress = { settingsProgress(destination) }) { viewport ->
-                    settingsContent(
-                        destination,
-                        viewport,
-                        scroll,
-                        state.actions::openSettingsPage,
-                        onBack,
-                        state.conversationActions::openUsageChat,
-                    )
-                }
+                settingsContent(
+                    destination,
+                    { settingsProgress(destination) },
+                    scroll,
+                    state.actions::openSettingsPage,
+                    onBack,
+                    state.conversationActions::openUsageChat,
+                )
         }
     }
 }
@@ -227,7 +192,6 @@ internal fun WorkspaceTwoPaneHost(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     workspaceAvatar: (@Composable () -> Unit)?,
-    startupRecovery: (@Composable () -> Unit)?,
     fullCodeReader:
         @Composable
         (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
@@ -241,105 +205,82 @@ internal fun WorkspaceTwoPaneHost(
     // the displayed workspace, even while an outer screen retains that workspace as its underlay.
     val codePane by rememberUpdatedState(frame.codePane)
     val retainedCodeVisit = frame.retainedCodeVisit
-    val recoveryAbovePanes = startupRecovery != null && frame.recoveryAbovePanes
-    Column(Modifier.fillMaxSize()) {
-        if (recoveryAbovePanes) {
-            Box(
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .windowInsetsPadding(PageBarInsets)
-                    .padding(horizontal = 16.dp),
-            ) {
-                startupRecovery()
-            }
-        }
-        WorkspaceTwoPaneLayout(
-            listWidth = frame.listWidth,
-            showList = frame.showList,
-            // The recovery banner already stands below the status bar.
-            modifier =
-                if (recoveryAbovePanes) {
-                    Modifier.consumeWindowInsets(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+    WorkspaceTwoPaneLayout(
+        listWidth = frame.listWidth,
+        showList = frame.showList,
+        modifier = Modifier.fillMaxSize(),
+        showDetail = frame.showDetail,
+        hubDetail = frame.phoneHubDetailVisible,
+        composerKey = session.targets.activeComposerKey,
+        showingFullCode = frame.codePane != null,
+        animateNavigation = frame.animateNavigation,
+        predictiveBack = frame.panePredictiveBack,
+        expandedCodeContent = { modifier ->
+            val history = inputs.models.history
+            if (retainedCodeVisit != null && codePane != WorkspacePane.Detail && history != null) {
+                Box(modifier) {
+                    fullCodeReader(
+                        history,
+                        session.runPresentation(inputs.composerInput)?.presentation,
+                        retainedCodeVisit,
+                        true,
                     )
-                } else Modifier,
-            showDetail = frame.showDetail,
-            hubDetail = frame.phoneHubDetailVisible,
-            composerKey = session.activeComposerKey,
-            showingFullCode = frame.codePane != null,
-            animateNavigation = frame.animateNavigation,
-            predictiveBack = frame.panePredictiveBack,
-            expandedCodeContent = { modifier ->
-                val history = inputs.models.history
-                if (
-                    retainedCodeVisit != null && codePane != WorkspacePane.Detail && history != null
-                ) {
-                    Box(modifier) {
-                        fullCodeReader(
-                            history,
-                            session.runPresentation(inputs.composerInput)?.presentation,
-                            retainedCodeVisit,
-                            true,
+                }
+            }
+        },
+        list = { listModifier ->
+            WorkspaceListPaneHost(
+                state = state,
+                frame = list,
+                workspaceAvatar = workspaceAvatar,
+                modifier = listModifier,
+            )
+        },
+        detail =
+            workspaceDetailContent(
+                backStack = frame.detailBackStack,
+                animate = frame.animateDetail,
+                onBack = frame.detailBackAction,
+            ) { route ->
+                val interactive = LocalDestinationInteractive.current
+                when (val page = route.page) {
+                    is WorkspaceDetailPage.Hub ->
+                        WorkspaceHubDetailHost(
+                            kind = page.kind,
+                            interactive = interactive,
+                            state = state,
+                            frame = hubDetail,
                         )
+                    is WorkspaceDetailPage.FullCode -> {
+                        if (codePane != WorkspacePane.ExpandedCode) {
+                            fullCodeReader(
+                                checkNotNull(inputs.models.history),
+                                session.runPresentation(inputs.composerInput)?.presentation,
+                                page.visit,
+                                conversation.listWidth != null,
+                            )
+                        }
                     }
+                    is WorkspaceDetailPage.InlineArtifact,
+                    is WorkspaceDetailPage.DraftPreview,
+                    is WorkspaceDetailPage.Resources,
+                    is WorkspaceDetailPage.Find ->
+                        WorkspaceConversationSubpageHost(
+                            page = page,
+                            interactive = interactive,
+                            state = state,
+                            frame = conversation,
+                        )
+                    is WorkspaceDetailPage.Main ->
+                        WorkspaceMainDetailHost(
+                            route = route,
+                            page = page,
+                            state = state,
+                            frame = conversation,
+                        )
                 }
             },
-            list = { listModifier ->
-                WorkspaceListPaneHost(
-                    state = state,
-                    frame = list,
-                    workspaceAvatar = workspaceAvatar,
-                    startupRecovery = startupRecovery,
-                    modifier = listModifier,
-                )
-            },
-            detail =
-                workspaceDetailContent(
-                    backStack = frame.detailBackStack,
-                    animate = frame.animateDetail,
-                    onBack = frame.detailBackAction,
-                ) { route ->
-                    val interactive = LocalDestinationInteractive.current
-                    when (val page = route.page) {
-                        is WorkspaceDetailPage.Hub ->
-                            WorkspaceHubDetailHost(
-                                kind = page.kind,
-                                interactive = interactive,
-                                state = state,
-                                frame = hubDetail,
-                                startupRecovery = startupRecovery,
-                            )
-                        is WorkspaceDetailPage.FullCode -> {
-                            if (codePane != WorkspacePane.ExpandedCode) {
-                                fullCodeReader(
-                                    checkNotNull(inputs.models.history),
-                                    session.runPresentation(inputs.composerInput)?.presentation,
-                                    page.visit,
-                                    conversation.listWidth != null,
-                                )
-                            }
-                        }
-                        is WorkspaceDetailPage.InlineArtifact,
-                        is WorkspaceDetailPage.DraftPreview,
-                        is WorkspaceDetailPage.Resources,
-                        is WorkspaceDetailPage.Find ->
-                            WorkspaceConversationSubpageHost(
-                                page = page,
-                                interactive = interactive,
-                                state = state,
-                                frame = conversation,
-                            )
-                        is WorkspaceDetailPage.Main ->
-                            WorkspaceMainDetailHost(
-                                route = route,
-                                page = page,
-                                state = state,
-                                frame = conversation,
-                            )
-                    }
-                },
-        )
-    }
+    )
 }
 
 // Every page fills the window with its own ground and insets only its content.
@@ -390,7 +331,7 @@ internal fun WorkspaceScaffoldHost(
                     screen !is WorkspaceScreen.DirectWorkflow &&
                     !state.showChatList &&
                     !state.searchPaneVisible &&
-                    session.visibleConversationId == null
+                    session.targets.visibleConversationId == null
             ) {
                 // The visible host can move into the model picker during the same notice.
                 WorkspaceFeedbackTimeout(inputs.snackbar)
@@ -424,19 +365,18 @@ internal fun WorkspaceOverlayHost(
     val hub = state.hub
     val chats = models.chats
     val composer = models.composer
-    val visibleConversationId = session.visibleConversationId
+    val targets = session.targets
+    val visibleConversationId = targets.visibleConversationId
     LocalConversationActionCards.current?.let { cards ->
-        val chatId =
-            (state.activeChatId ?: session.provisionalId).takeUnless { session.conversationMissing }
-        LaunchedEffect(cards, chatId, session.detailPaneVisible) {
-            cards.onConversationChanged(chatId, session.detailPaneVisible)
+        LaunchedEffect(cards, targets.cardThreadId, targets.detailPaneVisible) {
+            cards.onConversationChanged(targets.cardThreadId, targets.detailPaneVisible)
         }
         ConversationCardOverlayHost(cards, conversationActions::reportBrowserUnavailable)
     }
     if (composer != null) {
         WorkspaceReplyForkHost(
             composer,
-            session.actionableThread?.takeIf {
+            targets.actionableThread?.takeIf {
                 session.forkReady && session.activeShare == null && it.id == visibleConversationId
             },
             inputs.projectsState.value,
@@ -467,7 +407,7 @@ internal fun WorkspaceOverlayHost(
     WorkspaceProjectDraftRecovery(
         composer,
         models.listOwner,
-        session.newTarget,
+        targets.draft,
         state.hasPendingNotification,
         isActive = actions::isProjectDraftTargetActive,
         onRecovered = actions::handOffRecoveredProjectDraft,
@@ -533,8 +473,8 @@ internal fun WorkspaceOverlayHost(
                 },
             dismissNavigationError = { chrome.conversationNavigationErrors.remove(it) },
             runControls =
-                session.runControlModel.takeIf { visibleConversationId == session.controlThreadId },
-            copyFeedback = chrome.copyFeedback.noticesFor(session.copyFeedbackThreadId),
+                session.runControlModel.takeIf { visibleConversationId == targets.controlThreadId },
+            copyFeedback = chrome.copyFeedback.noticesFor(targets.copyFeedbackThreadId),
             dismissCopyFeedback = chrome.copyFeedback::dismiss,
             visibleWorkflowId =
                 state.workflowRoute.id.takeIf {
@@ -545,7 +485,7 @@ internal fun WorkspaceOverlayHost(
             dismissProjectDelete = { chrome.confirmingProjectDelete = null },
             confirmProjectDelete = { id ->
                 chrome.confirmingProjectDelete = null
-                val draft = session.newTarget.takeUnless { state.hasPendingNotification }
+                val draft = targets.draft.takeUnless { state.hasPendingNotification }
                 deleteWorkspaceProject(
                     chats,
                     composer,

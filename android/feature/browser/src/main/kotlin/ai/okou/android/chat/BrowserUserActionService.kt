@@ -34,7 +34,7 @@ data class BrowserUserActionRequest(
     val token: String,
     val threadId: String,
     val callbackPrompt: String,
-) {
+) : BrowserUserActionLink {
     fun matches(action: BrowserUserAction): Boolean =
         token == action.requestToken && threadId.equals(action.threadId, ignoreCase = true)
 

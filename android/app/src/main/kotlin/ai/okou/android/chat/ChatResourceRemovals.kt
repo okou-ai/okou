@@ -8,6 +8,8 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -108,6 +110,7 @@ internal class ChatResourceRemovals(private val directory: File, private val dat
         threadId: String,
         write: suspend (ResourceRemovals) -> Unit,
     ) = lock.withLock {
+        currentCoroutineContext().ensureActive()
         val previous = current(key)
         write(previous)
         // The transaction clears workspace and artifact-wide removals before saving this thread.

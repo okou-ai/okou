@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
 import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.*
@@ -18,6 +19,7 @@ internal const val CACHED_CHAT = "Saved startup chat"
 open class PendingWorkspaceApplication : TestOkouApplication() {
     protected open val selectedAccess: MembershipAccess? = null
     protected open val seedChats = true
+    protected open val cachedArtifacts: ArtifactSyncPage? = null
     protected open val cachedHistoryReply: String? = null
     protected open val holdHistory = false
     var historyResponse = CompletableDeferred(Unit)
@@ -44,6 +46,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
     }
 
     override fun onCreate() {
+        beforePreferenceRead = { preferencesResponse.await() }
         val cachedPayload = cachedHistoryReply?.let {
             buildJsonObject { put("content", it) }.toString()
         }
@@ -113,6 +116,9 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 chatCache
                     .open(identity) { true }
                     .use { cache ->
+                        cachedArtifacts?.let {
+                            cache.writeArtifactDirectory(ArtifactSyncPage.serializer(), it)
+                        }
                         if (history != null) cache.saveHistory(history, now)
                         if (seedChats) {
                             val cp =
@@ -170,11 +176,6 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
             override suspend fun organization(): Organization {
                 organizationResponse.await()
                 return service.organization()
-            }
-
-            override suspend fun preferences(): MemberPreferences {
-                preferencesResponse.await()
-                return service.preferences()
             }
         }
     }

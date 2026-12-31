@@ -1,10 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.preferences.MemberPreferences
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentResolver
@@ -37,6 +35,7 @@ open class ComposerRootApplication : TestOkouApplication() {
 
     override fun onCreate() {
         fixture = ComposerApiFixture()
+        beforePreferenceRead = { preferencesResponse.await() }
         fixture.beforeContextReturn = { contextGate.await() }
         fixture.beforeSendReturn = { sendGate.await() }
         chatService = fixture.workspace
@@ -45,19 +44,6 @@ open class ComposerRootApplication : TestOkouApplication() {
         journalStore = createJournalStore()
         cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
         super.onCreate()
-    }
-
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val service = super.createWorkspaceSession(identity, tokens)
-        return object : WorkspaceSession by service {
-            override suspend fun preferences(): MemberPreferences {
-                preferencesResponse.await()
-                return service.preferences()
-            }
-        }
     }
 }
 
@@ -77,7 +63,7 @@ open class DraftModelRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
         modelFixture = DefaultModelApiFixture(fixture.chats)
-        recoveryService = fixture.workspace
+        recoveryService = fixture.workspace.settings
     }
 }
 
@@ -95,6 +81,8 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
 
     protected var historyJob: Job? = null
         private set
+
+    private var chatArtifactsJob: Job? = null
 
     protected var editor: ChatComposerModel? = null
         private set
@@ -155,6 +143,9 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
         listJob = chats.viewModelScope.coroutineContext[Job]
         val history = checkNotNull(state.ready?.history ?: opened?.history)
         historyJob = history.viewModelScope.coroutineContext[Job]
+        // Losing history access also evicts the catalog on a separate cache writer.
+        val entries = checkNotNull(state.ready?.entries ?: opened?.entries)
+        chatArtifactsJob = entries.chatArtifacts.viewModelScope.coroutineContext[Job]
     }
 
     @After
@@ -171,7 +162,8 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
                     shadowOf(Looper.getMainLooper()).idle()
                     editorJob?.isCompleted != false &&
                         listJob?.isCompleted != false &&
-                        historyJob?.isCompleted != false
+                        historyJob?.isCompleted != false &&
+                        chatArtifactsJob?.isCompleted != false
                 }
             },
             { runBlocking { checkNotNull(app.journalStore).close() } },
@@ -322,7 +314,7 @@ class ReplyForkTestApplication : TestOkouApplication() {
         DefaultModelApiFixture(fixture.chats)
         fixture.chats.installSettings()
         chatService = fixture.workspace
-        recoveryService = fixture.workspace
+        recoveryService = fixture.workspace.settings
         composerService = fixture.service
         super.onCreate()
     }

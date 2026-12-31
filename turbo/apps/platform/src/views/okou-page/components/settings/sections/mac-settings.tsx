@@ -1,4 +1,4 @@
-import { Button, IconButton, Switch, cn } from "@okouai/ui";
+import { Button, Switch, cn } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
   ArrowUpRight,
@@ -11,10 +11,8 @@ import {
   Monitor,
   Moon,
   MousePointer2,
-  Pencil,
   Plus,
   Puzzle,
-  RefreshCw,
   SquareTerminal,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +21,10 @@ import type {
   MacSettings,
 } from "../../../../../lib/desktop-chat.ts";
 import {
-  manageChromeProfile$,
+  applyMacSetting$,
+  reconnectingChrome$,
+  mountChromeSettings$,
+  showChromeGuide$,
   openMacPanel$,
   thisMac$,
 } from "../../../../../signals/desktop-computer.ts";
@@ -36,6 +37,9 @@ import { OkouLogomark } from "../../../../components/okou-logomark.tsx";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 import { SettingsSectionHeading } from "../settings-section-heading.tsx";
 import { macStatusDot, useMacStatus } from "./this-mac-section.tsx";
+
+import { MacAccessMenu, StopChromeButton } from "./mac-settings-actions.tsx";
+import { ChromeName, ChromeGuide } from "./mac-chrome-settings.tsx";
 
 const group =
   "divide-y divide-divider overflow-hidden rounded-xl border border-surface-border";
@@ -52,9 +56,8 @@ function useShowComputerUse() {
 
 function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
   const permissions = useShowComputerUse();
-  const online = mac.status === "online";
+  const apply = useSet(applyMacSetting$);
   if (!mac.permissionsReady) {
     return (
       <Button variant="neutral" size="sm" onClick={permissions}>
@@ -64,19 +67,24 @@ function ConnectionButton({ mac }: { readonly mac: DesktopComputer }) {
       </Button>
     );
   }
+  if (
+    !mac.supportsInWindowSettings ||
+    (mac.status !== "offline" && mac.status !== "error")
+  ) {
+    return null;
+  }
   return (
     <Button
       variant="neutral"
       size="sm"
-      disabled={
-        mac.busy || ["disabled", "connecting", "stopping"].includes(mac.status)
-      }
+      disabled={mac.busy}
+      data-mac-setting="goOnline"
       onClick={() => {
-        open(online ? "offline" : "online");
+        apply({ action: "goOnline" });
       }}
     >
       {t(($) => {
-        return online ? $.thisMac.goOffline : $.thisMac.goOnline;
+        return $.thisMac.reconnect;
       })}
     </Button>
   );
@@ -126,57 +134,6 @@ function DeviceRow({ mac }: { readonly mac: DesktopComputer }) {
 
 function MacIcon() {
   return <OkouLogomark className="size-6 text-primary" />;
-}
-
-interface MacSubscriptionProps {
-  readonly settings: MacSettings;
-  readonly busy: boolean;
-}
-
-function MacSubscription({ settings, busy }: MacSubscriptionProps) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  return (
-    <section className="flex flex-col gap-3">
-      <SettingsSectionHeading
-        title={t(($) => {
-          return $.thisMac.subscriptions;
-        })}
-      />
-      <PreferenceCardRow
-        icon={RefreshCw}
-        title={t(($) => {
-          return $.thisMac.antigravity;
-        })}
-        description={
-          settings.syncMessage ??
-          t(($) => {
-            return $.thisMac.syncHint;
-          })
-        }
-        status={
-          settings.syncError && (
-            <p role="alert" className="text-sm text-destructive">
-              {settings.syncError}
-            </p>
-          )
-        }
-      >
-        <Button
-          size="sm"
-          variant="neutral"
-          disabled={settings.syncing || busy}
-          onClick={() => {
-            open("confirmSync");
-          }}
-        >
-          {t(($) => {
-            return settings.syncing ? $.thisMac.syncing : $.thisMac.sync;
-          })}
-        </Button>
-      </PreferenceCardRow>
-    </section>
-  );
 }
 
 export function MacGeneral() {
@@ -235,9 +192,6 @@ export function MacGeneral() {
           </Button>
         </PreferenceCardRow>
       </div>
-      {settings.antigravity && (
-        <MacSubscription settings={settings} busy={mac.busy} />
-      )}
       <section className="flex flex-col gap-3">
         <SettingsSectionHeading
           title={t(($) => {
@@ -374,6 +328,8 @@ export function ComputerUse() {
         >
           {mac.status !== "online" ? (
             <ConnectionButton mac={mac} />
+          ) : mac.supportsInWindowSettings ? (
+            <MacAccessMenu mac={mac} label={accessLabel} />
           ) : (
             mac.access && (
               <Button
@@ -429,7 +385,6 @@ function ChromeProfileRow({
   readonly profile: MacSettings["profiles"][number];
 }) {
   const { t } = useTranslation();
-  const manage = useSet(manageChromeProfile$);
   const status = !profile.compatible
     ? t(($) => {
         return $.thisMac.incompatible;
@@ -448,27 +403,7 @@ function ChromeProfileRow({
     <PreferenceCardRow
       grouped
       icon={CircleUserRound}
-      title={
-        <div className="flex items-center gap-2">
-          <span className="truncate" title={profile.name}>
-            {profile.name}
-          </span>
-          <IconButton
-            className="size-7 shrink-0"
-            aria-label={t(
-              ($) => {
-                return $.thisMac.rename;
-              },
-              { profile: profile.name },
-            )}
-            onClick={() => {
-              manage("renameProfile", profile.profileId);
-            }}
-          >
-            <Pencil size={15} />
-          </IconButton>
-        </div>
-      }
+      title={<ChromeName profile={profile} />}
       description={
         <span>
           {profile.profileId.slice(0, 6)} ·{" "}
@@ -496,17 +431,21 @@ function ChromeProfileRow({
         />
         {status}
         {profile.active > 0 && (
-          <Button
-            size="sm"
-            variant="neutral"
-            onClick={() => {
-              manage("stopProfile", profile.profileId);
+          <StopChromeButton
+            request={{
+              action: "stopChromeProfile",
+              profileId: profile.profileId,
             }}
-          >
-            {t(($) => {
+            label={t(($) => {
               return $.chat.actions.stop;
             })}
-          </Button>
+            description={t(
+              ($) => {
+                return $.thisMac.chromeStopHint;
+              },
+              { profile: profile.name },
+            )}
+          />
         )}
       </div>
     </PreferenceCardRow>
@@ -515,19 +454,37 @@ function ChromeProfileRow({
 
 export function ChromeExtension() {
   const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
+  const mount = useSet(mountChromeSettings$);
+  const show = useSet(showChromeGuide$);
+  const reconnecting = useGet(reconnectingChrome$);
   const mac = useGet(thisMac$);
   if (!mac?.settings || !mac.chromeAvailable) {
     return null;
   }
   const { profiles, chromeNotice } = mac.settings;
   const online = mac.status === "online";
-  const install = () => {
-    open("installChrome");
-  };
+  const add = profiles.length > 0;
+  const active = profiles.filter((profile) => {
+    return profile.active > 0;
+  });
+  const guide = (
+    <Button
+      variant="neutral"
+      size="sm"
+      onClick={() => {
+        show(true);
+      }}
+    >
+      {add && <Plus />}
+      {t(($) => {
+        return add ? $.thisMac.addProfile : $.thisMac.setUpChrome;
+      })}
+    </Button>
+  );
   return (
-    <section className="flex flex-col gap-3">
-      {online && profiles.length > 0 ? (
+    <section ref={mount} className="flex flex-col gap-3">
+      {online && <ChromeGuide settings={mac.settings} busy={mac.busy} />}
+      {online && add ? (
         <>
           <div className="flex items-center justify-between gap-3">
             <SettingsSectionHeading
@@ -535,12 +492,7 @@ export function ChromeExtension() {
                 return $.remoteDevices.chromeProfiles;
               })}
             />
-            <Button variant="neutral" size="sm" onClick={install}>
-              <Plus />
-              {t(($) => {
-                return $.thisMac.addProfile;
-              })}
-            </Button>
+            {guide}
           </div>
           <div className={group}>
             {profiles.map((profile) => {
@@ -549,21 +501,23 @@ export function ChromeExtension() {
               );
             })}
           </div>
-          {profiles.filter((profile) => {
-            return profile.active > 0;
-          }).length > 1 && (
-            <Button
-              className="self-end"
-              variant="neutral"
-              size="sm"
-              onClick={() => {
-                open("stopAllProfiles");
-              }}
-            >
-              {t(($) => {
-                return $.thisMac.stopAll;
-              })}
-            </Button>
+          {active.length > 1 && (
+            <div className="self-end">
+              <StopChromeButton
+                key={active
+                  .map((p) => {
+                    return p.profileId;
+                  })
+                  .join(",")}
+                request={{ action: "stopAllChrome" }}
+                label={t(($) => {
+                  return $.thisMac.stopAll;
+                })}
+                description={t(($) => {
+                  return $.thisMac.chromeStopAllHint;
+                })}
+              />
+            </div>
           )}
         </>
       ) : (
@@ -574,21 +528,15 @@ export function ChromeExtension() {
           })}
           description={t(($) => {
             return online
-              ? $.thisMac.installHint
+              ? reconnecting
+                ? $.thisMac.reconnectHint
+                : $.thisMac.installHint
               : mac.permissionsReady
                 ? $.thisMac.chromeOffline
                 : $.thisMac.permissionHint;
           })}
         >
-          {online ? (
-            <Button variant="neutral" size="sm" onClick={install}>
-              {t(($) => {
-                return $.thisMac.install;
-              })}
-            </Button>
-          ) : (
-            <ConnectionButton mac={mac} />
-          )}
+          {online ? guide : <ConnectionButton mac={mac} />}
         </PreferenceCardRow>
       )}
       {online && chromeNotice && (

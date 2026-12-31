@@ -6,6 +6,16 @@ import OSLog
 /// One graph per authenticated workspace; each endpoint has its own cached Task.
 @MainActor
 final class WorkspaceResources {
+  var didRequireUpgrade: (@MainActor (Error) -> Void)? {
+    didSet {
+      userModels.didRequireUpgrade = didRequireUpgrade
+      features.didRequireUpgrade = didRequireUpgrade
+      projects.didRequireUpgrade = didRequireUpgrade
+      feedSummary.didRequireUpgrade = didRequireUpgrade
+      feedItems.didRequireUpgrade = didRequireUpgrade
+      remoteDevices.didRequireUpgrade = didRequireUpgrade
+    }
+  }
   let store = CCState.Store()
   private let lifetime = CCState.State(true)
   private let connection = CCState.State(RealtimeConnectionStatus.connecting)
@@ -31,6 +41,8 @@ final class WorkspaceResources {
   let reloadProjects: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
+  let connectorAccess: ChatComposerAccess
+  let artifactDirectory: WorkspaceArtifactDirectory
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
   private let projects: WorkspaceRead<[ChatProject]>
@@ -63,14 +75,23 @@ final class WorkspaceResources {
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
-    remoteDevices = RemoteDeviceResources(
-      client: client, graph: store,
-      lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
+    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
+      featureSnapshot.current?.isEnabled("connectorLocalSync") == true
+    }
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
+    remoteDevices = RemoteDeviceResources(
+      client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
+      sleep: sleep,
+      savedDirectory: SavedComputerDirectory(
+        sync: sync, features: featureSnapshot, switches: features.value, graph: store,
+        lifecycleTasks: lifecycleTasks))
     self.userModels = userModels
     self.features = features
+    artifactDirectory = WorkspaceArtifactDirectory(
+      store: store, sync: sync, features: featureSnapshot, featureSwitches: features.value,
+      lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
       "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -170,6 +191,7 @@ final class WorkspaceResources {
     feedSummary.close()
     feedItems.close()
     userModels.close()
+    artifactDirectory.close()
     features.close()
     remoteDevices.close()
     featureSnapshot.close()
@@ -197,6 +219,11 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
+  var didRequireUpgrade: (@MainActor (Error) -> Void)? {
+    didSet { read.didRequireUpgrade = didRequireUpgrade }
+  }
+  private let savedDirectory: SavedComputerDirectory?
+  let savedComputers: Computed<[SavedComputer]>
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
   private let accesses = CCState.State([UUID: Int]())
@@ -215,8 +242,14 @@ final class RemoteDeviceResources {
   init(
     client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
-    sleep: @escaping @Sendable (Duration) async throws -> Void
+    sleep: @escaping @Sendable (Duration) async throws -> Void,
+    savedDirectory: SavedComputerDirectory? = nil
   ) {
+    self.savedDirectory = savedDirectory
+    savedComputers = Computed { get in
+      guard let savedDirectory else { return [] }
+      return try get(savedDirectory.value)
+    }
     self.graph = graph
     self.lifecycleTasks = lifecycleTasks
     #if DEBUG || STAGING
@@ -264,6 +297,7 @@ final class RemoteDeviceResources {
     checks = LifecycleTasks()
     accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
+    savedDirectory?.refresh()
   }
 
   func reload() async {
@@ -416,6 +450,7 @@ final class RemoteDeviceResources {
   func close() {
     closed = true
     viewer.close()
+    savedDirectory?.close()
     lifecycleTasks.track(checks.close())
     read.close()
   }
@@ -431,6 +466,7 @@ private final class WorkspaceRead<Value: Sendable> {
   private let operation: String
   private let sleep: @Sendable (Duration) async throws -> Void
   private let read: @MainActor () async throws -> Value
+  var didRequireUpgrade: (@MainActor (Error) -> Void)?
   private var task: Task<Value, Error>?
   private var closed = false
   private var failed = false
@@ -466,7 +502,12 @@ private final class WorkspaceRead<Value: Sendable> {
         guard self?.closed == false else { throw CancellationError() }
         return value
       } catch {
-        if !Task.isCancelled, !signal.isCancelled { self?.failed = true }
+        if !Task.isCancelled, !signal.isCancelled {
+          self?.failed = true
+          if self?.closed == false, (error as? APIClientError)?.statusCode == 426 {
+            self?.didRequireUpgrade?(error)
+          }
+        }
         throw error
       }
     }

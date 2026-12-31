@@ -3,15 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.continuousRetryDelayMillis
-import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withTimeoutOrNull
 
 const val ChatDependencyRetryCount = 2
 const val ChatDependencyRetryDelayMillis = 3_000L
@@ -37,32 +35,11 @@ private fun retryableChatReadStatus(status: Int) = status == 410 || isTransientH
 fun dependencyRetryDelayMillis(error: Exception, retries: Int): Long? =
     if (error is ApiFailure.IncompatibleResponse) null else chatReadRetryDelayMillis(error, retries)
 
-/** A post-write verification can take over without waiting for an older read's retry timer. */
-class ChatDependencyRetry(
-    private val previousFailures: Int = 0,
-    private val previousRetryIndex: Int = 0,
-    private val waitBeforeReadMillis: Long? = null,
-) {
-    class Superseded : CancellationException("Read superseded by write verification")
-
-    private val superseded = CompletableDeferred<Unit>()
-
-    fun stopRetrying() {
-        superseded.complete(Unit)
-    }
-
-    suspend fun <T> read(
-        isCurrent: () -> Boolean,
-        continuous: Boolean = false,
-        onRetry: (failures: Int, retryIndex: Int) -> Unit = { _, _ -> },
-        fetch: suspend () -> T,
-    ): T {
-        var failures = previousFailures
-        var retryIndex = previousRetryIndex
-        if (waitBeforeReadMillis != null) {
-            awaitRetry(waitBeforeReadMillis)
-            if (!isCurrent()) throw CancellationException("Read no longer current")
-        }
+/** Bounded retry for dependency reads owned by a workspace or operation scope. */
+class ChatDependencyRetry {
+    suspend fun <T> read(isCurrent: () -> Boolean, fetch: suspend () -> T): T {
+        var failures = 0
+        var retryIndex = 0
         while (true) {
             try {
                 return fetch()
@@ -70,19 +47,13 @@ class ChatDependencyRetry(
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (!isCurrent() || !continuous && failures >= ChatDependencyRetryCount) throw error
+                if (!isCurrent() || failures >= ChatDependencyRetryCount) throw error
                 val wait = dependencyRetryDelayMillis(error, retryIndex) ?: throw error
-                failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
+                failures++
                 retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
-                onRetry(failures, retryIndex)
-                awaitRetry(wait)
+                delay(wait)
                 if (!isCurrent()) throw error
             }
         }
-    }
-
-    private suspend fun awaitRetry(waitMillis: Long) {
-        if (withTimeoutOrNull(waitMillis) { superseded.await() } != null || superseded.isCompleted)
-            throw Superseded()
     }
 }

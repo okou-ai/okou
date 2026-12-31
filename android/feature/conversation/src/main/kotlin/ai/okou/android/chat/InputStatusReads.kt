@@ -12,14 +12,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Coordinates per-request input status reads using [CoalescedRead] so resync bursts coalesce across
- * retry delays, recoverable failure publication waits for any queued follow-up read to settle, and
- * recorded transcript receipts cancel active reads immediately.
+ * Coordinates per-request input status reads using [CoalescedRead] so resync bursts coalesce within
+ * one bounded retry budget, temporary pauses can preserve scheduled waits, recoverable failure
+ * publication waits for any queued follow-up read to settle, and recorded transcript receipts
+ * cancel active or paused reads immediately.
  */
 internal class InputStatusReads<K : Any, T : Any>(
     private val scope: CoroutineScope,
     private val history: StateFlow<ConversationUiState>,
-    private val canRead: (K) -> Boolean,
+    private val isVisible: (K) -> Boolean,
+    private val isEligible: (K) -> Boolean,
     private val read: suspend (K) -> T?,
     private val onSuccess: (K, T) -> Unit,
     private val onFailure: (K, unavailable: Boolean) -> Unit,
@@ -31,8 +33,14 @@ internal class InputStatusReads<K : Any, T : Any>(
 
     fun isRunning(key: K): Boolean = reads[key]?.running == true
 
+    private fun canRead(key: K): Boolean = isVisible(key) && isEligible(key)
+
     fun refresh(key: K) {
-        if (!canRead(key) || !scope.isActive) return
+        if (!isEligible(key)) {
+            cancel(key)
+            return
+        }
+        if (!isVisible(key) || !scope.isActive) return
         val slot = reads[key]
         if (slot != null) {
             slot.refresh()
@@ -54,8 +62,8 @@ internal class InputStatusReads<K : Any, T : Any>(
         }
     }
 
-    fun cancel(key: K) {
-        reads[key]?.cancel()
+    fun cancel(key: K, keepScheduledRetry: Boolean = false) {
+        reads[key]?.cancel(keepScheduledRetry = keepScheduledRetry && isEligible(key))
     }
 
     fun clear() {
@@ -103,7 +111,7 @@ internal class InputStatusReads<K : Any, T : Any>(
             scope.launch(start = CoroutineStart.LAZY) {
                 history.collect {
                     for (key in reads.keys.toList()) {
-                        if (!canRead(key)) cancel(key)
+                        if (!isEligible(key)) cancel(key)
                     }
                 }
             }

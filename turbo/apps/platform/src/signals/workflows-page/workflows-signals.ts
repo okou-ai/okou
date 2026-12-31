@@ -1,3 +1,4 @@
+import { workflowDirectoryKeys } from "../okou-page/workspace-sidebar-mode.ts";
 import {
   newGmailTrigger,
   authorizeGmail$,
@@ -36,6 +37,9 @@ import {
   replacePathSilently$,
   replaceSearchParams$,
   searchParams$,
+  sidebarSearchParams$,
+  sidebarSection$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import {
   isWorkflowDetailRouteKey,
@@ -266,27 +270,39 @@ export const setWorkflowDemoteConfirmOpen$ = command(
   },
 );
 
-const FILTER_PARAM = "filter";
-const AUTOMATION_FILTER_PARAM = "automation";
-const SORT_MODE_PARAM = "sort";
-const SEARCH_PARAM = "q";
+// The legacy page and the sidebar share list behavior. Only the URL owner
+// changes, so editing a workflow filter never replaces a chat's query.
+const directoryQuery$ = computed((get) => {
+  if (get(sidebarSection$) === "workflows") {
+    return {
+      params: get(sidebarSearchParams$),
+      keys: workflowDirectoryKeys,
+      replace$: updateSidebarSearchParams$,
+    };
+  }
+  return {
+    params: get(searchParams$),
+    keys: { q: "q", filter: "filter", automation: "automation", sort: "sort" },
+    replace$: replaceSearchParams$,
+  };
+});
 
 function readSearchParam<T extends string>(
-  params: URLSearchParams,
-  key: string,
+  value: string | null,
   allowed: readonly T[],
   fallback: T,
 ): T {
-  const value = params.get(key) ?? "";
-  return (allowed as readonly string[]).includes(value)
-    ? (value as T)
-    : fallback;
+  return (
+    allowed.find((item) => {
+      return item === value;
+    }) ?? fallback
+  );
 }
 
 export const workflowFilter$ = computed((get): WorkflowFilter => {
+  const { params, keys } = get(directoryQuery$);
   return readSearchParam(
-    get(searchParams$),
-    FILTER_PARAM,
+    params.get(keys.filter),
     ["all", "private", "public"],
     "all",
   );
@@ -294,97 +310,85 @@ export const workflowFilter$ = computed((get): WorkflowFilter => {
 
 export const workflowAutomationFilter$ = computed(
   (get): WorkflowAutomationFilter => {
-    const params = get(searchParams$);
+    const { params, keys } = get(directoryQuery$);
     return readSearchParam(
-      params,
-      AUTOMATION_FILTER_PARAM,
+      params.get(keys.automation),
       ["all", "automated", "without"],
-      readSearchParam(params, FILTER_PARAM, ["automated", "without"], "all"),
+      readSearchParam(params.get(keys.filter), ["automated", "without"], "all"),
     );
   },
 );
 
 export const workflowSortMode$ = computed((get): WorkflowSortMode => {
+  const { params, keys } = get(directoryQuery$);
   return readSearchParam(
-    get(searchParams$),
-    SORT_MODE_PARAM,
+    params.get(keys.sort),
     ["next-run", "alphabetical", "created"],
     "created",
   );
 });
 
 export const workflowSearchQuery$ = computed((get) => {
-  return get(searchParams$).get(SEARCH_PARAM) ?? "";
+  const { params, keys } = get(directoryQuery$);
+  return params.get(keys.q) ?? "";
 });
 
-function nextSearchParams(
-  current: URLSearchParams,
-  updates: readonly (readonly [key: string, value: string, fallback: string])[],
-): URLSearchParams {
-  const params = new URLSearchParams(current);
-  for (const [key, value, fallback] of updates) {
-    if (value === fallback) {
-      params.delete(key);
-    } else {
-      params.set(key, value);
+const updateDirectoryQuery$ = command(
+  (
+    { get, set },
+    updates: Partial<Record<keyof typeof workflowDirectoryKeys, string>>,
+  ) => {
+    const { params, keys, replace$ } = get(directoryQuery$);
+    const next = new URLSearchParams(params);
+    const defaults = {
+      filter: "all",
+      automation: "all",
+      q: "",
+      sort: "created",
+    };
+    for (const key of ["filter", "automation", "q", "sort"] as const) {
+      const value = updates[key];
+      if (value === undefined) {
+        continue;
+      }
+      if (value === defaults[key]) {
+        next.delete(keys[key]);
+      } else {
+        next.set(keys[key], value);
+      }
     }
-  }
-  return params;
-}
+    set(replace$, next);
+  },
+);
 
 export const setWorkflowFilter$ = command(
-  ({ get, set }, value: WorkflowFilter) => {
-    set(
-      replaceSearchParams$,
-      nextSearchParams(get(searchParams$), [
-        [AUTOMATION_FILTER_PARAM, get(workflowAutomationFilter$), "all"],
-        [FILTER_PARAM, value, "all"],
-      ]),
-    );
+  ({ get, set }, filter: WorkflowFilter) => {
+    set(updateDirectoryQuery$, {
+      filter,
+      automation: get(workflowAutomationFilter$),
+    });
   },
 );
 
 export const setWorkflowAutomationFilter$ = command(
-  ({ get, set }, value: WorkflowAutomationFilter) => {
-    set(
-      replaceSearchParams$,
-      nextSearchParams(get(searchParams$), [
-        [FILTER_PARAM, get(workflowFilter$), "all"],
-        [AUTOMATION_FILTER_PARAM, value, "all"],
-      ]),
-    );
+  ({ get, set }, automation: WorkflowAutomationFilter) => {
+    set(updateDirectoryQuery$, { filter: get(workflowFilter$), automation });
   },
 );
 
-export const clearWorkflowFilters$ = command(({ get, set }) => {
-  set(
-    replaceSearchParams$,
-    nextSearchParams(get(searchParams$), [
-      [FILTER_PARAM, "", ""],
-      [AUTOMATION_FILTER_PARAM, "", ""],
-    ]),
-  );
+export const clearWorkflowFilters$ = command(({ set }) => {
+  set(updateDirectoryQuery$, { filter: "all", automation: "all" });
 });
 
 export const setWorkflowSortMode$ = command(
-  ({ get, set }, value: WorkflowSortMode) => {
-    set(
-      replaceSearchParams$,
-      nextSearchParams(get(searchParams$), [
-        [SORT_MODE_PARAM, value, "created"],
-      ]),
-    );
+  ({ set }, sort: WorkflowSortMode) => {
+    set(updateDirectoryQuery$, { sort });
   },
 );
 
-export const setWorkflowSearchQuery$ = command(
-  ({ get, set }, value: string) => {
-    set(
-      replaceSearchParams$,
-      nextSearchParams(get(searchParams$), [[SEARCH_PARAM, value, ""]]),
-    );
-  },
-);
+export const setWorkflowSearchQuery$ = command(({ set }, search: string) => {
+  set(updateDirectoryQuery$, { q: search });
+});
 
 export const setWorkflowActionDialog$ = command(
   ({ set }, dialog: WorkflowDetailActionDialog) => {

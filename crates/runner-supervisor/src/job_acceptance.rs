@@ -75,14 +75,19 @@ pub(crate) enum SuppliedAcceptance {
     Unknown,
 }
 
-pub(crate) fn supplied_handoff_source<'a>(
+fn supplied_handoff_source<'a>(
     context: &'a ExecutionContext,
     profile_name: &str,
+    required_source_run_id: Option<RunId>,
     active_runs: &ActiveRuns,
 ) -> Option<(RunId, &'a str, ActiveRunReuseProof)> {
     let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
-    let (source, predecessor) =
-        active_runs.unique_handoff_source(context.run_id, reuse_key, profile_name)?;
+    let (source, predecessor) = active_runs.handoff_source(
+        context.run_id,
+        reuse_key,
+        profile_name,
+        required_source_run_id,
+    )?;
     Some((source, reuse_key, predecessor))
 }
 
@@ -92,6 +97,7 @@ pub(crate) async fn accept_supplied(
     request: AcceptanceRequest<'_>,
     deadline: tokio::time::Instant,
     completed_predecessor_run_id: Option<RunId>,
+    required_source_run_id: Option<RunId>,
     ctx: &AcceptanceResources<'_>,
     acceptance_ready: oneshot::Sender<()>,
 ) -> SuppliedAcceptance {
@@ -103,7 +109,13 @@ pub(crate) async fn accept_supplied(
     if ctx.run_registry.handle(run_id).await.is_some() {
         return SuppliedAcceptance::Unknown;
     }
-    let handoff = supplied_handoff_source(&context, request.profile_name, ctx.active_runs).map(
+    let handoff = supplied_handoff_source(
+        &context,
+        request.profile_name,
+        required_source_run_id,
+        ctx.active_runs,
+    )
+    .map(
         |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
             predecessor,
             deadline: deadline.into_std(),
@@ -118,10 +130,8 @@ pub(crate) async fn accept_supplied(
         let Some(resource) = acquire_local_acceptance_resource(
             run_id,
             context.reuse_key().filter(|key| !key.is_empty()),
-            request.profile_name,
-            request.job_vcpu,
-            request.job_memory,
-            request.device_rate_limits,
+            required_source_run_id,
+            &request,
             ctx,
         )
         .await
@@ -171,16 +181,8 @@ pub async fn accept_and_claim(
     acceptance_ready: oneshot::Sender<()>,
 ) -> LocalAcceptanceOutcome {
     let run_id = candidate.run_id();
-    let Some((resource, blank_pool_selection)) = acquire_local_acceptance_resource(
-        run_id,
-        candidate.reuse_key(),
-        request.profile_name,
-        request.job_vcpu,
-        request.job_memory,
-        request.device_rate_limits,
-        ctx,
-    )
-    .await
+    let Some((resource, blank_pool_selection)) =
+        acquire_local_acceptance_resource(run_id, candidate.reuse_key(), None, &request, ctx).await
     else {
         return LocalAcceptanceOutcome::Deferred;
     };
@@ -229,10 +231,8 @@ pub async fn accept_and_claim(
 async fn acquire_local_acceptance_resource(
     run_id: RunId,
     reuse_key: Option<&str>,
-    profile_name: &str,
-    job_vcpu: u32,
-    job_memory: u32,
-    device_rate_limits: &Option<sandbox::DeviceRateLimits>,
+    required_source_run_id: Option<RunId>,
+    request: &AcceptanceRequest<'_>,
     ctx: &AcceptanceResources<'_>,
 ) -> Option<(AcceptedResource, Option<BlankPoolSelection>)> {
     let IdlePressureOutcome {
@@ -247,12 +247,13 @@ async fn acquire_local_acceptance_resource(
         IdlePressureRequest {
             run_id,
             reuse_key,
-            profile_name,
-            device_rate_limits,
+            required_source_run_id,
+            profile_name: request.profile_name,
+            device_rate_limits: request.device_rate_limits,
             allow_compatible_blank: true,
             blank_pool_diagnostics: Some(ctx.blank_pool_diagnostics),
-            vcpu: job_vcpu,
-            memory_mb: job_memory,
+            vcpu: request.job_vcpu,
+            memory_mb: request.job_memory,
             context: "job_acceptance_oldest",
         },
     )

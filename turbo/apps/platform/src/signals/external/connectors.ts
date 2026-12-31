@@ -10,7 +10,7 @@ import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   reloadUserConnectedConnectors$,
-  userConnectedConnectors$,
+  savedBuiltinSlugs$,
 } from "../okou-page/connector-overview.ts";
 import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connector-account-projection.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -101,15 +101,10 @@ export function withBuiltinConnectorDefaults<
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
     const accounts = get(apiClient$)(connectorAccountsContract);
-    const [items, membership] = await Promise.all([
+    const [items, saved] = await Promise.all([
       get(items$),
-      get(userConnectedConnectors$),
+      get(savedBuiltinSlugs$),
     ]);
-    const saved = new Set(
-      membership.builtinConnectors.map((connector) => {
-        return connector.slug;
-      }),
-    );
     const projected = await Promise.all(
       items.map(async (connector) => {
         if (!saved.has(connector.slug)) {
@@ -186,7 +181,9 @@ export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
  * Coalesce rapid search input into one discovery lookup after a quiet pause.
  * Direct URL or state changes that bypass `scheduleKeyword$` resolve without waiting.
  */
-export function createDebouncedConnectorKeyword() {
+export function createDebouncedCatalogKeyword(
+  delayMs = CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
+) {
   // A canceled search belongs to its page. Replacing a keystroke must not
   // briefly expose the previous URL keyword as an immediate lookup.
   const pendingKeyword$ = state<{
@@ -200,10 +197,7 @@ export function createDebouncedConnectorKeyword() {
       return keyword;
     },
   );
-  const schedule$ = debounceCommand(
-    resolveKeyword$,
-    CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS,
-  );
+  const schedule$ = debounceCommand(resolveKeyword$, delayMs);
 
   const scheduleKeyword$ = command(
     ({ get, set }, keyword: string, signal: AbortSignal): void => {

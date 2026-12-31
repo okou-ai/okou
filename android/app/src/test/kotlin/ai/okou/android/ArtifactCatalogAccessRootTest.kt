@@ -8,6 +8,7 @@ import android.os.*
 import android.view.*
 import android.webkit.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.*
@@ -17,6 +18,9 @@ import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.math.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.*
 import org.junit.*
@@ -55,6 +59,39 @@ private fun ArtifactCatalogRootTestFixture.assertPredictiveBackCancelThenCommit(
 
 internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w400dp-h520dp")
+    fun workspaceCatalogKeepsTheLastVisibleRowInPlaceWhenMoreRowsArrive() {
+        val append = LatchGate()
+        releaseLatches(append.release) {
+            val fixture =
+                installAndOpen(HUB, extraFiles = 2, awaitItem = { it.checklist.title }) {
+                    pageSize = 5
+                    beforeCatalog = { request ->
+                        if (request.requestUrl?.queryParameter("cursor") != null) append.hold(10)
+                    }
+                }
+            val list = tag("artifact_list")
+            list.performScrollToKey(fixture.image.id)
+            awaitLatch(append.started, "workspace catalog append")
+            list.performScrollToKey("catalog-page-feedback")
+            tag("artifact_row_skeleton").assertIsDisplayed()
+            val retained = text(fixture.image.title)
+            val top = retained.displayedBounds().top
+
+            val last = fixture.allItems.last()
+            append.release.signalAndAwait {
+                waitMainIdle("last workspace artifact loaded") {
+                    catalogItems()?.lastOrNull()?.id == last.id
+                }
+            }
+            tag("artifact_row_skeleton").assertDoesNotExist()
+            assertEquals(top, retained.displayedBounds().top)
+            list.performScrollToKey(last.id)
+            text(last.title).assertIsDisplayed()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w400dp-h380dp")
     fun chatResourcesResumesTheSameFailedPageAndEvictsOnConfirmedRevocation() {
         val fixture = installFixture { pageSize = 3 }
@@ -90,9 +127,22 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(firstReadError)
         assertInitialReadFeedback(firstReadError)
         text(fixture.summary.title).assertDoesNotExist()
-        val cache = ChatArtifactCache(workspaceCache)
-        waitMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
+        awaitCatalogEviction(ChatArtifactCache(workspaceCache))
     }
+
+    // A removal can be waiting to resume on the paused main looper to release the cache lock.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun awaitCatalogEviction(cache: ChatArtifactCache) =
+        withFixtureScope(Dispatchers.IO) { scope ->
+            fun read() = scope.async { cache.loadArtifactCatalog(CHAT_PERSONAL) }
+            var pending = read()
+            waitMainIdle("revoked catalog evicted from disk") {
+                if (!pending.isCompleted) return@waitMainIdle false
+                if (pending.getCompleted() == null) return@waitMainIdle true
+                pending = read()
+                false
+            }
+        }
 
     private fun interceptFirstAppendFailure(
         cursor: String,
@@ -190,6 +240,43 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun forwardingOriginFollowsWorkspaceTitleAndVisibilityWithoutPeerRows() {
+        val fixture = installFixture { showOnlyFiles() }
+        installSecondChat(fixture.sourceTitle, "")
+        interceptChatRelations()
+        val events = app.fixture.rowEventTail()
+        val origin =
+            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","runId":"$HISTORY_RUN","titleSnapshot":"Old title"}"""
+        app.fixture.setChatHistory(
+            promptPayloadWire(HISTORY_RUN, 1, promptPartsPayload(origin)),
+            completedEventWire(),
+        )
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        awaitMatch(hasText("Origin") and hasText("New chat")).assertIsDisplayed()
+
+        events += 24L to ChatReplayFixture.event(24, "archived", CHAT_IN_PROJECT)
+        events += 25L to ChatReplayFixture.event(25, "renamed", CHAT_IN_PROJECT, "Renamed source")
+        onIdle { ready.chats.refresh() }
+        awaitMatch(hasText("Origin") and hasText("Renamed source")).assertIsDisplayed()
+
+        events +=
+            26L to
+                ChatReplayFixture.event(
+                    26,
+                    "sort_touched",
+                    CHAT_IN_PROJECT,
+                    extra = ""","hidden":true""",
+                )
+        onIdle { ready.chats.refresh() }
+        waitTextGone("Renamed source")
+        assertMissing("Origin")
+        assertDisplayed(fixture.summary.title)
+    }
+
+    @Test
+    @KeyboardInput
     fun relatedChatsDeduplicateAndReturnToTheResourcesList() {
         val fixture = ArtifactApiFixture(app.fixture)
         val communicationStatus = AtomicInteger(200)
@@ -198,7 +285,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         openChatResources(fixture.sourceTitle)
         awaitText("Handoff conversation")
         assertMissing("Original title")
-        text("Handoff conversation").assertHeightIsAtLeast(56.dp).performClick()
+        text("Handoff conversation").assertHeightIsAtLeast(56.dp).focusAndPress(Key.Enter)
         tag("chat_artifact_resources").assertDoesNotExist()
         val chat = tag("conversation").assertIsDisplayed()
         val underlay = unmergedTag("chat_artifact_resources")
@@ -212,7 +299,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             beforeCommit = { underlay.assertExists() },
         )
         awaitText("Related chats")
-        assertDisplayed("Handoff conversation")
+        awaitMatch(hasText("Handoff conversation") and isFocused()).assertIsDisplayed()
         communicationStatus.set(400)
         realtime.invalidate()
         val failure = "Couldn’t load related chats"

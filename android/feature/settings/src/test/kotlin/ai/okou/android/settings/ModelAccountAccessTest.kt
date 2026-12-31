@@ -86,6 +86,21 @@ class ModelAccountAccessTest {
     }
 
     @Test
+    fun codexRegionRestrictionExplainsWhySignInStopped() = withAccess { server, access ->
+        server.enqueue(
+            """{"error":{"code":"CODEX_UNSUPPORTED_REGION","message":"Region unsupported"}}"""
+                .toJsonResponse(400),
+        )
+        access.connect(ModelAccountProvider.ChatGPT, null)
+        val result =
+            access.prompt.first { it is AccountPrompt.Link && it.phase != LinkPhase.Starting }
+        assertEquals(
+            AccountPrompt.Link(ModelAccountProvider.ChatGPT, null, LinkPhase.UnsupportedRegion),
+            result,
+        )
+    }
+
+    @Test
     fun tokenResolvedAfterExpiryCannotSubmitTheCode() = withAccess { server, access ->
         server.enqueue(googleSession(expiresIn = 5))
         server.enqueueJson("""{"status":"cancelled"}""")

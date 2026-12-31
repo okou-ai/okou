@@ -7,8 +7,8 @@ import {
 import { command } from "ccstate";
 
 import { notConfigured } from "../../lib/error";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  VOICE_INPUT_MODEL,
   generateOpenRouterVoice,
   OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
   OpenRouterVoiceError,
@@ -65,7 +65,7 @@ export const polishVoiceTranscript$ = command(
       generateOpenRouterVoice(
         key,
         {
-          model: VOICE_INPUT_MODEL,
+          model: OPENROUTER_TEXT_MODEL,
           maxOutputTokens: Math.min(
             OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
             textCharacters + 4096,

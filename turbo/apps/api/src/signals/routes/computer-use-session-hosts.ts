@@ -1,8 +1,10 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
+import { number } from "zod";
 import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
+  NODE_AGENT_CATALOG,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   REMOTE_SHARE_CAPABILITY,
@@ -35,7 +37,9 @@ import {
   bodyResultOf,
   pathParamsOf,
 } from "../context/request";
-import { authorization$, setResHeader$ } from "../context/hono";
+import { currentRequestRuntime } from "../../lib/request-runtime";
+import { catalogAdmission } from "../../lib/agent-catalog-relay";
+import { authorization$, request$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   computerUseHostRealtime,
@@ -333,7 +337,7 @@ function hostBodyHandler<
 
 // Installed clients put the connection ID in the path. The shared v3 routes
 // carry it in the validated body, with exactly the same authority checks.
-function generationHandlers<TBody, TResult>(
+function registrationHandlers<TBody, TResult>(
   params$: Computed<{ hostId: string }>,
   body$: Computed<Promise<BodyResult<TBody>>>,
   v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
@@ -513,14 +517,14 @@ const register$ = command(
       status: 200 as const,
       body: {
         hostId: result.connectionId,
-        connectionGeneration: result.connectionGeneration,
+        endpointId: result.endpointId,
         rendezvous: false as const,
         v3Channel: computerUseHostRealtime({
           hostKind,
           userId: auth.identity.userId,
           orgId: auth.identity.orgId,
           connectionId: result.connectionId,
-          connectionGeneration: result.connectionGeneration,
+          endpointId: result.endpointId,
         }).channelName,
         ...relay,
       },
@@ -528,7 +532,7 @@ const register$ = command(
   },
 );
 
-const stateHandlers = generationHandlers(
+const stateHandlers = registrationHandlers(
   pathParamsOf(contract.state),
   bodyResultOf(contract.state),
   bodyResultOf(deviceNodeContract.state),
@@ -576,25 +580,54 @@ const stateHandlers = generationHandlers(
   },
 );
 
+// Installed hosts treat HOST_CONNECTION_INVALID as terminal and re-register
+// to receive the upgrade requirement. A generic 400 would leave them polling.
+const v3AccessRoute = Object.freeze({
+  ...contract.v3Access,
+  body: contract.v3Access.body.partial({ endpointId: true }),
+});
 const v3Access$ = hostBodyHandler(
-  pathParamsOf(contract.v3Access),
-  bodyResultOf(contract.v3Access),
-  async ({ set }, { auth, params, body }, signal) => {
+  pathParamsOf(v3AccessRoute),
+  bodyResultOf(v3AccessRoute),
+  async ({ get, set }, { auth, params, body }, signal) => {
+    if (!body.endpointId) {
+      return invalidConnection;
+    }
     const host = await set(
       resolveComputerUseHost$,
-      { ...auth.identity, ...params, ...body },
+      { ...auth.identity, ...params, endpointId: body.endpointId },
       signal,
     );
-    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
+    const catalog = currentRequestRuntime()?.storage.AGENT_CATALOG;
+    if (
+      !host?.supportedCapabilities.includes(NODE_V3_PRESENCE) ||
+      requiredHostUpgrade(host)
+    ) {
       return invalidConnection;
     }
     set(setResHeader$, "Cache-Control", "private, no-store");
     return {
       status: 200 as const,
       body: {
+        ...(body.catalog &&
+        catalog &&
+        host.supportedCapabilities.includes(NODE_AGENT_CATALOG)
+          ? {
+              catalog: await catalogAdmission(
+                catalog,
+                auth.identity,
+                get(request$).url,
+                {
+                  role: "host",
+                  id: host.id,
+                  endpointId: body.endpointId,
+                },
+              ),
+            }
+          : {}),
         control: host.controlRevocation,
         network: host.networkRevocation,
-        generation: host.connectionGeneration,
+        endpointId: body.endpointId,
         ...(host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)
           ? { members: await set(nodeMemberVersions$, host.id, signal) }
           : {}),
@@ -602,7 +635,7 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const realtimeTokenHandlers = generationHandlers(
+const realtimeTokenHandlers = registrationHandlers(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
   bodyResultOf(deviceNodeContract.realtimeToken),
@@ -612,7 +645,10 @@ const realtimeTokenHandlers = generationHandlers(
     if (!host) {
       return invalidConnection;
     }
-    const target = { ...authority, hostKind: host.hostKind };
+    const target = {
+      ...authority,
+      hostKind: host.hostKind,
+    };
     const { channelName, clientId } = computerUseHostRealtime(target);
     const token = await set(
       createNodePresenceToken$,
@@ -621,7 +657,7 @@ const realtimeTokenHandlers = generationHandlers(
       signal,
     );
     // An idle host can renew its presence indefinitely without a state change.
-    // Keep its subscription alive to deliver the update on this generation.
+    // Keep its subscription alive to deliver the update on this endpoint.
     if (
       host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
       requiredHostUpgrade(host)
@@ -632,7 +668,40 @@ const realtimeTokenHandlers = generationHandlers(
   },
 );
 
-const unregisterHandlers = generationHandlers(
+type DeviceHostHandler = Command<Promise<unknown>, [AbortSignal]>;
+
+// Pre-endpoint Desktop installations send one last stop while handling 426.
+// A generation cannot identify the current endpoint. Acknowledge the session
+// without touching host state. Remove once these installations have drained.
+const generationStopRoute = Object.freeze({
+  ...deviceNodeContract.unregister,
+  body: deviceNodeContract.unregister.body
+    .pick({ hostId: true })
+    .extend({ connectionGeneration: number().int().positive() }),
+});
+const generationStopBody$ = bodyResultOf(generationStopRoute);
+export const desktopGenerationStop: {
+  readonly body: typeof generationStopRoute.body;
+  readonly handler: DeviceHostHandler;
+} = Object.freeze({
+  body: generationStopRoute.body,
+  handler: hostRoute(
+    "session",
+    command(async ({ get }, _auth: HostRouteAuth, signal: AbortSignal) => {
+      const body = await get(generationStopBody$);
+      signal.throwIfAborted();
+      if (!body.ok) {
+        return body.response;
+      }
+      return {
+        status: 200 as const,
+        body: { ok: true as const, hostId: body.data.hostId },
+      };
+    }),
+  ),
+});
+
+const unregisterHandlers = registrationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
   bodyResultOf(deviceNodeContract.unregister),
@@ -720,15 +789,12 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
     pathParamsOf(route),
     bodyResultOf(route),
     async ({ set }, { auth, params, body }, signal) => {
-      const host = await set(
-        resolveComputerUseHost$,
-        {
-          connectionId: params.connectionId,
-          connectionGeneration: body.connectionGeneration,
-          ...auth.identity,
-        },
-        signal,
-      );
+      const authority = {
+        connectionId: params.connectionId,
+        endpointId: body.endpointId,
+        ...auth.identity,
+      };
+      const host = await set(resolveComputerUseHost$, authority, signal);
       signal.throwIfAborted();
       if (!host || host.hostKind === "android") {
         return invalidConnection;
@@ -737,14 +803,16 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         syncOwnedSkills$,
         {
           ...params,
-          orgId: auth.identity.orgId,
-          userId: auth.identity.userId,
+          ...authority,
           skillsHash: body.skillsHash,
           skills: body.skills,
         },
         signal,
       );
       signal.throwIfAborted();
+      if (result.status === "invalid_connection") {
+        return invalidConnection;
+      }
       if (result.status === "not_found") {
         return notFound(
           kind === "personal"
@@ -764,10 +832,7 @@ const syncPersonalSkills$ = createSyncSkillsHandler("personal");
 const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 
 export const deviceHostHandlers: Readonly<
-  Record<
-    keyof typeof deviceNodeContract,
-    Command<Promise<unknown>, [AbortSignal]>
-  >
+  Record<keyof typeof deviceNodeContract, DeviceHostHandler>
 > = {
   register: hostRoute("session-or-node", register$),
   state: stateHandlers.v3,
@@ -780,7 +845,7 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: deviceHostHandlers.register },
   { route: contract.state, handler: stateHandlers.installed },
   {
-    route: contract.v3Access,
+    route: v3AccessRoute,
     handler: hostRoute("session-or-node", v3Access$),
   },
   { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },

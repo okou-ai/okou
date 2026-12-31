@@ -75,7 +75,15 @@ function featureSwitchResponseBody(params: {
       // Installed iOS apps also refresh their effective settings from this response.
       // Remove once supported builds show batch approvals and Computers directly.
       ...(clientType === CLIENT_TYPE_IOS
-        ? { remoteBatchApproval: true, computers: true }
+        ? {
+            remoteBatchApproval: true,
+            computers: true,
+            // Lab refresh on iOS replaces the startup list. Remove together
+            // with the matching enabled keys after the iOS floors advance.
+            composerImageCategories: true,
+            composerVoiceOnly: true,
+            presentationColorThemes: true,
+          }
         : {}),
     },
   };
@@ -117,6 +125,28 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    if (clientType === CLIENT_TYPE_APP) {
+      // Old Web -> new API: open tabs interpret a missing key as disabled.
+      // Remove these entries once the replacement Web build is live and
+      // the enforced Web floor excludes all earlier readers (including #60590).
+      enabled.push(
+        "composerWebsiteCategories",
+        "developerOnboarding",
+        "holidayTemplates",
+        "newyear",
+        "smoothMailDraftExpansion",
+        "terminalColorThemes",
+      );
+    }
+    // Web and iOS read membership at startup. Retire these entries once both
+    // enforced floors exclude the last builds with gated composer controls.
+    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
+      enabled.push(
+        "composerImageCategories",
+        "composerVoiceOnly",
+        "presentationColorThemes",
+      );
+    }
     if (clientType !== CLIENT_TYPE_ANDROID && clientType !== CLIENT_TYPE_CLI) {
       // Surface: old app -> API. Pre-cleanup Web, iOS, and unidentified builds
       // treat a missing markdownHtmlPreview entry as disabled. Android follows

@@ -14,10 +14,6 @@ export interface MacSettings {
     readonly compatible: boolean;
   }[];
   readonly chromeNotice?: string;
-  readonly antigravity: boolean;
-  readonly syncing: boolean;
-  readonly syncMessage?: string;
-  readonly syncError?: string;
 }
 
 export interface DesktopComputer {
@@ -33,6 +29,7 @@ export interface DesktopComputer {
   readonly supportsLocalTerminal?: boolean;
   readonly supportsAgentViewer?: boolean;
   readonly supportsTerminalSession?: boolean;
+  readonly supportsInWindowSettings?: boolean;
   readonly canCheckForUpdates: boolean;
   readonly availableUpdateVersion?: string;
   readonly busy: boolean;
@@ -45,8 +42,6 @@ export type MacPanel =
   | "logs"
   | "settings"
   | "updates"
-  | "online"
-  | "offline"
   | "keepAwake"
   | "allowSleep"
   | "accessMenu"
@@ -54,11 +49,23 @@ export type MacPanel =
   | "enableScreenRecording"
   | "accessibilitySettings"
   | "recordingSettings"
-  | "installChrome"
-  | "stopAllProfiles"
-  | "confirmSync";
+  | "installChrome";
+
+export type ChromeStopRequest =
+  | { readonly action: "stopAllChrome" }
+  | { readonly action: "stopChromeProfile"; readonly profileId: string };
+
+export type MacSetting =
+  | ChromeStopRequest
+  | { readonly action: "goOnline" | "revealChrome" }
+  | {
+      readonly action: "saveChromeName";
+      readonly profileId: string;
+      readonly profileName: string;
+    };
 
 export interface DesktopComputerBridge {
+  readonly applySetting?: (request: MacSetting) => boolean;
   readonly subscribe: (
     onChange: (mac: DesktopComputer) => void,
     onThread: (threadId: string) => void,
@@ -67,7 +74,6 @@ export interface DesktopComputerBridge {
   readonly open: (
     ...request:
       | [action: MacPanel]
-      | [action: "renameProfile" | "stopProfile", profileId: string]
       | [action: "agent", connectionId: string, name: string]
       | [action: "terminal" | "desktop", connectionId: string]
       | [action: "terminal", connectionId: string, sessionId: string]

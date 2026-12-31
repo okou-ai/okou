@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -109,7 +110,16 @@ internal class ConnectorConversationFixture(
     }
 }
 
+// Dispatch on test Main without advancing the sign-in deadline while real HTTP is in flight.
+private object GmailSignInDispatcher : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) =
+        Dispatchers.Main.dispatch(context, block)
+}
+
 internal class ConnectorModelEnv(val stores: ConnectorCardStores, val overlay: Authorization) {
+    suspend fun authorizeGmail(reconnectId: String?) =
+        withContext(GmailSignInDispatcher) { overlay.authorizeGmail(reconnectId) }
+
     val policy: ConnectorPolicyApprovalStore
         get() = stores.policy
 

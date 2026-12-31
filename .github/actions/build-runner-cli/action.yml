@@ -4,6 +4,10 @@ inputs:
   source-sha:
     description: Immutable checked-out source revision
     required: true
+  ci-stable-version:
+    description: Stabilize CI-only CLI and pi-agent-runtime versions to 999.0.0 before packing
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -19,6 +23,22 @@ runs:
         [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+    - name: Set stable CLI CI versions
+      shell: bash
+      env:
+        CI_STABLE_VERSION: ${{ inputs.ci-stable-version }}
+      run: |
+        set -euo pipefail
+        case "$CI_STABLE_VERSION" in
+          true)
+            python3 -I .github/scripts/runner/runner-binary-build/stabilize-ci-versions.py cli turbo
+            ;;
+          false) ;;
+          *)
+            echo "ci-stable-version must be true or false: $CI_STABLE_VERSION" >&2
+            exit 2
+            ;;
+        esac
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       env:
         npm_config_audit: "false"

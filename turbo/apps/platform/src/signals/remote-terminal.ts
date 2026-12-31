@@ -17,7 +17,7 @@ import { uuid } from "zod";
 import {
   searchParams$,
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
   replaceSearchParams$,
 } from "./route.ts";
 
@@ -70,7 +70,7 @@ function createTerminalSessions(sidebar?: TerminalNavigation) {
     } else {
       params.delete(sessionKey);
     }
-    set(sidebar ? replacePanelParams$ : replaceSearchParams$, params);
+    set(sidebar ? updatePanelSearchParams$ : replaceSearchParams$, params);
   });
   const terminalAction$ = command(({ get, set }, action: Action) => {
     const view = get(view$);
@@ -265,7 +265,7 @@ function shellRequests(channel: Channel, send: (packet: Request) => void) {
 }
 
 function createShellScreen(
-  element: HTMLDivElement,
+  surface: TerminalStream["surface"],
   send: (packet: Request) => void,
   activeId: () => string | undefined,
   signal: AbortSignal,
@@ -281,7 +281,7 @@ function createShellScreen(
     }
   }
   const screen = createScreen(
-    element,
+    surface,
     (packet) => {
       if (control !== "active") {
         // Ghostty emits terminal replies synchronously during output.
@@ -333,7 +333,7 @@ function createTerminalReader(
   return command(
     async (
       { get, set },
-      { element, stream, session }: TerminalStream,
+      { surface, stream, session }: TerminalStream,
       signal: AbortSignal,
     ) => {
       const channel = terminalChannel(stream);
@@ -342,7 +342,7 @@ function createTerminalReader(
       };
       let selection: Selection | undefined = "open";
       const screen = createShellScreen(
-        element,
+        surface,
         send,
         () => {
           return !sidebar || get(sidebar.active$) ? get(view$).id : undefined;

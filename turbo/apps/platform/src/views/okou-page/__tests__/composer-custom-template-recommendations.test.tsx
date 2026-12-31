@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -61,9 +60,6 @@ test("Image keeps shared templates in All and limits Custom to the member's own 
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: true,
-    },
   });
   click(await findAction("button", "Image"));
   const shelf = await screen.findByRole("group", { name: "Image styles" });

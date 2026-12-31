@@ -61,7 +61,7 @@ internal fun ViewModelStore.workspaceRuns(
     }
     val recovery = workspaceModel {
         AssistantRecoveryModel(
-            owner,
+            owner.settings,
             history,
             controls,
             authorized,
@@ -145,9 +145,6 @@ internal fun ViewModelStore.workspaceConversation(
                     },
                 skillWorkspaces = chats.uiState.composerSkillWorkspaces(),
                 skillInvalidations = changes,
-                templateImageCategories = {
-                    "composerImageCategories" in entries.featureSwitches.read()
-                },
             )
             .also { model ->
                 model.viewModelScope.reconcileWorkspaceProjectChildren(

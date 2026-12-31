@@ -194,8 +194,6 @@
     "coverage/**",
     "apps/platform/src/mocks/ably.ts",
     "apps/platform/src/mocks/mermaid.ts",
-    "scripts/rebuild-snapshots.ts",
-    "scripts/rebuild-snapshots-from-db.ts",
     "scripts/analyze-cpuprofile.mjs",
     "scripts/analyze-call-frequency.mjs",
     "scripts/analyze-batching.mjs",

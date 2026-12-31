@@ -13,7 +13,28 @@ import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
 
+class SkillsRootApplication : WorkflowRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        fixture.chats.interceptCommandPath("/api/feature-switches/enabled", "GET") {
+            """{"enabled":["workflowAsSkills"]}""".toJsonResponse()
+        }
+    }
+}
+
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
+    @Test
+    @Config(application = SkillsRootApplication::class)
+    fun skillsOpenTheSameSavedCommandFromWorkspaceSearch() {
+        openHubWithCatalog()
+        awaitAnyMatch(hasTestTag("search_type_Workflows") and hasText("Skills"))
+        tag("workflow_row_$WORKFLOW_RELEASE").performClick()
+        waitForTag("workflow_detail_title")
+        awaitText("Skill instructions").assertIsDisplayed()
+        tag("workflow_use").assertEnabledAndClick()
+        awaitTag("message_input").assertTextContains("/release-review Keep my existing draft")
+    }
+
     @Test
     fun openSharedDetailTracksTheCurrentCommandWhileManagementDataStaysCached() {
         openWorkflowDetail(WORKFLOW_SHARED)

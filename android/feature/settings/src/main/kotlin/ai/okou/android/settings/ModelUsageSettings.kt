@@ -166,7 +166,7 @@ class ModelUsageSettings(
     }
 
     private fun stopForegroundReads() {
-        reader.cancel()
+        reader.cancel(keepScheduledRetry = visible)
         mutable.update { it.copy(data = it.data.copy(refreshFailure = null)) }
     }
 

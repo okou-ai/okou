@@ -1,3 +1,4 @@
+import { chatActionsContract } from "../contracts/chat-actions";
 import {
   array,
   boolean,
@@ -100,6 +101,9 @@ import {
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
+import { connectorSyncContract } from "../contracts/connector-sync";
+import { remoteDeviceSyncContract } from "../contracts/remote-device-sync";
+import { artifactSyncContract } from "../contracts/artifact-sync";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import {
@@ -704,6 +708,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserAuthorizationRequestsContract.apply,
   },
   ...connectorBindings,
+  {
+    domain: "connectors",
+    name: "syncConnectors",
+    response: "ConnectorSyncPage",
+    route: connectorSyncContract.read,
+  },
+  {
+    domain: "artifacts",
+    name: "syncArtifacts",
+    response: "ArtifactSyncPage",
+    route: artifactSyncContract.read,
+  },
   {
     domain: "artifacts",
     name: "artifactCatalog",
@@ -1321,6 +1337,24 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: nodeTunnelContract.authorizeStream,
   },
   {
+    name: "getChatAction",
+    response: "ChatActionView",
+    route: chatActionsContract.get,
+  },
+  {
+    name: "decideChatAction",
+    request: "ChatActionDecision",
+    response: "ChatActionView",
+    route: chatActionsContract.decide,
+    alternateResponse: { status: 202, type: "ChatActionHandoff" },
+  },
+  {
+    name: "syncRemoteDevices",
+    domain: "remote-devices",
+    response: "RemoteDeviceSyncPage",
+    route: remoteDeviceSyncContract.read,
+  },
+  {
     name: "remoteDeviceDirectory",
     domain: "remote-devices",
     response: "RemoteDeviceDirectory",
@@ -1358,13 +1392,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "SetRemoteDeviceSharingRequest",
     response: "Unit",
     route: remoteDevicesContract.setSharing,
-  },
-  {
-    name: "approveRemoteConnection",
-    domain: "remote-devices",
-    request: "ApproveRemoteConnectionRequest",
-    response: "RemoteDevice",
-    route: remoteDevicesContract.approveConnection,
   },
   {
     name: "approveRemoteBatch",
@@ -1410,7 +1437,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "nodeHostRealtimeToken",
     domain: "remote-devices",
-    request: "NodeHostGenerationRequest",
+    request: "NodeHostEndpointRequest",
     response: "NodeHostRealtimeToken",
     route: deviceNodeContract.realtimeToken,
   },
@@ -1424,7 +1451,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "unregisterNodeHost",
     domain: "remote-devices",
-    request: "NodeHostGenerationRequest",
+    request: "NodeHostEndpointRequest",
     response: "NodeHostStopResponse",
     route: deviceNodeContract.unregister,
   },
@@ -2287,6 +2314,45 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "ChatActionView",
+    schema: chatActionsContract.get.responses[200],
+    direction: "output",
+    readSchema: chatActionsContract.get.responses[200]
+      .omit({ expiresAt: true })
+      .extend({
+        request: object({
+          actionType: string(),
+          arguments: object({
+            draftId: string().optional(),
+            batchId: string().optional(),
+          }).optional(),
+        }),
+        dialog: chatActionsContract.get.responses[200].shape.dialog.extend({
+          actions: array(
+            object({ id: string(), durations: array(string()).optional() }),
+          ),
+        }),
+      }),
+  },
+  {
+    name: "ChatActionFormContent",
+    schema:
+      chatActionsContract.decide.body.options[3].shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    name: "ChatActionDecision",
+    schema: chatActionsContract.decide.body,
+    direction: "input",
+  },
+  {
+    name: "ChatActionHandoff",
+    schema: chatActionsContract.decide.responses[202],
+    direction: "output",
+  },
+  {
     domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
@@ -2402,6 +2468,18 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: artifactSummarySchema,
     direction: "output",
     reusableOutput: true,
+  },
+  {
+    domain: "connectors",
+    name: "ConnectorSyncPage",
+    schema: connectorSyncContract.read.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactSyncPage",
+    schema: artifactSyncContract.read.responses[200],
+    direction: "output",
   },
   {
     domain: "artifacts",
@@ -3362,6 +3440,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RemoteDeviceSyncPage",
+    domain: "remote-devices",
+    schema: remoteDeviceSyncContract.read.responses[200],
+    direction: "output",
+  },
+  {
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
@@ -3392,12 +3476,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "ApproveRemoteConnectionRequest",
-    domain: "remote-devices",
-    schema: remoteDevicesContract.approveConnection.body,
-    direction: "input",
-  },
-  {
     name: "ApproveRemoteBatchRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveBatch.body,
@@ -3412,7 +3490,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "RemoteDevice",
     domain: "remote-devices",
-    schema: remoteDevicesContract.approveConnection.responses[200],
+    schema: remoteDevicesContract.rename.responses[200],
     direction: "output",
   },
   {
@@ -3460,7 +3538,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "NodeHostGenerationRequest",
+    name: "NodeHostEndpointRequest",
     domain: "remote-devices",
     schema: deviceNodeContract.realtimeToken.body,
     direction: "input",

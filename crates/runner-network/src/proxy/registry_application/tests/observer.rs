@@ -150,9 +150,9 @@ async fn background_observation_lifecycle_cancels_with_retained_registry_handles
         proxy.set_control_directory_for_test(peer.directory.path().to_path_buf());
         let registry = proxy.registry_handle();
         let generation = "test-usage-state-id";
-        registry.observe_registration(peer.publication(b"active", generation));
+        registry.observe_publication(peer.publication(b"active", generation));
         let (mut active, _) = peer.accept(b"active", generation).await;
-        registry.observe_registration(peer.publication(b"queued", generation));
+        registry.observe_publication(peer.publication(b"queued", generation));
 
         match boundary {
             Boundary::Stop => proxy.stop().await.unwrap(),
@@ -166,7 +166,7 @@ async fn background_observation_lifecycle_cancels_with_retained_registry_handles
         }
         drop(proxy);
         assert_disconnected(&mut active).await;
-        registry.observe_registration(peer.publication(b"late", generation));
+        registry.observe_publication(peer.publication(b"late", generation));
         assert!(peer.listener.accept().now_or_never().is_none());
     }
 }

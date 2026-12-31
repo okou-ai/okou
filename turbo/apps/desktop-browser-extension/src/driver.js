@@ -132,6 +132,25 @@ function field({
 
 function hitTest(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
+  // Styled radios can draw the circle behind a transparent native input.
+  // Recheck the hit and the associated label after any pending blur.
+  if (Number(getComputedStyle(this).opacity) === 0) {
+    const labeledRadio =
+      hit === this &&
+      this.matches("input[type=radio]") &&
+      Array.from(this.labels).some((label) => {
+        const { width, height } = label.getBoundingClientRect();
+        return (
+          width > 0 &&
+          height > 0 &&
+          label.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        );
+      });
+    if (!labeledRadio) return { reason: "not actionable" };
+  }
   const blocked =
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
@@ -219,7 +238,6 @@ export function controller(
   let pressed;
   let editable;
   let body;
-  let located;
   let keyboardTarget;
   let down;
   let pendingClick;
@@ -390,14 +408,7 @@ export function controller(
   function resetTargets() {
     nodes.clear();
     objects.clear();
-    candidate =
-      pressed =
-      editable =
-      body =
-      located =
-      keyboardTarget =
-      down =
-        undefined;
+    candidate = pressed = editable = body = keyboardTarget = down = undefined;
   }
   function invalidate(restoreFocus = true) {
     ++documentVersion;
@@ -603,32 +614,14 @@ export function controller(
         if (!objects.delete(p.objectId)) break;
         return send(method, { objectId: p.objectId });
       case "Runtime.evaluate": {
-        const label = findLabel(p.expression, nodes);
-        if (label !== undefined) {
-          // Older clients mark a matching DOM node. Keep that mark virtual
-          // and consume it once instead of changing the user's page.
-          if (p.returnByValue === true) {
-            located = label;
-            return scalar(true);
-          }
-          return { result: await resolve(label) };
-        }
-        if (
-          p.expression ===
-            `document.querySelector("[data-agent-browser-located='true']")` &&
-          located
-        ) {
-          const target = located;
-          located = undefined;
-          return { result: await resolve(target) };
+        if (p.returnByValue !== true) {
+          const label = findLabel(p.expression, nodes);
+          if (label !== undefined) return { result: await resolve(label) };
         }
         const text = normalize(p.expression);
         if (
-          (text.startsWith("(() => { const domToString =") &&
-            text.endsWith(
-              `return call(document, 'querySelector', "body"); })()`,
-            )) ||
-          text === 'document.querySelector("body")'
+          text.startsWith("(() => { const domToString =") &&
+          text.endsWith(`return call(document, 'querySelector', "body"); })()`)
         ) {
           body = crypto.randomUUID();
           return {
@@ -708,9 +701,7 @@ export function controller(
         }
         if (op === "control" || op === "box")
           return { result: { objectId: id, type: "object", subtype: "node" } };
-        if (
-          ["precheck", "land", "focus", "select", "point", "hit"].includes(op)
-        )
+        if (["precheck", "land", "focus", "select", "point"].includes(op))
           keyboardTarget = undefined;
         if (op === "precheck") {
           if (!(await edit(id, { focus: false })).result.value) break;
@@ -741,7 +732,7 @@ export function controller(
         if (op === "select") {
           const values = list(p.arguments?.[0]?.value, 64);
           values.forEach((value) => text(value, 16000));
-          const by = p.arguments?.[1]?.value ?? null;
+          const by = p.arguments?.[1]?.value;
           if (![null, "value", "label"].includes(by)) break;
           await finishEdit(id);
           if (interrupted) break;
@@ -755,18 +746,6 @@ export function controller(
           const { connected, reason } = result.result.value;
           if (connected && !reason) candidate = { objectId: id, measure: true };
           return result;
-        }
-        if (op === "hit") {
-          candidate = pressed = undefined;
-          const coords = p.arguments?.map((a) => a.value);
-          if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
-          const result = await call(p.objectId, hitTest, coords);
-          const { blocker, reason, needsFrame } = result.result.value;
-          if (!blocker && !reason) {
-            candidate = { objectId: p.objectId, coords, needsFrame };
-            show?.({ kind: "move", x: coords[0], y: coords[1] });
-          }
-          return scalar({ blocker, reason });
         }
         break;
       }
@@ -950,6 +929,16 @@ export function controller(
         if (!outcome?.dispatched && !outcome?.native) break;
         if (outcome.native) {
           await nativeClick(send, clickId, p, ticket);
+          // Only a confirmed press can account for page-directed focus. A
+          // navigation may already have discarded this isolated document.
+          if (outcome.trackFocus && !interrupted && version === documentVersion)
+            await call(
+              target.objectId,
+              function (id) {
+                globalThis.okouActivity?.finishClick(id);
+              },
+              [clickId],
+            ).catch(() => null);
           if (ticket?.node && ticket === chooser)
             ticket.input = await chosenInput(send, ticket.node, context);
         }

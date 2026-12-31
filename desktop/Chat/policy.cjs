@@ -31,6 +31,74 @@ function trustedFrame(event, contents, origin) {
   );
 }
 
+// Match only the links emitted by Okou controls. Never add these schemes to
+// webURL: normal navigations, redirects and popups carry no trusted click.
+function appLinkTarget(url) {
+  if (typeof url !== "string" || url.length > 512) return;
+  if (
+    /^mailto:[a-zA-Z0-9._+-]+@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}(?:\?subject=(\d{8})&body=\1)?$/.test(
+      url,
+    )
+  ) {
+    return { name: "your email app" };
+  }
+  if (/^sms:\+[1-9]\d{1,14}(?:\?body=\d{8})?$/.test(url)) {
+    return { name: "Messages" };
+  }
+  const slack =
+    /^slack:\/\/open(?:\?team=(T[A-Z0-9_]+))?$/.exec(url) ??
+    /^slack:\/\/channel\?team=(T[A-Z0-9_]+)&id=([CDG][A-Z0-9_]+)$/.exec(url);
+  if (slack) {
+    const [, team, channel] = slack;
+    return {
+      name: "Slack",
+      web: ["https://app.slack.com/client", team, channel]
+        .filter(Boolean)
+        .join("/"),
+    };
+  }
+  const discord = /^discord:\/\/-\/channels\/([1-9]\d{0,19})$/.exec(url);
+  if (discord && BigInt(discord[1]) <= 0xffffffffffffffffn) {
+    return {
+      name: "Discord",
+      web: "https://discord.com/channels/" + discord[1],
+    };
+  }
+}
+
+function installAppLinks(win, origin, ready, { ipcMain, shell, dialog }) {
+  ipcMain.on("chat:app-link", async (event, url) => {
+    const allowed = () =>
+      !win.isDestroyed() &&
+      ready() &&
+      trustedFrame(event, win.webContents, origin);
+    if (!allowed()) return;
+    const target = appLinkTarget(url);
+    if (!target) return;
+    try {
+      await shell.openExternal(url);
+    } catch {
+      if (!allowed()) return;
+      const { response } = await dialog.showMessageBox(win, {
+        message: "Could not open " + target.name + ".",
+        detail: target.web
+          ? "You can open the web version in your browser."
+          : "Check that an app is installed and configured to open this link.",
+        buttons: target.web ? ["Open in Browser", "Cancel"] : ["OK"],
+        cancelId: target.web ? 1 : 0,
+      });
+      if (target.web && response === 0 && allowed()) {
+        await shell.openExternal(target.web).catch(() => {
+          if (allowed())
+            void dialog.showMessageBox(win, {
+              message: "Could not open your browser.",
+            });
+        });
+      }
+    }
+  });
+}
+
 function permissionRequestHandler(contents, origin) {
   return (wc, permission, callback, details) => {
     const microphone =
@@ -120,6 +188,61 @@ function acceptsIdentity(config, userId, orgId) {
   return (
     !!userId && !!orgId && config.userId === userId && config.orgId === orgId
   );
+}
+
+// Bound every navigation, including a hidden refresh or a resumed session.
+function watchChatPage(contents, origin, config, reset, onFailure) {
+  let state = "loading";
+  let timeout = setTimeout(fail, 60_000);
+  contents.once("destroyed", () => {
+    clearTimeout(timeout);
+    state = "failed";
+  });
+  function fail(reason = "failed") {
+    if (state === "failed") return;
+    clearTimeout(timeout);
+    state = "failed";
+    reset();
+    onFailure(reason);
+  }
+  contents.on("did-start-navigation", (event) => {
+    if (!event.isMainFrame || event.isSameDocument || state === "failed")
+      return;
+    state = "loading";
+    clearTimeout(timeout);
+    timeout = setTimeout(fail, 60_000);
+    reset();
+  });
+  contents.on("did-navigate", (_, _url, status) => {
+    if (state !== "loading") return;
+    if (status >= 400) return fail();
+    state = "committed";
+  });
+  contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
+    // Chromium also aborts loads superseded by a new navigation.
+    if (mainFrame && code !== -3) fail();
+  });
+  contents.on("render-process-gone", () => fail());
+  // Before commit, the previous document can still be the trusted main frame.
+  const current = (event) =>
+    (state === "committed" || state === "ready") &&
+    trustedFrame(event, contents, origin);
+  return {
+    ready: () => state === "ready",
+    verify(event, userId, orgId) {
+      if (!current(event)) return false;
+      if (!acceptsIdentity(config, userId, orgId)) {
+        fail("auth-failed");
+        return false;
+      }
+      clearTimeout(timeout);
+      state = "ready";
+      return true;
+    },
+    failed(event, reason) {
+      if (current(event)) fail(reason === "load" ? "failed" : "auth-failed");
+    },
+  };
 }
 
 // Clerk can redirect through its own origin until the first verified load.
@@ -253,6 +376,34 @@ function connectorHandoff(shell) {
   };
 }
 
+// Only applySetting() verifies a matching trusted click for these actions.
+// Keep them off open() and never forward arbitrary renderer fields to Swift.
+function settingRequest(request) {
+  if (!request || typeof request !== "object") return null;
+  const { action, profileId, profileName } = request;
+  if (action === "saveChromeName") {
+    if (
+      !validId(profileId) ||
+      typeof profileName !== "string" ||
+      !profileName.trim() ||
+      profileName !== profileName.trim() ||
+      /[\p{Cc}\p{Cs}]/u.test(profileName) ||
+      [...profileName].length > 40
+    )
+      return null;
+    return { action, profileId, profileName };
+  }
+  if (profileName !== undefined) return null;
+  if (action === "stopChromeProfile")
+    return validId(profileId) ? { action, profileId } : null;
+  if (
+    profileId !== undefined ||
+    !["goOnline", "stopAllChrome", "revealChrome"].includes(action)
+  )
+    return null;
+  return { action };
+}
+
 // Only typed device and session targets can cross the native pipe.
 function computerRequest(action, connectionId, sessionId) {
   if (action === "agent") {
@@ -270,9 +421,6 @@ function computerRequest(action, connectionId, sessionId) {
       return null;
     return { action, connectionId, sessionId };
   }
-  if (action === "renameProfile" || action === "stopProfile") {
-    return validId(connectionId) ? { action, profileId: connectionId } : null;
-  }
   if (action === "desktop" || action === "terminal") {
     if (!validId(connectionId)) return null;
     return { action, connectionId };
@@ -285,8 +433,6 @@ function computerRequest(action, connectionId, sessionId) {
       "logs",
       "settings",
       "updates",
-      "online",
-      "offline",
       "keepAwake",
       "allowSleep",
       "accessMenu",
@@ -295,10 +441,6 @@ function computerRequest(action, connectionId, sessionId) {
       "accessibilitySettings",
       "recordingSettings",
       "installChrome",
-      "stopAllProfiles",
-      "confirmWorkspace",
-      "confirmSignOut",
-      "confirmSync",
     ].includes(action)
   )
     return null;
@@ -330,13 +472,16 @@ module.exports = {
   settingsMenuItem,
   refreshMenuItem,
   configureNavigation,
+  installAppLinks,
   computerRequest,
+  settingRequest,
   canOpenExternal,
   secure,
   internal,
   trustedFrame,
   permissionRequestHandler,
   acceptsIdentity,
+  watchChatPage,
   previewAPI,
   canNavigate,
   chatCloseAction,

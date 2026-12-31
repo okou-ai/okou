@@ -2,7 +2,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -233,7 +232,17 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
   await screen.findByRole("img", { name: "Night Sail" });
 
   await selectPassage(passage);
-  click(await findButton("Quote"));
+  // The image's own action is labelled Quote too, so pick the toolbar's.
+  const toolbar = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>(
+      "[data-chat-selection-interaction]",
+    );
+    if (!element) {
+      throw new Error("Waiting for the selection toolbar");
+    }
+    return element;
+  });
+  click(await findEnabledButton("Quote", toolbar));
   await waitFor(() => {
     expect(feedbackItems()).toHaveLength(1);
   });
@@ -246,8 +255,7 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
   expect(feedbackItems()[0]).toHaveTextContent(passage);
 });
 
-test("chat-media-quote-004 hovering media quote buttons shows the Quote tooltip and dismisses cleanly", async () => {
-  const user = userEvent.setup({ delay: null });
+test("chat-media-quote-004 images and website cards name the quote action without hovering for a tooltip", async () => {
   await installMediaConversation({
     markdown: [
       `![Sunset Lighthouse](${imagePrefix}lighthouse.png "1080x576")`,
@@ -258,19 +266,10 @@ test("chat-media-quote-004 hovering media quote buttons shows the Quote tooltip 
   await screen.findByRole("img", { name: "Sunset Lighthouse" });
   await screen.findByTestId("attachment-preview-html");
 
-  const imageQuote = await findAction("button", "Quote Sunset Lighthouse");
-  await user.hover(imageQuote);
-  await expect(screen.findByText("Quote")).resolves.toBeInTheDocument();
-  await user.unhover(imageQuote);
-  await waitFor(() => {
-    expect(screen.queryByText("Quote")).not.toBeInTheDocument();
-  });
-
-  const siteQuote = await findAction("button", "Quote Seaside Inn");
-  await user.hover(siteQuote);
-  await expect(screen.findByText("Quote")).resolves.toBeInTheDocument();
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(screen.queryByText("Quote")).not.toBeInTheDocument();
-  });
+  await expect(
+    findAction("button", "Quote Sunset Lighthouse"),
+  ).resolves.toHaveTextContent("Quote");
+  await expect(
+    findAction("button", "Quote Seaside Inn"),
+  ).resolves.toHaveTextContent("Quote");
 });

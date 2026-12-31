@@ -10,6 +10,7 @@ import Foundation
 final class ComposerDraftSignals {
   struct Content: Equatable {
     var document = ChatDraftDocument()
+    var creation = ChatCreationOptions()
     var quoteIDs: [UUID] = []
     var textIDs: [UUID] = [UUID()]
     var focusRequest: ComposerDraftStore.EditorFocusRequest?
@@ -56,7 +57,7 @@ final class ComposerDraftSignals {
       return ComposerDraftPresentation(
         draft: draft, editorBlocks: try get(blocks), status: state, attachments: files,
         voicePhase: recording?.phase, audioUpload: recording?.audioUpload,
-        voiceHasError: recording?.error != nil, showsMicrophone: recording?.canRecord == true,
+        voiceHasError: recording?.error != nil, showsMicrophone: recording != nil,
         hasContent: ComposerDraftRules.hasContent(draft, files),
         canSend: ComposerDraftRules.canSend(draft, state, files, recording),
         canEditVoice: ComposerDraftRules.canEditDocument(draft, state))
@@ -91,6 +92,17 @@ final class ComposerDraftSignals {
           return next
         })
     } catch { preconditionFailure("Cannot update the draft status graph: \(error)") }
+  }
+
+  func setCreation(_ options: ChatCreationOptions) {
+    update { $0.creation = options }
+  }
+
+  func replaceTemplates(with template: MessageJSON?, creation: ChatCreationOptions) {
+    update {
+      $0.document.replaceTemplates(with: template)
+      $0.creation = creation
+    }
   }
 
   func replaceDocument(_ document: ChatDraftDocument) {

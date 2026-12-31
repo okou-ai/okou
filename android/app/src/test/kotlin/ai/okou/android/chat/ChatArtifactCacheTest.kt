@@ -13,6 +13,8 @@ class ChatArtifactCacheTest : ChatCacheStoreFixture() {
     private val second = ArtifactItem("second", "Second", ArtifactKind.Presentation, 1_000)
     private val prefix = ConfirmedArtifactCatalog(ArtifactPage(listOf(first), "page-2"), 3_000)
     private val all = prefix.copy(page = ArtifactPage(listOf(first, second), null))
+    private val oldPrefix =
+        prefix.copy(page = prefix.page.copy(items = listOf(first.copy(id = "old"))))
 
     @Test
     fun artifactCatalogReopensConfirmedItemsCursorAndEmptyResultOnlyInTheirAuthorizedScope() =
@@ -79,8 +81,50 @@ class ChatArtifactCacheTest : ChatCacheStoreFixture() {
             "CREATE TRIGGER keep_prefix BEFORE INSERT ON chat_artifact_items " +
                 "WHEN NEW.position = 0 BEGIN SELECT RAISE(ABORT, 'rewrote prefix'); END",
         )
-        withArtifactCache(root) { it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix) }
+        val advanced = prefix.copy(page = prefix.page.copy(nextCursor = "page-3"))
+        withArtifactCache(root) {
+            it.saveArtifactCatalog(CHAT_PERSONAL, advanced, appendedTo = prefix)
+        }
+        withArtifactCache(root) {
+            val restored = it.loadArtifactCatalog(CHAT_PERSONAL)
+            assertEquals(advanced, restored)
+            it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = restored)
+        }
         withArtifactCache(root) { assertEquals(all, it.loadArtifactCatalog(CHAT_PERSONAL)) }
+    }
+
+    @Test
+    fun appendReplacesTheStoredPageWhenTheCursorOrConfirmationTimeDiffers() = runTest {
+        val root = temporary.newFolder()
+        val otherCursor = oldPrefix.copy(page = oldPrefix.page.copy(nextCursor = "other"))
+        val otherTime = oldPrefix.copy(confirmedAt = 2_500)
+        withArtifactCache(root) {
+            it.saveArtifactCatalog(CHAT_PERSONAL, otherCursor, appendedTo = null)
+            it.saveArtifactCatalog(CHAT_PROJECT, otherTime, appendedTo = null)
+            it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
+            it.saveArtifactCatalog(CHAT_PROJECT, all, appendedTo = prefix)
+        }
+        withArtifactCache(root) {
+            assertEquals(all, it.loadArtifactCatalog(CHAT_PERSONAL))
+            assertEquals(all, it.loadArtifactCatalog(CHAT_PROJECT))
+        }
+    }
+
+    @Test
+    fun appendCannotReuseAMatchingPrefixFromAnotherAuthorizationScope() = runTest {
+        val root = temporary.newFolder()
+        val changed = identity.copy(authorizationScope = "different")
+        withArtifactCache(root) {
+            it.saveArtifactCatalog(CHAT_PERSONAL, oldPrefix, appendedTo = null)
+        }
+        withArtifactCache(root, changed) {
+            assertNull(it.loadArtifactCatalog(CHAT_PERSONAL))
+            it.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
+        }
+        withArtifactCache(root, changed) {
+            assertEquals(all, it.loadArtifactCatalog(CHAT_PERSONAL))
+        }
+        withArtifactCache(root) { assertNull(it.loadArtifactCatalog(CHAT_PERSONAL)) }
     }
 
     @Test

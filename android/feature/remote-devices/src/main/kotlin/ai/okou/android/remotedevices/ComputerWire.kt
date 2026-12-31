@@ -1,7 +1,6 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.generated.remotedevices.ComputerStreamRequestOperation
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlinx.serialization.json.Json
@@ -17,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okio.Buffer
 
 internal enum class ComputerMode(val operation: ComputerStreamRequestOperation) {
     Desktop(ComputerStreamRequestOperation.DESKTOP),
@@ -196,14 +196,14 @@ internal suspend fun readNodeResponse(
     readChunk: suspend () -> ByteArray,
     maxBytes: Int,
 ): NodeResponse? {
-    val response = ByteArrayOutputStream()
+    val response = Buffer()
     while (true) {
         val chunk = readChunk()
         if (chunk.isEmpty()) break
-        if (response.size() + chunk.size > maxBytes) return null
+        if (response.size + chunk.size > maxBytes) return null
         response.write(chunk)
     }
-    val http = response.toByteArray().decodeToString(throwOnInvalidSequence = true)
+    val http = response.readByteArray().decodeToString(throwOnInvalidSequence = true)
     val status = http.substringBefore("\r\n").split(' ', limit = 3)
     if (status.first() !in listOf("HTTP/1.0", "HTTP/1.1")) return null
     val code = status.getOrNull(1)?.toIntOrNull() ?: return null

@@ -3,7 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.remotedevices.NodeHostGenerationRequest
+import ai.okou.android.api.generated.remotedevices.NodeHostEndpointRequest
 import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
 import ai.okou.android.api.generated.remotedevices.NodeHostRegistration
 import ai.okou.android.api.generated.remotedevices.NodeHostState
@@ -48,7 +48,7 @@ data class AndroidHostTicketKey(val kid: String, val publicKey: String)
 
 data class AndroidHostRegistered(
     val hostId: String,
-    val connectionGeneration: Long,
+    val endpointId: String,
     val v3Channel: String,
     val relayUrls: List<String>,
     val relayToken: String?,
@@ -73,7 +73,7 @@ interface AndroidNodeHostApi {
 
     suspend fun syncState(
         hostId: String,
-        connectionGeneration: Long,
+        endpointId: String,
         installationId: String,
         hostName: String,
         appVersion: String,
@@ -81,11 +81,11 @@ interface AndroidNodeHostApi {
         transport: AndroidHostTransportRegistration,
     ): AndroidHostStateSyncResult
 
-    suspend fun realtimeToken(hostId: String, connectionGeneration: Long): ByteArray
+    suspend fun realtimeToken(hostId: String, endpointId: String): ByteArray
 
-    suspend fun v3Access(hostId: String, connectionGeneration: Long): ByteArray
+    suspend fun v3Access(hostId: String, endpointId: String): ByteArray
 
-    suspend fun unregister(hostId: String, connectionGeneration: Long)
+    suspend fun unregister(hostId: String, endpointId: String)
 
     suspend fun deleteHost(hostId: String)
 }
@@ -122,6 +122,7 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
                         RegisterNodeHostRequestIrohTransport(
                             endpointId = transport.endpointId,
                             endpointProof = transport.endpointProof,
+                            endpointRegistration = true,
                             proofTimestamp = transport.proofTimestamp,
                             relayUrls = transport.relayUrls.takeIf { it.isNotEmpty() },
                             directAddrs = transport.directAddrs.takeIf { it.isNotEmpty() },
@@ -133,12 +134,12 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
                 registerNodeHost(it, body)
             }
         return (response.body() ?: throw ai.okou.android.api.ApiFailure.IncompatibleResponse())
-            .toDomain()
+            .toDomain(transport.endpointId)
     }
 
     override suspend fun syncState(
         hostId: String,
-        connectionGeneration: Long,
+        endpointId: String,
         installationId: String,
         hostName: String,
         appVersion: String,
@@ -168,7 +169,7 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
                             directAddrs = transport.directAddrs.takeIf { it.isNotEmpty() },
                         ),
                     ),
-                connectionGeneration = connectionGeneration,
+                endpointId = endpointId,
                 hostId = hostId,
             )
         val response =
@@ -179,10 +180,10 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
             .toDomain()
     }
 
-    override suspend fun realtimeToken(hostId: String, connectionGeneration: Long): ByteArray {
+    override suspend fun realtimeToken(hostId: String, endpointId: String): ByteArray {
         val request =
-            NodeHostGenerationRequest(
-                connectionGeneration = connectionGeneration,
+            NodeHostEndpointRequest(
+                endpointId = endpointId,
                 hostId = hostId,
             )
         val response =
@@ -193,8 +194,11 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
         return encodeRealtimeTokenForRust(token)
     }
 
-    override suspend fun v3Access(hostId: String, connectionGeneration: Long): ByteArray {
-        val request = NodeHostV3AccessRequest(connectionGeneration = connectionGeneration)
+    override suspend fun v3Access(hostId: String, endpointId: String): ByteArray {
+        val request =
+            NodeHostV3AccessRequest(
+                endpointId = endpointId,
+            )
         val response =
             transport.sendWrite(service, success = 200, renewOnUnauthorized = true) {
                 nodeHostV3Access(it, hostId, request)
@@ -203,10 +207,10 @@ internal class CanonicalAndroidNodeHostApi(private val transport: ApiTransport) 
         return encodeV3AccessForRust(access)
     }
 
-    override suspend fun unregister(hostId: String, connectionGeneration: Long) {
+    override suspend fun unregister(hostId: String, endpointId: String) {
         val request =
-            NodeHostGenerationRequest(
-                connectionGeneration = connectionGeneration,
+            NodeHostEndpointRequest(
+                endpointId = endpointId,
                 hostId = hostId,
             )
         transport.sendWrite(service, success = 200, renewOnUnauthorized = true) {
@@ -223,10 +227,12 @@ private fun NodeTunnelKeys.toDomain(): List<AndroidHostTicketKey> = keys.map {
     AndroidHostTicketKey(kid = it.kid, publicKey = it.publicKey)
 }
 
-private fun NodeHostRegistration.toDomain(): AndroidHostRegistered =
+private fun NodeHostRegistration.toDomain(expected: String): AndroidHostRegistered =
     AndroidHostRegistered(
         hostId = hostId,
-        connectionGeneration = connectionGeneration,
+        endpointId =
+            endpointId.takeIf { it == expected }
+                ?: throw ai.okou.android.api.ApiFailure.IncompatibleResponse(),
         v3Channel = v3Channel,
         relayUrls = irohRelays.orEmpty(),
         relayToken = irohRelayToken?.takeIf { it.isNotEmpty() },
@@ -256,7 +262,7 @@ internal fun encodeRealtimeTokenForRust(token: NodeHostRealtimeToken): ByteArray
 internal fun encodeV3AccessForRust(access: NodeHostV3Access): ByteArray = buildJsonObject {
     put("control", access.control)
     put("network", access.network)
-    put("generation", access.generation)
+    put("endpointId", access.endpointId)
     access.members?.let { members ->
         putJsonArray("members") {
             members.forEach { member ->

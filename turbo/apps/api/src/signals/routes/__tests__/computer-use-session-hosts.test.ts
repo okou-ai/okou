@@ -1,3 +1,7 @@
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
@@ -73,11 +77,17 @@ import {
 } from "./helpers/realtime-publications";
 
 const context = testContext();
-const previousDesktopVersion = "1.49.0";
-const supportedDesktopVersion = "1.50.0";
-const previousNodeVersion = "1.33.0";
-const supportedNodeVersion = "1.33.3";
+const previousDesktopVersion = "1.65.0";
+const supportedDesktopVersion = "1.66.0";
+const previousNodeVersion = "1.55.0";
+const supportedNodeVersion = "1.56.0";
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
+const previousDesktopHeaders = Object.freeze({
+  ...sessionHeaders,
+  "Content-Type": "application/json",
+  "X-Client-Type": "Desktop",
+  "X-Client-Version": previousDesktopVersion,
+});
 
 function tokenPayload(token: string): unknown {
   return JSON.parse(
@@ -102,8 +112,10 @@ function runtimeBody(
     readonly supportedCapabilities?: readonly string[];
   } = {},
 ) {
+  const installationId = options.installationId ?? randomUUID();
   return {
-    installationId: options.installationId ?? randomUUID(),
+    installationId,
+    irohTransport: makeIrohTransport(installationId).transport,
     hostName: "Session Desktop",
     appVersion: options.appVersion ?? supportedDesktopVersion,
     osVersion: "macOS 15",
@@ -196,7 +208,7 @@ async function registerDesktopHost(
     sessionId,
     installationId,
     hostId: registered.body.hostId,
-    connectionGeneration: registered.body.connectionGeneration,
+    endpointId: registered.body.endpointId,
   };
 }
 
@@ -326,7 +338,81 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
 
-    expect(accepted.body.connectionGeneration).toBe(1);
+    expect(accepted.body.endpointId).toHaveLength(64);
+  });
+
+  it.each(["state", "realtimeToken"] as const)(
+    "requires a Desktop upgrade before validating a generation-based %s request",
+    async (operation) => {
+      desktopCompatibility.minimumSupportedVersion =
+        shippedDesktopMinimumVersion;
+      const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+      const route = deviceNodeContract[operation];
+      const response = await request(route.path, {
+        method: route.method,
+        headers: previousDesktopHeaders,
+        body: JSON.stringify({
+          hostId: randomUUID(),
+          connectionGeneration: 1,
+          ...(operation === "state"
+            ? runtimeBody({ appVersion: previousDesktopVersion })
+            : {}),
+        }),
+      });
+
+      expect(response.status).toBe(426);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.body).toMatchObject({
+        error: { code: "DESKTOP_UPDATE_REQUIRED" },
+        minimumSupportedVersion: supportedDesktopVersion,
+      });
+    },
+  );
+
+  it("acknowledges a signed-in Desktop's pre-upgrade stop without disconnecting its replacement", async () => {
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
+    const owner = createBddApi(context).user({ orgRole: "org:admin" });
+    const { hostId, endpointId, installationId, sessionId } =
+      await registerDesktopHost(owner);
+    const request = setupRawAppRequest({ context, routes: nodeTunnelRoutes });
+    const stop = (version: string, endpoint?: string) => {
+      return request(deviceNodeContract.unregister.path, {
+        method: "POST",
+        headers: { ...previousDesktopHeaders, "X-Client-Version": version },
+        body: JSON.stringify({
+          hostId,
+          connectionGeneration: 1,
+          endpointId: endpoint,
+        }),
+      });
+    };
+
+    setAuthToken(owner, undefined);
+    expect((await stop(previousDesktopVersion)).status).toBe(401);
+    setAuthToken(owner, sessionId);
+    expect((await stop(supportedDesktopVersion)).status).toBe(400);
+    expect((await stop(previousDesktopVersion, endpointId)).status).toBe(400);
+    const stopped = await stop(previousDesktopVersion);
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toStrictEqual({ ok: true, hostId });
+
+    const current = await accept(
+      deviceHost().state({
+        headers: sessionHeaders,
+        extraHeaders: {
+          "X-Client-Type": "Desktop",
+          "X-Client-Version": supportedDesktopVersion,
+        },
+        body: {
+          ...runtimeBody({ installationId }),
+          irohTransport: undefined,
+          hostId,
+          endpointId,
+        },
+      }),
+      [200],
+    );
+    expect(current.body.hostId).toBe(hostId);
   });
 
   it("computer-use-session-hosts-002 allows an old host to stop after state sync requires an upgrade", async () => {
@@ -349,7 +435,8 @@ describe("Native Computer Use session authentication", () => {
             installationId: setup.installationId,
             appVersion: previousDesktopVersion,
           }),
-          connectionGeneration: setup.connectionGeneration,
+          irohTransport: undefined,
+          endpointId: setup.endpointId,
         },
       }),
       [426],
@@ -362,7 +449,7 @@ describe("Native Computer Use session authentication", () => {
         headers: sessionHeaders,
         body: {
           hostId: setup.hostId,
-          connectionGeneration: setup.connectionGeneration,
+          endpointId: setup.endpointId,
         },
       }),
       [200],
@@ -385,7 +472,8 @@ describe("Native Computer Use session authentication", () => {
           installationId: host.installationId,
           appVersion: previousDesktopVersion,
         }),
-        connectionGeneration: host.connectionGeneration,
+        irohTransport: undefined,
+        endpointId: host.endpointId,
       },
     };
     const stale = await accept(
@@ -393,7 +481,7 @@ describe("Native Computer Use session authentication", () => {
         ...state,
         body: {
           ...state.body,
-          connectionGeneration: host.connectionGeneration + 1,
+          endpointId: "f".repeat(64),
         },
       }),
       [409],
@@ -424,7 +512,7 @@ describe("Native Computer Use session authentication", () => {
     const installationId = randomUUID();
     const ownerSessionId = signInDesktop(admin);
 
-    const gen1 = await accept(
+    const original = await accept(
       deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId }),
@@ -436,8 +524,8 @@ describe("Native Computer Use session authentication", () => {
     await accept(
       sessionHosts().v3Access({
         headers: sessionHeaders,
-        params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        params: { hostId: original.body.hostId },
+        body: { endpointId: original.body.endpointId },
       }),
       [409],
     );
@@ -446,8 +534,8 @@ describe("Native Computer Use session authentication", () => {
     await accept(
       sessionHosts().v3Access({
         headers: sessionHeaders,
-        params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        params: { hostId: original.body.hostId },
+        body: { endpointId: original.body.endpointId },
       }),
       [409],
     );
@@ -456,14 +544,14 @@ describe("Native Computer Use session authentication", () => {
     await accept(
       sessionHosts().v3Access({
         headers: sessionHeaders,
-        params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        params: { hostId: original.body.hostId },
+        body: { endpointId: original.body.endpointId },
       }),
       [409],
     );
 
     signInDesktop(admin, ownerSessionId);
-    const gen2 = await accept(
+    const replacement = await accept(
       deviceHost().register({
         headers: sessionHeaders,
         body: runtimeBody({ installationId }),
@@ -471,16 +559,19 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
 
-    expect(gen2.body).toMatchObject({
-      hostId: gen1.body.hostId,
-      connectionGeneration: 2,
-      v3Channel: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
+    expect(replacement.body).toMatchObject({
+      hostId: original.body.hostId,
+      endpointId: replacement.body.endpointId,
+      v3Channel: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${original.body.hostId}:${replacement.body.endpointId}`,
     });
 
     await accept(
       deviceHost().unregister({
         headers: sessionHeaders,
-        body: { hostId: gen1.body.hostId, connectionGeneration: 1 },
+        body: {
+          hostId: original.body.hostId,
+          endpointId: original.body.endpointId,
+        },
       }),
       [409],
     );
@@ -489,9 +580,10 @@ describe("Native Computer Use session authentication", () => {
       deviceHost().state({
         headers: sessionHeaders,
         body: {
-          hostId: gen1.body.hostId,
+          hostId: original.body.hostId,
           ...runtimeBody({ installationId }),
-          connectionGeneration: 2,
+          irohTransport: undefined,
+          endpointId: replacement.body.endpointId,
         },
       }),
       [200],
@@ -514,7 +606,8 @@ describe("Native Computer Use session authentication", () => {
         body: {
           hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
-          connectionGeneration: setup.connectionGeneration,
+          irohTransport: undefined,
+          endpointId: setup.endpointId,
         },
       }),
       [200],
@@ -528,7 +621,8 @@ describe("Native Computer Use session authentication", () => {
         body: {
           hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
-          connectionGeneration: setup.connectionGeneration,
+          irohTransport: undefined,
+          endpointId: setup.endpointId,
         },
       }),
       [409],
@@ -554,7 +648,8 @@ describe("Native Computer Use session authentication", () => {
         body: {
           hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
-          connectionGeneration: setup.connectionGeneration,
+          irohTransport: undefined,
+          endpointId: setup.endpointId,
         },
       }),
       [200],
@@ -566,7 +661,7 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: { connectionGeneration: setup.connectionGeneration },
+        body: { endpointId: setup.endpointId },
       }),
       [409],
     );
@@ -591,7 +686,8 @@ describe("Native Computer Use session authentication", () => {
         body: {
           hostId: setup.hostId,
           ...runtimeBody({ installationId: setup.installationId }),
-          connectionGeneration: setup.connectionGeneration,
+          irohTransport: undefined,
+          endpointId: setup.endpointId,
         },
       }),
       [200],
@@ -603,7 +699,7 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().v3Access({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
-        body: { connectionGeneration: setup.connectionGeneration },
+        body: { endpointId: setup.endpointId },
       }),
       [409],
     );
@@ -668,7 +764,7 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(reconnected.body.hostId).not.toBe(setup.hostId);
-    expect(reconnected.body.connectionGeneration).toBe(1);
+    expect(reconnected.body.endpointId).not.toBe(setup.endpointId);
 
     const reconnectedDirectory = await accept(
       remoteDevices.list({ headers: sessionHeaders }),
@@ -845,49 +941,236 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
-  it("uses one host generation across v3 and installed Desktop routes", async () => {
-    const desktop = createBddApi(context).user();
-    signInDesktop(desktop);
+  it("keeps the current endpoint online when a replaced host syncs or withdraws late", async () => {
+    const owner = createBddApi(context).user();
+    signInDesktop(owner);
     const v3 = deviceHost();
+    const installed = sessionHosts();
     const headers = sessionHeaders;
     const body = runtimeBody();
-    const first = await accept(v3.register({ headers, body }), [200]);
-    const { hostId, connectionGeneration } = first.body;
-    expect(first.body).toMatchObject({ rendezvous: false });
+    const first = makeIrohTransport(body.installationId);
+    const next = makeIrohTransport(body.installationId);
+    const register = (irohTransport: typeof first.transport) => {
+      return accept(
+        v3.register({
+          headers,
+          body: {
+            ...body,
+            irohTransport: { ...irohTransport, endpointRegistration: true },
+          },
+        }),
+        [200],
+      );
+    };
+    const original = await register(first.transport);
+    const { hostId } = original.body;
+    const params = { hostId };
+    const old = { hostId, endpointId: first.endpointId };
+    const current = { hostId, endpointId: next.endpointId };
+    expect(original.body).toMatchObject(old);
+    const request = setupRawAppRequest({ context, routes: computerUseRoutes });
+    const obsolete = await request(
+      computerUseSessionHostsContract.v3Access.path.replace(":hostId", hostId),
+      {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ connectionGeneration: 1 }),
+      },
+    );
+    expect(obsolete.status).toBe(409);
+    expect(obsolete.body).toMatchObject({
+      error: { code: "HOST_CONNECTION_INVALID" },
+    });
     await accept(
-      sessionHosts().state({
+      v3.state({
         headers,
-        params: { hostId },
-        body: { ...body, connectionGeneration },
+        body: {
+          ...body,
+          ...old,
+          irohTransport: {
+            ...first.transport,
+            directAddrs: ["127.0.0.1:51334"],
+          },
+        },
       }),
       [200],
-    );
-    const next = await accept(
-      sessionHosts().register({ headers, body }),
-      [200],
-    );
-    expect(next.body).toMatchObject({ hostId, rendezvous: false });
-    await accept(
-      v3.unregister({ headers, body: { hostId, connectionGeneration } }),
-      [409],
     );
     await accept(
       v3.state({
         headers,
         body: {
           ...body,
+          ...old,
+          irohTransport: next.transport,
+        },
+      }),
+      [403],
+    );
+    const replacement = await register(next.transport);
+    expect(replacement.body).toMatchObject(current);
+    expect(replacement.body.v3Channel).toBe(
+      `computer-use-host:${owner.userId}:${owner.orgId}:${hostId}:${next.endpointId}`,
+    );
+    context.mocks.ably.createTokenRequest.mockResolvedValue({
+      keyName: "test.key",
+      timestamp: nowDate().getTime(),
+      capability: "{}",
+      clientId: owner.userId,
+      nonce: "nonce",
+      mac: "mac",
+    });
+    await accept(v3.realtimeToken({ headers, body: current }), [200]);
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: { [replacement.body.v3Channel]: ["subscribe", "presence"] },
+      }),
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: { ...body, ...old, irohTransport: first.transport },
+      }),
+      [409],
+    );
+    await accept(v3.realtimeToken({ headers, body: old }), [409]);
+    await accept(v3.unregister({ headers, body: old }), [409]);
+    await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: first.endpointId },
+      }),
+      [409],
+    );
+    const active = await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: next.endpointId },
+      }),
+      [200],
+    );
+    expect(active.body.endpointId).toBe(next.endpointId);
+    await accept(v3.unregister({ headers, body: current }), [200]);
+    await accept(
+      installed.v3Access({
+        headers,
+        params,
+        body: { endpointId: next.endpointId },
+      }),
+      [409],
+    );
+  });
+
+  it("accepts personal and project skills only from the current Desktop endpoint", async () => {
+    signInDesktop(createBddApi(context).user());
+    const headers = sessionHeaders;
+    const v3 = deviceHost();
+    const host = sessionHosts();
+    const body = runtimeBody();
+    const register = async () => {
+      const { transport } = makeIrohTransport(body.installationId);
+      const registration = await accept(
+        v3.register({
+          headers,
+          body: {
+            ...body,
+            irohTransport: { ...transport, endpointRegistration: true },
+          },
+        }),
+        [200],
+      );
+      return registration.body;
+    };
+    const previous = await register();
+    const { hostId } = previous;
+    const projects = setupApp({ context, routes: projectRoutes })(
+      projectsContract,
+    );
+    const workspaceId = v7({ msecs: nowDate().getTime() });
+    await accept(
+      projects.create({
+        headers,
+        body: {
+          id: workspaceId,
+          eventId: workspaceId,
+          name: "Dev",
+          path: "/dev",
+          connectionId: hostId,
+        },
+      }),
+      [201],
+    );
+    const current = await register();
+    const params = { hostId };
+    for (const [endpointId, skillsHash, status] of [
+      [current.endpointId, "current", 200],
+      [previous.endpointId, "stale", 409],
+    ] as const) {
+      const skills = { endpointId, skillsHash, skills: [] };
+      await accept(host.syncPersonalSkills({ headers, params, body: skills }), [
+        status,
+      ]);
+      await accept(
+        host.syncWorkspaceSkills({
+          headers,
+          params: { hostId, workspaceId },
+          body: skills,
+        }),
+        [status],
+      );
+    }
+    const listed = await accept(host.workspaces({ headers, params }), [200]);
+    expect(listed.body).toMatchObject({
+      personalSkillsHash: "current",
+      workspaces: [{ id: workspaceId, skillsHash: "current" }],
+    });
+  });
+
+  it("uses one host endpoint across v3 and installed Desktop routes", async () => {
+    const desktop = createBddApi(context).user();
+    signInDesktop(desktop);
+    const v3 = deviceHost();
+    const headers = sessionHeaders;
+    const body = runtimeBody();
+    const first = await accept(v3.register({ headers, body }), [200]);
+    const { hostId, endpointId } = first.body;
+    expect(first.body).toMatchObject({ rendezvous: false });
+    await accept(
+      sessionHosts().state({
+        headers,
+        params: { hostId },
+        body: { ...body, endpointId },
+      }),
+      [200],
+    );
+    const nextBody = runtimeBody({ installationId: body.installationId });
+    const next = await accept(
+      sessionHosts().register({ headers, body: nextBody }),
+      [200],
+    );
+    expect(next.body).toMatchObject({ hostId, rendezvous: false });
+    await accept(
+      v3.unregister({ headers, body: { hostId, endpointId } }),
+      [409],
+    );
+    await accept(
+      v3.state({
+        headers,
+        body: {
+          ...nextBody,
           hostId,
-          connectionGeneration: next.body.connectionGeneration,
+          endpointId: next.body.endpointId,
         },
       }),
       [200],
     );
-    const current = { connectionGeneration: next.body.connectionGeneration };
+    const current = { endpointId: next.body.endpointId };
     await accept(
       sessionHosts().stop({
         headers,
         params: { hostId },
-        body: { connectionGeneration },
+        body: { endpointId },
       }),
       [409],
     );
@@ -912,8 +1195,8 @@ describe("Native Computer Use session authentication", () => {
     );
     const headers = { authorization: "Bearer " + enrolled.body.hostCredential };
     const started = await accept(v3.register({ headers, body }), [200]);
-    const { hostId, connectionGeneration, v3Channel } = started.body;
-    const grant = { hostId, connectionGeneration };
+    const { hostId, endpointId, v3Channel } = started.body;
+    const grant = { hostId, endpointId };
     await accept(
       v3.state({ headers, body: { ...body, ...grant, hostId: randomUUID() } }),
       [403],
@@ -922,9 +1205,7 @@ describe("Native Computer Use session authentication", () => {
       v3.state({ headers, body: { ...body, ...grant } }),
       [200],
     );
-    expect(v3Channel).toBe(
-      `computer-use-node:${hostId}:${connectionGeneration}`,
-    );
+    expect(v3Channel).toBe(`computer-use-node:${hostId}:${endpointId}`);
     for (const response of [started.body, synced.body]) {
       expect(tokenPayload(response.irohRelayToken ?? "")).toMatchObject({
         userId: `connection:${hostId}`,
@@ -952,7 +1233,7 @@ describe("Native Computer Use session authentication", () => {
       installed.realtimeToken({
         headers,
         params: { hostId },
-        body: { connectionGeneration },
+        body: { endpointId },
       }),
       [200],
     );
@@ -960,7 +1241,7 @@ describe("Native Computer Use session authentication", () => {
       installed.state({
         headers,
         params: { hostId: randomUUID() },
-        body: { ...body, connectionGeneration },
+        body: { ...body, endpointId },
       }),
       [403],
     );
@@ -968,7 +1249,7 @@ describe("Native Computer Use session authentication", () => {
       installed.realtimeToken({
         headers,
         params: { hostId: randomUUID() },
-        body: { connectionGeneration },
+        body: { endpointId },
       }),
       [403],
     );
@@ -976,7 +1257,7 @@ describe("Native Computer Use session authentication", () => {
       installed.stop({
         headers,
         params: { hostId: randomUUID() },
-        body: { connectionGeneration },
+        body: { endpointId },
       }),
       [403],
     );
@@ -994,7 +1275,7 @@ describe("Native Computer Use session authentication", () => {
     );
     const headers = { authorization: "Bearer " + enrolled.body.hostCredential };
     const {
-      body: { hostId, connectionGeneration },
+      body: { hostId, endpointId },
     } = await accept(
       deviceHost().register({ headers, body: registration }),
       [200],
@@ -1026,7 +1307,7 @@ describe("Native Computer Use session authentication", () => {
     expect(listed.body.workspaces).toMatchObject([{ id: workspaceId, path }]);
     const denied = await accept(host.workspaces({ headers, params }), [403]);
     expect(JSON.stringify(denied.body)).not.toContain(path);
-    const body = { connectionGeneration, skillsHash: "test", skills: [] };
+    const body = { endpointId, skillsHash: "test", skills: [] };
     await accept(host.syncPersonalSkills({ headers, params, body }), [403]);
     await accept(
       host.syncWorkspaceSkills({
@@ -1043,7 +1324,7 @@ describe("Native Computer Use session authentication", () => {
       installationId,
       hostKind: "android" as const,
       hostName: "Pixel",
-      appVersion: "0.191.0",
+      appVersion: "0.229.0",
       osVersion: "Android 17",
       supportedCapabilities: [
         "node.tunnel.v3",
@@ -1059,7 +1340,6 @@ describe("Native Computer Use session authentication", () => {
   }
 
   function signInAndroid(owner: ApiTestUser) {
-    androidClientCompatibility.minimumSupportedVersion = "0.191.0";
     signInDesktop(owner);
   }
 
@@ -1087,13 +1367,13 @@ describe("Native Computer Use session authentication", () => {
     const old = await accept(
       deviceHost().register({
         headers,
-        body: { ...body, appVersion: "0.190.9" },
+        body: { ...body, appVersion: "0.228.9" },
       }),
       [426],
     );
     expect(old.body).toMatchObject({
       error: { code: "ANDROID_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.191.0",
+      minimumSupportedVersion: "0.229.0",
     });
     await accept(
       deviceHost().register({
@@ -1136,11 +1416,12 @@ describe("Native Computer Use session authentication", () => {
       );
       expect(invalid.body.error.code).toBe("INVALID_IROH_TRANSPORT");
     }
+    const standalone = runtimeBody({ appVersion: supportedNodeVersion });
     const node = await accept(
       host.enroll({
         headers: oauthHeaders,
         body: {
-          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          ...standalone,
           hostKind: "standalone",
         },
       }),
@@ -1162,7 +1443,7 @@ describe("Native Computer Use session authentication", () => {
       deviceHost().register({
         headers: nodeHeaders,
         body: {
-          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          ...standalone,
           hostKind: "standalone",
         },
       }),
@@ -1173,8 +1454,8 @@ describe("Native Computer Use session authentication", () => {
         headers: nodeHeaders,
         body: {
           hostId: startedNode.body.hostId,
-          connectionGeneration: startedNode.body.connectionGeneration,
-          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          endpointId: startedNode.body.endpointId,
+          ...standalone,
           hostKind: "standalone",
         },
       }),
@@ -1186,8 +1467,8 @@ describe("Native Computer Use session authentication", () => {
           headers: nodeHeaders,
           body: {
             hostId: startedNode.body.hostId,
-            connectionGeneration: startedNode.body.connectionGeneration,
-            ...runtimeBody({ appVersion: supportedNodeVersion }),
+            endpointId: startedNode.body.endpointId,
+            ...standalone,
             hostKind,
           },
         }),
@@ -1209,7 +1490,10 @@ describe("Native Computer Use session authentication", () => {
     const headers = sessionHeaders;
     const body = androidBody();
     const desktop = runtimeBody({ installationId: body.installationId });
-    const first = await accept(v3.register({ headers, body }), [200]);
+    const first = await accept(
+      v3.register({ headers, body: androidBody(body.installationId) }),
+      [200],
+    );
     const { hostId } = first.body;
     const params = { hostId };
     for (const result of [
@@ -1229,10 +1513,10 @@ describe("Native Computer Use session authentication", () => {
     const second = await accept(v3.register({ headers, body }), [200]);
     expect(second.body).toMatchObject({
       hostId,
-      connectionGeneration: first.body.connectionGeneration + 1,
+      endpointId: body.irohTransport.endpointId,
     });
-    const generation = {
-      connectionGeneration: second.body.connectionGeneration,
+    const registration = {
+      endpointId: second.body.endpointId,
     };
     await accept(
       v3.state({
@@ -1240,52 +1524,52 @@ describe("Native Computer Use session authentication", () => {
         body: {
           hostId,
           ...body,
-          connectionGeneration: first.body.connectionGeneration,
+          endpointId: first.body.endpointId,
         },
       }),
       [409],
     );
     await accept(
-      v3.state({ headers, body: { hostId, ...desktop, ...generation } }),
+      v3.state({ headers, body: { hostId, ...desktop, ...registration } }),
       [403],
     );
     await accept(
       v3.state({
         headers,
-        body: { hostId, ...androidBody(), ...generation },
+        body: { hostId, ...androidBody(), ...registration },
       }),
       [403],
     );
     await accept(
       v3.state({
         headers,
-        body: { hostId, ...body, ...generation, irohTransport: null },
+        body: { hostId, ...body, ...registration, irohTransport: null },
       }),
       [403],
     );
     await accept(
-      v3.state({ headers, body: { hostId, ...body, ...generation } }),
+      v3.state({ headers, body: { hostId, ...body, ...registration } }),
       [200],
     );
     expect((await readListedHost(api, owner, hostId)).status).toBe("online");
-    androidClientCompatibility.minimumSupportedVersion = "0.192.0";
+    androidClientCompatibility.minimumSupportedVersion = "0.230.0";
     expect((await readListedHost(api, owner, hostId)).status).toBe("offline");
     signInDesktop(owner);
-    const v3State = { ...body, hostId, ...generation };
+    const v3State = { ...body, hostId, ...registration };
     const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
     expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
     await accept(
-      v3.state({ headers, body: { ...v3State, appVersion: "0.192.0" } }),
+      v3.state({ headers, body: { ...v3State, appVersion: "0.230.0" } }),
       [200],
     );
     const updated = await api.readComputerUseHost(owner, hostId);
-    expect(updated).toMatchObject({ id: hostId, appVersion: "0.192.0" });
+    expect(updated).toMatchObject({ id: hostId, appVersion: "0.230.0" });
     signInDesktop(owner);
     const access = await accept(
-      host.v3Access({ headers, params, body: generation }),
+      host.v3Access({ headers, params, body: registration }),
       [200],
     );
-    expect(access.body.generation).toBe(generation.connectionGeneration);
+    expect(access.body.endpointId).toBe(registration.endpointId);
     context.mocks.ably.createTokenRequest.mockResolvedValue({
       keyName: "test.key",
       timestamp: nowDate().getTime(),
@@ -1295,14 +1579,14 @@ describe("Native Computer Use session authentication", () => {
       mac: randomUUID(),
     });
     await accept(
-      v3.realtimeToken({ headers, body: { hostId, ...generation } }),
+      v3.realtimeToken({ headers, body: { hostId, ...registration } }),
       [200],
     );
     await accept(
-      v3.unregister({ headers, body: { hostId, ...generation } }),
+      v3.unregister({ headers, body: { hostId, ...registration } }),
       [200],
     );
-    await accept(host.v3Access({ headers, params, body: generation }), [409]);
+    await accept(host.v3Access({ headers, params, body: registration }), [409]);
     await accept(
       devices.delete({ headers, params: { deviceId: hostId } }),
       [204],
@@ -1313,7 +1597,7 @@ describe("Native Computer Use session authentication", () => {
     );
     for (const rejected of [
       await accept(
-        v3.register({ headers, body: { ...body, appVersion: "0.192.0" } }),
+        v3.register({ headers, body: { ...body, appVersion: "0.230.0" } }),
         [403],
       ),
       await accept(
@@ -1332,9 +1616,9 @@ describe("Native Computer Use session authentication", () => {
           headers,
           body: {
             hostId: desktopReg.body.hostId,
-            connectionGeneration: desktopReg.body.connectionGeneration,
+            endpointId: desktopReg.body.endpointId,
             ...body,
-            appVersion: "0.192.0",
+            appVersion: "0.230.0",
           },
         }),
         [403],
@@ -1344,7 +1628,7 @@ describe("Native Computer Use session authentication", () => {
           headers,
           body: {
             hostId: desktopReg.body.hostId,
-            connectionGeneration: desktopReg.body.connectionGeneration,
+            endpointId: desktopReg.body.endpointId,
             ...desktop,
             hostKind: "standalone",
           },
@@ -1426,7 +1710,7 @@ describe("Native Computer Use session authentication", () => {
     );
     const phone = androidBody();
     const {
-      body: { hostId: connectionId, connectionGeneration },
+      body: { hostId: connectionId, endpointId },
     } = await accept(v3.register({ headers, body: phone }), [200]);
     const params = { deviceId: connectionId };
     const defaultServices = [
@@ -1556,7 +1840,6 @@ describe("Native Computer Use session authentication", () => {
       operations: ["exec", "fs"],
       scope: ["svc:control"],
       access_version: {
-        generation: connectionGeneration,
         control: 0,
         network: 0,
       },
@@ -1583,7 +1866,6 @@ describe("Native Computer Use session authentication", () => {
       operations: ["tcp"],
       scope: ["svc:network"],
       access_version: {
-        generation: connectionGeneration,
         control: 0,
         network: 0,
       },
@@ -1605,12 +1887,12 @@ describe("Native Computer Use session authentication", () => {
       host.v3Access({
         headers,
         params: { hostId: connectionId },
-        body: { connectionGeneration },
+        body: { endpointId },
       }),
       [200],
     );
     expect(versions.body).toStrictEqual({
-      generation: connectionGeneration,
+      endpointId,
       control: 1,
       network: 0,
     });
@@ -1638,6 +1920,25 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().enroll({ headers: oauthHeaders, body }),
       [200],
     );
+    await updateFeatureSwitchesForUser(context, owner, {
+      remoteDeviceLocalSync: true,
+    });
+    signInDesktop(owner);
+    const directory = await accept(
+      setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDeviceSyncContract,
+      ).read({
+        headers: sessionHeaders,
+        query: { since: 0 },
+      }),
+      [200],
+    );
+    expect(directory.body.deletes).toStrictEqual([node.body.hostId]);
+    expect(
+      directory.body.upserts.map((row) => {
+        return row.id;
+      }),
+    ).toStrictEqual([desktop.hostId, replacement.body.hostId]);
     expect(replacement.body.hostId).not.toBe(node.body.hostId);
     expect((await readListedHost(api, owner, desktop.hostId)).id).toBe(
       desktop.hostId,
@@ -1709,7 +2010,7 @@ describe("Native Computer Use session authentication", () => {
         sessionHosts().v3Access({
           headers: connection.headers,
           params: { hostId: connection.hostId },
-          body: { connectionGeneration: connection.connectionGeneration },
+          body: { endpointId: connection.endpointId },
         }),
         [200],
       );
@@ -2454,7 +2755,7 @@ describe("Native Computer Use session authentication", () => {
   }
 
   describe("Remote batch approval", () => {
-    async function startBatchRun() {
+    async function startBatchRun(tier: "team" | "pro") {
       const { owner, oauthHeaders } = standaloneOwner();
       const runOwner = publicRunOwner(context, owner);
       const { chat, chatCallbacks } = createChatEventsFixture(context);
@@ -2469,7 +2770,7 @@ describe("Native Computer Use session authentication", () => {
         postSubscriptionInvoicePaid(context.signal, {
           orgId: owner.orgId,
           userId: owner.userId,
-          tier: "pro",
+          tier,
           customerId: apiTestStripeCustomerId(owner.orgId),
           subscriptionId: generatedStripeSubscriptionId(),
           currentPeriodEnd: new Date(now() + 30 * 86_400_000),
@@ -2494,6 +2795,10 @@ describe("Native Computer Use session authentication", () => {
           owner,
           oauthHeaders,
           threadId: sent.body.threadId,
+          execution,
+          runOwner,
+          runs,
+          runnerGroup,
           headers: {
             authorization: "Bearer " + okouTokenFromExecution(execution),
           },
@@ -2502,29 +2807,13 @@ describe("Native Computer Use session authentication", () => {
     }
 
     let batch: Awaited<ReturnType<typeof startBatchRun>>;
-    beforeEach(async () => {
-      batch = await startBatchRun();
-    }, TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE);
-
-    it(
-      "approves one remote batch atomically across devices without replaying or overriding policy",
-      { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const { owner, oauthHeaders, threadId, headers } = batch;
-        const first = await registerShareableNode(oauthHeaders);
-        const second = await registerShareableNode(oauthHeaders);
-        signInAndroid(owner);
-        const phone = await accept(
-          deviceHost().register({
-            headers: sessionHeaders,
-            body: androidBody(),
-          }),
-          [200],
-        );
-        signInDesktop(owner);
-        const client = setupApp({ context, routes: remoteDevicesRoutes })(
-          remoteDevicesContract,
-        );
+    describe("Team workspace", () => {
+      beforeEach(async () => {
+        batch = await startBatchRun("team");
+      });
+      it("requires fresh review when the Team limit narrows after a chat request", async () => {
+        mockEnv("ENV", "development");
+        const { owner, oauthHeaders, headers, threadId } = batch;
         context.mocks.ably.presenceGet.mockResolvedValue({
           items: [
             {
@@ -2534,113 +2823,241 @@ describe("Native Computer Use session authentication", () => {
             },
           ],
         });
-        const request = {
-          actionId: randomUUID(),
-          threadId,
-          callbackPrompt: "Check the devices",
-          items: JSON.stringify([
-            {
-              deviceId: first,
-              service: "control",
-              operations: ["exec", "fs", "desktop", "resources"],
-              reason: "Check build",
-            },
-            ...[first, second, phone.body.hostId].map((deviceId) => {
-              return {
-                deviceId,
-                service: "network",
-                operations: ["forward"],
-                reason: "Transfer",
-              };
-            }),
-          ]),
-        };
-        await accept(client.requestBatch({ headers, body: request }), [204]);
-        const approve = () => {
-          return client.approveBatch({
-            headers: sessionHeaders,
-            body: { ...request, expiresIn: "24h" },
-          });
-        };
-        const change = (action: "ask" | "deny") => {
-          return client.setServiceAccess({
-            headers: sessionHeaders,
-            params: { deviceId: second },
-            body: { service: "forward", action },
-          });
-        };
-        const read = async () => {
-          return (await accept(client.list({ headers: sessionHeaders }), [200]))
-            .body.devices;
-        };
-        await accept(change("deny"), [204]);
-        await accept(approve(), [409]);
-        expect(
-          (await read()).find((d) => {
-            return d.id === first;
-          }),
-        ).toMatchObject({ accessAllowed: false });
-        await accept(change("ask"), [204]);
-        await accept(
-          client.approveBatch({
-            headers: sessionHeaders,
-            body: {
-              ...request,
-              callbackPrompt: "Changed",
-              expiresIn: "always",
-            },
-          }),
-          [409],
+        const deviceId = await registerShareableNode(oauthHeaders);
+        const client = setupApp({ context, routes: chatActionsRoutes })(
+          chatActionsContract,
         );
-        await accept(approve(), [204]);
+        const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
         const audit = setupApp({ context, routes: auditEventsRoutes })(
           auditEventsContract,
         );
-        const history = await accept(
+        const request = await accept(
+          client.create({
+            headers,
+            body: {
+              schemaVersion: 1,
+              request: {
+                actionType: "remote.access",
+                arguments: {
+                  items: [
+                    {
+                      deviceId,
+                      service: "network",
+                      operations: ["forward"],
+                      reason: "Transfer files",
+                    },
+                  ],
+                },
+              },
+              resumePrompt: "Continue the transfer",
+            },
+          }),
+          [201],
+        );
+        const params = { actionId: request.body.actionId };
+        const { execution, runs, runnerGroup, runOwner } = batch;
+        await createWebhookCallbackApi(context).requestAgentComplete(
+          { runId: execution.runId, exitCode: 0, completion: {} },
+          { authorization: "Bearer " + execution.sandboxToken },
+          [200],
+        );
+
+        setAuthToken(owner, "sess_" + owner.userId);
+        const read = async () => {
+          return (
+            await accept(client.get({ headers: sessionHeaders, params }), [200])
+          ).body;
+        };
+        const initial = await read();
+        expect(initial.threadId).toBe(threadId);
+        const offered = initial.dialog.actions.find((option) => {
+          return option.id === "approve";
+        })?.durations;
+        expect(offered).toContain("24h");
+        await accept(
+          org.setComputerAccessLimit({
+            headers: sessionHeaders,
+            body: { limit: "1h" },
+          }),
+          [204],
+        );
+        const approve = (duration: "24h" | "1h", reviewedPolicy?: string) => {
+          return client.decide({
+            headers: sessionHeaders,
+            params,
+            body: { choice: "approve", duration, reviewedPolicy },
+          });
+        };
+        await accept(approve("24h"), [409]);
+        await accept(approve("1h", offered?.join(",")), [409]);
+        const narrower = await read();
+        expect(narrower.status).toBe("pending");
+        expect(narrower.dialog.reviewRequired).toBeTruthy();
+        const revised = narrower.dialog.actions.find((option) => {
+          return option.id === "approve";
+        })?.durations;
+        expect(revised).toStrictEqual(["1h"]);
+        const approval = await accept(approve("1h", revised?.join(",")), [200]);
+        expect(approval.body).toMatchObject({
+          status: "approved",
+          continued: true,
+        });
+        await accept(approve("1h", revised?.join(",")), [200]);
+        const log = await accept(
           audit.list({
             headers: sessionHeaders,
             query: { action: "device.access_changed" },
           }),
           [200],
         );
-        expect(history.body.events).toHaveLength(3);
-        expect(
-          history.body.events.map(({ connectionId, connectionKind }) => {
-            return [connectionId, connectionKind];
-          }),
-        ).toStrictEqual(
-          expect.arrayContaining([
-            [first, "standalone"],
-            [second, "standalone"],
-            [phone.body.hostId, "android"],
-          ]),
-        );
-        const devices = await read();
-        const deadline = devices.find((d) => {
-          return d.id === first;
-        })?.resourcePolicy?.expiresAt;
-        expect(
-          Date.parse(deadline ?? "") - nowDate().getTime(),
-        ).toBeGreaterThan(23 * 3_600_000);
-        expect(
-          devices.find((d) => {
-            return d.id === second;
-          })?.services,
-        ).toStrictEqual([
-          { service: "exec", action: "ask", expiresAt: null },
-          { service: "fs", action: "ask", expiresAt: null },
-          { service: "forward", action: "allow", expiresAt: deadline },
-          { service: "desktop", action: "ask", expiresAt: null },
-        ]);
-        await accept(change("ask"), [204]);
-        await accept(approve(), [409]);
-        expect(
-          (await read()).find((d) => {
-            return d.id === second;
-          }),
-        ).toMatchObject({ accessAllowed: false });
-      },
-    );
+        expect(log.body.events).toHaveLength(1);
+        const next = await runs.nextReceivedExecution(runnerGroup);
+        runOwner.rememberExecution(next.runId, next.sandboxToken);
+        expect(next.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(threadId);
+      });
+    });
+    describe("Pro workspace", () => {
+      beforeEach(async () => {
+        batch = await startBatchRun("pro");
+      }, TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE);
+
+      it(
+        "approves one remote batch atomically across devices without replaying or overriding policy",
+        { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+        async () => {
+          const { owner, oauthHeaders, threadId, headers } = batch;
+          const first = await registerShareableNode(oauthHeaders);
+          const second = await registerShareableNode(oauthHeaders);
+          signInAndroid(owner);
+          const phone = await accept(
+            deviceHost().register({
+              headers: sessionHeaders,
+              body: androidBody(),
+            }),
+            [200],
+          );
+          signInDesktop(owner);
+          const client = setupApp({ context, routes: remoteDevicesRoutes })(
+            remoteDevicesContract,
+          );
+          context.mocks.ably.presenceGet.mockResolvedValue({
+            items: [
+              {
+                clientId: owner.userId,
+                timestamp: nowDate().getTime(),
+                data: { ablyLatencyMs: 37 },
+              },
+            ],
+          });
+          const request = {
+            actionId: randomUUID(),
+            threadId,
+            callbackPrompt: "Check the devices",
+            items: JSON.stringify([
+              {
+                deviceId: first,
+                service: "control",
+                operations: ["exec", "fs", "desktop", "resources"],
+                reason: "Check build",
+              },
+              ...[first, second, phone.body.hostId].map((deviceId) => {
+                return {
+                  deviceId,
+                  service: "network",
+                  operations: ["forward"],
+                  reason: "Transfer",
+                };
+              }),
+            ]),
+          };
+          await accept(client.requestBatch({ headers, body: request }), [204]);
+          const approve = () => {
+            return client.approveBatch({
+              headers: sessionHeaders,
+              body: { ...request, expiresIn: "24h" },
+            });
+          };
+          const change = (action: "ask" | "deny") => {
+            return client.setServiceAccess({
+              headers: sessionHeaders,
+              params: { deviceId: second },
+              body: { service: "forward", action },
+            });
+          };
+          const read = async () => {
+            return (
+              await accept(client.list({ headers: sessionHeaders }), [200])
+            ).body.devices;
+          };
+          await accept(change("deny"), [204]);
+          await accept(approve(), [409]);
+          expect(
+            (await read()).find((d) => {
+              return d.id === first;
+            }),
+          ).toMatchObject({ accessAllowed: false });
+          await accept(change("ask"), [204]);
+          await accept(
+            client.approveBatch({
+              headers: sessionHeaders,
+              body: {
+                ...request,
+                callbackPrompt: "Changed",
+                expiresIn: "always",
+              },
+            }),
+            [409],
+          );
+          await accept(approve(), [204]);
+          const audit = setupApp({ context, routes: auditEventsRoutes })(
+            auditEventsContract,
+          );
+          const history = await accept(
+            audit.list({
+              headers: sessionHeaders,
+              query: { action: "device.access_changed" },
+            }),
+            [200],
+          );
+          expect(history.body.events).toHaveLength(3);
+          expect(
+            history.body.events.map(({ connectionId, connectionKind }) => {
+              return [connectionId, connectionKind];
+            }),
+          ).toStrictEqual(
+            expect.arrayContaining([
+              [first, "standalone"],
+              [second, "standalone"],
+              [phone.body.hostId, "android"],
+            ]),
+          );
+          const devices = await read();
+          const deadline = devices.find((d) => {
+            return d.id === first;
+          })?.resourcePolicy?.expiresAt;
+          expect(
+            Date.parse(deadline ?? "") - nowDate().getTime(),
+          ).toBeGreaterThan(23 * 3_600_000);
+          expect(
+            devices.find((d) => {
+              return d.id === second;
+            })?.services,
+          ).toStrictEqual([
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
+            { service: "forward", action: "allow", expiresAt: deadline },
+            { service: "desktop", action: "ask", expiresAt: null },
+          ]);
+          await accept(change("ask"), [204]);
+          await accept(approve(), [409]);
+          expect(
+            (await read()).find((d) => {
+              return d.id === second;
+            }),
+          ).toMatchObject({ accessAllowed: false });
+        },
+      );
+    });
   });
   it("approves Control without modifying Network, shortening a grant or bypassing a denial", async () => {
     const owner = createBddApi(context).user({ orgRole: "org:admin" });
@@ -3587,6 +4004,7 @@ describe("Native Computer Use session authentication", () => {
     const chatOnlyHeaders = mintOAuthHeaders("user:org:read okou:chat:read");
     const installationIdA = randomUUID();
     const registerBodyA = {
+      irohTransport: makeIrohTransport(installationIdA).transport,
       installationId: installationIdA,
       hostName: "Linux Dev Box A",
       appVersion: "1.7.1",
@@ -3676,6 +4094,7 @@ describe("Native Computer Use session authentication", () => {
 
     const registerBodyB = {
       ...registerBodyA,
+      irohTransport: makeIrohTransport(installationIdB).transport,
       installationId: installationIdB,
       hostName: "Linux Dev Box B",
     };
@@ -3694,7 +4113,7 @@ describe("Native Computer Use session authentication", () => {
         headers: hostAHeaders,
         body: {
           hostId: registeredB.body.hostId,
-          connectionGeneration: registeredB.body.connectionGeneration,
+          endpointId: registeredB.body.endpointId,
         },
       }),
       [403],
@@ -3704,7 +4123,7 @@ describe("Native Computer Use session authentication", () => {
         headers: hostAHeaders,
         body: {
           hostId: registeredB.body.hostId,
-          connectionGeneration: registeredB.body.connectionGeneration,
+          endpointId: registeredB.body.endpointId,
         },
       }),
       [403],
@@ -3735,7 +4154,7 @@ describe("Native Computer Use session authentication", () => {
         headers: hostAHeaders,
         body: {
           hostId: registeredA.body.hostId,
-          connectionGeneration: registeredA.body.connectionGeneration,
+          endpointId: registeredA.body.endpointId,
         },
       }),
       [200],
@@ -3747,7 +4166,7 @@ describe("Native Computer Use session authentication", () => {
         headers: hostAHeaders,
         body: {
           hostId: registeredA.body.hostId,
-          connectionGeneration: registeredA.body.connectionGeneration,
+          endpointId: registeredA.body.endpointId,
         },
       }),
       [200],
@@ -3755,14 +4174,23 @@ describe("Native Computer Use session authentication", () => {
     expect(stopped.body).toMatchObject({ ok: true });
 
     // A stopped (non-revoked) node host can reconnect with its per-host credential.
+    const replacement = makeIrohTransport(installationIdA);
     const reconnectedA = await accept(
       deviceHost().register({
         headers: hostAHeaders,
-        body: registerBodyA,
+        body: {
+          ...registerBodyA,
+          irohTransport: {
+            ...replacement.transport,
+          },
+        },
       }),
       [200],
     );
     expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
+    expect(reconnectedA.body.v3Channel).toBe(
+      `computer-use-node:${registeredA.body.hostId}:${replacement.endpointId}`,
+    );
 
     // Revoking an online Host A publishes accessChanged to its active channel and permanently invalidates its credential (no resurrection).
     const revoked = await accept(
@@ -4157,8 +4585,10 @@ describe("Native Computer Use session authentication", () => {
         return { userId: null };
       },
     });
+    const nodeInstallationId = randomUUID();
     const nodeHost = {
-      installationId: randomUUID(),
+      installationId: nodeInstallationId,
+      irohTransport: makeIrohTransport(nodeInstallationId).transport,
       hostName: "Linux Node",
       appVersion: previousNodeVersion,
       osVersion: "Linux 6.8.0 (x86_64)",
@@ -4195,7 +4625,7 @@ describe("Native Computer Use session authentication", () => {
       body: {
         hostId: registeredNode.body.hostId,
         ...nodeHost,
-        connectionGeneration: registeredNode.body.connectionGeneration,
+        endpointId: registeredNode.body.endpointId,
         supportedCapabilities: [
           "node.tunnel.v3",
           "node.v3.presence.v1",
@@ -4216,27 +4646,36 @@ describe("Native Computer Use session authentication", () => {
       nonce: "host-token-nonce",
       mac: "host-token-mac",
     });
-    const renewPresence = (connectionGeneration: number) => {
+    const renewPresence = (endpointId: string) => {
       return deviceHost().realtimeToken({
         headers: nodeHeaders,
-        body: { hostId: registeredNode.body.hostId, connectionGeneration },
+        body: { hostId: registeredNode.body.hostId, endpointId },
       });
     };
     const updateTarget = {
       channel: registeredNode.body.v3Channel,
       topic: "updateRequested",
     };
-    const generation = registeredNode.body.connectionGeneration;
-    await accept(renewPresence(generation), [200]);
+    const activeEndpoint = registeredNode.body.endpointId;
+    const checkAccess = () => {
+      return sessionHosts().v3Access({
+        headers: nodeHeaders,
+        params: { hostId: registeredNode.body.hostId },
+        body: { endpointId: activeEndpoint },
+      });
+    };
+    await accept(checkAccess(), [200]);
+    await accept(renewPresence(activeEndpoint), [200]);
     expect(countPublishedTo(context.mocks, updateTarget)).toBe(0);
 
     // Apply the new Node policy while the previous Desktop release is still supported.
     desktopCompatibility.minimumSupportedVersion = previousDesktopVersion;
     nodeCompatibility.minimumSupportedVersion = shippedNodeMinimumVersion;
 
-    await accept(renewPresence(generation + 1), [409]);
+    await accept(checkAccess(), [409]);
+    await accept(renewPresence("f".repeat(64)), [409]);
     expect(countPublishedTo(context.mocks, updateTarget)).toBe(0);
-    await accept(renewPresence(generation), [200]);
+    await accept(renewPresence(activeEndpoint), [200]);
     expect(countPublishedTo(context.mocks, updateTarget)).toBe(1);
 
     const rejectedState = await accept(deviceHost().state(nodeState), [426]);

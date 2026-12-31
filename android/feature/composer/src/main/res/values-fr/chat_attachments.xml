@@ -10,6 +10,7 @@
     <string name="chat_attachment_remove">Retirer %1$s</string>
     <string name="chat_attachment_reselect">Choisir à nouveau un fichier</string>
     <string name="chat_attachment_retry">Réessayer la pièce jointe</string>
+    <string name="chat_attachment_unavailable">Fichier indisponible</string>
     <string name="chat_attachment_uploading">Envoi à %1$d%%</string>
     <string name="chat_attachment_waiting">En attente d’importation…</string>
 </resources>

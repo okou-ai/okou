@@ -228,7 +228,10 @@ final class WorkspaceSynchronization {
       pending[resource, default: []].insert(change)
     }
     switch change {
+    case .artifactDirectory:
+      workspace?.settingsResources.artifactDirectory.refresh()
     case .startup, .initialSubscriptions, .reconnected, .foregroundResume, .realtimeGap:
+      workspace?.settingsResources.artifactDirectory.refresh()
       for resource in Resource.allCases { add(resource) }
     case .realtimeResume:
       add(.models)
@@ -342,6 +345,14 @@ final class WorkspaceSynchronization {
       || !batch.isDisjoint(with: [.foregroundResume, .realtimeGap, .reconnected])
     {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
+    }
+    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts)
+      || batch.contains(.realtimeResume),
+      resources.featureSnapshot.current?.isEnabled("connectorLocalSync") == true
+    {
+      do { try await resources.connectorAccess.refreshDirectory() } catch {
+        if !Task.isCancelled { didFail(error) }
+      }
     }
     await accessRefresh
     await mailRefresh

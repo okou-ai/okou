@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { pinGmailAutomations$ } from "./gmail-automation-account.service";
 import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
@@ -849,6 +850,7 @@ export const renameConnectorAccount$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         updatedAt: connectors.updatedAt,
         auditEventId:
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
@@ -1093,7 +1095,10 @@ const publishConnectorDefault$ = command(
         .update(connectors)
         .set({ isDefault: false, updatedAt: sql`clock_timestamp()` })
         .where(clearOtherDefaultsSql(owner, args.connectionId))
-        .returning({ id: connectors.id }),
+        .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
+          id: connectors.id,
+        }),
     );
     const chosen = db.$with("chosen_connector_default").as(
       db
@@ -1107,6 +1112,7 @@ const publishConnectorDefault$ = command(
           ),
         )
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           id: connectors.id,
           updatedAt: connectors.updatedAt,
           // A retry still refreshes projections but does not change the default.

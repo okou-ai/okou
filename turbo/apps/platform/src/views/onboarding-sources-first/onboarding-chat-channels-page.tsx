@@ -39,6 +39,7 @@ import {
 import { DiscordMark } from "../okou-page/components/discord-mark.tsx";
 import {
   canAuthorizeDiscord,
+  DiscordAuthorizationError,
   discordDescription,
 } from "../okou-page/discord-authorization-actions.tsx";
 import { ProductMark } from "./onboarding-step-parts.tsx";
@@ -288,6 +289,9 @@ function DiscordButton({ data }: { readonly data: DiscordOrgStatus | null }) {
           connected={data?.isConnected === true}
         />
       </Button>
+      {connection.state === "hasError" && (
+        <DiscordAuthorizationError error={connection.error} />
+      )}
       {data && !data.isAvailable ? (
         <p role="status" className="text-xs leading-5 text-muted-foreground">
           {discordDescription(data)}

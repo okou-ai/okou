@@ -72,7 +72,10 @@ test("Debug renews logging from the server deadline on each duration click", asy
 
 test("preferences-page-004 a workspace without a custom palette saves Golden hour only when selected", async () => {
   const { prefs, writtenPalettes } = workspace(null, null);
-  await setupPage({ context, path: "/preferences" });
+  await setupPage({
+    context,
+    path: "/preferences",
+  });
   const initial = await findAction("button", "Default");
   expect(initial).toHaveAttribute("aria-pressed", "true");
   const root = document.documentElement;
@@ -90,6 +93,37 @@ test("preferences-page-004 a workspace without a custom palette saves Golden hou
   expect(choice).toHaveAttribute("aria-pressed", "true");
   expect(initial).toHaveAttribute("aria-pressed", "false");
 });
+
+test("selecting a color theme previews both terminal appearances without changing the app appearance", async () => {
+  workspace("dark", "default");
+  await setupPage({
+    context,
+    path: "/preferences",
+  });
+  const light = { name: "Terminal · Light" };
+  const dark = { name: "Terminal · Dark" };
+  await expect(screen.findByRole("img", light)).resolves.toHaveStyle({
+    backgroundColor: "#fcfaf7",
+  });
+  expect(screen.getByRole("img", dark)).toHaveStyle({
+    backgroundColor: "#201f1d",
+  });
+
+  click(getAction("button", "Golden hour"));
+  await waitFor(() => {
+    expect(screen.getByRole("img", light)).toHaveStyle({
+      backgroundColor: "#fbf1d7",
+      color: "#3c3836",
+    });
+    expect(screen.getByRole("img", dark)).toHaveStyle({
+      backgroundColor: "#292521",
+      color: "#ebdbb2",
+    });
+  });
+  expect(getAction("button", "Dark")).toHaveAttribute("aria-pressed", "true");
+  expect(document.documentElement).toHaveAttribute("data-theme", "dark");
+});
+
 test("preferences-page-007 saving Eastern Time restores Morning Brief while leaving its time zone control available", async () => {
   const { prefs } = workspace(null, null);
   context.mocks.api(morningBriefPreferenceContract.get, ({ respond }) => {

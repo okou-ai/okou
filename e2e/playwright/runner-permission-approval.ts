@@ -34,12 +34,12 @@ async function applyPostmarkPermission() {
     const context = await browser.newContext();
     await seedPreviewBypassCookie(context, credential.appUrl, bypass);
     const page = await context.newPage();
-    // Land on the standalone permission route after sign-in instead of `/`.
+    // A missing action opens the standalone recovery page without granting access.
     // The workspace sidebar mounts subscription usage reads on `/`, which would
     // probe real upstream OAuth endpoints with this shared mock user's synthetic
     // Codex credentials and mark the account reconnect-required mid-suite.
     const permissionPageUrl = new URL(
-      "/connectors/permissions",
+      "/actions/41376cd3-118f-426c-b503-024372ad454f",
       credential.appUrl,
     );
     const shardIndex = process.env.E2E_RUNNER_SHARD_INDEX;

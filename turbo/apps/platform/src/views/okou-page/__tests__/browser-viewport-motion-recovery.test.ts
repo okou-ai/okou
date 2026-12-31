@@ -1,3 +1,4 @@
+import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
 import {
   act,
   fireEvent,
@@ -91,6 +92,33 @@ function owner(id: string) {
   }
   return el;
 }
+// Both the drawer and the wide sidebar controls are mounted in the test DOM.
+function showWideSidebarButton() {
+  return waitFor(() => {
+    const button = queryAllByRoleFast("button").find((element) => {
+      return (
+        element.getAttribute("aria-label") === "Show sidebar" &&
+        !element.matches("[data-workspace-drawer-trigger]")
+      );
+    });
+    if (!button) {
+      throw new Error("Waiting for the desktop sidebar toggle");
+    }
+    return button;
+  });
+}
+async function backToChat() {
+  act(() => {
+    history.back();
+  });
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  act(() => {
+    history.back();
+  });
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+}
 function nativeTransitions() {
   const style = document.createElement("style");
   style.textContent = '[data-sidebar-layout-owner="panel"] { flex-grow: 0; }';
@@ -104,12 +132,22 @@ function nativeTransitions() {
       once: true,
     },
   );
+  const finishes = new WeakMap<HTMLElement, () => void>();
   function set(el: HTMLElement, running: boolean) {
+    finishes.get(el)?.();
+    const finish = context.mocks.deferred<void>();
+    finishes.set(el, finish.resolve);
     Object.defineProperty(el, "getAnimations", {
       configurable: true,
       value: () => {
         return running
-          ? [{ transitionProperty: "width", playState: "running" }]
+          ? [
+              {
+                transitionProperty: "width",
+                playState: "running",
+                finished: finish.promise,
+              },
+            ]
           : [];
       },
     });
@@ -195,7 +233,7 @@ test.each([
   ["panel", true],
   ["chat-list", true],
 ] as const)(
-  "Returning from Workflows waits for both widths when %s finishes first (remote active notification: %s)",
+  "Returning from Channels waits for both widths when %s finishes first (remote active notification: %s)",
   async (firstOwner, reportsActivePage) => {
     const resize = nativeGeometry(180);
     const motion = nativeTransitions();
@@ -205,15 +243,16 @@ test.each([
       false,
       {
         many: true,
-        keepPanel: true,
+        workspaceMode: true,
       },
     );
     click(open);
     const input = await waitFor(readyBrowserInput);
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
-    click(await findFastControl("button", "Hide chat list"));
-    const show = await findFastControl("button", "Show chat list");
+    click(await findFastControl("button", "Hide sidebar"));
+    const show = await showWideSidebarButton();
     const old = owner("panel");
     old.style.flexGrow = "0";
     motion(old, true);
@@ -222,15 +261,15 @@ test.each([
       return owner("chat-list");
     });
     motion(leavingList, true);
-    click(await findFastControl("link", "Workflows"));
+    await openWorkspaceChannels();
     await waitFor(() => {
-      expect(location.pathname).toBe("/workflows");
+      expect(location.pathname).toBe("/works");
       expect(owner("panel")).toBe(old);
     });
-    expect(leavingList).not.toBeInTheDocument();
-    act(() => {
-      history.back();
-    });
+    await expect(
+      findFastControl("button", "Hide sidebar"),
+    ).resolves.toBeInTheDocument();
+    await backToChat();
     await findFastControl("button", /Open .*browser/i);
     await waitFor(() => {
       expectAdmission(2, "Page 12");
@@ -271,18 +310,18 @@ test.each(["panel", "chat-list"] as const)(
     const setMotion = nativeTransitions();
     const chat = await openBrowserChat(context, "live", false, {
       many: true,
-      keepPanel: true,
+      workspaceMode: true,
     });
     click(chat.open);
     const originalInput = await waitFor(readyBrowserInput);
+    click(await findFastControl("button", "Pin panel"));
     await selectLast();
     await admission(2, "Page 12");
 
-    const workflows = await findFastControl("link", "Workflows");
     const leaving = owner("panel");
     leaving.style.flexGrow = "0";
-    click(await findFastControl("button", "Hide chat list"));
-    const showList = await findFastControl("button", "Show chat list");
+    click(await findFastControl("button", "Hide sidebar"));
+    const showList = await showWideSidebarButton();
     const paintRequested = context.mocks.deferred<void>();
     const paint = vi
       .spyOn(window, "requestAnimationFrame")
@@ -295,8 +334,7 @@ test.each(["panel", "chat-list"] as const)(
     paint.mockRestore();
     setMotion(leaving, true);
     setMotion(owner("chat-list"), true);
-    click(workflows);
-    await screen.findByRole("heading", { name: "Workflows" });
+    await openWorkspaceChannels();
     expect(readyBrowserInput()).toBe(originalInput);
     click(await findFastControl("button", "Close cloud browser"));
     await waitFor(() => {
@@ -314,9 +352,7 @@ test.each(["panel", "chat-list"] as const)(
     await admission(2, "Example");
     const reopened = await waitFor(readyBrowserInput);
     expect(reopened).not.toBe(originalInput);
-    act(() => {
-      history.back();
-    });
+    await backToChat();
     await findFastControl("button", /Open .*browser/i);
     expect(readyBrowserInput()).toBe(reopened);
     const list = owner("chat-list");
@@ -345,19 +381,18 @@ test("Native tab activation and a provider active-target report have different s
   nativeGeometry(800);
   const { open, cdp } = await openBrowserChat(context, "live", false, {
     many: true,
-    keepPanel: true,
+    workspaceMode: true,
   });
   click(open);
   await waitFor(readyBrowserInput);
+  click(await findFastControl("button", "Pin panel"));
   click(await findFastControl("tab", "Page 12"));
   await admission(12, "Page 12");
-  click(await findFastControl("link", "Workflows"));
+  await openWorkspaceChannels();
   await waitFor(() => {
-    return expect(location.pathname).toBe("/workflows");
+    return expect(location.pathname).toBe("/works");
   });
-  act(() => {
-    return history.back();
-  });
+  await backToChat();
   await findFastControl("button", /Open .*browser/i);
   await waitFor(() => {
     expectAdmission(12, "Page 12");

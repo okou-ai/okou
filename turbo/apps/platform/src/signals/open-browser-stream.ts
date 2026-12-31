@@ -1,10 +1,15 @@
+import { resolveCatalogTarget$ } from "./agent-catalog.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { command } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { recordComputerAccess$ } from "./remote-device-directory.ts";
 import { apiClient$ } from "./api-client.ts";
-import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
+import {
+  tryAcquireDedicatedControl$,
+  tryAcquireControl$,
+  ControlRefused,
+} from "./node-tunnel-transport.ts";
 
 export const openBrowserStream$ = command(
   async (
@@ -14,7 +19,29 @@ export const openBrowserStream$ = command(
     signal: AbortSignal,
   ) => {
     const identity = get(authenticatedSessionKey$);
-    const control = await set(tryAcquireControl$, connectionId, signal);
+    const target =
+      operation === "agent"
+        ? await set(resolveCatalogTarget$, connectionId, signal)
+        : undefined;
+    signal.throwIfAborted();
+    if (target === null) {
+      return {
+        status: 409,
+        body: {
+          error: {
+            code: "session_unavailable",
+            message: "Session unavailable",
+          },
+        },
+      } as const;
+    }
+    const control = target
+      ? await set(
+          tryAcquireDedicatedControl$,
+          { id: connectionId, endpoint: target.endpoint },
+          signal,
+        )
+      : await set(tryAcquireControl$, connectionId, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
       if (control.error instanceof ControlRefused) {

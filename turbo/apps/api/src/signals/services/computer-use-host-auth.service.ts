@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
@@ -55,7 +56,7 @@ export interface ComputerUseSessionIdentity {
 
 export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly connectionId: string;
-  readonly connectionGeneration: number;
+  readonly endpointId: string;
 };
 
 export interface NodeHostIdentity extends ComputerUseSessionIdentity {
@@ -123,7 +124,7 @@ export function computerUseHostAuthorityCondition(
     eq(computerUseHosts.userId, authority.userId),
     eq(computerUseHosts.orgId, authority.orgId),
     eq(computerUseHosts.sessionId, authority.sessionId),
-    eq(computerUseHosts.connectionGeneration, authority.connectionGeneration),
+    eq(registeredEndpointSql, authority.endpointId),
     eq(computerUseHosts.status, "online"),
   );
 }

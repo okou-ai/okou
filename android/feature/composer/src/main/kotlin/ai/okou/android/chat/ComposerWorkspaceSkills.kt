@@ -2,9 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.Flow
 
@@ -45,10 +47,10 @@ internal fun rememberComposerSkills(
 ): SkillSuggestions? {
     val catalog = model.skillCatalog ?: return null
     val workspaces = model.skillWorkspaces ?: return null
-    if (!rememberDestinationResumed()) return null
+    val resumed = rememberDestinationResumed()
     val destination = entry.mentionDestination(editor.target)
     val project =
-        key(workspaces, destination) {
+        key(workspaces, destination, resumed) {
             val projectFlow = remember(workspaces, destination) { workspaces.observe(destination) }
             val initialProject =
                 remember(workspaces, destination) { workspaces.current(destination) }
@@ -56,8 +58,15 @@ internal fun rememberComposerSkills(
         } ?: return null
     // A visit spans all edits of this token. Only the committed query changes the presentation.
     return key(catalog, editor, slashStart, project) {
-        val results = remember { catalog.observe(project) }
-        val state by results.collectAsStateWithLifecycle(remember { catalog.initial(project) })
-        SkillSuggestions(project, state)
+        val visit = remember { catalog.Visit(project) }
+        DisposableEffect(visit) { onDispose { visit.close() } }
+        if (resumed) {
+            val state by
+                visit.results.collectAsStateWithLifecycle(
+                    initialValue = remember { catalog.initial(project) },
+                    minActiveState = Lifecycle.State.RESUMED,
+                )
+            SkillSuggestions(project, state)
+        } else null
     }
 }

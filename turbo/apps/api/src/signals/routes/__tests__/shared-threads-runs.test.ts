@@ -1006,9 +1006,8 @@ describe("optional shared-thread titles", () => {
 
       expect(titleRequests).toHaveLength(1);
       const titleRequest = titleRequests[0];
-      expect(titleRequest?.model).toBe("google/gemini-3.1-flash-lite");
+      expect(titleRequest?.model).toBe("@preset/okou-flash");
       expect(titleRequest?.max_tokens).toBe(2048);
-      expect(titleRequest?.reasoning.effort).toBe("minimal");
       const serializedTitlePrompt = JSON.stringify(titleRequest?.messages);
       expect(serializedTitlePrompt).toContain(selectedContent);
       expect(serializedTitlePrompt).not.toContain(privateTitle);

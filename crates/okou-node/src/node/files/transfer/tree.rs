@@ -9,16 +9,21 @@ mod tests;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::StatusCode;
-use hyper::header::{HeaderMap, HeaderName, HeaderValue};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::CStr,
     fs, io,
+    os::fd::BorrowedFd,
     path::{Path, PathBuf},
 };
 use tokio_util::io::{InspectReader, InspectWriter};
 
-use super::{Error, Native, Offer, TransferError, native, stream};
+use super::block::{self, MAX_BYTES};
+use super::{
+    Error, FileVersion, Native, Offer, REUSE, SHA256, TransferError, delta, native, stream,
+    verify_version,
+};
 use crate::activity_log::{PipeActivityRecord, append_activity_record, now_iso8601};
 use crate::node::{
     files::{self, Conflict},
@@ -30,51 +35,46 @@ use crate::node::{
 
 pub(in crate::node) const ROUTE: &str = "/v1/fs/tree";
 pub(super) const PROTOCOL: &str = "okou-tree/1";
-const WINDOW_HEADER: HeaderName = HeaderName::from_static("okou-tree-window");
-const LIMITED_ENTRIES: usize = 64;
 const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
-const WINDOWS: [usize; 4] = [LIMITED_ENTRIES, MAX_ENTRIES, 4 * MAX_ENTRIES, MAX_WINDOW];
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DEPTH: usize = 64;
 
-fn window_for(soft_limit: libc::rlim_t) -> usize {
-    // Keep the window within a quarter of the descriptor budget, leaving
-    // room for open directories and simultaneous transfers.
-    WINDOWS
-        .into_iter()
-        .rev()
-        .find(|&n| (4 * n) as libc::rlim_t <= soft_limit)
-        .unwrap_or(LIMITED_ENTRIES)
+const MIN_DIRECTORIES: usize = MAX_DEPTH + 4;
+const LOW_DIRECTORIES: usize = 164;
+const MAX_DIRECTORIES: usize = MAX_WINDOW / 2;
+
+// With 256 descriptors, share the headroom above two traversal stacks.
+// One receiver can hold 164 pinned directories + 2 staged files, another 68 + 2.
+// Never wait on an unrelated peer to start a transfer.
+struct ReceiverBudget {
+    directories: usize,
+    _extra: Option<tokio::sync::SemaphorePermit<'static>>,
 }
 
-fn local_window() -> usize {
-    window_for(crate::config::open_file_limit().map_or(0, |limit| limit.rlim_cur))
-}
-
-fn window_limit(headers: &HeaderMap) -> files::Result<usize> {
-    WINDOWS
-        .into_iter()
-        .find(|&n| headers.get(WINDOW_HEADER) == Some(&HeaderValue::from(n)))
-        .ok_or(Error::BadRequest("Invalid tree window limit"))
-}
-
-fn response_window(headers: &HeaderMap) -> files::Result<usize> {
-    let selected = window_limit(headers)?;
-    // Clamping here would make peers wait for the other side at different
-    // frame boundaries. Only the host may choose the smaller window.
-    if selected > local_window() {
-        return Err(Error::BadRequest(
-            "Tree window exceeds the advertised limit",
-        ));
+impl ReceiverBudget {
+    fn reserve() -> Self {
+        static EXTRA: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let (directories, extra) =
+            match crate::config::open_file_limit().map(|limit| limit.rlim_cur) {
+                Some(4096..) => (MAX_DIRECTORIES, None),
+                Some(1024..) => (384, None),
+                Some(256..) => match EXTRA.try_acquire() {
+                    Ok(permit) => (LOW_DIRECTORIES, Some(permit)),
+                    Err(_) => (MIN_DIRECTORIES, None),
+                },
+                _ => (MIN_DIRECTORIES, None),
+            };
+        Self {
+            directories,
+            _extra: extra,
+        }
     }
-    Ok(selected)
 }
 
-// A short array (including a split at 64 KiB), the end of the tree, or the
-// negotiated entry limit ends a window. No extra round trip or delimiter.
-fn more_frames(frame_len: usize, total: usize, limit: usize, open: bool) -> bool {
-    frame_len == MAX_ENTRIES && total < limit && open
+// A short array (including a split at 64 KiB), the end of the tree, or
+// MAX_WINDOW ends a window. No extra round trip or delimiter.
+fn more_frames(frame_len: usize, total: usize, open: bool) -> bool {
+    frame_len == MAX_ENTRIES && total < MAX_WINDOW && open
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, clap::ValueEnum)]
@@ -95,10 +95,17 @@ struct Open {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 enum Entry {
     File(String, #[serde(with = "attributes")] Offer),
-    SameAttrs(String, u64),
     Directory(String, #[serde(with = "attributes")] Offer),
     Link(String, String),
     Leave,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum EntryRef<'a> {
+    File(&'a str, #[serde(with = "attributes")] Offer),
+    Directory(&'a str, #[serde(with = "attributes")] Offer),
+    Link(&'a str, &'a str),
 }
 
 // Keep one copy of the validation rules in Offer. Tree frames repeat these
@@ -134,11 +141,112 @@ mod attributes {
     }
 }
 
+// The header limit applies to the decoded JSON. Allow Zstd's worst-case
+// expansion on the wire, including tiny offers and scan errors.
+struct ManifestEncoder {
+    compressor: zstd::bulk::Compressor<'static>,
+    wire: Vec<u8>,
+}
+
+impl ManifestEncoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            compressor: zstd::bulk::Compressor::new(-1)?,
+            wire: Vec::with_capacity(zstd::compress_bound(MAX_HEADER_BYTES)),
+        })
+    }
+
+    fn append_framed(&mut self, json: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+        self.wire.clear();
+        let bound = zstd::compress_bound(json.len());
+        if self.wire.capacity() < bound {
+            self.wire.reserve(bound);
+        }
+        self.compressor.compress_to_buffer(json, &mut self.wire)?;
+        if self.wire.len() > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Tunnel header too large",
+            ));
+        }
+        out.extend_from_slice(&(self.wire.len() as u32).to_be_bytes());
+        out.extend_from_slice(&self.wire);
+        Ok(())
+    }
+}
+
+struct ManifestDecoder {
+    decompressor: zstd::bulk::Decompressor<'static>,
+    wire: Vec<u8>,
+    decoded: Box<[u8]>,
+}
+
+impl ManifestDecoder {
+    fn new() -> io::Result<Self> {
+        Ok(Self {
+            decompressor: zstd::bulk::Decompressor::new()?,
+            wire: Vec::with_capacity(8 * 1024),
+            decoded: vec![0u8; MAX_HEADER_BYTES].into_boxed_slice(),
+        })
+    }
+
+    async fn read(
+        &mut self,
+        reader: &mut (impl tokio::io::AsyncRead + Unpin),
+    ) -> Result<Vec<Entry>, TransferError> {
+        use tokio::io::AsyncReadExt;
+
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Failure {
+            scan_error: String,
+        }
+
+        let len = reader.read_u32().await? as usize;
+        if len > zstd::compress_bound(MAX_HEADER_BYTES) {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "Tunnel header too large").into(),
+            );
+        }
+        self.wire.resize(len, 0);
+        reader.read_exact(&mut self.wire).await?;
+        let decoded_len = self
+            .decompressor
+            .decompress_to_buffer(&self.wire, &mut *self.decoded)?;
+        let json = self
+            .decoded
+            .get(..decoded_len)
+            .ok_or_else(|| io::Error::other("Decoded manifest exceeded buffer"))?;
+        if json.trim_ascii_start().starts_with(b"{") {
+            let failure: Failure = serde_json::from_slice(json).map_err(io::Error::from)?;
+            return Err(TransferError::Rejected(failure.scan_error));
+        }
+        Ok(serde_json::from_slice(json).map_err(io::Error::from)?)
+    }
+}
+
+async fn write_manifest(
+    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
+    json: &[u8],
+) -> io::Result<()> {
+    let wire = zstd::bulk::compress(json, -1)?;
+    frame::write_bytes(writer, &wire, zstd::compress_bound(MAX_HEADER_BYTES)).await
+}
+
+#[cfg(test)]
+async fn read_manifest(
+    reader: &mut (impl tokio::io::AsyncRead + Unpin),
+) -> Result<Vec<Entry>, TransferError> {
+    ManifestDecoder::new()?.read(reader).await
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Requests {
     copy: Vec<usize>,
     compare: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reuse: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -156,9 +264,7 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     let mut bytes = 0u64;
     for copy in copies {
         let len = size(&copy);
-        if !current.is_empty()
-            && (current.len() == MAX_ENTRIES || bytes.saturating_add(len) > MAX_BYTES)
-        {
+        if !current.is_empty() && bytes.saturating_add(len) > MAX_BYTES {
             batches.push(std::mem::take(&mut current));
             bytes = 0;
         }
@@ -167,12 +273,6 @@ fn data_batches<T>(copies: Vec<T>, size: impl Fn(&T) -> u64) -> Vec<Vec<T>> {
     }
     batches.push(current);
     batches
-}
-
-// Group ordinary files into one bounded block. A very large file streams
-// directly, and short writes avoid compression setup and length framing.
-fn packed(size: u64) -> bool {
-    (4096..=MAX_BYTES).contains(&size)
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -195,8 +295,61 @@ fn check_name(name: &str) -> files::Result<()> {
     Ok(())
 }
 
-fn check_location(path: &Path, handle: &fs::File) -> files::Result<()> {
-    native::check_location(&fs::symlink_metadata(path)?, handle)
+#[derive(Clone, Copy)]
+struct LeafRef {
+    start: u32,
+    end: u32,
+}
+
+#[derive(Default)]
+struct LeafArena {
+    bytes: Vec<u8>,
+}
+
+impl LeafArena {
+    fn push_bytes(&mut self, name: &[u8]) -> files::Result<LeafRef> {
+        let start = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        self.bytes.extend_from_slice(name);
+        self.bytes.push(0);
+        let end = u32::try_from(self.bytes.len())
+            .map_err(|_| Error::Internal("Leaf arena overflow".into()))?;
+        Ok(LeafRef { start, end })
+    }
+
+    fn cstr(&self, leaf: LeafRef) -> files::Result<&CStr> {
+        let slice = self
+            .bytes
+            .get(leaf.start as usize..leaf.end as usize)
+            .ok_or_else(|| Error::Internal("Invalid leaf reference".into()))?;
+        CStr::from_bytes_with_nul(slice)
+            .map_err(|_| Error::Internal("Invalid leaf C string".into()))
+    }
+
+    fn as_str(&self, leaf: LeafRef) -> files::Result<&str> {
+        self.cstr(leaf)?
+            .to_str()
+            .map_err(|_| Error::Internal("Invalid UTF-8 leaf".into()))
+    }
+}
+
+fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
+    let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn verify_entry_at(dir: BorrowedFd<'_>, leaf: &CStr, before: FileVersion) -> files::Result<()> {
+    use rustix::fs::{AtFlags, statat};
+    let current = statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW)?;
+    verify_version(before, &current)
+}
+
+fn check_location(path: &Path, handle: &fs::File) -> files::Result<fs::Metadata> {
+    let current = fs::symlink_metadata(path)?;
+    let pinned = handle.metadata()?;
+    native::check_location(&current, &pinned)?;
+    Ok(pinned)
 }
 
 fn root(path: &Path) -> files::Result<PathBuf> {
@@ -218,17 +371,24 @@ use receive::Target;
 
 enum Endpoint {
     Send(PathBuf),
-    Receive(Target),
+    Receive(Box<Target>, ReceiverBudget),
 }
 
 impl Endpoint {
+    async fn receiver(path: PathBuf) -> files::Result<Self> {
+        Ok(Self::Receive(
+            Box::new(Target::pin(path).await?),
+            ReceiverBudget::reserve(),
+        ))
+    }
+
     // The first offer can arrive long after negotiation. Bind the receiver
     // to its original parent and destination before waiting for the peer.
     async fn local(direction: Direction, path: &Path) -> files::Result<Self> {
         let path = root(path)?;
         match direction {
             Direction::Upload => Ok(Self::Send(path)),
-            Direction::Download => Ok(Self::Receive(Target::pin(path).await?)),
+            Direction::Download => Self::receiver(path).await,
         }
     }
 
@@ -236,15 +396,17 @@ impl Endpoint {
         self,
         io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
         caches: Option<&Caches>,
-        window: usize,
+        reuse_enabled: bool,
     ) -> Result<Stats, TransferError> {
         // Count the actual upgraded stream, including digests and receipts in both directions.
         let (mut read, mut written) = (0_u64, 0_u64);
         let io = InspectReader::new(io, |data| read += data.len() as u64);
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
-            Self::Send(path) => send::tree(io, path, window).await,
-            Self::Receive(root) => receive::tree(io, root, caches, window).await,
+            Self::Send(path) => send::tree(io, path, reuse_enabled).await,
+            Self::Receive(root, budget) => {
+                receive::tree(io, *root, caches, budget.directories, reuse_enabled).await
+            }
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
         Ok(stats)
@@ -286,12 +448,11 @@ impl Drop for Activity {
 
 pub(super) async fn accept(
     host: Native<'_>,
-    headers: &HeaderMap,
     bytes: &[u8],
+    peer_reuse: bool,
     upgrade: UpgradeSlot,
     on_upgrade: hyper::upgrade::OnUpgrade,
 ) -> files::Result<Response> {
-    let limit = window_limit(headers)?.min(local_window());
     let Open { direction, path } =
         serde_json::from_slice(bytes).map_err(|_| Error::BadRequest("Invalid tree request"))?;
     let path = native::resolve(&host.ctx.directories, &files::target_address(path)?)?;
@@ -316,11 +477,12 @@ pub(super) async fn accept(
         }),
     };
     let endpoint = match direction {
-        Direction::Upload => Endpoint::Receive(Target::pin(path).await?),
+        Direction::Upload => Endpoint::receiver(path).await?,
         Direction::Download => Endpoint::Send(path),
     };
+    let reuse = peer_reuse;
     upgrade.arm(on_upgrade, move |io| async move {
-        let result = endpoint.transfer(io, activity.caches.as_ref(), limit).await;
+        let result = endpoint.transfer(io, activity.caches.as_ref(), reuse).await;
         // The receiver already invalidated caches before returning its result.
         activity.caches = None;
         if let Ok(stats) = &result {
@@ -330,24 +492,27 @@ pub(super) async fn accept(
         drop(activity);
         result.map(|_| ()).map_err(io::Error::other)
     });
-    Ok(http::upgrade_response(
-        PROTOCOL,
-        &[(WINDOW_HEADER, HeaderValue::from(limit))],
-    ))
+    let headers: &[(hyper::header::HeaderName, hyper::header::HeaderValue)] =
+        if reuse { &[(REUSE, SHA256)] } else { &[] };
+    Ok(http::upgrade_response(PROTOCOL, headers))
 }
 
 fn request(
     direction: Direction,
     remote: &str,
+    offer_reuse: bool,
 ) -> Result<hyper::Request<Full<Bytes>>, TransferError> {
     let path = files::target_address(remote.to_owned())?;
     let body = serde_json::to_vec(&Open { direction, path }).map_err(io::Error::other)?;
-    Ok(hyper::Request::post(ROUTE)
+    let mut builder = hyper::Request::post(ROUTE)
         .header("Host", "node")
         .header("Connection", "Upgrade")
         .header("Upgrade", PROTOCOL)
-        .header(WINDOW_HEADER, local_window())
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    if offer_reuse {
+        builder = builder.header(REUSE, SHA256);
+    }
+    Ok(builder
         .body(Full::new(Bytes::from(body)))
         .map_err(io::Error::other)?)
 }
@@ -355,6 +520,7 @@ fn request(
 async fn run(
     response: hyper::Response<hyper::body::Incoming>,
     local: Endpoint,
+    offer_reuse: bool,
 ) -> Result<Stats, TransferError> {
     let status = response.status();
     if status != StatusCode::SWITCHING_PROTOCOLS || !http::has_upgrade(response.headers(), PROTOCOL)
@@ -369,13 +535,21 @@ async fn run(
             String::from_utf8_lossy(&body)
         )));
     }
-    let limit = response_window(response.headers())?;
+    let reuse = match response.headers().get(REUSE) {
+        None => false,
+        Some(value) if value == SHA256 && offer_reuse => true,
+        _ => {
+            return Err(TransferError::Rejected(
+                "Invalid tree reuse negotiation".into(),
+            ));
+        }
+    };
     let io = TokioIo::new(
         hyper::upgrade::on(response)
             .await
             .map_err(io::Error::other)?,
     );
-    local.transfer(io, None, limit).await
+    local.transfer(io, None, reuse).await
 }
 
 impl IrohSession {
@@ -388,9 +562,9 @@ impl IrohSession {
     ) -> Result<Stats, TransferError> {
         let local = Endpoint::local(direction, local).await?;
         let response = self
-            .request(SCOPE_FS, request(direction, remote)?)
+            .request(SCOPE_FS, request(direction, remote, true)?)
             .await
             .map_err(TransferError::Rejected)?;
-        run(response, local).await
+        run(response, local, true).await
     }
 }

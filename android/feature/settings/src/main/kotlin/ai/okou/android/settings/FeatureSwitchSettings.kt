@@ -96,7 +96,10 @@ class FeatureSwitchSettings(
         if (foreground == active) return
         foreground = active
         if (!visible) return
-        if (active) refresh() else cancelOrdinaryRead()
+        when {
+            !active -> cancelOrdinaryRead()
+            !catalogRead.running -> refresh()
+        }
     }
 
     fun hide() {
@@ -113,7 +116,7 @@ class FeatureSwitchSettings(
     }
 
     private fun cancelOrdinaryRead() {
-        catalogRead.cancel()
+        catalogRead.cancel(keepScheduledRetry = visible)
         refreshAfterWrite = false
         mutable.update {
             if (it.catalog.refreshFailure != null) {

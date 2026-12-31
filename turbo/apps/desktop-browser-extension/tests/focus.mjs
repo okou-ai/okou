@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { clearField, clickNode } from "./driver-commands.mjs";
 import { prepareProfile } from "./profile.mjs";
 
 const documents = {
@@ -126,6 +127,31 @@ const documents = {
         document.querySelector("output").textContent += committed + "|";
       };
     </script>`,
+  "/choices": `
+    <input id="choice" role="combobox" value="Default">
+    <button>Expand</button>
+    <div role="listbox"><div role="option" hidden>Other</div></div>
+    <input aria-label="Date" onclick="document.title += 'date|'">
+    <script>
+      const field = document.querySelector("#choice");
+      const option = document.querySelector("[role=option]");
+      field.onclick = () => field.select();
+      document.querySelector("button").onclick = e => {
+        e.stopPropagation();
+        field.select();
+        option.hidden = false;
+      };
+      option.onmousedown = e => {
+        e.preventDefault();
+        document.title += "press|";
+      };
+      option.onclick = () => {
+        if (document.activeElement === field && field.selectionStart === 0 &&
+            field.selectionEnd === field.value.length) document.title += "option|";
+        field.value = option.textContent;
+        field.blur();
+      };
+    </script>`,
   "/settings": `
     <input type="search" autofocus>
     <button><span>Billing</span></button>
@@ -161,7 +187,7 @@ const documents = {
 };
 
 // This runs in the extension service worker before the production entry point.
-function connectHost(base) {
+function connectHost(base, clearField, clickNode) {
   const replies = new Map();
   const run = crypto.randomUUID();
   const group = crypto.randomUUID();
@@ -205,7 +231,7 @@ function connectHost(base) {
     const { object } = await cdp("DOM.resolveNode", {
       backendNodeId: input.backendDOMNodeId,
     });
-    return { objectId: object.objectId, backendNodeId: input.backendDOMNodeId };
+    return object;
   }
   async function focusField(cdp, role, name) {
     const { objectId } = await resolveNode(cdp, role, name);
@@ -219,7 +245,7 @@ function connectHost(base) {
     const objectId = await focusField(cdp, role, name);
     await cdp("Runtime.callFunctionOn", {
       objectId,
-      functionDeclaration: "function() { this.select && this.select(); }",
+      functionDeclaration: clearField,
     });
     await cdp("Input.insertText", { text });
   }
@@ -233,25 +259,8 @@ function connectHost(base) {
     throw Error("Expected " + expected);
   }
   async function click(cdp, role, point) {
-    const { objectId, backendNodeId } = await resolveNode(cdp, role);
-    if (!point) {
-      const { model } = await cdp("DOM.getBoxModel", { backendNodeId });
-      const [left, top, , , right, bottom] = model.border;
-      point = { x: (left + right) / 2, y: (top + bottom) / 2 };
-    }
-    await cdp("Runtime.callFunctionOn", {
-      objectId,
-      functionDeclaration:
-        "function(x, y) { let topDoc = this.ownerDocument; }",
-      arguments: [{ value: point.x }, { value: point.y }],
-    });
-    for (const type of ["mousePressed", "mouseReleased"])
-      await cdp("Input.dispatchMouseEvent", {
-        type,
-        ...point,
-        button: "left",
-        clickCount: 1,
-      });
+    const { objectId } = await resolveNode(cdp, role);
+    await clickNode(cdp, objectId, point);
   }
   async function createForm(editorId) {
     const url = base + "/create";
@@ -385,6 +394,67 @@ function connectHost(base) {
         (error) => done(reject, error),
       );
     });
+  }
+  async function choices(cdp) {
+    const url = base + "/choices";
+    await cdp("Page.navigate", { url });
+    const [page] = await chrome.tabs.query({ url });
+    const target = { tabId: page.id };
+    const inspect = async (func) => {
+      const [state] = await chrome.scripting.executeScript({ target, func });
+      return state.result;
+    };
+    const title = () => inspect(() => document.title);
+    // The field selects its default without opening the list. The button
+    // can also open it directly and move focus to the very same input.
+    await click(cdp, "combobox");
+    await click(cdp, "button");
+    await click(cdp, "option");
+    await click(cdp, "textbox");
+    if ((await title()) !== "press|option|date|")
+      throw Error("Could not select a choice and continue to the date");
+
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await rejected(() => focusField(cdp, "combobox"), "Action unavailable");
+    await click(cdp, "textbox");
+    if ((await title()) !== "date|")
+      throw Error("Could not leave the default after opening the list");
+
+    // A real edit invalidates the click even when the default is restored.
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await chrome.debugger.sendCommand(target, "Input.insertText", {
+      text: "draft",
+    });
+    const draft = await inspect(() => {
+      const field = document.activeElement;
+      const value = field.value;
+      field.value = field.defaultValue;
+      return value;
+    });
+    if (draft !== "draft") throw Error("The edit missed the field");
+    await rejected(() => click(cdp, "option"), "CLICK_BLOCKED");
+    if (await title()) throw Error("A draft received a click");
+
+    // A replacement with identical text has no claim to the original focus.
+    await cdp("Page.navigate", { url });
+    await click(cdp, "button");
+    await inspect(() => {
+      const field = document.activeElement;
+      const copy = field.cloneNode();
+      field.replaceWith(copy);
+      copy.select();
+    });
+    await rejected(() => click(cdp, "option"), "CLICK_BLOCKED");
+    if (await title()) throw Error("A replacement received a click");
+
+    // The same selected default without a preceding click is still protected.
+    await cdp("Page.navigate", { url });
+    await inspect(() => document.querySelector("#choice").select());
+    await rejected(() => click(cdp, "button"), "CLICK_BLOCKED");
+    if (!(await inspect(() => document.querySelector("[role=option]").hidden)))
+      throw Error("An existing selection was disturbed");
   }
   async function settings(cdp, editorId) {
     await cdp("Page.navigate", { url: base + "/settings" });
@@ -703,6 +773,7 @@ function connectHost(base) {
     while ((await chrome.tabs.get(editor.id)).status !== "complete")
       await new Promise((resolve) => setTimeout(resolve, 30));
     const { cdp } = await backgroundPage();
+    await choices(cdp);
     await billing(cdp);
     await numbers(cdp);
     await protectAfterActivation(editor.id);
@@ -924,7 +995,7 @@ test(
     });
     await writeFile(
       join(dir, "test-host.js"),
-      "(" + connectHost.toString() + ")(" + JSON.stringify(base) + ");",
+      `(${connectHost})(${JSON.stringify(base)}, ${JSON.stringify(clearField)}, ${clickNode});`,
     );
     await writeFile(
       join(dir, "entry.js"),

@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import okhttp3.mockwebserver.*
@@ -52,12 +53,24 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
     internal val chatCatalog
         get() = ready.chatArtifacts.observeCatalog(ArtifactQuery(chatThreadId = CHAT_PERSONAL))
 
+    protected var retiringCatalogJob: Job? = null
+
     @After
     fun close() {
         val application = RuntimeEnvironment.getApplication() as ChatListApplication
         application.responseGate.countDown()
-        Closeable { application.cacheSnapshot.restore() }
-            .use { application.fixture.use { compose.activityRule.scenario.close() } }
+        // Accepted catalog removals can still update files after their Room transaction ends.
+        runAllCleanups(
+            { closeAndDrainReadyJobs() },
+            {
+                retiringCatalogJob?.let { job ->
+                    waitMainIdle("retired chat artifact writes") { job.isCompleted }
+                }
+            },
+            { if (application is PendingChatAttachmentApplication) application.closeJournal() },
+            { application.fixture.close() },
+            { application.cacheSnapshot.restore() },
+        )
     }
 
     protected fun resumeArtifactRoute() {
@@ -424,14 +437,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
     .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
     val pendingApp = app as A
-    runWithCleanups(
-        { pendingApp.accept.countDown() },
-        { extraLatches.forEach(CountDownLatch::countDown) },
-        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-        { pendingApp.closeJournal() },
-    ) {
-        block(pendingApp)
-    }
+    releaseLatches(pendingApp.accept, *extraLatches) { block(pendingApp) }
 }
 
 @Implements(ClipboardManager::class)

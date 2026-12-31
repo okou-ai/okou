@@ -1,94 +1,89 @@
+import type { UserPreferences } from "@okouai/api-contracts/contracts/user-preferences";
+import { RECENT_CHAT_THREAD_LIMIT } from "@okouai/api-contracts/validators/chat-threads";
 import { command, computed, state } from "ccstate";
-import { array, object, string } from "zod";
-import { currentWorkspaceIdentity$ } from "../auth.ts";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { localStorageSignals } from "../external/local-storage.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import {
+  updateUserPreference$,
+  userPreferences$,
+} from "../okou-page/settings/user-preferences.ts";
 import {
   bindWorkspaceResize,
   createResizeMask,
 } from "../okou-page/unified-chat-workspace.ts";
 import { CHAT_THREAD_VIRTUAL_ROW_HEIGHT } from "../okou-page/sidebar-state.ts";
-import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
+import { chatThreadIndicators$ } from "./chat-thread-indicators.ts";
 import { chatListBindings$ } from "./chat-list-bindings.ts";
-import { jsonParseOr, onRef, resetSignal } from "../utils.ts";
+import { onRef, resetSignal, throttleCommand } from "../utils.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 
 const DEFAULT_ROWS = 3;
-const MAX_ROWS = 6;
-const visitsSchema = array(object({ id: string() }));
-
-function visits(value: string | null) {
-  const parsed = visitsSchema.safeParse(
-    jsonParseOr<unknown>(value ?? "[]", null),
-  );
-  return parsed.success ? parsed.data : [];
-}
-
-const visitStorage$ = computed(async (get) => {
-  const owner = await get(currentWorkspaceIdentity$);
-  return owner
-    ? localStorageSignals(`thread-recents:${owner.orgId}:${owner.userId}`)
-    : null;
-});
-
-// A filter can navigate the main pane to its first match. Keep the same
-// recent rows, including which explicit visit is omitted, during that jump.
-const filterTarget$ = state<string | null>(null);
-const lastOpened$ = state<string | null>(null);
-export const preserveRecentsForFilter$ = command(({ get, set }, id: string) => {
-  if (get(threadRecentsEnabled$)) {
-    if (!get(currentChatThreadId$)) {
-      set(lastOpened$, null);
-    }
-    set(filterTarget$, id);
-  }
-});
-
-// Record successful primary visits only. Background activity and the side pane
-// must never change this order. Keep one extra slot for the open chat.
-export const recordThreadVisit$ = command(
-  async ({ get, set }, id: string, signal: AbortSignal) => {
-    const automatic = get(filterTarget$) === id;
-    set(filterTarget$, null);
-    if (automatic) {
-      return;
-    }
-    const storage = await get(visitStorage$);
-    signal.throwIfAborted();
-    if (!storage) {
-      return;
-    }
-    const previous = visits(set(storage.readFresh$)).filter((visit) => {
-      return visit.id !== id;
-    });
-    set(lastOpened$, id);
-    set(storage.set$, JSON.stringify([{ id }, ...previous.slice(0, MAX_ROWS)]));
-  },
-);
 
 export const recentThreads$ = computed(async (get) => {
-  const storage = await get(visitStorage$);
-  const history = storage ? visits(get(storage.get$)) : [];
-  const excluded = get(currentChatThreadId$) ? get(lastOpened$) : null;
+  const { recentThreadIds } = await get(chatThreadIndicators$);
   const threads = get(chatThreadMetaMap$);
-  const ids = history
-    .map((visit) => {
-      return visit.id;
-    })
-    .filter((id) => {
-      return id !== excluded && threads.has(id);
-    })
-    .slice(0, MAX_ROWS);
+  const ids = (recentThreadIds ?? []).filter((id) => {
+    return threads.has(id);
+  });
   // Reconcile separately so a fold or filter in the main list cannot evict
   // a mounted recent row's menu and inline editing signals.
   return get(chatListBindings$).recentItems.reconcile(ids);
 });
 
-const preferredRows$ = state(DEFAULT_ROWS);
-const expanded$ = state(true);
+type RecentsLayout = Pick<
+  UserPreferences,
+  "threadRecentsCollapsed" | "threadRecentsExpandedRows"
+>;
+
+const chosenLayout$ = state<RecentsLayout | null>(null);
 const dragRows$ = state<number | null>(null);
 const drag$ = resetSignal();
-const availableRows$ = state(MAX_ROWS);
+const availableRows$ = state(RECENT_CHAT_THREAD_LIMIT);
+
+export const recentsLayout$ = computed(
+  (get): RecentsLayout | Promise<RecentsLayout> => {
+    return get(chosenLayout$) ?? get(userPreferences$);
+  },
+);
+
+// Serialize completed gestures. A quick sequence of clicks only needs the
+// latest layout once the in-flight write finishes.
+const saveLayout$ = throttleCommand(
+  command(
+    (
+      { get, set },
+      session: string,
+      layout: RecentsLayout,
+      signal: AbortSignal,
+    ) => {
+      if (session !== get(authenticatedSessionKey$)) {
+        throw new DOMException("Authenticated session changed", "AbortError");
+      }
+      return set(updateUserPreference$, layout, signal);
+    },
+  ),
+  0,
+  (session) => {
+    return session;
+  },
+);
+export const changeRecentsLayout$ = command(
+  ({ get, set }, open: boolean, expandedRows: number, signal: AbortSignal) => {
+    const session = get(authenticatedSessionKey$);
+    if (!session) {
+      return;
+    }
+    const layout = {
+      threadRecentsCollapsed: !open,
+      threadRecentsExpandedRows: expandedRows,
+    };
+    set(chosenLayout$, layout);
+    return set(saveLayout$, session, layout, signal).finally(() => {
+      if (get(chosenLayout$) === layout) {
+        set(chosenLayout$, null);
+      }
+    });
+  },
+);
 
 // Reserve room for the column header, pinned actions, and main list on short
 // windows. Never clip a link or leave it focusable outside the visible rows.
@@ -112,18 +107,13 @@ export const recentsPanelRef$ = onRef(
 );
 
 export const recentsLimit$ = computed((get) => {
-  return Math.min(MAX_ROWS, get(availableRows$));
+  return Math.min(RECENT_CHAT_THREAD_LIMIT, get(availableRows$));
 });
-export const recentsCount$ = computed((get) => {
-  const count = get(dragRows$) ?? (get(expanded$) ? get(preferredRows$) : 0);
-  return Math.min(count, get(recentsLimit$));
+export const recentsDragRows$ = computed((get) => {
+  return get(dragRows$);
 });
-export const expandRecents$ = command(({ set }, open: boolean) => {
-  set(expanded$, open);
-});
-export const resetRecents$ = command(({ set }) => {
-  set(preferredRows$, DEFAULT_ROWS);
-  set(expanded$, true);
+export const resetRecents$ = command(({ set }, signal: AbortSignal) => {
+  return set(changeRecentsLayout$, true, DEFAULT_ROWS, signal);
 });
 export const resizeRecents$ = command(
   (
@@ -133,16 +123,19 @@ export const resizeRecents$ = command(
       pointerId,
       startY,
       initial,
+      expandedRows,
       limit,
     }: {
       pointerId: number;
       startY: number;
       initial: number;
+      expandedRows: number;
       limit: number;
     },
-    owner: AbortSignal,
+    pageSignal: AbortSignal,
+    preferenceSignal: AbortSignal,
   ) => {
-    const signal = set(drag$, owner);
+    const signal = set(drag$, pageSignal);
     const mask = createResizeMask("data-recents-resize-mask");
     mask.style.cursor = "row-resize";
     handle.setPointerCapture(pointerId);
@@ -158,15 +151,17 @@ export const resizeRecents$ = command(
             initial + Math.round((startY - y) / CHAT_THREAD_VIRTUAL_ROW_HEIGHT);
           set(dragRows$, Math.max(0, Math.min(rows, limit)));
         },
-        finish() {
-          const rows = get(recentsCount$);
-          if (rows !== initial) {
-            set(expanded$, rows > 0);
-            if (rows > 0) {
-              set(preferredRows$, rows);
-            }
-          }
+        finish(): Promise<void> | void {
+          const rows = get(dragRows$);
           set(drag$);
+          if (rows !== null && rows !== initial) {
+            return set(
+              changeRecentsLayout$,
+              rows > 0,
+              rows === 0 ? expandedRows : rows,
+              preferenceSignal,
+            );
+          }
         },
         onAbort() {
           set(dragRows$, null);

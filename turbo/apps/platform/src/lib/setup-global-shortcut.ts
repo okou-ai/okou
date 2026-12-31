@@ -1,5 +1,8 @@
+import { isShortcutAction } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import type { Shortcuts } from "./global-keyboard-shortcuts.ts";
 import { matchShortcut, isEditableTarget } from "@okouai/ui";
 import { onDomEventFn } from "../signals/utils.ts";
+import { hasOpenDialog } from "./has-open-dialog.ts";
 import { captureKeyboardShortcut } from "./posthog.ts";
 
 type GlobalShortcutCallback = (e: KeyboardEvent) => void | Promise<void>;
@@ -14,10 +17,7 @@ export type GlobalShortcutBindings = Record<string, GlobalShortcutBinding>;
 
 interface GlobalShortcutSetupOptions {
   readonly doc?: Document;
-}
-
-function hasOpenDialog(doc: Document): boolean {
-  return doc.querySelector('[role="dialog"]') !== null;
+  readonly shortcuts?: () => Shortcuts;
 }
 
 /**
@@ -37,6 +37,8 @@ export function setupGlobalShortcut(
   const onKeyDown = onDomEventFn((e: KeyboardEvent) => {
     if (
       e.defaultPrevented ||
+      e.isComposing ||
+      e.keyCode === 229 ||
       // The embedded browser owns its keyboard, including shortcuts that
       // the host normally handles inside editable controls.
       e.composedPath().some((node) => {
@@ -49,8 +51,11 @@ export function setupGlobalShortcut(
     ) {
       return;
     }
-    for (const [shortcut, binding] of Object.entries(bindings)) {
-      if (matchShortcut(shortcut, e)) {
+    for (const [key, binding] of Object.entries(bindings)) {
+      const shortcut = isShortcutAction(key)
+        ? options.shortcuts?.()[key].binding
+        : key;
+      if (shortcut && matchShortcut(shortcut, e)) {
         if (binding.shouldHandle?.(e) === false) {
           continue;
         }

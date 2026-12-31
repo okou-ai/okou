@@ -1,14 +1,18 @@
 import { command, computed, state } from "ccstate";
-import { keepPanelOnNavigation$ } from "../external/feature-switch.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { pageLayout$ } from "../react-router.ts";
 import {
   detachedNavigateTo$,
-  pathParams$,
+  endSidebarMove$,
   panelRouteParams$,
+  pathParams$,
+  sidebarSearchParams$,
+  updateSidebarSearchParams$,
 } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 
+import { panelCollapsed$, panelSession$ } from "../chat-page/panel-location.ts";
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   setStoredChatListHidden$,
@@ -37,15 +41,69 @@ export const navigateToNewChat$ = command(
 );
 
 export const desktopChatList$ = computed((get) => {
-  return get(pageLayout$) === "chat" && !get(mobileChatViewport$);
+  const layout = get(pageLayout$);
+  return (
+    !get(mobileChatViewport$) &&
+    (layout === "chat" || (layout === "sidebar" && get(desktopWorkspaceMode$)))
+  );
 });
+
+// The hosted app ships separately. Only a Mac helper that can move the
+// native buttons may give the workspace sheet the top of the window.
+export const macWorkspaceTitlebar$ = computed((get) => {
+  return (
+    !!window.okouDesktop?.setWorkspaceTitlebar &&
+    get(desktopChatList$) &&
+    get(desktopWorkspaceMode$)
+  );
+});
+
+export const sidebarWithPanel$ = computed((get) => {
+  return (
+    get(desktopWorkspaceMode$) && !!get(panelSession$) && !get(panelCollapsed$)
+  );
+});
+
+export const sidebarDrawerOpen$ = computed((get) => {
+  return (
+    get(sidebarWithPanel$) && get(sidebarSearchParams$).get("sb_open") === "1"
+  );
+});
+
+export const setSidebarDrawerOpen$ = command(({ get, set }, open: boolean) => {
+  const current = get(sidebarSearchParams$);
+  if (open === (current.get("sb_open") === "1")) {
+    return;
+  }
+  const params = new URLSearchParams(current);
+  if (open) {
+    params.set("sb_open", "1");
+  } else {
+    params.delete("sb_open");
+  }
+  set(updateSidebarSearchParams$, params);
+});
+
+// Keyboard and desktop menu actions follow the button CSS exposes.
+export function hasDrawerTrigger(): boolean {
+  return (
+    document
+      .querySelector("[data-workspace-drawer-trigger]")
+      ?.checkVisibility() ?? false
+  );
+}
 
 export const showChatListToggle$ = computed((get) => {
   return get(desktopChatList$) && get(storedChatListHidden$);
 });
 
 export const toggleSidebarOff$ = command(
-  ({ get, set }, signal: AbortSignal) => {
+  ({ get, set }, drawer: boolean, signal: AbortSignal) => {
+    set(endSidebarMove$);
+    if (drawer || get(sidebarDrawerOpen$)) {
+      set(setSidebarDrawerOpen$, !get(sidebarDrawerOpen$));
+      return;
+    }
     set(setStoredChatListHidden$, !get(storedChatListHidden$), signal);
   },
 );
@@ -54,8 +112,12 @@ export function shouldHandleShortcutPress(event: KeyboardEvent): boolean {
   return !event.repeat && !event.isComposing && event.keyCode !== 229;
 }
 
-export const showChatSidebar$ = command(({ set }, signal: AbortSignal) => {
-  set(setStoredChatListHidden$, false, signal);
+export const showChatSidebar$ = command(({ get, set }, signal: AbortSignal) => {
+  if (get(sidebarWithPanel$) && hasDrawerTrigger()) {
+    set(setSidebarDrawerOpen$, true);
+  } else {
+    set(setStoredChatListHidden$, false, signal);
+  }
 });
 
 export function isChatRoute(key: RouteKey | null): boolean {
@@ -64,23 +126,33 @@ export function isChatRoute(key: RouteKey | null): boolean {
   );
 }
 
+// New chat replaces only the main page in the workspace sidebar layout.
+export const workspaceNewChatOptions$ = computed((get) => {
+  if (!get(desktopWorkspaceMode$)) {
+    return undefined;
+  }
+  // Keep the chosen directory and filters, but reveal the composer behind the drawer.
+  const searchParams = new URLSearchParams(get(sidebarSearchParams$));
+  searchParams.delete("sb_open");
+  return { panel: get(panelRouteParams$), searchParams };
+});
+
+// Only the original rail returns to a remembered page.
 type ChatRailDestination =
   | {
       readonly pathname: typeof ROUTES.home | typeof ROUTES.forYou;
-      readonly options?: { readonly panel: URLSearchParams };
+      readonly options?: never;
     }
   | {
       readonly pathname: typeof ROUTES.chat;
       readonly options: {
         readonly pathParams: { readonly threadId: string };
-        readonly panel: URLSearchParams;
       };
     }
   | {
       readonly pathname: typeof ROUTES.project;
       readonly options: {
         readonly pathParams: { readonly projectId: string };
-        readonly panel: URLSearchParams;
       };
     };
 
@@ -89,18 +161,19 @@ const internalLastVisitedChatPage$ = state<ChatRailDestination>({
 });
 
 export const recordLastVisitedChatPage$ = command(({ get, set }) => {
+  if (get(desktopWorkspaceMode$)) {
+    return;
+  }
   const route = get(activeRoute$);
   if (route === "home") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.home,
-      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
   if (route === "forYou") {
     set(internalLastVisitedChatPage$, {
       pathname: ROUTES.forYou,
-      options: { panel: get(panelRouteParams$) },
     });
     return;
   }
@@ -111,7 +184,6 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.project,
         options: {
           pathParams: { projectId },
-          panel: get(panelRouteParams$),
         },
       });
     }
@@ -124,7 +196,6 @@ export const recordLastVisitedChatPage$ = command(({ get, set }) => {
         pathname: ROUTES.chat,
         options: {
           pathParams: { threadId },
-          panel: get(panelRouteParams$),
         },
       });
     }
@@ -136,15 +207,6 @@ export const chatRailNavigation$ = computed((get) => {
   const destination: ChatRailDestination = active
     ? { pathname: ROUTES.home }
     : get(internalLastVisitedChatPage$);
-  if (!get(keepPanelOnNavigation$)) {
-    return {
-      active,
-      destination: {
-        ...destination,
-        options: { ...destination.options, panel: new URLSearchParams() },
-      },
-    };
-  }
   return { active, destination };
 });
 

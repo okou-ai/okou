@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+internal const val GmailReviewSwitch = "_googleOAuthRemediation"
+
 /** Structural identity for a failure recovery reset confirmation dialog. */
 internal data class RecoveryResetKey(
     val target: ComposerTarget,
@@ -126,6 +128,7 @@ internal class ConversationCardOverlaySlot(
 }
 
 internal data class ConversationActionCardStores(
+    val approvals: ApprovalService? = null,
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
     val connectors: ConnectorCardStores? = null,
     val browserAuthorizations: BrowserAuthorizationModel? = null,
@@ -156,6 +159,9 @@ private constructor(
     build: (CoroutineScope) -> ConversationActionCardStores,
 ) : ViewModel() {
     private val stores = build(viewModelScope)
+
+    internal val approvals
+        get() = stores.approvals
 
     val remoteDeviceActions: RemoteDeviceActionModel?
         get() = stores.remoteDeviceActions
@@ -452,6 +458,7 @@ private constructor(
                 val mailConnectors = owner.connectors
                 val continuation = ChatActionContinuation(owner.composer, history)
                 ConversationActionCardStores(
+                    approvals = owner.approvals,
                     remoteDeviceActions =
                         owner.remoteDevices?.let { service ->
                             RemoteDeviceActionModel(
@@ -524,7 +531,7 @@ private constructor(
                                 history,
                                 scope,
                                 featureSwitches.snapshot,
-                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
+                                overlayAuthorization::authorizeGmail,
                                 refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)

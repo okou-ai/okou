@@ -12,6 +12,7 @@ import {
   useMediaQuery,
 } from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
+import { macWorkspaceTitlebar$ } from "../../signals/okou-page/nav.ts";
 import { chatPanelToggle$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -30,14 +31,20 @@ export function ChatPageLayout({
   readonly footer: ReactNode;
 }) {
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  const showToggle = useGet(chatPanelToggle$) === "show";
+  const panelToggle = useGet(chatPanelToggle$);
+  const titlebar = useGet(macWorkspaceTitlebar$);
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {desktop && (
         <PanelHeader
           className={cn(
-            "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0 mac-window:gap-x-10",
-            showToggle && "@container/chat-header",
+            "justify-between gap-0 bg-transparent py-0 mac-window:gap-x-10",
+            // Match the panel's right inset and reserve its divider height.
+            panelToggle ? "border-transparent pl-6" : "border-b-0 px-6",
+            titlebar
+              ? "h-12 min-h-12 border-b-0 ml-(--mac-controls-overlap) pl-[max(0.75rem,var(--mac-workspace-start,1rem))]"
+              : "h-14 mac-window:pl-[max(1.5rem,var(--mac-workspace-start,0px))]",
+            panelToggle === "show" && "@container/chat-header",
           )}
         >
           {header}
@@ -56,11 +63,9 @@ export function ChatPageLayout({
 
 export function ChatPageActions({
   children,
-  disabled,
   onClose,
 }: {
   readonly children: ReactNode;
-  readonly disabled?: boolean;
   readonly onClose?: () => void;
 }) {
   const { t } = useTranslation();
@@ -73,9 +78,6 @@ export function ChatPageActions({
           <PanelControls
             close={
               <WorkspacePanelClose
-                disabled={disabled}
-                focusableWhenDisabled
-                aria-busy={disabled}
                 aria-label={t(($) => {
                   return $.actions.close;
                 })}
@@ -85,7 +87,7 @@ export function ChatPageActions({
           />
         </>
       ) : (
-        <WorkspacePanelToggle pressed={false} disabled={disabled} />
+        <WorkspacePanelToggle pressed={false} />
       )}
     </PanelActions>
   );

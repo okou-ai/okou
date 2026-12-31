@@ -24,4 +24,9 @@
     <string name="workflow_replace">置き換える</string>
     <string name="workflow_shared_editable">ワークスペースで共有 · 編集可能</string>
     <string name="workflow_edit_unavailable">現在編集できません。変更内容は保持されています。</string>
+    <string name="skill_delete_file_note">このスキルから「%1$s」を完全に削除しますか？</string>
+    <string name="skill_delete_skill">スキルの削除</string>
+    <string name="skill_files_missing">一部のファイルを読み込めません。変更前にスキルを開き直してください。</string>
+    <string name="skill_sharing_note">閲覧者はスキルを使用できます。編集者は手順とファイルも変更できます。</string>
+    <string name="skill_unshare_note">他のメンバーはこのスキルにアクセスできなくなります。</string>
 </resources>

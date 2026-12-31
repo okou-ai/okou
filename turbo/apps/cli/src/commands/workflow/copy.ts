@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../lib/workflow-terms";
 import { ApiRequestError } from "../../lib/api/core/client-factory";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -14,14 +15,17 @@ import { resolveWorkflowRef } from "./resolve-workflow-ref";
 export const copyCommand = new Command()
   .name("copy")
   .description("Make your private copy in the current workspace")
-  .argument("<workflow>", "Workflow ID or name to copy")
+  .argument(
+    `<${workflowTerms.command}>`,
+    `${workflowTerms.label} ID or name to copy`,
+  )
 
   .addHelpText(
     "after",
     `
 Examples:
-  okou workflow copy tell-a-joke
-  okou workflow copy <workflow-id>`,
+  okou ${workflowTerms.command} copy tell-a-joke
+  okou ${workflowTerms.command} copy <${workflowTerms.command}-id>`,
   )
   .action(
     withErrorHandler(async (workflowRef: string) => {
@@ -35,7 +39,9 @@ Examples:
       const existing = await existingCopy();
       if (existing) {
         console.log(`Private copy already exists: ${existing.id}`);
-        console.log(`Open it: okou workflow view ${existing.id}`);
+        console.log(
+          `Open it: okou ${workflowTerms.command} view ${existing.id}`,
+        );
         return;
       }
       const workflow = await copyWorkflow(workflowId).catch(
@@ -44,14 +50,16 @@ Examples:
             const existing = await existingCopy();
             if (existing)
               throw new Error(
-                `Private copy already exists. Open it: okou workflow view ${existing.id}`,
+                `Private copy already exists. Open it: okou ${workflowTerms.command} view ${existing.id}`,
               );
           }
           throw error;
         },
       );
 
-      console.log(chalk.green(`✓ Workflow "${workflow.name}" copied`));
+      console.log(
+        chalk.green(`✓ ${workflowTerms.label} "${workflow.name}" copied`),
+      );
       console.log();
       console.log(`  ID:           ${workflow.id}`);
       console.log(`  Name:         ${workflow.name}`);
@@ -73,6 +81,6 @@ Examples:
         printWorkflowAutomationsTable(automations);
       }
       console.log();
-      console.log(`View it: okou workflow view ${workflow.id}`);
+      console.log(`View it: okou ${workflowTerms.command} view ${workflow.id}`);
     }),
   );

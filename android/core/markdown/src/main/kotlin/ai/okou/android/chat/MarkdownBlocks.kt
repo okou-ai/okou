@@ -662,6 +662,8 @@ private fun MarkdownBlockColumn(
     }
 }
 
+private val UnannotatedText = AnnotatedString("")
+
 @Composable
 private fun MarkdownContentView(
     content: MarkdownContent,
@@ -676,9 +678,21 @@ private fun MarkdownContentView(
     proseStartInset: Dp = 0.dp,
 ) {
     val text = content.text
+    val spans = embeds.media[path].orEmpty()
+    // Plain cells and paragraphs need neither insertion sorting nor inline decoration state.
+    // Images and actions can be carried separately from the text's annotations.
+    if (
+        spans.isEmpty() &&
+            content.images.isEmpty() &&
+            content.actions.isEmpty() &&
+            text.hasEqualAnnotations(UnannotatedText) &&
+            LocalMarkdownFind.current == null
+    ) {
+        Text(text, modifier, style = style, textAlign = alignment)
+        return
+    }
     val showImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
-    val spans = embeds.media[path].orEmpty()
     val inserts =
         remember(content, showCards, showImages, showActions, spans) {
             val images = content.images.takeIf { showImages }.orEmpty()
@@ -1261,7 +1275,10 @@ private fun MarkdownTable(
             Column(
                 Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
             ) {
+                val body = MaterialTheme.typography.bodyLarge.copy(fontWeight = null)
+                val header = body.copy(fontWeight = FontWeight.SemiBold)
                 for ((index, row) in rows.withIndex()) {
+                    val cellStyle = if (index == 0) header else body
                     Row(
                         when {
                             highlighted -> Modifier
@@ -1273,10 +1290,6 @@ private fun MarkdownTable(
                         for ((column, cell) in row.withIndex()) {
                             val cellPath = "$path/$index/$column"
                             val cellHighlighted = highlights.isHighlighted(cellPath)
-                            val cellStyle =
-                                MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = if (index == 0) FontWeight.SemiBold else null,
-                                )
                             val cellModifier =
                                 highlights
                                     .applyModifier(

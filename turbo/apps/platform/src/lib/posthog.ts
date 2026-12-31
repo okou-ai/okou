@@ -371,11 +371,8 @@ export function captureArtifactAction(properties: ArtifactAction): void {
   });
 }
 
-export type ChatThreadMetadataShortcutOutcome =
-  "hit" | "not-found" | "transport-failure";
-
 export const captureChatThreadMetadataShortcut$ = command(
-  (_, outcome: ChatThreadMetadataShortcutOutcome): void => {
+  (_, outcome: "hit" | "not-found"): void => {
     runPostHog(() => {
       posthog.capture("chat_thread_metadata_shortcut", { outcome });
     });
@@ -413,7 +410,7 @@ export function captureSubscriptionLinkingEvent(
   name: "entry_clicked" | "provider_selected",
   source:
     "composer_model_slot" | "composer_model_panel" | "account_menu" | "me_page",
-  provider?: "codex-oauth-token" | "claude-code-oauth-token",
+  provider?: "codex-oauth-token" | "claude-code-oauth-token" | "antigravity",
 ): void {
   runPostHog(() => {
     posthog.capture(`SubscriptionLinking: ${name}`, {

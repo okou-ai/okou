@@ -184,4 +184,6 @@
     <string name="artifact_details_kind">種類</string>
     <string name="artifact_details_created">作成日時</string>
     <string name="artifact_details_source">元の会話</string>
+    <string name="chat_resources_skills">過去に起動したスキル</string>
+    <string name="chat_resources_skills_load_failed">関連するスキルを一時的に読み込めません</string>
 </resources>

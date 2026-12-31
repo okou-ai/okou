@@ -70,7 +70,6 @@ internal class ComputerToolsTest {
             RemoteDeviceItem(
                 "computer",
                 "Mac",
-                false,
                 supportsResources = true,
                 supportsTunnelV3 = true,
                 connections = listOf(RemoteDeviceConnectionInfo("host", "Mac", null)),

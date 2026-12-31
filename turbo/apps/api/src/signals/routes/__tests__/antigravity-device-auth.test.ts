@@ -12,7 +12,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -24,10 +23,6 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const USERINFO_URL = "https://www.googleapis.com/oauth2/v1/userinfo";
 const REDIRECT_URI = "http://localhost:51121/oauth-callback";
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
-// Members are unique per case; the staff organization identity only selects
-// the production staff gate, so one hash-colliding org serves the file.
-const staffOrgId = createUniqueStaffOrgIdFixture();
-
 interface Member {
   readonly userId: string;
   readonly orgId: string;
@@ -41,14 +36,11 @@ function configureClient(): { clientId: string; clientSecret: string } {
   return { clientId, clientSecret };
 }
 
-async function optedInStaffMember(): Promise<Member> {
+function signInMember(): Member {
   const member = {
     userId: `user_${randomUUID()}`,
-    orgId: staffOrgId,
+    orgId: `org_${randomUUID()}`,
   };
-  await updateFeatureSwitchesForUser(context, member, {
-    [FeatureSwitchKey.GeminiAntigravity]: true,
-  });
   createRouteMocks(context).clerk.session(member.userId, member.orgId);
   return member;
 }
@@ -140,17 +132,15 @@ async function completeGoogleSignIn(modelProviderId?: string) {
 }
 
 describe("Antigravity Google sign-in", () => {
-  it("antigravity-device-auth-001 is offered to staff by default with a configured client", async () => {
+  it("antigravity-device-auth-001 is offered to members by default with a configured client", async () => {
     configureClient();
     const api = deviceAuthClient();
-    const staffMember = { userId: `user_${randomUUID()}`, orgId: staffOrgId };
-
-    createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
+    const member = signInMember();
     const started = await accept(api.start({ headers, body: {} }), [200]);
     expect(started.body.status).toBe("pending");
 
     mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", undefined);
-    createRouteMocks(context).clerk.session(staffMember.userId, staffOrgId);
+    createRouteMocks(context).clerk.session(member.userId, member.orgId);
     const unconfigured = await accept(api.start({ headers, body: {} }), [503]);
     expect(unconfigured.body.error.code).toBe(
       "ANTIGRAVITY_DEVICE_AUTH_UNAVAILABLE",
@@ -159,7 +149,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("antigravity-device-auth-002 connects the Google account from the pasted redirect address", async () => {
     const { clientId, clientSecret } = configureClient();
-    const member = await optedInStaffMember();
+    const member = signInMember();
     const receipts = googleAccount("Member@Gmail.com");
     const api = deviceAuthClient();
     const started = await accept(api.start({ headers, body: {} }), [200]);
@@ -277,7 +267,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("antigravity-device-auth-003 keeps the sign-in pending when another sign-in's address is pasted", async () => {
     configureClient();
-    await optedInStaffMember();
+    signInMember();
     const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
     const api = deviceAuthClient();
 
@@ -336,7 +326,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("pf-336 rejects a Google grant without the AI Code scope and keeps no Antigravity account", async () => {
     configureClient();
-    await optedInStaffMember();
+    signInMember();
     const receipts = googleAccount(`member-${randomUUID()}@gmail.com`, [
       "https://www.googleapis.com/auth/cloud-platform",
     ]);
@@ -371,7 +361,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("acknowledges a retried cancellation and rejects the later Google redirect", async () => {
     configureClient();
-    await optedInStaffMember();
+    signInMember();
     const api = deviceAuthClient();
     const receipts = googleAccount("member@gmail.com");
     const started = await accept(api.start({ headers, body: {} }), [200]);
@@ -400,7 +390,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("reports session_ended when completing an expired sign-in session", async () => {
     configureClient();
-    await optedInStaffMember();
+    signInMember();
     const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
     const api = deviceAuthClient();
     const startTime = Date.parse("2026-12-05T10:00:00Z");
@@ -431,7 +421,7 @@ describe("Antigravity Google sign-in", () => {
 
   it("reconnects Google identities before a Run has reported plan or usage", async () => {
     configureClient();
-    await optedInStaffMember();
+    signInMember();
     googleAccount(`member-${randomUUID()}@gmail.com`);
     const original = await completeGoogleSignIn();
     const unmeasured = {

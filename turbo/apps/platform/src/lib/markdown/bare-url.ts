@@ -6,10 +6,6 @@ interface BareUrlMatch {
   readonly href: string;
 }
 
-interface BareUrlMatchOptions {
-  readonly keepTrailingUnderscore?: (candidate: string) => boolean;
-}
-
 const BARE_URL_EXTENSION = "okou-bare-url";
 const BARE_URL_PREFIX = /^(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|^www\./u;
 const BARE_URL_START = /(?:[hH][tT][tT][pP][sS]?|[fF][tT][pP]):\/\/|www\./u;
@@ -278,11 +274,7 @@ function scanPathEnd(source: string, start: number): number {
   return openBrackets[0]?.offset ?? end;
 }
 
-function trimTrailing(
-  candidate: string,
-  minEnd: number,
-  options?: BareUrlMatchOptions,
-): string {
+function trimTrailing(candidate: string, minEnd: number): string {
   let end = candidate.length;
   while (end > minEnd) {
     const last = candidate[end - 1] ?? "";
@@ -297,9 +289,11 @@ function trimTrailing(
     if (!TRAILING_PUNCTUATION.has(last)) {
       break;
     }
+    // Base64url signatures can end in an underscore. Keep the destination
+    // intact even when the signed URL is just an ordinary Markdown link.
     if (
       last === "_" &&
-      options?.keepTrailingUnderscore?.(candidate.slice(0, end)) === true
+      /[?&]signature=[A-Za-z0-9_-]+$/u.test(candidate.slice(0, end))
     ) {
       break;
     }
@@ -316,7 +310,6 @@ function trimTrailing(
 export function matchBareUrl(
   source: string,
   prefix: string,
-  options?: BareUrlMatchOptions,
 ): BareUrlMatch | undefined {
   const prefixMatch = BARE_URL_PREFIX.exec(source);
   if (!prefixMatch || !hasBareUrlLeadingBoundary(prefix)) {
@@ -331,7 +324,7 @@ export function matchBareUrl(
     return undefined;
   }
   const end = scanPathEnd(source, authorityEnd);
-  const text = trimTrailing(source.slice(0, end), authorityEnd, options);
+  const text = trimTrailing(source.slice(0, end), authorityEnd);
   return {
     raw: text,
     text,
@@ -343,9 +336,7 @@ export function matchBareUrl(
  * Replaces Marked's greedy GFM bare-URL autolink rule with boundary-aware
  * matching while keeping email autolinks delegated to Marked's default rule.
  */
-export function createBareUrlExtension(
-  options?: BareUrlMatchOptions,
-): MarkedExtension {
+export function createBareUrlExtension(): MarkedExtension {
   return {
     tokenizer: {
       url(source) {
@@ -399,7 +390,6 @@ export function createBareUrlExtension(
           const matched = matchBareUrl(
             source,
             lastToken ? plainTokenText(lastToken) : "",
-            options,
           );
           if (!matched) {
             return undefined;

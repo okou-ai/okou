@@ -97,6 +97,10 @@ class ArtifactArchiveCatalogTest {
             api.installFiles { file(id, "current.zip", bytes) }
             model.select(id)
             val root = model.awaitZip(id)
+            val cache =
+                (artifactsTestContext().applicationContext as ArtifactMediaHost).zipDiskCache
+            assertTrue(cache.remove(checkNotNull(root.source).cacheKey))
+            assertArrayEquals(bytes, root.file.readBytes())
             val displayed = (ZipArchiveReader.inspect(root.file) as ZipInspectResult.Ready).index
             val previous = temporary.newFile("previous.zip")
             previous.writeBytes(textZip("previous.txt" to "previous"))

@@ -59,10 +59,23 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
         }
 
     @Test
-    fun workspaceDenialEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
-        verifyFirstSendEndsOnAccessLoss(Stage.AccessRemoved) { model, _ ->
+    fun workspaceDenialEndsPendingFirstSendEvenWhenTheSameSessionRecovers() {
+        var denyOrganization = false
+        verifyFirstSendEndsOnAccessLoss(
+            Stage.AccessRemoved,
+            configure = { resource ->
+                resource.update = { throw httpError(401) }
+                resource.verifyOrganization = {
+                    if (denyOrganization) throw httpError(403, "FORBIDDEN")
+                    testOrganization(resource.identity.workspaceId)
+                }
+            },
+            beforeRetry = { denyOrganization = false },
+        ) { model, _ ->
+            denyOrganization = true
             model.selectBlueHorizon()
         }
+    }
 
     @Test
     fun missingMembershipEndsPendingFirstSendEvenWhenTheSameSessionRecovers() =
@@ -85,6 +98,8 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
     private fun verifyFirstSendEndsOnAccessLoss(
         expectedStage: Stage,
         auth: TestAuthentication = TestAuthentication(),
+        configure: (Resource) -> Unit = {},
+        beforeRetry: () -> Unit = {},
         loseAccess: (SessionModel, TestAuthentication) -> Unit,
     ) {
         val memberships = auth.available
@@ -95,8 +110,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 observations += threadId to eventId
                 null
             }
-        check(auth, { it.update = { throw httpError(403) } }, composerService = service) { model, _
-            ->
+        check(auth, configure, composerService = service) { model, _ ->
             runCurrent()
             val original = model.readyWorkspace()
             val target = ComposerTarget()
@@ -107,6 +121,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
             step { loseAccess(model, auth) }
             val _ = model.assertRetired(expectedStage)
             auth.available = memberships
+            beforeRetry()
             step { model.retry() }
             val recovered = model.readyWorkspace()
             assertEquals(original.identity.sessionId, recovered.identity.sessionId)
@@ -159,7 +174,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             check(
                 configure = {
                     it.conversationActions = fixture.service.conversationActions
-                    it.update = { throw httpError(401) }
+                    it.update = { throw ApiFailure.Unauthenticated() }
                 },
                 afterClear = { fixture.close() },
                 extraScopes = { trackedScopes },
@@ -173,7 +188,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     submissionStarted.await()
 
                     runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
-                    assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+                    assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
                     step { model.retry() }
                     val ready = model.readyWorkspace()
                     assertEquals(original.identity, ready.identity)
@@ -244,17 +259,19 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
-                resource.update = { if (rejectPreferenceWrite) throw httpError(401) }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
+                resource.update = { if (rejectPreferenceWrite) throw ApiFailure.Unauthenticated() }
             },
         ) { model, _ ->
             val ready = primeInstructions(model, "Cached instructions")
 
-            // A 401 on an unrelated workspace surface retires the session and evicts the
-            // application-scoped PersonalInstructionsDraftStore 10-minute snapshot.
+            // Confirmed session loss on an unrelated workspace surface retires the session and
+            // evicts the application-scoped PersonalInstructionsDraftStore 10-minute snapshot.
             rejectPreferenceWrite = true
             step { ready.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
 
             rejectPreferenceWrite = false
             assertInstructionsEvictedAndReloaded(
@@ -279,7 +296,9 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             auth,
             configure = { resource ->
-                resource.readInstructions = { heldInstructions?.await() ?: savedInstructions }
+                resource.personalInstructions.read = {
+                    heldInstructions?.await() ?: savedInstructions
+                }
             },
         ) { model, _ ->
             primeInstructions(model, "Admin instructions")
@@ -336,14 +355,21 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertTrue(resources.single().closed)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
 
+            val signedIn = auth.state.value
             auth.refreshAction = { throw httpError(503) }
-            model.foregroundChanged(false)
             step { model.foregroundChanged(true) }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            step { auth.state.value = signedIn.copy(failed = true) }
+            step { auth.state.value = signedIn }
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
+            step { model.foregroundChanged(false) }
+            step { model.foregroundChanged(true) }
+            assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
+            assertTrue(model.uiState.value.working)
 
             auth.refreshAction = {}
             backend.recoverAuthorization()
-            model.foregroundChanged(false)
+            step { model.foregroundChanged(false) }
             step { model.foregroundChanged(true) }
             val ready = model.readyWorkspace()
             val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
@@ -375,7 +401,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         check(
             configure = {
                 it.remoteDevices = backend
-                it.update = { throw httpError(401) }
+                it.update = { throw ApiFailure.Unauthenticated() }
             },
             composerService = backend,
         ) { model, resources ->
@@ -388,10 +414,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(ActionModel.Status.Approving, actualStatus)
 
             step { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
-            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
             assertTrue(resources.single().closed)
             grantResponse.complete(Unit)
-            backend.accessAllowed = true
+            backend.policy = RemoteDevicePolicyAction.ALLOW
             step { model.retry() }
 
             val ready = model.readyWorkspace()
@@ -414,7 +440,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             _ ->
             val original = confirmGrantAndLoseSession(model)
             backend.recoverAuthorization()
-            backend.accessAllowed = false
+            backend.policy = RemoteDevicePolicyAction.ASK
             step { auth.setAccess(memberAccess()) }
 
             val ready = model.readyWorkspace()
@@ -433,7 +459,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val actions = requireNotNull(ready.actionCards?.remoteDeviceActions)
         step { actions.activate(remoteDeviceRequest) }
         step { actions.allow(actions.currentState(remoteDeviceRequest).choice) }
-        assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+        assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
         return ready
     }
 
@@ -442,43 +468,34 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         val grants = mutableListOf<String>()
         val sends = mutableListOf<String>()
         var beforeGrantResponse: suspend () -> Unit = {}
-        var accessAllowed = false
+        var policy = RemoteDevicePolicyAction.ASK
         private var acceptsFollowup = false
 
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectorySnapshot(
-                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed)),
+                listOf(testControlDevice(deviceId, action = policy)),
             )
 
         override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
 
-        override suspend fun approveRemoteConnection(
-            threadId: String,
-            deviceId: String,
-            requireCurrent: () -> Unit,
-        ): ApprovedRemoteDevice {
-            requireCurrent()
-            grants += deviceId
-            beforeGrantResponse()
-            accessAllowed = true
-            return ApprovedRemoteDevice(deviceId, "Desktop", true)
-        }
-
-        override suspend fun approveRemoteDeviceService(
-            deviceId: String,
+        override suspend fun approveAccess(
+            request: RemoteDeviceRequest,
             target: RemoteDeviceAccessTarget,
-            threadId: String,
             duration: RemoteDeviceDuration,
-            batch: RemoteDeviceRequest?,
             requireCurrent: () -> Unit,
         ) {
-            error("Unexpected service grant")
+            requireCurrent()
+            assertEquals(RemoteDeviceAccessTarget.CONTROL, target)
+            assertNull(request.batch)
+            grants += request.deviceId
+            beforeGrantResponse()
+            policy = RemoteDevicePolicyAction.ALLOW
         }
 
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
             val eventId = requireNotNull(request.clientEventId)
             sends += eventId
-            if (!acceptsFollowup) throw httpError(401)
+            if (!acceptsFollowup) throw ApiFailure.Unauthenticated()
             return AcceptedInput(requireNotNull(request.threadId))
         }
 
@@ -528,7 +545,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     @Test
     fun workspaceDenialEvictsOnlyThatWorkspaceAndUnauthenticatedEvictsTheWholeSignIn() {
         for (failure in
-            listOf(httpError(401), httpError(403), httpError(404), ApiFailure.Unauthenticated())) {
+            listOf(
+                httpError(401),
+                httpError(403),
+                httpError(404),
+                httpError(403, "FORBIDDEN"),
+                httpError(404, "NOT_FOUND"),
+                ApiFailure.Unauthenticated(),
+            )) {
             val auth = TestAuthentication()
             var deny = false
             check(
@@ -551,7 +575,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
                 deny = true
                 step { auth.state.value = original.copy(membershipAccess = emptyList()) }
-                val temporary = failure is ApiFailure.Http && failure.status == 401
+                val temporary = failure is ApiFailure.Http && failure.code == null
                 assertEquals(
                     if (temporary) SessionStage.Unavailable else SessionStage.AccessRemoved,
                     model.uiState.value.stage,
@@ -882,7 +906,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth().apply { refreshAction = { verification.await() } }) { model, resources ->
             runCurrent()
             val lease = checkNotNull(model.workspaceCache)
-            step { verification.completeExceptionally(httpError(403)) }
+            step { verification.completeExceptionally(httpError(403, "FORBIDDEN")) }
             val _ = model.assertRetired(Stage.AccessRemoved)
             assertNull(model.state.workspaceModels())
             assertTrue(resources.single().closed)
@@ -1085,7 +1109,7 @@ class SessionInitialChatLaunchTest : SessionModelTestFixture() {
         auth.available = auth.available.filter { it.id == "org-b" }
         val taps = NotificationTapInbox().apply { submit(notificationTap()) }
         auth.refreshAction = { session ->
-            if (session.workspaceId == "org-b") throw httpError(403)
+            if (session.workspaceId == "org-b") throw httpError(403, "FORBIDDEN")
         }
         check(auth, notificationTaps = taps) { model, resources ->
             runCurrent()
@@ -1355,7 +1379,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
             configure = { resource ->
                 resource.verifyOrganization = {
                     organization.await()
-                    throw httpError(403)
+                    throw httpError(403, "FORBIDDEN")
                 }
             },
         ) { model, _ ->
@@ -1415,7 +1439,7 @@ class SessionWorkspaceOpeningTest : SessionModelTestFixture() {
                 if (resource.identity.workspaceId == "org-a") {
                     resource.verifyOrganization = {
                         withContext(NonCancellable) { organization.await() }
-                        throw httpError(403)
+                        throw httpError(403, "FORBIDDEN")
                     }
                 }
             },
@@ -1695,7 +1719,7 @@ class SessionModelTest : SessionModelTestFixture() {
                 if (resource.identity.userId == "user-a")
                     resource.loadPreferences = {
                         withContext(NonCancellable) { old.await() }
-                        testPreferences()
+                        testPreferences().copy(timezone = "Asia/Tokyo")
                     }
             },
         ) {
@@ -1705,6 +1729,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals("user-b", model.readyWorkspace().identity.userId)
             open(old)
             assertEquals("org-b", model.readyWorkspaceId)
+            assertEquals("UTC", model.readyWorkspace().preferences.uiState.value.timezone)
         }
     }
 
@@ -1844,7 +1869,6 @@ class SessionModelTest : SessionModelTestFixture() {
         for ((failure, stage) in
             listOf(
                 ApiFailure.Unauthenticated() to Stage.AccessRemoved,
-                httpError(401) to Stage.Unavailable,
                 ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) to Stage.UpdateRequired,
             )) start(configure = { it.update = { throw failure } }) {
             step { model.selectBlueHorizon() }
@@ -1988,6 +2012,242 @@ class SessionModelTest : SessionModelTestFixture() {
             assertSame(replacement, model.state)
             assertFalse(resources.last().closed)
         }
+}
+
+class SessionUnauthorizedVerificationTest : SessionModelTestFixture() {
+    @Test
+    fun postBootstrap401KeepsWorkspaceOpenOnNetworkTransientOrUnconfirmedProxyErrors() {
+        val clerkTimeout = ApiFailure.Network(IOException("clerk timeout"))
+        val orgTimeout = ApiFailure.Network(IOException("org timeout"))
+        val verificationErrors =
+            listOf<Pair<() -> Unit, () -> Organization>>(
+                { throw clerkTimeout } to { testOrganization() },
+                { throw httpError(503) } to { testOrganization() },
+                {} to { throw orgTimeout },
+                {} to { throw httpError(403) },
+                {} to { throw httpError(404) },
+                {} to { throw httpError(401) },
+            )
+        for ((refreshError, orgError) in verificationErrors) {
+            val auth = TestAuthentication()
+            var postReady = false
+            check(
+                auth,
+                configure = { resource ->
+                    resource.update = { throw httpError(401) }
+                    resource.verifyOrganization = {
+                        if (postReady) orgError()
+                        else testOrganization(resource.identity.workspaceId)
+                    }
+                },
+            ) { model, resources ->
+                runCurrent()
+                val original = model.readyWorkspace()
+                postReady = true
+                auth.refreshAction = { refreshError() }
+                step { model.selectBlueHorizon() }
+                assertEquals(Stage.Ready, model.stage)
+                assertSame(original, model.state.ready)
+                assertFalse(resources.single().closed)
+            }
+        }
+    }
+
+    @Test
+    fun concurrentPostBootstrap401sCoalesceIntoASingleAuthoritativeVerification() {
+        val auth = memberAuth()
+        val refreshGate = gate()
+        var refreshCalls = 0
+        var orgCalls = 0
+        var updatedOrg = testOrganization()
+        check(
+            auth,
+            configure = { resource ->
+                resource.update = { throw httpError(401) }
+                resource.personalInstructions.read = { throw httpError(401) }
+                resource.verifyOrganization = {
+                    orgCalls++
+                    updatedOrg
+                }
+            },
+        ) { model, resources ->
+            runCurrent()
+            val original = model.readyWorkspace()
+            val baselineOrgCalls = orgCalls
+            auth.refreshAction = {
+                refreshCalls++
+                refreshGate.await()
+            }
+            updatedOrg = testOrganization().copy(computerLimit = 12L)
+
+            step {
+                model.selectBlueHorizon()
+                original.instructions.open()
+            }
+            assertEquals(1, refreshCalls)
+            assertEquals(Stage.Ready, model.stage)
+            assertSame(original, model.state.ready)
+
+            open(refreshGate)
+            assertEquals(1, refreshCalls)
+            assertEquals(baselineOrgCalls + 1, orgCalls)
+            assertEquals(Stage.Ready, model.stage)
+            assertEquals(12L, model.readyWorkspace().organization.computerLimit)
+            assertFalse(resources.single().closed)
+        }
+    }
+
+    @Test
+    fun postBootstrap401RetiresWhenClerkConfirmsSessionOrMembershipLoss() {
+        val authSignedOut = TestAuthentication()
+        check(authSignedOut, configure = { it.update = { throw httpError(401) } }) {
+            model,
+            resources ->
+            runCurrent()
+            authSignedOut.refreshAction = { authSignedOut.state.value = signedOut() }
+            step { model.selectBlueHorizon() }
+            val _ = model.assertRetired(Stage.SignIn)
+            assertTrue(resources.single().closed)
+        }
+
+        val authUnauthenticated = TestAuthentication()
+        check(authUnauthenticated, configure = { it.update = { throw httpError(401) } }) {
+            model,
+            resources ->
+            runCurrent()
+            authUnauthenticated.refreshAction = { throw ApiFailure.Unauthenticated() }
+            step { model.selectBlueHorizon() }
+            val _ = model.assertRetired(Stage.AccessRemoved)
+            assertTrue(resources.single().closed)
+        }
+
+        val authRemovedMembership = TestAuthentication()
+        check(authRemovedMembership, configure = { it.update = { throw httpError(401) } }) {
+            model,
+            resources ->
+            runCurrent()
+            authRemovedMembership.available =
+                authRemovedMembership.available.filterNot { it.id == "org-a" }
+            step { model.selectBlueHorizon() }
+            val _ = model.assertRetired(Stage.ChooseWorkspace)
+            assertTrue(resources.single().closed)
+        }
+    }
+
+    @Test
+    fun postBootstrap401RetiresToAccessRemovedOnConfirmedApiOrganizationDenial() {
+        for (denial in listOf(httpError(403, "FORBIDDEN"), httpError(404, "NOT_FOUND"))) {
+            var deny = false
+            check(
+                configure = { resource ->
+                    resource.update = { throw httpError(401) }
+                    resource.verifyOrganization = {
+                        if (deny) throw denial else testOrganization(resource.identity.workspaceId)
+                    }
+                },
+            ) { model, resources ->
+                runCurrent()
+                deny = true
+                step { model.selectBlueHorizon() }
+                val _ = model.assertRetired(Stage.AccessRemoved)
+                assertTrue(resources.single().closed)
+            }
+        }
+    }
+
+    @Test
+    fun workspaceRetirementCancelsInFlightUnauthorizedVerification() {
+        val auth = TestAuthentication()
+        val refreshGate = gate()
+        check(auth, configure = { it.update = { throw httpError(401) } }) { model, resources ->
+            try {
+                runCurrent()
+                auth.refreshAction = { session ->
+                    if (session.workspaceId == "org-a") {
+                        withContext(NonCancellable) { refreshGate.await() }
+                        throw ApiFailure.Unauthenticated()
+                    }
+                }
+                step { model.selectBlueHorizon() }
+                step { model.chooseWorkspace("org-b") }
+                val replacement = model.readyWorkspace()
+                assertEquals("org-b", replacement.identity.workspaceId)
+                assertTrue(resources.first().closed)
+
+                open(refreshGate)
+                assertEquals(Stage.Ready, model.stage)
+                assertSame(replacement, model.state.ready)
+                assertFalse(resources.last().closed)
+            } finally {
+                refreshGate.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun businessSurface403And404ErrorsNeverRetireTheActiveWorkspace() {
+        for (failure in listOf(httpError(403, "FORBIDDEN"), httpError(404, "NOT_FOUND"))) {
+            val auth = TestAuthentication()
+            var refreshCalls = 0
+            check(
+                auth,
+                configure = { resource ->
+                    resource.update = { throw failure }
+                    resource.personalInstructions.read = { throw failure }
+                },
+            ) { model, resources ->
+                runCurrent()
+                val original = model.readyWorkspace()
+                auth.refreshAction = { refreshCalls++ }
+                step {
+                    model.selectBlueHorizon()
+                    original.instructions.open()
+                }
+                assertEquals(Stage.Ready, model.stage)
+                assertSame(original, model.state.ready)
+                assertFalse(resources.single().closed)
+                assertEquals(0, refreshCalls)
+            }
+        }
+    }
+
+    @Test
+    fun organizationObserverVerifies401IgnoresProxyDenialsAndRetiresOnConfirmedDenial() {
+        val auth = TestAuthentication()
+        var refreshCalls = 0
+        var org: () -> Organization = { testOrganization() }
+        check(auth, configure = { it.verifyOrganization = { org() } }) { model, resources ->
+            runCurrent()
+            val original = model.readyWorkspace()
+            step {
+                model.foregroundChanged(true)
+                original.updates.foreground(true)
+            }
+            val realtime = resources.single().realtime
+            auth.refreshAction = { refreshCalls++ }
+
+            org = { throw httpError(401) }
+            step { realtime.invalidate(ChatChanges(organization = true)) }
+            assertEquals(1, refreshCalls)
+            assertEquals(Stage.Ready, model.stage)
+            assertSame(original, model.state.ready)
+            assertFalse(resources.single().closed)
+
+            for (proxyError in listOf(httpError(403), httpError(404))) {
+                org = { throw proxyError }
+                step { realtime.invalidate(ChatChanges(organization = true)) }
+                assertEquals(1, refreshCalls)
+                assertEquals(Stage.Ready, model.stage)
+                assertSame(original, model.state.ready)
+                assertFalse(resources.single().closed)
+            }
+
+            org = { throw httpError(403, "FORBIDDEN") }
+            step { realtime.invalidate(ChatChanges(organization = true)) }
+            val _ = model.assertRetired(Stage.AccessRemoved)
+            assertTrue(resources.single().closed)
+        }
+    }
 }
 
 private typealias Stage = SessionStage

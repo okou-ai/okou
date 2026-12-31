@@ -113,18 +113,17 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         }
                         initializer {
                             val service =
-                                app.createWorkspaceSession(
+                                app.createMemberPreferences(
                                     WorkspaceIdentity(
                                         "https://api.okou.ai",
                                         "font-user",
                                         "font-session",
                                         "font-org",
                                     ),
-                                    WorkspaceTokenProvider { "test-token" },
                                 )
                             MemberPreferencesModel(
                                 testPreferences(),
-                                object : WorkspaceSession by service {
+                                object : MemberPreferencesService by service {
                                     override suspend fun updatePreferences(
                                         update: MemberPreferencesUpdate,
                                     ): MemberPreferences {
@@ -181,36 +180,36 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
                             val appHost =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _, _, _ ->
-                                        val catalogError =
-                                            defaultModel
-                                                ?.takeIf {
-                                                    destination == SettingsDestination.Overview
-                                                }
-                                                ?.let { model ->
-                                                    settingsRefreshError(
+                                    settingsContent = { destination, progress, scroll, _, _, _ ->
+                                        SettingsPage(scroll, progress) {
+                                            val catalogError =
+                                                defaultModel
+                                                    ?.takeIf {
+                                                        destination == SettingsDestination.Overview
+                                                    }
+                                                    ?.let { model ->
+                                                        settingsRefreshError(
+                                                            snackbar,
+                                                            model.state
+                                                                .collectAsStateWithLifecycle()
+                                                                .value
+                                                                .settingsCatalogRefreshFailure,
+                                                            SettingsR.string
+                                                                .settings_model_catalog_refresh_failed,
+                                                            model::dismissCatalogFailure,
+                                                        )
+                                                    }
+                                            PaneFeedback(
+                                                listOf(
+                                                    catalogError,
+                                                    memberPreferenceSaveError(
+                                                        models.preferences,
                                                         snackbar,
-                                                        model.state
-                                                            .collectAsStateWithLifecycle()
-                                                            .value
-                                                            .settingsCatalogRefreshFailure,
-                                                        SettingsR.string
-                                                            .settings_model_catalog_refresh_failed,
-                                                        model::dismissCatalogFailure,
-                                                    )
-                                                }
-                                        PaneFeedback(
-                                            listOf(
-                                                catalogError,
-                                                memberPreferenceSaveError(
-                                                    models.preferences,
-                                                    snackbar,
+                                                    ),
                                                 ),
-                                            ),
-                                        )
-                                        SettingsScreen(
-                                            models = {
-                                                if (defaultModel != null)
+                                            )
+                                            if (defaultModel != null) {
+                                                SettingsGroup {
                                                     DefaultModelSetting(
                                                         defaultModel,
                                                         snackbar,
@@ -218,12 +217,10 @@ internal class OkouAppTest : ActivityComposeFixture() {
                                                             feedbackInOverlay = it
                                                         },
                                                     )
-                                            },
-                                            myOkou = {},
-                                            workspacePreferences = {
-                                                MemberPreferencesSettings(models.preferences)
-                                            },
-                                        )
+                                                }
+                                            }
+                                            MemberPreferencesSettings(models.preferences)
+                                        }
                                     },
                                     onWorkspaceApplied = onWorkspaceApplied,
                                 )

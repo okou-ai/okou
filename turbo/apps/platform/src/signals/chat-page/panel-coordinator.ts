@@ -1,6 +1,7 @@
+import type { NodeTab } from "../panel-routes.ts";
 import {
-  updatePanelParams$,
-  replacePanelParams$,
+  navigatePanel$,
+  updatePanelSearchParams$,
   panelRouteParams$,
   pathname$,
   panelQuery,
@@ -12,8 +13,9 @@ import { galleryImageId } from "./image-gallery.ts";
 import { imagePanelCanvas, imageLocation$ } from "./image-panel.ts";
 import { panelParams } from "./panel-location.ts";
 
+import { projects$ } from "../projects/projects.ts";
 import { thisMac$ } from "../desktop-computer.ts";
-import { nodePanel, type NodeTab } from "../remote-node.ts";
+import { nodePanel } from "../remote-node.ts";
 import { command, computed } from "ccstate";
 import {
   currentLeftThread$,
@@ -192,7 +194,7 @@ export const closeDeletedThreadArtifact$ = command(
 export const openThreadArtifacts$ = command(
   ({ set }, threadId: string | null) => {
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifacts",
         threadId: threadId || undefined,
@@ -203,41 +205,44 @@ export const openThreadArtifacts$ = command(
 
 export const expandWorkspacePanel$ = command(({ get, set }) => {
   set(prepareNarrowPanelScroll$);
-  set(replacePanelParams$, get(panelSearchParams$));
+  const params = new URLSearchParams(get(panelRouteParams$));
+  params.delete("pnl_collapsed");
+  set(updatePanelSearchParams$, params);
 });
 
 export const openQueuePanel$ = command(({ set }) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "queue" }));
-});
-
-export const openProjectGit$ = command(({ set }, projectId: string) => {
-  set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "local", projectId }));
+  set(navigatePanel$, panelParams({ type: "queue" }));
 });
 
 export const openThreadComputers$ = command(
   ({ set }, threadId: string | null) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({ type: "computers", threadId: threadId ?? undefined }),
     );
   },
 );
 export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(prepareNarrowPanelScroll$);
-  set(updatePanelParams$, panelParams({ type: "automations", threadId }));
+  set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
-  ({ set }, threadId: string, artifactId: string) => {
+  (
+    { set },
+    threadId: string,
+    artifactId: string,
+    previewKind: "image" | undefined,
+  ) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: "artifact",
         threadId,
         artifactId,
+        previewKind,
       }),
     );
   },
@@ -259,7 +264,7 @@ export const navigateThreadMail$ = command(
       destination,
     );
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, params);
+    set(navigatePanel$, params);
     detach(
       set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
@@ -308,7 +313,7 @@ export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
   if (signal.aborted) {
     return;
   }
-  set(updatePanelParams$, new URLSearchParams());
+  set(navigatePanel$, new URLSearchParams());
   detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
@@ -316,7 +321,7 @@ export const openThreadRemote$ = command(
   ({ get, set }, threadId: string | undefined, target: RemoteTarget) => {
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams({
         type: target.type,
         connectionId: target.connectionId,
@@ -333,10 +338,23 @@ export const openThreadRemote$ = command(
   },
 );
 
+export const openProjectGit$ = command(({ get, set }, projectId: string) => {
+  const project = get(projects$).find((item) => {
+    return item.id === projectId;
+  });
+  if (project?.connectionId && project.path) {
+    set(openThreadRemote$, undefined, {
+      type: "project",
+      connectionId: project.connectionId,
+      projectId,
+    });
+  }
+});
+
 export const openThreadBrowserSession$ = command(
   ({ set }, threadId: string) => {
     set(prepareNarrowPanelScroll$);
-    set(updatePanelParams$, panelParams({ type: "browser", threadId }));
+    set(navigatePanel$, panelParams({ type: "browser", threadId }));
   },
 );
 
@@ -344,7 +362,13 @@ export const openThreadBrowserSession$ = command(
 export const openArtifactSidebar$ = command(
   (
     { get, set },
-    ref: { url?: string; file?: File; groupId?: string; threadId?: string },
+    ref: {
+      url?: string;
+      file?: File;
+      groupId?: string;
+      threadId?: string;
+      kind?: string;
+    },
   ): boolean => {
     if (ref.file || !ref.url) {
       return false;
@@ -362,7 +386,7 @@ export const openArtifactSidebar$ = command(
     }
     set(prepareNarrowPanelScroll$);
     set(
-      updatePanelParams$,
+      navigatePanel$,
       panelParams(
         ref.groupId
           ? {
@@ -371,7 +395,12 @@ export const openArtifactSidebar$ = command(
               groupId: ref.groupId,
               imageId: galleryImageId(ref.url),
             }
-          : { type: "attachment", threadId, attachmentId },
+          : {
+              type: "attachment",
+              threadId,
+              attachmentId,
+              previewKind: ref.kind === "image" ? "image" : undefined,
+            },
       ),
     );
     return true;

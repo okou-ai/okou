@@ -13,6 +13,7 @@ DECLARE
     coalesce(p_clock, statement_timestamp() AT TIME ZONE 'UTC');
   source_id uuid := (p_input->>'sourceId')::uuid;
   resolved_id uuid;
+  stream_seq bigint;
   was_default boolean;
   promoted uuid;
   chosen uuid;
@@ -48,9 +49,9 @@ BEGIN
       ORDER BY created_at, id LIMIT 1;
     IF FOUND THEN
       UPDATE public.connectors SET is_default = false, updated_at = clock_timestamp()
-        WHERE id = resolved_id;
+        WHERE id = resolved_id RETURNING public.connector_mutation(connectors, false) INTO stream_seq;
       UPDATE public.connectors SET is_default = true, updated_at = clock_timestamp()
-        WHERE id = promoted;
+        WHERE id = promoted RETURNING public.connector_mutation(connectors, false) INTO stream_seq;
     END IF;
   END IF;
 
@@ -240,7 +241,7 @@ BEGIN
   DELETE FROM public.variables WHERE connector_id = existing.id;
   SET CONSTRAINTS fk_chat_thread_connector_selections_connector_slug,
     fk_chat_thread_connector_selections_custom_connector DEFERRED;
-  DELETE FROM public.connectors WHERE id = existing.id RETURNING id INTO removed;
+  DELETE FROM public.connectors WHERE id = existing.id RETURNING id, public.connector_mutation(connectors, true) INTO removed, stream_seq;
   IF removed IS NOT NULL THEN
     PERFORM public.append_audit_event((p_input->'auditEvent') || jsonb_build_object(
       'account_id', removed, 'details', jsonb_strip_nulls(jsonb_build_object('displayName', existing.display_name))));

@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.WorkspaceWorkflowDrafts
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.ChatArtifactCache
 import ai.okou.android.chat.ChatCacheStore
@@ -38,6 +39,7 @@ internal constructor(
     val chatArtifacts: ArtifactCatalogModel,
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
+    internal val workflowDrafts: WorkspaceWorkflowDrafts?,
     val connectors: ConnectorModel?,
     internal val connectorPermissions: WorkspaceConnectorPermissions,
     val computers: RemoteDeviceDirectoryModel?,
@@ -110,6 +112,8 @@ internal fun ViewModelStore.workspaceEntries(
             onUnavailable = history::forgetWarmedHistory,
         )
     }
+    // Block catalog and mention reads until the workspace resolves its switch and first snapshot.
+    owner.artifacts.prepareDirectory()
     val chatArtifacts =
         workspaceModel("chat-artifacts") {
             ArtifactCatalogModel(
@@ -123,7 +127,7 @@ internal fun ViewModelStore.workspaceEntries(
         }
     val search = workspaceModel {
         WorkspaceSearchModel(
-            owner,
+            owner.search,
             identity,
             searchRecents,
             authorized,
@@ -136,7 +140,7 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val instructions = workspaceModel {
         PersonalInstructionsModel(
-            owner,
+            owner.personalInstructions,
             instructionsDrafts,
             identity,
             authorized,
@@ -150,13 +154,29 @@ internal fun ViewModelStore.workspaceEntries(
     }
     val featureSwitches = workspaceModel {
         WorkspaceFeatureSwitches(
-            readEnabled = { owner.featureSwitches().enabled.toSet() },
+            readEnabled = { owner.settings.featureSwitches().enabled.toSet() },
             authorized = authorized,
         )
     }
+    artifacts.viewModelScope.launch {
+        observeArtifactDirectory(
+            owner.artifacts,
+            identity,
+            cache,
+            featureSwitches,
+            realtime.changes,
+            foreground,
+            authorized,
+            onFailure,
+        ) {
+            artifacts.directoryChanged()
+            chatArtifacts.directoryChanged()
+            search.directoryChanged()
+        }
+    }
     val settings = workspaceModel {
         WorkspaceSettingsModel(
-                owner,
+                owner.settings,
                 identity,
                 defaultModelStore,
                 role == "org:admin",
@@ -213,6 +233,23 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (connectors != null) {
+        connectors.viewModelScope.launch {
+            observeConnectorDirectory(
+                checkNotNull(owner.connectors).directory,
+                identity,
+                cache,
+                featureSwitches,
+                realtime.changes,
+                foreground,
+                authorized,
+                onFailure,
+            ) {
+                connectors.directoryChanged()
+                connectorPermissions.directoryChanged()
+            }
+        }
+    }
     val computers =
         owner.remoteDeviceDirectory?.let { service ->
             workspaceModel {
@@ -230,11 +267,24 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (computers != null) {
+        computers.viewModelScope.launch {
+            observeSavedComputers(
+                computers,
+                identity,
+                cache,
+                featureSwitches,
+                authorized,
+                onFailure,
+            )
+        }
+    }
     return WorkspaceEntryModels(
         artifacts,
         chatArtifacts,
         search,
         workflows,
+        workflows?.let { workspaceModel { WorkspaceWorkflowDrafts(authorized) } },
         connectors,
         connectorPermissions,
         computers,

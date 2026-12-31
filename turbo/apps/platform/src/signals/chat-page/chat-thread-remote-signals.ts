@@ -43,10 +43,9 @@ import {
 import {
   setAblyInvalidationLoop$,
   setAblyLoop$,
-  setAblyPayloadLoop$,
+  subscribeAblyPayload$,
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
-import { logger } from "../log.ts";
 import {
   chatThreadMetaMap$,
   optimisticChatThreadCreateUnsettled,
@@ -169,8 +168,6 @@ export const patchChatThreadModelSelection$ = command(
   },
 );
 
-const L = logger("ChatThreadRealtime");
-
 export const subscribeChatThreadRealtime$ = command(
   (
     { set },
@@ -197,11 +194,6 @@ export const subscribeChatThreadRealtime$ = command(
       },
     ];
 
-    const options = {
-      onError: (error: unknown) => {
-        L.warn("chat thread realtime subscriptions failed", error);
-      },
-    };
     for (const subscription of subscriptions) {
       if (subscription.kind === "invalidate") {
         set(
@@ -210,7 +202,6 @@ export const subscribeChatThreadRealtime$ = command(
             scope: subscription.scope,
             topic: subscription.topic,
             invalidations: subscription.invalidations,
-            options,
           },
           signal,
         );
@@ -222,7 +213,6 @@ export const subscribeChatThreadRealtime$ = command(
           scope: "member",
           topic: subscription.topic,
           loopCommand$: subscription.loopCommand$,
-          options,
         },
         signal,
       );
@@ -378,28 +368,15 @@ function createDraftOpen(
     },
   );
   return command(async ({ set }, signal: AbortSignal) => {
-    const ready = createDeferredPromise<void>({ rejection: "owner" }, signal);
-    set(
-      setAblyPayloadLoop$,
+    await set(
+      subscribeAblyPayload$,
       {
         scope: "credential",
         topic: "draftChanged:" + (threadId ?? "new"),
         loopCommand$: refresh$,
-        options: {
-          onSubscribed: () => {
-            ready.resolve();
-          },
-          onError: (error: unknown) => {
-            if (ready.settled()) {
-              throw error;
-            }
-            ready.reject(error);
-          },
-        },
       },
       signal,
     );
-    await ready.promise;
     signal.throwIfAborted();
     return set(read$, signal);
   });

@@ -42,7 +42,7 @@ public enum ApiRoutes {
   /// Synchronize changed computer-use host state
   public static let nodeV3State = ApiRoute(method: "POST", path: "/api/node-tunnel/v3/state")
 
-  /// Issue realtime credentials for this authorized host generation
+  /// Issue realtime credentials for this authorized host registration
   public static let nodeV3RealtimeToken = ApiRoute(
     method: "POST", path: "/api/node-tunnel/v3/realtime-token"
   )
@@ -64,14 +64,14 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
   }
 
-  /// Read current revocation versions for this host generation
+  /// Read current revocation versions for this host registration
   public static func computerUseHostV3Access(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-access")
   }
 
-  /// Issue realtime credentials for this authorized host generation
+  /// Issue realtime credentials for this authorized host registration
   public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",

@@ -1,15 +1,5 @@
 #!/usr/bin/env tsx
 
-import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
-import { validateFeishuConnectionOwnershipMigration } from "./test-feishu-connection-ownership-migration";
-
-import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
-
-import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
-
-import { validatePiResourceIndexRetirement } from "./test-pi-resource-index-retirement";
-import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
-import { validateManagedDataRetirement } from "./test-managed-data-retirement";
 /**
  * Migration Consistency Test - Schema Comparison
  *
@@ -42,23 +32,18 @@ import assert from "node:assert/strict";
 import { execFileSync, execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
+import { validateFeedItemStorage } from "./test-feed-item-storage-permanent";
+import { validateFeishuConnectionOwnershipMigration } from "./test-feishu-connection-ownership-migration";
+import { validateUserNotificationStorage } from "./test-user-notification-storage-permanent";
+import { validatePermanentProjectStorage } from "./test-project-storage-permanent";
+import { validateStripeInvoicePaidRetirement } from "./test-stripe-invoice-paid-retirement";
+import { validateManagedDataRetirement } from "./test-managed-data-retirement";
 import { migrationTimestamp } from "./migration-timestamp";
-import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
-import { validateOfficialWorkflowCatalogArchive } from "./test-official-workflow-catalog-archive";
-import {
-  validateOfficialWorkflowIdentityRetirement,
-  validateOfficialWorkflowInstallationRetirement,
-} from "./test-official-workflow-identity-retirement";
-import { validateOfficialWorkflowStorageRetirement } from "./test-official-workflow-storage-retirement";
-import { validateWorkflowPublicationContraction } from "./test-workflow-publication-contraction";
 import { validateWorkflowAttachmentDeletion } from "./test-workflow-attachment-deletion";
-import {
-  validateCustomConnectorSkillCutover,
-  validateCustomConnectorSkillPublicationViewRetirement,
-} from "./test-custom-connector-skill-cutover";
 import { validateConnectorSkillBundleSchema } from "./test-connector-skill-bundle-schema";
 import {
   validateChatConnectorAccessSchema,
@@ -87,26 +72,10 @@ import { validatePermanentRegistryArchives } from "./test-registry-archives-perm
 import { validatePermanentRunnerStateStorage } from "./test-runner-state-storage-permanent";
 import { validatePermanentBrowserOwnerStorage } from "./test-browser-owner-storage-permanent";
 import { validateBrowserOwnerDdlReplay } from "./test-browser-owner-ddl-replay";
-import { validateProactiveSchedulePreparation } from "./test-proactive-schedule-preparation";
-import { validateHostedDomainVerificationInvalidation } from "./test-hosted-domain-verification-invalidation";
-import { validateConnectionGrantRetention } from "./test-connection-grant-retention";
-import { validateTaskLinkRetirement } from "./test-task-link-retirement";
-import { validateApiTaskRetirement } from "./test-api-task-retirement";
-import { validatePhoneUseRetirement } from "./test-phone-use-retirement";
-import {
-  validateLegacyRemoteAuthRetirement,
-  validateRetiredRemoteAuthSchema,
-} from "./test-legacy-remote-auth-retirement";
-import { validateConnectorBindingRetirement } from "./test-connector-binding-retirement";
-import { validateRevokedDesktopHostCleanup } from "./test-revoked-desktop-host-cleanup";
+import { validateRetiredRemoteAuthSchema } from "./test-legacy-remote-auth-retirement";
 import { validateEmailIntegrationMigration } from "./test-email-integration-migration";
-import {
-  validateLegacyStorageRetirement,
-  validateRetiredStorageSchema,
-} from "./test-legacy-storage-retirement";
-import { validateLegacyAgentApiProfileRetirement } from "./test-legacy-agent-api-profile-retirement";
-import { validateTeamsIdentityRetirement } from "./test-teams-identity-retirement";
-import { validateWorkspaceWorkflowIdentity } from "./test-workspace-workflow-identity";
+import { validateRetiredStorageSchema } from "./test-legacy-storage-retirement";
+import { validateTeamsConnectionOwnership } from "./test-teams-connection-ownership";
 import { validatePermanentWorkflowNameScopes } from "./test-workflow-name-scopes-permanent";
 import { validateXResourceUsageSchema } from "./test-x-resource-usage";
 
@@ -188,6 +157,97 @@ async function runMigrations(dbUrl: string): Promise<void> {
     env: { DATABASE_URL: dbUrl },
     cwd: PACKAGE_DIR,
   });
+}
+
+async function validateMigrationPromotion(): Promise<void> {
+  const database = `migration_promotion_test_${process.pid}`;
+  const url = createTestDbUrl(database);
+  const root = await fs.mkdtemp(path.join(tmpdir(), "okou-promotion-"));
+  const migrations = path.join(root, "src/migrations");
+  const deferred = `-- okou:after-api-promotion
+ALTER TABLE probe DROP COLUMN legacy;`;
+  function migrate(...args: string[]) {
+    execFileSync("tsx", [path.join(dirname, "migrate.ts"), ...args], {
+      cwd: root,
+      stdio: "pipe",
+      env: { ...process.env, DATABASE_URL: url },
+    });
+  }
+
+  try {
+    await fs.mkdir(path.join(migrations, "meta"), { recursive: true });
+    await fs.writeFile(
+      path.join(migrations, "meta/_journal.json"),
+      JSON.stringify({
+        version: "7",
+        dialect: "postgresql",
+        entries: [
+          {
+            idx: 0,
+            version: "7",
+            when: 1,
+            tag: "0000_probe",
+            breakpoints: true,
+          },
+        ],
+      }),
+    );
+    await fs.writeFile(
+      path.join(migrations, "0000_probe.sql"),
+      `ALTER TABLE probe ADD COLUMN live integer DEFAULT 3;
+--> statement-breakpoint
+${deferred}`,
+    );
+
+    await createDatabase(database);
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try {
+      const seed = "CREATE TABLE probe AS SELECT 1 AS id, 2 AS legacy";
+      const rows = async () => {
+        return (await client.query("SELECT * FROM probe")).rows;
+      };
+      const journal = async () => {
+        return (
+          await client.query(
+            "SELECT created_at::int FROM drizzle.__drizzle_migrations",
+          )
+        ).rows;
+      };
+
+      // A dependency on the second DDL must roll back the first and the journal.
+      await client.query(seed);
+      await client.query("CREATE VIEW blocker AS SELECT legacy FROM probe");
+      assert.throws(() => {
+        return migrate();
+      }, /2BP01/);
+      assert.deepEqual(await rows(), [{ id: 1, legacy: 2 }]);
+      assert.deepEqual(await journal(), []);
+      await client.query("DROP VIEW blocker");
+
+      migrate("--before-api-promotion");
+      const before = [{ id: 1, legacy: 2, live: 3 }];
+      assert.deepEqual(await rows(), before);
+      assert.deepEqual(await journal(), [{ created_at: 1 }]);
+      // Once journaled, only the explicit post-promotion step may drop the column.
+      migrate();
+      assert.deepEqual(await rows(), before);
+      await client.query(deferred);
+      const after = [{ id: 1, live: 3 }];
+      assert.deepEqual(await rows(), after);
+
+      // A clean replay must include the deferred statement.
+      await client.query("DROP TABLE probe; DROP SCHEMA drizzle CASCADE");
+      await client.query(seed);
+      migrate();
+      assert.deepEqual(await rows(), after);
+    } finally {
+      await client.end();
+    }
+  } finally {
+    await dropDatabase(database);
+    await fs.rm(root, { recursive: true, force: true });
+  }
 }
 
 async function resetDatabase(dbUrl: string): Promise<void> {
@@ -1137,6 +1197,24 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${workflowDeletion}`,
   );
+  const remoteDeviceMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/remote-device-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${remoteDeviceMutation}`,
+  );
+  const artifactMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/artifact-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `
+--> statement-breakpoint
+${artifactMutation}`,
+  );
   const chatThreadDeletion = await fs.readFile(
     path.join(PACKAGE_DIR, "src/functions/delete-chat-thread-content.sql"),
     "utf-8",
@@ -1177,6 +1255,14 @@ async function generateFreshMigrations(): Promise<void> {
   await fs.appendFile(
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${usagePackPendingSnapshot}`,
+  );
+  const connectorMutation = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/connector-mutation.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${connectorMutation}`,
   );
   const builtinConnectorDeletion = await fs.readFile(
     path.join(
@@ -1493,6 +1579,86 @@ const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   {
     schemaName: "public",
+    functionName: "connector_directory_row",
+    identityArguments: "r connectors",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "002a093d50e016816e8f03722caac986",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_mutation",
+    identityArguments: "r connectors, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "4aaed8f076d47a205094168f6d95f90b",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_directory_row",
+    identityArguments: "r connector_permission_grants",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "e1c4efe893491b6883054dbdebdef511",
+  },
+  {
+    schemaName: "public",
+    functionName: "connector_permission_mutation",
+    identityArguments: "r connector_permission_grants, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "1cd591ed74f06583b066998cb355e708",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_directory_row",
+    identityArguments: "h computer_use_hosts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "609cad6b77c588b20ee74579517870cb",
+  },
+  {
+    schemaName: "public",
+    functionName: "remote_device_mutation",
+    identityArguments: "h computer_use_hosts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "e1f14fcbbcc87ee26df5685e87c0692b",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_mutation",
+    identityArguments: "a artifacts, removed boolean",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "da3b2976ba1fb5407c5a4375be394400",
+  },
+  {
+    schemaName: "public",
+    functionName: "artifact_directory_row",
+    identityArguments: "a artifacts",
+    kind: "f",
+    volatility: "s",
+    securityDefiner: false,
+    parallel: "s",
+    bodyHash: "6e43b1bd249e25bad4d7c6d3968885d5",
+  },
+  {
+    schemaName: "public",
     functionName: "append_audit_event",
     identityArguments: "event jsonb",
     kind: "f",
@@ -1519,7 +1685,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "ca5dcac2141313416c69b4c58eed930b",
+    bodyHash: "1f8539e7f196597946f6111882708c70",
   },
   {
     schemaName: "public",
@@ -1550,7 +1716,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "0e33c7b6ac7a931796e2cd486a4f1e4d",
+    bodyHash: "41959f4c525c442437cdb10c3aa805fa",
   },
   {
     schemaName: "public",
@@ -2751,6 +2917,7 @@ async function main(): Promise<void> {
     // Step 1.5: Validate latest snapshot accuracy (NEW)
     await validateLatestSnapshotAccuracy();
 
+    await validateMigrationPromotion();
     await validateBrowserOwnerDdlReplay(dbUrl.href);
     await validateEmailIntegrationMigration(dbUrl.href);
 
@@ -2758,87 +2925,9 @@ async function main(): Promise<void> {
     console.log("=== Phase 2: Test existing migrations ===\n");
     await createDatabase(TEST_DB_1);
     const dbUrl1 = createTestDbUrl(TEST_DB_1);
-    await validatePiResourceIndexRetirement(
-      dbUrl1,
-      await migrationTimestamp("1595_drop_legacy_pi_resource_version_indexes"),
-    );
-    await validateCustomConnectorSkillCutover(
-      dbUrl1,
-      await migrationTimestamp("1608_prepare_custom_connector_skill_cutover"),
-      await migrationTimestamp("1613_retire_custom_connector_skill_mirror"),
-    );
-    await validateChatThreadEventExecutorRetirement(
-      dbUrl1,
-      await migrationTimestamp("1615_drop_chat_thread_event_executor"),
-      await migrationTimestamp("1616_retire_agents_table"),
-    );
-    await validateLegacyStorageRetirement(
-      dbUrl1,
-      await migrationTimestamp("1617_retire_legacy_storage_registry"),
-    );
-    await validateLegacyAgentApiProfileRetirement(
-      dbUrl1,
-      await migrationTimestamp("1618_drop_legacy_agent_api_profiles"),
-    );
-    await validateCustomConnectorSkillPublicationViewRetirement(
-      dbUrl1,
-      await migrationTimestamp(
-        "1620_drop_custom_connector_skill_publication_view",
-      ),
-    );
-    await validateOfficialWorkflowIdentityRetirement(
-      dbUrl1,
-      await migrationTimestamp(
-        "1637_retire_official_workflow_automation_identities",
-      ),
-    );
-    await validateOfficialWorkflowInstallationRetirement(
-      dbUrl1,
-      await migrationTimestamp(
-        "1638_retire_official_workflow_installation_state",
-      ),
-    );
-    await validateProactiveSchedulePreparation(
-      dbUrl1,
-      await migrationTimestamp("1646_prepare_proactive_schedules"),
-    );
-    await validateHostedDomainVerificationInvalidation(
-      dbUrl1,
-      await migrationTimestamp(
-        "1650_invalidate_domain_verification_without_record_checks",
-      ),
-    );
-    await validateRevokedDesktopHostCleanup(
-      dbUrl1,
-      await migrationTimestamp("1689_delete_revoked_desktop_hosts"),
-    );
     await validateFeishuConnectionOwnershipMigration(
       dbUrl1,
       await migrationTimestamp("1740_require_feishu_connection_org"),
-    );
-    await validateConnectorBindingRetirement(
-      dbUrl1,
-      await migrationTimestamp("1752_retire_private_network"),
-    );
-    await validateConnectionGrantRetention(
-      dbUrl1,
-      await migrationTimestamp("1753_drop_retired_remote_storage"),
-    );
-    await validateLegacyRemoteAuthRetirement(
-      dbUrl1,
-      await migrationTimestamp("1755_drop_legacy_remote_authorization_tables"),
-    );
-    await validatePhoneUseRetirement(
-      dbUrl1,
-      await migrationTimestamp("1789_retire_phone_use"),
-    );
-    await validateTaskLinkRetirement(
-      dbUrl1,
-      await migrationTimestamp("1824_retire_task_link_storage"),
-    );
-    await validateApiTaskRetirement(
-      dbUrl1,
-      await migrationTimestamp("1830_retire_api_tasks"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");
@@ -2881,7 +2970,7 @@ async function main(): Promise<void> {
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
     await validateIrohRelayStorage(dbUrl1);
-    await validateTeamsIdentityRetirement(dbUrl1);
+    await validateTeamsConnectionOwnership(dbUrl1);
     await validatePermanentPlatformGenerationReceipts(dbUrl1);
     await validateChatRelations(dbUrl1);
     await validatePermanentRunnerStateStorage(dbUrl1);
@@ -2891,15 +2980,10 @@ async function main(): Promise<void> {
     await validatePermanentConnectorDeletionAudit(dbUrl1);
     await validateModelCatalogSeed(dbUrl1);
     await validateXResourceUsageSchema(dbUrl1);
-    // Transition regression uses retained SQL before fresh-schema generation.
-    await validateOfficialWorkflowStorageRetirement(dbUrl1);
-    await validateOfficialWorkflowCatalogArchive(dbUrl1);
-    await validateWorkflowPublicationContraction(dbUrl1);
     await validateWorkflowAttachmentDeletion(dbUrl1);
     await validateConnectorSkillBundleSchema(dbUrl1);
     await validateChatConnectorAccessSchema(dbUrl1);
     await validateConnectorDefaultPromotion(dbUrl1);
-    await validateWorkspaceWorkflowIdentity(dbUrl1);
     await validatePermanentWorkflowNameScopes(dbUrl1);
     await validateOfficialAutomationBindingSchema(dbUrl1);
     await validateCanonicalChatEventTypes(dbUrl1);
@@ -2938,7 +3022,7 @@ async function main(): Promise<void> {
     await validatePermanentComputerUseHostStorage(dbUrl2);
     await validateIrohRelayStorage(dbUrl2);
     await validateCanonicalBillingSources(dbUrl2);
-    await validateTeamsIdentityRetirement(dbUrl2);
+    await validateTeamsConnectionOwnership(dbUrl2);
     await validatePermanentPlatformGenerationReceipts(dbUrl2);
     await validateChatRelations(dbUrl2);
     await validatePermanentRunnerStateStorage(dbUrl2);

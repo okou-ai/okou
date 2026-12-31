@@ -66,25 +66,11 @@ def make_app(directory, value):
     symbols.mkdir(parents=True)
     contents = app / "Contents"
     contents.mkdir(parents=True)
-    chat = contents / "Helpers/Okou Chat.app/Contents"
-    (chat / "Resources/app").mkdir(parents=True)
-    (chat / "Info.plist").write_bytes(
-        plistlib.dumps(
-            {
-                "CFBundleExecutable": "Electron",
-                "CFBundleIdentifier": "ai.okou.desktop.chat",
-                "CFBundleName": "Okou",
-                "CFBundleDisplayName": "Okou",
-                "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": "1.2.3",
-                "CFBundleVersion": "1.2.3",
-                "LSUIElement": True,
-            }
-        )
-    )
-    (chat / "Resources/app/main.cjs").write_text("// Chat packaging fixture\n")
+    (contents / "Resources/app").mkdir(parents=True)
+    for script in ("host.cjs", "main.cjs"):
+        (contents / "Resources/app" / script).write_text("// Chat packaging fixture\n")
     # Exercise signed, versioned frameworks and the universal SwiftPM symbol layout.
-    make_framework(directory, chat, "Electron Framework", 0)
+    make_framework(directory, contents, "Electron Framework", 0)
     sparkle = make_framework(directory, contents, "Sparkle", value)
     artifacts = directory / "artifacts"
     dsym = artifacts / "sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/dSYMs"
@@ -107,6 +93,8 @@ def make_app(directory, value):
         plistlib.dumps(
             {
                 "CFBundleExecutable": "Okou",
+                "NSPrincipalClass": "FixtureApplication",
+                "NSMainNibFile": "MainMenu",
                 "CFBundleIdentifier": "ai.okou.desktop",
                 "CFBundleName": "Okou",
                 "CFBundleDisplayName": "Okou",
@@ -127,7 +115,7 @@ def make_app(directory, value):
             ("Helpers/agent-desktop-macos-helper", None),
             ("Helpers/rg", None),
             ("Helpers/okou-node", None),
-            ("Helpers/Okou Chat.app/Contents/MacOS/Electron", None),
+            ("Frameworks/OkouNative.node", None),
             ("Helpers/okou-screen", None),
         )
     ):
@@ -149,7 +137,6 @@ def make_app(directory, value):
         (tools / name).write_text(name)
     with patch.dict(os.environ, OKOU_AGENT_TOOLS=str(tools)):
         build.stage_agent_tools(app)
-    run("codesign", "--force", "--sign", "-", chat.parent)
     return app, symbols
 
 

@@ -18,6 +18,15 @@ import {
 import { redactProofUrl } from "./redact-proof-url.ts";
 import { StorageUploadError } from "./storage-upload-error.ts";
 
+// Some browsers include the signed member URL in a failed fetch.
+function redactHostedDownloads(event: Sentry.Event) {
+  for (const exception of event.exception?.values ?? []) {
+    if (exception.value?.includes("/.okou/download/")) {
+      exception.value = "Hosted publication download failed";
+    }
+  }
+}
+
 function redactDiagnosticUrls<T>(
   data: Record<string, T>,
 ): Record<string, T | string> {
@@ -129,6 +138,7 @@ function createPlatformSentryOptions(): BrowserOptions {
       if (lastException?.type === "AbortError" && !lastException.value) {
         return null;
       }
+      redactHostedDownloads(event);
       const error = hint.originalException;
       const failure = fetchFailureContext(error);
       if (failure) {

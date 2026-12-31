@@ -238,7 +238,7 @@ impl Host {
         }
     }
 
-    /// Wait for this generation's listeners, sessions and handler futures to exit.
+    /// Wait for this host's listeners, sessions and handler futures to exit.
     pub async fn shutdown(mut self) {
         self.requests.close();
         self.transport.shutdown_and_wait().await;

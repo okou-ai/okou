@@ -1,11 +1,8 @@
-import {
-  CreateTemplatePage,
-  isCreateTask,
-  useTemplatePages,
-} from "./create-template-page.tsx";
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
+import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowRightLeft,
@@ -31,14 +28,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button, cn, surfaceVariants, Tabs, TabsContent } from "@okouai/ui";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeExploreKind,
   HomeWorkflowKind,
 } from "../../signals/okou-page/composer-home.ts";
-import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import {
   WORKFLOW_RECOMMENDATIONS,
   type WorkflowRecommendation,
@@ -48,14 +42,7 @@ import {
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  ComposerDocumentTemplateCategories,
-  ComposerImageTemplateCategories,
-  ComposerTaskTemplates,
-} from "./composer-task-chips.tsx";
-import { ComposerPresentationRecommendations } from "./chat-composer.tsx";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
-import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
   ComposerRail,
@@ -63,12 +50,10 @@ import {
   railItemEnterDelay,
 } from "./composer-rail.tsx";
 import {
-  CREATE_TASKS,
   isExploreTask,
   useBuilderHome,
   WORKFLOW_KINDS,
 } from "./composer-capabilities.ts";
-import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 
 const PEOPLE_SUGGESTIONS = [
   { id: "customers", Icon: Building2 },
@@ -139,7 +124,7 @@ const SCHEDULED_RECOMMENDATIONS = WORKFLOW_RECOMMENDATIONS.filter((item) => {
   );
 });
 
-type HomeTask = ComposerTask | HomeExploreKind;
+type TrayTask = HomeExploreKind | "workflow";
 
 /**
  * The open tab is the tray's tint with a 16px top radius, drawn once by the
@@ -180,23 +165,21 @@ const CAPABILITY_TRAY_CORNER =
 
 interface CapabilityTrayProps {
   readonly signals: ComposerSignals;
-  readonly selected: HomeTask;
+  readonly selected: TrayTask;
   readonly closeButton: ReactNode;
   readonly className: string;
 }
 
 /**
- * Opening Create or Workflow as a whole offers its kinds as tabs. A kind opened
- * directly, from a card's choice or a type the slash search found, has the
- * tray to itself: the panel runs up to the top, and its first line names the
- * kind and ends with the close control, both on the panel's tint.
+ * Opening Workflow as a whole offers its kinds as tabs. A kind opened directly,
+ * from a card's choice or a type the slash search found, has the tray to
+ * itself: the panel runs up to the top, and its first line names the kind and
+ * ends with the close control, both on the panel's tint.
  *
  * Either way the tray keeps one height, and its covers scroll out from the
  * panel's top edge or from the foot of that line, never from a strip of empty
  * tint below it (see `CapabilityTrayBody`). The panel clips to its own
  * corners, so a cover scrolled into a rounded corner follows the curve.
- * Document and Presentation always have categories. Image and Website each use
- * their own switch.
  */
 export function CapabilityTray({
   signals,
@@ -204,19 +187,8 @@ export function CapabilityTray({
   closeButton,
   className,
 }: CapabilityTrayProps) {
-  const switches = useLastLoadable(featureSwitches$);
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
-  // Wait only for panels whose initial layout depends on a rollout switch.
-  if (switches.state === "loading" && ["image", "website"].includes(selected)) {
-    return null;
-  }
-  const imageCategories =
-    switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.ComposerImageCategories];
-  const websiteCategories =
-    switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.ComposerWebsiteCategories];
   const titled = !offered || kinds.tabs === null;
   const trayClassName = cn(
     CAPABILITY_TRAY,
@@ -231,20 +203,10 @@ export function CapabilityTray({
   );
   const choices = isExploreTask(selected) ? (
     <HomeExploreSuggestions signals={signals} kind={selected} />
-  ) : selected === "document" ? (
-    <ComposerDocumentTemplateCategories signals={signals} />
-  ) : selected === "presentation" ? (
-    <ComposerPresentationRecommendations signals={signals} />
-  ) : selected === "image" && imageCategories ? (
-    <ComposerImageTemplateCategories signals={signals} />
-  ) : selected === "website" && websiteCategories ? (
-    <ComposerWebsiteExamples signals={signals} />
   ) : (
-    <CapabilityChoices
-      signals={signals}
-      selected={selected}
-      under={titled ? "title" : "edge"}
-    />
+    <CapabilityTrayBody key={selected} under={titled ? "title" : "edge"}>
+      <HomeWorkflowSuggestions signals={signals} />
+    </CapabilityTrayBody>
   );
   if (titled) {
     return (
@@ -257,7 +219,6 @@ export function CapabilityTray({
             // window, starts 4px under its line: the line is taller than the
             // name, so that is 14px under the name itself.
             "gap-1 overflow-hidden pt-2",
-            selected === "presentation" && "ring-1 ring-inset ring-border",
           )}
         >
           {/* The name starts on the covers' left edge; the close control ends
@@ -336,13 +297,12 @@ const WORKFLOW_KIND_ICONS = {
 } as const satisfies Record<HomeWorkflowKind, LucideIcon>;
 
 /**
- * The tray's capability, which names the tray and its kinds' tabs; the kinds
- * a tray opened as a whole offers as those tabs, Create's types or Workflow's
- * kinds; and the title a tray opened on one kind shows instead. Explore has
- * no kinds, and its cards already name their own region after the
- * capability.
+ * The tray's capability, which names the tray and its kinds' tabs; Workflow's
+ * kinds when opened as a whole; and the title a tray opened on one kind shows
+ * instead. Explore has no kinds, and its cards already name their own region
+ * after the capability.
  */
-function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
+function useTrayKinds(signals: ComposerSignals, selected: TrayTask) {
   const { t } = useTranslation();
   const copy = t(
     ($) => {
@@ -350,82 +310,32 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
     },
     { returnObjects: true },
   );
-  const tasks = t(
-    ($) => {
-      return $.chat.taskChips.tasks;
-    },
-    { returnObjects: true },
-  );
-  const openTask = useSet(signals.taskChips.home.openCreation$);
+  const workflowLabel = t(($) => {
+    return $.chat.taskChips.tasks.workflow;
+  });
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
   const viewSignal = useViewSignal();
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
   if (isExploreTask(selected)) {
     return { label: undefined, title: copy[selected].title, tabs: null };
   }
-  if (selected === "workflow") {
-    return {
-      label: tasks.workflow,
-      title: copy.workflow[workflowKind].title,
-      tabs: {
-        value: workflowKind,
-        items: WORKFLOW_KINDS.map(({ kind }) => {
-          return {
-            value: kind,
-            Icon: WORKFLOW_KIND_ICONS[kind],
-            label: copy.workflow[kind].shortTitle,
-          };
-        }),
-        select: (kind: HomeWorkflowKind) => {
-          detach(openWorkflow(kind, viewSignal), Reason.DomCallback);
-        },
-      },
-    };
-  }
   return {
-    label: copy.create.title,
-    title: tasks[selected],
+    label: workflowLabel,
+    title: copy.workflow[workflowKind].title,
     tabs: {
-      value: selected,
-      items: CREATE_TASKS.map(({ task }) => {
+      value: workflowKind,
+      items: WORKFLOW_KINDS.map(({ kind }) => {
         return {
-          value: task,
-          Icon: COMPOSER_CREATE_ICONS[task],
-          label: tasks[task],
+          value: kind,
+          Icon: WORKFLOW_KIND_ICONS[kind],
+          label: copy.workflow[kind].shortTitle,
         };
       }),
-      select: (task: ComposerTask) => {
-        detach(openTask(task, viewSignal), Reason.DomCallback);
+      select: (kind: HomeWorkflowKind) => {
+        detach(openWorkflow(kind, viewSignal), Reason.DomCallback);
       },
     },
   };
-}
-
-/**
- * The open kind's covers in the tray's window, keyed so each opens at its
- * top.
- */
-function CapabilityChoices({
-  signals,
-  selected,
-  under,
-}: {
-  readonly signals: ComposerSignals;
-  readonly selected: Exclude<
-    HomeTask,
-    HomeExploreKind | "document" | "presentation"
-  >;
-  readonly under: "edge" | "title";
-}) {
-  return (
-    <CapabilityTrayBody key={selected} under={under}>
-      {selected === "workflow" ? (
-        <HomeWorkflowSuggestions signals={signals} />
-      ) : (
-        <ComposerTaskTemplates signals={signals} selected={selected} />
-      )}
-    </CapabilityTrayBody>
-  );
 }
 
 /**
@@ -544,6 +454,34 @@ function HomeExploreSuggestions({
   );
 }
 
+function useWorkflowRecommendations() {
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
+  const recommendations = t(
+    ($) => {
+      return $.chat.taskChips.workflows.items;
+    },
+    {
+      returnObjects: true,
+    },
+  );
+  // Get Started reuses the original recommendations, including their prompts.
+  const recommendationPrompt = (id: WorkflowRecommendation["id"]) => {
+    if (asSkills && id === "inbox") {
+      return t(($) => {
+        return $.chat.taskChips.workflows.inboxSkillPrompt;
+      });
+    }
+    if (asSkills && id === "invoices") {
+      return t(($) => {
+        return $.chat.taskChips.workflows.invoicesSkillPrompt;
+      });
+    }
+    return recommendations[id].prompt;
+  };
+  return { recommendations, recommendationPrompt };
+}
+
 /**
  * The Workflow tray's kinds, every one as the same shelf covers. Scheduled
  * leads with its two starters and then offers the recommendations that run on
@@ -562,14 +500,8 @@ function HomeWorkflowSuggestions({
     },
     { returnObjects: true },
   );
-  const recommendations = t(
-    ($) => {
-      return $.chat.taskChips.workflows.items;
-    },
-    {
-      returnObjects: true,
-    },
-  );
+  const { recommendations, recommendationPrompt } =
+    useWorkflowRecommendations();
   const kind = useGet(signals.taskChips.home.workflowKind$);
   const prepareWorkflow = useSet(signals.taskChips.home.prepareWorkflow$);
   const viewSignal = useViewSignal();
@@ -590,7 +522,7 @@ function HomeWorkflowSuggestions({
                   title: recommendations[item.id].templateTitle,
                 }
               : null,
-            prompt: recommendations[item.id].prompt,
+            prompt: recommendationPrompt(item.id),
           });
         }}
       />
@@ -715,11 +647,10 @@ export function ComposerCapabilityTray({
   readonly signals: ComposerSignals;
 }) {
   const selected = useGet(signals.taskChips.home.menuTask$);
-  const pages = useTemplatePages();
   if (selected === null) {
     return null;
   }
-  if (pages && isCreateTask(selected)) {
+  if (isCreateTask(selected)) {
     return (
       <div className={cn(COMPOSER_TRAY, "flex flex-col")}>
         <CreateTemplatePage

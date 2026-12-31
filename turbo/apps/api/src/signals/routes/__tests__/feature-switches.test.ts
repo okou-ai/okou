@@ -74,8 +74,8 @@ const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
 
 describe("/api/feature-switches", () => {
-  it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
+  it("feature-switches-001 stores the Antigravity opt-out only for the individual member", async () => {
+    const orgId = newOrg();
     const memberId = newUser();
     signIn(memberId, orgId);
 
@@ -86,6 +86,7 @@ describe("/api/feature-switches", () => {
     signIn(newUser(), orgId);
     await expect(effective(antigravity)).resolves.toBeTruthy();
     signIn(memberId, orgId);
+    await update({ [dummy]: true });
     await expect(effective(antigravity)).resolves.toBeFalsy();
     expect(
       (await update({ [antigravity]: true })).effectiveSwitches[antigravity],
@@ -117,12 +118,22 @@ describe("/api/feature-switches", () => {
       return initial.effectiveSwitches[key];
     });
     expect(enabledKeys).toContain(realAgent);
+    expect(enabledKeys).not.toContain(FeatureSwitchKey.WorkflowAsSkills);
     const appEnabled = await accept(
       api().enabled({ headers, extraHeaders: app }),
       [200],
     );
     expect(appEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "composerWebsiteCategories",
+      "developerOnboarding",
+      "holidayTemplates",
+      "newyear",
+      "smoothMailDraftExpansion",
+      "terminalColorThemes",
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
     ]);
     await expect(read(app)).resolves.toStrictEqual(initial);
@@ -149,6 +160,9 @@ describe("/api/feature-switches", () => {
     );
     expect(iosEnabled.body.enabled).toStrictEqual([
       ...enabledKeys,
+      "composerImageCategories",
+      "composerVoiceOnly",
+      "presentationColorThemes",
       "markdownHtmlPreview",
       "mailBatchSend",
       "mailBounceStatus",
@@ -164,6 +178,9 @@ describe("/api/feature-switches", () => {
       mailBounceStatus: true,
       markdownHtmlPreview: true,
       computers: true,
+      composerImageCategories: true,
+      composerVoiceOnly: true,
+      presentationColorThemes: true,
       remoteBatchApproval: true,
     });
     const rawRequest = setupRawAppRequest({
@@ -269,7 +286,9 @@ describe("/api/feature-switches", () => {
 
     signIn(memberId, staffOrgId, "org:member");
     const initial = await accept(api().enabled({ headers }), [200]);
+    expect(initial.body.enabled).toContain(antigravity);
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
+    expect(initial.body.enabled).toContain(FeatureSwitchKey.WorkflowAsSkills);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
     expect(initial.body.enabled).toContain("markdownHtmlPreview");
@@ -283,6 +302,20 @@ describe("/api/feature-switches", () => {
     expect(updated.body.enabled).not.toContain(dummy);
 
     const staffLab = await accept(api().lab({ headers }), [200]);
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: antigravity,
+        enabled: true,
+        rolloutStage: "released",
+      }),
+    );
+    expect(staffLab.body.items).toContainEqual(
+      expect.objectContaining({
+        key: FeatureSwitchKey.WorkflowAsSkills,
+        enabled: true,
+        rolloutStage: "beta",
+      }),
+    );
     const bankingItem = staffLab.body.items.find((item) => {
       return item.key === FeatureSwitchKey.Banking;
     });

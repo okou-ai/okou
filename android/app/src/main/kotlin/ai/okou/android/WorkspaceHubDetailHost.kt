@@ -26,13 +26,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal fun WorkspaceDirectConnectorHost(
     page: WorkspaceScreen.DirectConnector,
     state: WorkspaceState,
-    startupRecovery: (@Composable () -> Unit)?,
 ) {
     DirectConnectorDetailScreen(
         model = state.models.connectors,
         slug = page.slug,
         actionsEnabled = state.workspaceReady,
-        startupRecovery = startupRecovery.takeIf { state.models.chats == null },
         ownsVisibility = false,
         handleSystemBack = false,
         close = state.actions::leaveDirectConnector,
@@ -44,11 +42,7 @@ private fun WorkspaceChromeState.disableWorkflowLink(id: String) {
 }
 
 @Composable
-internal fun WorkspaceDirectWorkflowHost(
-    route: WorkflowsRoute,
-    state: WorkspaceState,
-    startupRecovery: (@Composable () -> Unit)?,
-) {
+internal fun WorkspaceDirectWorkflowHost(route: WorkflowsRoute, state: WorkspaceState) {
     val inputs = state.inputs
     val models = inputs.models
     val chrome = state.chrome
@@ -85,7 +79,6 @@ internal fun WorkspaceDirectWorkflowHost(
                 initialRuleId =
                     route.sourceReturnRow?.substringAfter("automation:", "")?.ifEmpty { null },
                 actionsEnabled = state.workspaceReady,
-                startupRecovery = startupRecovery.takeIf { models.chats == null },
                 workflowId = route.id,
                 tab = route.tab,
                 draftReturn = route.draftReturn,
@@ -131,7 +124,6 @@ internal fun WorkspaceHubDetailHost(
     interactive: Boolean,
     state: WorkspaceState,
     frame: WorkspaceHubDetailSnapshot,
-    startupRecovery: (@Composable () -> Unit)?,
 ) {
     val directory = frame.directory
     val inputs = frame.inputs
@@ -153,7 +145,6 @@ internal fun WorkspaceHubDetailHost(
                     model = models.workflows,
                     state = models.workflows?.state?.collectAsStateWithLifecycle()?.value,
                     actionsEnabled = frame.workspaceReady,
-                    startupRecovery = startupRecovery.takeIf { models.chats == null },
                     workflowId = route.id,
                     tab = route.tab,
                     draftReturn = route.draftReturn,
@@ -220,7 +211,6 @@ internal fun WorkspaceHubDetailHost(
                 wide = frame.wide,
                 detailAnnouncements = chrome.connectorDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
-                startupRecovery = startupRecovery.takeIf { models.chats == null },
                 onBack = hubActions::closeConnectorDetail,
                 pendingPermissionExit = chrome.pendingPermissionExit,
                 dismissPermissionExit = { chrome.pendingPermissionExit = null },
@@ -244,7 +234,6 @@ internal fun WorkspaceHubDetailHost(
                 wide = frame.wide,
                 detailAnnouncements = chrome.computersDetailAnnouncements,
                 actionsEnabled = frame.workspaceReady,
-                startupRecovery = startupRecovery.takeIf { models.chats == null },
                 onBack = hubActions::closeComputerDetail,
                 onDeleted = hubActions::handleDeletedComputer,
                 onNewChat = conversationActions::startComputerChat,
@@ -286,9 +275,9 @@ internal fun WorkspaceHubDetailHost(
                             onSource = conversationActions::openArtifactSourceFromHub,
                             chatReturn = chrome.hubChatReturn,
                             quoteHandler = hubQuoteHandler,
+                            onRetry = inputs.retryStartup.takeIf { state.cachedStartupFailed },
                         ),
                     onBack = hubActions::closeArtifactDetail,
-                    startupRecovery = startupRecovery.takeIf { models.chats == null },
                 )
             }
             if (retainedArtifactId != null) {

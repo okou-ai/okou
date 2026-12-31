@@ -1,5 +1,102 @@
 # Changelog
 
+## [1.57.5](https://github.com/okou-ai/okou/compare/okou-node-v1.57.4...okou-node-v1.57.5) (2026-12-31)
+
+
+### Performance Improvements
+
+* **okou-node:** reduce unchanged svc:fs scan and manifest cpu ([#61576](https://github.com/okou-ai/okou/issues/61576)) ([0b04551](https://github.com/okou-ai/okou/commit/0b04551d328422056461f98cee71ebb432d1f1f3))
+
+## [1.57.4](https://github.com/okou-ai/okou/compare/okou-node-v1.57.3...okou-node-v1.57.4) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** remove eager sandbox relay binding after API rollout ([#61578](https://github.com/okou-ai/okou/issues/61578)) ([dc37887](https://github.com/okou-ai/okou/commit/dc378871abef88d1925aebfe92945c4bc59810f8)) [#60655](https://github.com/okou-ai/okou/issues/60655)
+
+## [1.57.3](https://github.com/okou-ai/okou/compare/okou-node-v1.57.2...okou-node-v1.57.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** add adaptive block reuse for modified svc:fs transfers ([#61523](https://github.com/okou-ai/okou/issues/61523)) ([2ebc258](https://github.com/okou-ai/okou/commit/2ebc258348e6518a7439bfa5ba8ea13eca2f122d))
+
+## [1.57.2](https://github.com/okou-ai/okou/compare/okou-node-v1.57.1...okou-node-v1.57.2) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** batch linux overwrite writeback in svc:fs tree transfers ([#61502](https://github.com/okou-ai/okou/issues/61502)) ([9a7c2d7](https://github.com/okou-ai/okou/commit/9a7c2d74018f43ea0b7fcfbb41ab5cf11deed470))
+
+## [1.57.1](https://github.com/okou-ai/okou/compare/okou-node-v1.57.0...okou-node-v1.57.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** compress large file streams over svc:fs ([#61440](https://github.com/okou-ai/okou/issues/61440)) ([653d422](https://github.com/okou-ai/okou/commit/653d42249dc5fca435e355c9865d4c061cb9e835))
+* **okou-node:** reduce metadata and manifest work on unchanged trees ([#61441](https://github.com/okou-ai/okou/issues/61441)) ([ebe6ad8](https://github.com/okou-ai/okou/commit/ebe6ad8c9b665771fc7aee68087f245e6c80794e))
+
+## [1.57.0](https://github.com/okou-ai/okou/compare/okou-node-v1.56.5...okou-node-v1.57.0) (2026-12-30)
+
+
+### Features
+
+* **okou-node:** recover and auto-update managed services on abnormal failures ([#61347](https://github.com/okou-ai/okou/issues/61347)) ([e2b4ecd](https://github.com/okou-ai/okou/commit/e2b4ecd94bc07f479f0fccb1bd74aaef5b96252d))
+
+
+### Performance Improvements
+
+* **okou-node:** batch macOS APFS sync in svc:fs tree transfers ([#61435](https://github.com/okou-ai/okou/issues/61435)) ([523633d](https://github.com/okou-ai/okou/commit/523633d52c4e2034c9c135e09f84f1d996924e6e))
+
+## [1.56.5](https://github.com/okou-ai/okou/compare/okou-node-v1.56.4...okou-node-v1.56.5) (2026-12-30)
+
+
+### Bug Fixes
+
+* **node-tunnel:** correlate live diagnostics dial failures with sandbox relay state ([#61424](https://github.com/okou-ai/okou/issues/61424)) ([0e55aba](https://github.com/okou-ai/okou/commit/0e55aba3b047f9e31cb2ce1580ed63217b378ee9))
+
+## [1.56.4](https://github.com/okou-ai/okou/compare/okou-node-v1.56.3...okou-node-v1.56.4) (2026-12-30)
+
+
+### Refactoring
+
+* **okou-node:** remove legacy iroh key cleanup at startup ([#61354](https://github.com/okou-ai/okou/issues/61354)) ([08e01e9](https://github.com/okou-ai/okou/commit/08e01e935db00fbd6422fec0a725a69c7d3142a8))
+
+## [1.56.3](https://github.com/okou-ai/okou/compare/okou-node-v1.56.2...okou-node-v1.56.3) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** reduce remote memory retained after svc:fs directory transfers ([#61342](https://github.com/okou-ai/okou/issues/61342)) ([019396d](https://github.com/okou-ai/okou/commit/019396dd86e7b428967d88aec91cfa368488e3ed))
+
+## [1.56.2](https://github.com/okou-ai/okou/compare/okou-node-v1.56.1...okou-node-v1.56.2) (2026-12-30)
+
+
+### Performance Improvements
+
+* **okou-node:** budget tree manifest windows by pinned directories ([#61248](https://github.com/okou-ai/okou/issues/61248)) ([577a9df](https://github.com/okou-ai/okou/commit/577a9df25b8d56294c06df5762b9cb9401448afb))
+
+## [1.56.1](https://github.com/okou-ai/okou/compare/okou-node-v1.56.0...okou-node-v1.56.1) (2026-12-30)
+
+
+### Refactoring
+
+* **node:** require endpoint registration for device hosts ([#61197](https://github.com/okou-ai/okou/issues/61197)) ([707a651](https://github.com/okou-ai/okou/commit/707a6511cbe4a1032c5220d7a9fe38b73e7fa6b5))
+
+## [1.56.0](https://github.com/okou-ai/okou/compare/okou-node-v1.55.0...okou-node-v1.56.0) (2026-12-29)
+
+
+### Features
+
+* **app:** show paired agent sessions above the home composer ([#60981](https://github.com/okou-ai/okou/issues/60981)) ([00c6802](https://github.com/okou-ai/okou/commit/00c6802eb88d2f0ee6152eb3c98d5777a3e38b1d))
+* install local coding agents from the computer panel ([#61163](https://github.com/okou-ai/okou/issues/61163)) ([70143cc](https://github.com/okou-ai/okou/commit/70143ccf273a643b39c88bf01798fc6905dc9462))
+* **node:** bind device registrations to the live iroh endpoint ([#61164](https://github.com/okou-ai/okou/issues/61164)) ([b697908](https://github.com/okou-ai/okou/commit/b697908e163b89ad35be51c463e8edd7bdd44d17))
+
+
+### Performance Improvements
+
+* **okou-node:** batch linux writeback for new tree files ([#61183](https://github.com/okou-ai/okou/issues/61183)) ([f4e0f09](https://github.com/okou-ai/okou/commit/f4e0f09ed18e50ffbb4caf58a423b02b818974a7))
+
 ## [1.55.0](https://github.com/okou-ai/okou/compare/okou-node-v1.54.2...okou-node-v1.55.0) (2026-12-29)
 
 

@@ -79,6 +79,14 @@ function threads(actor: ApiTestUser) {
   return app(actor)(chatThreadsContract);
 }
 
+async function indicatorsWithRecents(actor: ApiTestUser) {
+  const { body } = await accept(
+    threads(actor).indicators({ headers, query: { includeRecents: "true" } }),
+    [200],
+  );
+  return body;
+}
+
 async function createThread(
   actor: ApiTestUser,
   body: NonNullable<
@@ -601,12 +609,13 @@ describe("CHAT-01 run state and thread read cursors", () => {
         orgRole: "org:member",
       });
       const inOtherOrg = fixture.bdd.user({ userId: member.userId });
-      await expect(fixture.chat.listThreadUnreads(peer)).resolves.toStrictEqual(
-        [],
-      );
-      await expect(
-        fixture.chat.listThreadUnreads(inOtherOrg),
-      ).resolves.toStrictEqual([]);
+      for (const other of [peer, inOtherOrg]) {
+        await expect(indicatorsWithRecents(other)).resolves.toStrictEqual({
+          threads: {},
+          unreadAt: {},
+          recentThreadIds: [],
+        });
+      }
 
       const readCursorTopic = {
         channel: memberChannel(member),
@@ -661,6 +670,11 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.listUnreadChatThreadIds(member),
       ).resolves.toStrictEqual([sibling.threadId]);
       await fixture.chat.markThreadRead(member, sibling.threadId);
+      await expect(indicatorsWithRecents(member)).resolves.toStrictEqual({
+        threads: {},
+        unreadAt: {},
+        recentThreadIds: [sibling.threadId],
+      });
       await fixture.chat.requestSetThreadMuted(
         member,
         muted.threadId,
@@ -793,13 +807,14 @@ describe("CHAT-01 run state and thread read cursors", () => {
       const withUnread = await accept(
         threads(actor).indicators({
           headers,
-          query: { includeActiveUnread: "true" },
+          query: { includeActiveUnread: "true", includeRecents: "true" },
         }),
         [200],
       );
       expect(withUnread.body).toStrictEqual({
         threads: { [threadId]: "active" },
         unreadAt: { [threadId]: unreadAt },
+        recentThreadIds: [threadId],
       });
     },
   );
@@ -829,8 +844,15 @@ describe("CHAT-01 run state and thread read cursors", () => {
       await complete(recent);
       mockNow(realNow);
 
-      const { threads: indicators, unreadAt } =
-        await fixture.chat.listIndicators(owner.actor);
+      const {
+        threads: indicators,
+        unreadAt,
+        recentThreadIds,
+      } = await indicatorsWithRecents(owner.actor);
+      expect(recentThreadIds).toStrictEqual([
+        recent.threadId,
+        expired.threadId,
+      ]);
       expect(indicators).toStrictEqual({
         [recent.threadId]: "unread",
         [active.threadId]: "active",

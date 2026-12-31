@@ -1,15 +1,14 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { browserAuthorizationRequests } from "@okouai/db/schema/browser-authorization-request";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { env } from "../../lib/env";
+import { createChatAction$ } from "./chat-actions";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 
 const BROWSER_AUTHORIZATION_REQUEST_TTL_MS = 60 * 60 * 1000;
-const BROWSER_AUTHORIZATION_URL_PREFIX = "vm0_browser_authorization_request";
 
 type BrowserAuthorizationRequestRow =
   typeof browserAuthorizationRequests.$inferSelect;
@@ -45,20 +44,10 @@ function hashSecret(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function generateOpaqueToken(): string {
-  return `${BROWSER_AUTHORIZATION_URL_PREFIX}_${randomBytes(32).toString("base64url")}`;
-}
-
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
     value,
   );
-}
-
-function authorizationUrl(requestToken: string): string {
-  return `${env("APP_URL")}/browser/authorize/${encodeURIComponent(
-    requestToken,
-  )}`;
 }
 
 const resolveChatThreadId$ = command(
@@ -166,7 +155,6 @@ export const createBrowserAuthorizationRequest$ = command(
     },
     signal: AbortSignal,
   ): Promise<CreateBrowserAuthorizationRequestResult> => {
-    const db = set(writeDb$);
     const chatThreadId = await set(resolveChatThreadId$, args, signal);
     signal.throwIfAborted();
     if (
@@ -176,26 +164,23 @@ export const createBrowserAuthorizationRequest$ = command(
       return { status: chatThreadId };
     }
 
-    const requestToken = generateOpaqueToken();
-    const now = nowDate();
-    const expiresAt = new Date(
-      now.getTime() + BROWSER_AUTHORIZATION_REQUEST_TTL_MS,
+    const created = await set(
+      createChatAction$,
+      {
+        schemaVersion: 1,
+        request: { actionType: "browser.authorize", arguments: {} },
+      },
+      signal,
     );
-    await db.insert(browserAuthorizationRequests).values({
-      requestTokenHash: hashSecret(requestToken),
-      orgId: args.orgId,
-      userId: args.userId,
-      runId: args.runId,
-      chatThreadId,
-      expiresAt,
-      createdAt: now,
-      updatedAt: now,
-    });
-    signal.throwIfAborted();
-
+    if (!created) {
+      return { status: "unsupported_context" };
+    }
+    const expiresAt = new Date(
+      nowDate().getTime() + BROWSER_AUTHORIZATION_REQUEST_TTL_MS,
+    );
     return {
       status: "created",
-      authorizationUrl: authorizationUrl(requestToken),
+      authorizationUrl: created.url,
       expiresAt: expiresAt.toISOString(),
     };
   },

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { rm } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import type {
 import type { IrohV3Dial } from "@okouai/core/node-tunnel/v3/local";
 import { server } from "../../../mocks/server";
 import { testContext } from "../../../test/cli-context";
+import { guestStreams } from "../../../test/fixtures/guest-streams";
 import { deferred } from "../../../test-fixtures/ably-realtime";
 import {
   daemonKey,
@@ -18,6 +20,7 @@ import {
   serveRemoteDaemon,
 } from "../daemon";
 import { openCliTunnel, openThreadTunnel, type CliTunnel } from "../tunnel";
+import { daemonSocketPath } from "../paths";
 
 const cli = testContext();
 const BASE_URL = "http://localhost:3000";
@@ -137,10 +140,9 @@ describe("CLI Tunnel v3 native QUIC", () => {
     );
   });
 
-  it("requests only file access on the initial Control ticket and renewal", async () => {
+  function transferTickets(expiry: number) {
     const grants: unknown[] = [];
-    const expiry = Math.floor(Date.now() / 1000) + 1;
-    server.use(
+    cli.use(
       http.post(CONNECT_V3_URL, async ({ request }) => {
         const { searchParams } = new URL(request.url);
         grants.push([
@@ -152,6 +154,7 @@ describe("CLI Tunnel v3 native QUIC", () => {
           service: "control",
           ticket: `ticket-${grants.length}`,
           ticketExp: expiry,
+          threadTitle: "Copy",
           target: {
             nodeId: NODE_ID,
             endpointId: ENDPOINT_ID,
@@ -161,41 +164,79 @@ describe("CLI Tunnel v3 native QUIC", () => {
         });
       }),
     );
-    const session = makeFakeSession(["svc:control"], "standalone", expiry);
-    tunnel = await openCliTunnel({
-      service: "control",
-      connectionId: CONNECTION_ID,
-      services: ["svc:fs"],
-      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue(session),
-    });
-    await tunnel.beforeOpen?.();
-    const body = { connectionId: CONNECTION_ID, services: ["svc:fs"] };
-    expect(grants).toEqual([
-      ["control", null, body],
-      ["control", ENDPOINT_ID, body],
-    ]);
-    expect(session.reauth).toHaveBeenCalledWith("ticket-2");
-  });
+    return grants;
+  }
 
-  it("checks the file handshake on every stream and forwards the final receipt before FIN", async ({
+  it.for([
+    ["fs", "svc:fs"],
+    ["rsync", "svc:exec"],
+  ] as const)(
+    "retires the %s daemon after one scoped ticket",
+    async ([service, operation], { onTestFinished }) => {
+      const runId = randomUUID();
+      onTestFinished(async () => {
+        await rm("/tmp/okou-computers-" + runId, {
+          recursive: true,
+          force: true,
+        });
+      });
+      vi.stubEnv("TMPDIR", await cli.directory());
+      vi.stubEnv("OKOU_TOKEN", makeSandboxToken(runId));
+      const expiry = Math.floor(Date.now() / 1000) + 3;
+      const grants = transferTickets(expiry);
+      guestStreams(runId, {
+        control() {
+          return {
+            type: "welcome",
+            ...makeFakeSession(["svc:control"], "standalone", expiry).welcome,
+          };
+        },
+      });
+      const command = cli.runCli([
+        "remote",
+        "__daemon",
+        CONNECTION_ID,
+        service,
+      ]);
+      const path = daemonSocketPath(await daemonKey(CONNECTION_ID, service));
+      await expect
+        .poll(() => {
+          return pingDaemon(path);
+        })
+        .toBe(true);
+      const result = await command;
+      expect(result.code, result.stderr).toBe(0);
+      expect(await pingDaemon(path)).toBe(false);
+      expect(grants).toEqual([
+        [
+          "control",
+          null,
+          { connectionId: CONNECTION_ID, services: [operation] },
+        ],
+      ]);
+    },
+  );
+
+  it("checks each file handshake and drains admitted streams through their final receipt at expiry", async ({
     onTestFinished,
   }) => {
     vi.stubEnv("TMPDIR", await cli.directory());
     expect(await daemonKey(CONNECTION_ID, "fs")).not.toBe(
       await daemonKey(CONNECTION_ID, "control"),
     );
-    const session = makeFakeSession(["svc:control"]);
     const features: string[] = [];
-    const beforeOpen = vi.fn().mockResolvedValue(undefined);
-    tunnel = {
-      session: {
+    const session = makeFakeSession(["svc:control"]);
+    const expiry = session.welcome.ticketExp;
+    const grants = transferTickets(expiry);
+    tunnel = await openCliTunnel({
+      service: "control",
+      connectionId: CONNECTION_ID,
+      services: ["svc:fs"],
+      dialV3: vi.fn<IrohV3Dial>().mockResolvedValue({
         ...session,
         welcome: { ...session.welcome, fsFeatures: features },
-      },
-      thread: { threadTitle: "Copy" },
-      beforeOpen,
-      close: session.close,
-    };
+      }),
+    });
     const daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "fs");
     onTestFinished(daemon.close);
     async function connect(protocol: string) {
@@ -232,8 +273,21 @@ describe("CLI Tunnel v3 native QUIC", () => {
         };
       },
     );
-    for (const message of ["first", "second"]) {
-      const { client, reply } = await connect(protocol);
+    const deadline = expiry * 1000;
+    using clock = vi.spyOn(Date, "now").mockReturnValue(deadline - 500);
+    const first = await connect(protocol);
+    const second = await connect(protocol);
+    clock.mockReturnValue(deadline);
+    const expired = await connect(protocol);
+    expired.client.destroy();
+    expect(expired.reply).toEqual({
+      ok: false,
+      error: "Tunnel ticket expired",
+    });
+    for (const [message, { client, reply }] of Object.entries({
+      first,
+      second,
+    })) {
       expect(reply).toEqual({ ok: true, protocol, threadTitle: "Copy" });
       client.end(message);
       let output = "";
@@ -241,11 +295,8 @@ describe("CLI Tunnel v3 native QUIC", () => {
       expect(output).toBe(message);
     }
     expect(received).toEqual(["first", "second"]);
-    expect(session.openStream).toHaveBeenCalledTimes(2);
-    beforeOpen.mockRejectedValueOnce(new Error("Access expired"));
-    const expired = await connect(protocol);
-    expired.client.destroy();
-    expect(expired.reply).toEqual({ ok: false, error: "Access expired" });
+    await session.closed;
+    expect(grants).toHaveLength(1);
     expect(session.openStream).toHaveBeenCalledTimes(2);
   });
 

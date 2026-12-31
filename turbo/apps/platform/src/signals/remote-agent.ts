@@ -1,3 +1,5 @@
+import { resetSignal } from "./utils.ts";
+import { currentCatalogTarget$ } from "./agent-catalog.ts";
 import {
   agentChannel,
   type AgentAction,
@@ -18,13 +20,13 @@ import {
   createTerminalStream,
   createScreen,
   createTerminalInput,
-  terminalRuntime$,
+  loadTerminalRuntime,
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
 import {
   panelRouteParams$,
-  replacePanelParams$,
+  updatePanelSearchParams$,
   searchParams$,
   replaceSearchParams$,
 } from "./route.ts";
@@ -34,15 +36,25 @@ export const agentConnection$ = computed((get) => {
 });
 
 type Phase = StreamPhase | "pending" | "ready" | "empty" | "unavailable";
+type Agent = AgentCatalog["agents"][number];
 interface Dialog {
   readonly kind: "new" | "end";
+  readonly agent?: Agent;
 }
-type Action = Exclude<AgentAction, { type: "list" }>;
+type Action = Exclude<
+  AgentAction,
+  { type: "list" | "install" | "attachExact" }
+>;
+type Installation = { agent: Agent; status: "pending" | "failed" };
 
 function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
   const session$ = computed((get) => {
+    const target = get(currentCatalogTarget$);
+    if (target !== undefined) {
+      return target?.name;
+    }
     return get(params$).get(key) ?? undefined;
   });
   const select$ = command(({ get, set }, name: string | undefined) => {
@@ -50,12 +62,13 @@ function createSelection(standalone: boolean) {
       return;
     }
     const params = new URLSearchParams(get(params$));
+    params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
       params.set(key, name);
     } else {
       params.delete(key);
     }
-    set(standalone ? replaceSearchParams$ : replacePanelParams$, params);
+    set(standalone ? replaceSearchParams$ : updatePanelSearchParams$, params);
   });
 
   return { session$, select$ };
@@ -92,23 +105,31 @@ function createSessionDialog(
   const dialog$ = state<Dialog | null>(null);
   const folderBrowser = createDesktopFolderBrowserSignals();
   const cwd$ = state("~");
-  const showDialog$ = command(({ get, set }, kind: Dialog["kind"] | null) => {
-    set(folderBrowser.reset$);
-    if (!kind) {
-      set(dialog$, null);
-      return;
-    }
-    if (kind === "new") {
-      set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
-    }
-    set(dialog$, { kind });
-  });
+  const showDialog$ = command(
+    ({ get, set }, kind: Dialog["kind"] | null, agent?: Dialog["agent"]) => {
+      set(folderBrowser.reset$);
+      if (!kind) {
+        set(dialog$, null);
+        return;
+      }
+      if (kind === "new") {
+        set(cwd$, (projectCwd$ && get(projectCwd$)) ?? "~");
+        // A later discovery must not switch the user's session to another CLI.
+        set(dialog$, { kind, agent: agent ?? get(catalog$).agents[0] });
+      } else {
+        set(dialog$, { kind });
+      }
+    },
+  );
 
   return {
     dialog$: computed((get) => {
       return get(dialog$);
     }),
     showDialog$,
+    chooseAgent$: command(({ set }, agent: Agent) => {
+      set(dialog$, { kind: "new", agent });
+    }),
     folderBrowser,
     cwd$: computed((get) => {
       return get(cwd$);
@@ -139,6 +160,90 @@ function createSessionDialog(
   };
 }
 
+function createAgentCatalog(
+  catalog$: State<Catalog>,
+  phase$: State<Phase>,
+  input: ReturnType<typeof createTerminalInput<AgentAction>>,
+  dialog: ReturnType<typeof createSessionDialog>,
+) {
+  const installation$ = state<Installation | null>(null);
+  const checking$ = state(false);
+
+  const requestInstall$ = command(({ get, set }, agent: Agent) => {
+    const catalog = get(catalog$);
+    if (
+      get(phase$) !== "empty" ||
+      !catalog.canInstall ||
+      get(checking$) ||
+      get(installation$)?.status === "pending"
+    ) {
+      return;
+    }
+    set(installation$, { agent, status: "pending" });
+    set(input.send$, { type: "install", agent });
+  });
+
+  const finishInstall$ = command(
+    ({ get, set }, success: boolean, agents: AgentCatalog["agents"]) => {
+      const installation = get(installation$);
+      if (installation?.status !== "pending") {
+        return;
+      }
+      set(catalog$, { ...get(catalog$), agents });
+      const done = success && agents.includes(installation.agent);
+      set(
+        installation$,
+        done ? null : { agent: installation.agent, status: "failed" },
+      );
+      if (done && get(phase$) === "empty" && !get(dialog.dialog$)) {
+        set(dialog.showDialog$, "new", installation.agent);
+      }
+    },
+  );
+
+  return {
+    view$: computed((get) => {
+      return {
+        ...get(catalog$),
+        installation: get(installation$),
+        checking: get(checking$),
+      };
+    }),
+    reset$: command(({ set }) => {
+      set(catalog$, { sessions: [], agents: [] });
+      set(installation$, null);
+      set(checking$, false);
+    }),
+    refresh$: command(({ set }, frame: AgentCatalog, latency?: number) => {
+      set(checking$, false);
+      const { agents, sessions, canInstall } = frame;
+      set(catalog$, { agents, sessions, canInstall, latency });
+    }),
+    status$: command(({ get, set }, name: string, status: string) => {
+      const catalog = get(catalog$);
+      const sessions = catalog.sessions.map((session) => {
+        return session.name === name && session.state !== "ended"
+          ? { ...session, state: status }
+          : session;
+      });
+      set(catalog$, { ...catalog, sessions });
+    }),
+    finishInstall$,
+    requestInstall$,
+    checkAgents$: command(({ get, set }) => {
+      if (
+        get(phase$) === "empty" &&
+        !get(checking$) &&
+        get(installation$)?.status !== "pending"
+      ) {
+        set(installation$, null);
+        set(checking$, true);
+        set(input.send$, { type: "list" });
+      }
+    }),
+  };
+}
+
 export function createAgentPanel(
   location: "sidebar" | "standalone",
   projectCwd$?: Computed<string | undefined>,
@@ -149,16 +254,22 @@ export function createAgentPanel(
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
   const dialog = createSessionDialog(catalog$, projectCwd$);
+  const catalog = createAgentCatalog(catalog$, phase$, input, dialog);
 
   const resetView$ = command(({ set }, phase: StreamPhase) => {
     set(dialog.showDialog$, null);
-    set(catalog$, { sessions: [], agents: [] });
+    set(catalog.reset$);
     set(phase$, phase);
   });
 
   // The URL selects a session. Only its snapshot can arm the keyboard.
   const attach$ = command(({ get, set }) => {
-    const { sessions } = get(catalog$);
+    const { sessions } = get(catalog.view$);
+    const target = get(currentCatalogTarget$);
+    if (target === null) {
+      set(phase$, "unavailable");
+      return;
+    }
     const requested = get(session$);
     const session = sessions.find((s) => {
       return s.state !== "ended" && (!requested || s.name === requested);
@@ -170,7 +281,17 @@ export function createAgentPanel(
     }
     set(phase$, "pending");
     set(select$, session.name);
-    set(input.send$, { type: "attach", name: session.name });
+    set(
+      input.send$,
+      target
+        ? {
+            type: "attachExact",
+            name: target.name,
+            instanceId: target.instanceId,
+            permit: target.permit,
+          }
+        : { type: "attach", name: session.name },
+    );
   });
 
   const action$ = command(({ get, set }, action: Action) => {
@@ -191,7 +312,9 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      set(select$, undefined);
+      if (get(currentCatalogTarget$) === undefined) {
+        set(select$, undefined);
+      }
       if (get(dialog.dialog$)?.kind === "end") {
         set(dialog.showDialog$, null);
       }
@@ -199,26 +322,30 @@ export function createAgentPanel(
   );
 
   const run$ = createAgentReader({
+    catalog,
     screen$,
     session$,
     input,
     phase$,
-    catalog$,
     attach$,
     clearSelection$,
   });
   const connection = createTerminalStream("agent", location, run$, resetView$);
   return Object.freeze({
     mount$: connection.mount$,
+    link$: connection.link$,
+    dismissLink$: connection.dismissLink$,
     resize$: command(({ get }) => {
       get(screen$)?.resize();
     }),
     close$: connection.close$,
     reconnect$: connection.open$,
+    requestInstall$: catalog.requestInstall$,
+    checkAgents$: catalog.checkAgents$,
     view$: computed((get) => {
       const phase = get(phase$);
       return {
-        ...get(catalog$),
+        ...get(catalog.view$),
         phase,
         name: phase === "ready" ? get(session$) : undefined,
       };
@@ -231,7 +358,10 @@ export function createAgentPanel(
         selectionChanged: boolean,
         signal: AbortSignal,
       ) => {
-        if (!get(connection.opened$)) {
+        if (
+          !get(connection.opened$) ||
+          (selectionChanged && get(currentCatalogTarget$) !== undefined)
+        ) {
           set(connection.open$, connectionId, signal);
           return;
         }
@@ -289,27 +419,35 @@ function agentRequests(channel: ReturnType<typeof agentChannel>) {
   };
 }
 
-function createAgentReader({
-  screen$,
-  session$,
-  input,
-  phase$,
-  catalog$,
-  attach$,
-  clearSelection$,
-}: {
+type Snapshot = Extract<
+  Awaited<ReturnType<ReturnType<typeof agentChannel>["receive"]>>,
+  { type: "snapshot" }
+>;
+
+interface AgentReaderSignals {
+  catalog: ReturnType<typeof createAgentCatalog>;
   screen$: State<ReturnType<typeof createScreen> | null>;
   session$: Computed<string | undefined>;
   input: ReturnType<typeof createTerminalInput<AgentAction>>;
   phase$: State<Phase>;
-  catalog$: State<Catalog>;
   attach$: Command<void, []>;
   clearSelection$: Command<void, ["empty" | "unavailable"]>;
-}) {
+}
+
+function createAgentReader({
+  catalog,
+  screen$,
+  session$,
+  input,
+  phase$,
+  attach$,
+  clearSelection$,
+}: AgentReaderSignals) {
+  const resetScreen$ = resetSignal();
   return command(
     async (
       { get, set },
-      { element, stream, session }: TerminalStream,
+      { surface, stream, session }: TerminalStream,
       signal: AbortSignal,
     ) => {
       const channel = agentChannel(stream);
@@ -322,73 +460,77 @@ function createAgentReader({
           ? viewer
           : undefined;
       };
-      const screen = createScreen(
-        element,
-        (packet) => {
-          set(input.send$, packet);
-        },
-        controlledId,
-        signal,
-      );
-      set(screen$, screen);
       signal.addEventListener("abort", () => {
         set(screen$, null);
       });
+      async function snapshot(frame: Snapshot) {
+        if (requests.name !== frame.name) {
+          return;
+        }
+        // A resized Ghostty buffer can expose cells from a disposed
+        // terminal in the same WASM memory, even after reset and clear.
+        const runtime = await loadTerminalRuntime();
+        signal.throwIfAborted();
+        if (frame.name !== get(session$)) {
+          set(attach$);
+          return;
+        }
+        const active = set(resetScreen$, signal);
+        surface.element.replaceChildren();
+        const screen = createScreen(
+          surface,
+          (packet) => {
+            set(input.send$, packet);
+          },
+          controlledId,
+          active,
+        );
+        set(screen$, screen);
+        screen.snapshot(runtime, frame);
+        viewer = frame.id;
+        set(phase$, "ready");
+        await screen.fit(true);
+      }
+      function receiveCatalog(frame: AgentCatalog) {
+        set(catalog.refresh$, frame, latency);
+        if (get(phase$) === "connecting") {
+          set(attach$);
+        } else if (requests.ended(frame, get(phase$), get(session$))) {
+          set(phase$, "empty");
+        }
+      }
       async function receive() {
         set(input.send$, { type: "list" });
         while (!signal.aborted) {
           const frame = await channel.receive();
           signal.throwIfAborted();
           switch (frame.type) {
+            case "installResult": {
+              set(catalog.finishInstall$, frame.success, frame.agents);
+              break;
+            }
             case "agents": {
-              set(catalog$, {
-                sessions: frame.sessions,
-                agents: frame.agents,
-                latency,
-              });
-              if (get(phase$) === "connecting") {
-                set(attach$);
-              } else if (requests.ended(frame, get(phase$), get(session$))) {
-                set(phase$, "empty");
-              }
+              receiveCatalog(frame);
               break;
             }
             case "agentStatus": {
-              const catalog = get(catalog$);
-              const sessions = catalog.sessions.map((session) => {
-                return session.name === frame.name && session.state !== "ended"
-                  ? { ...session, state: frame.state }
-                  : session;
-              });
-              set(catalog$, { ...catalog, sessions });
+              set(catalog.status$, frame.name, frame.state);
               break;
             }
             case "snapshot": {
-              if (requests.name !== frame.name) {
-                break;
-              }
-              const runtime = await get(terminalRuntime$);
-              signal.throwIfAborted();
-              if (frame.name !== get(session$)) {
-                set(attach$);
-                break;
-              }
-              screen.snapshot(runtime, frame);
-              viewer = frame.id;
-              set(phase$, "ready");
-              await screen.fit(true);
+              await snapshot(frame);
               signal.throwIfAborted();
               break;
             }
             case "output": {
               if (controlledId()) {
-                screen.output(frame.data);
+                get(screen$)?.output(frame.data);
               }
               break;
             }
             case "size": {
               if (controlledId()) {
-                screen.size(frame.cols, frame.rows);
+                get(screen$)?.size(frame.cols, frame.rows);
               }
               break;
             }
@@ -403,7 +545,10 @@ function createAgentReader({
                 set(attach$);
                 break;
               }
-              set(clearSelection$, requests.finish(frame.type, get(catalog$)));
+              set(
+                clearSelection$,
+                requests.finish(frame.type, get(catalog.view$)),
+              );
               break;
             }
           }

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.BuiltinTemplates
+import ai.okou.android.api.generated.BuiltinTemplatesPresentationsItemSupportedFormatsItem as PresentationFormat
 import ai.okou.android.api.generated.UserTemplates
 import ai.okou.android.api.generated.UserTemplatesItemKind
 import androidx.compose.runtime.derivedStateOf
@@ -35,13 +36,15 @@ internal data class ComposerTemplate(
     val owner: String? = null,
     val previewUrl: String? = null,
     val themes: List<String> = emptyList(),
-    val requiresImageCategories: Boolean = false,
+    val supportsPptx: Boolean = false,
 ) {
     val configurable
         get() = !custom && kind == TemplateKind.Presentation
 
     val key
         get() = if (custom) "custom:$id" else "${kind.wireType}:$id"
+
+    fun usePptx(requested: Boolean) = requested && supportsPptx
 
     fun reference(
         pptx: Boolean = false,
@@ -53,7 +56,7 @@ internal data class ComposerTemplate(
                 put(if (custom) "userTemplateId" else kind.identityField, id)
                 if (configurable) {
                     put("previewUrl", checkNotNull(previewUrl))
-                    put("outputFormat", if (pptx) "pptx" else "html")
+                    put("outputFormat", if (usePptx(pptx)) "pptx" else "html")
                     if (theme != null) put("colorSystemId", "color-system:$theme")
                 }
             }
@@ -77,6 +80,7 @@ internal fun BuiltinTemplates.choices(): List<ComposerTemplate> = buildList {
                 previewUrl = item.embedUrl,
                 themes =
                     if (themes.isEmpty()) emptyList() else listOf(default) + (themes - default),
+                supportsPptx = item.supportedFormats?.contains(PresentationFormat.PPTX) != false,
             ),
         )
     }
@@ -90,7 +94,6 @@ internal fun BuiltinTemplates.choices(): List<ComposerTemplate> = buildList {
                 TemplateKind.Illustration,
                 style,
                 title,
-                requiresImageCategories = true,
             ),
         )
     }
@@ -142,24 +145,16 @@ internal class ComposerTemplateCatalog(
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val onSessionFailure: (Exception) -> Unit,
-    readImageCategories: suspend () -> Boolean,
 ) {
     private var open = false
-    private var imageCategories by mutableStateOf<Boolean?>(null)
     private var allBuiltins by mutableStateOf(TemplateList())
     private var workspace by mutableStateOf(TemplateList())
 
-    // The switch can add results without blocking already available rows.
     val state by derivedStateOf {
-        val visible =
-            if (imageCategories == true) allBuiltins
-            else
-                allBuiltins.copy(items = allBuiltins.items.filterNot { it.requiresImageCategories })
-        val pendingImages = imageCategories == null && visible.items.size < allBuiltins.items.size
         TemplateCatalogState(
-            visible,
+            allBuiltins,
             workspace,
-            complete = !allBuiltins.loading && !workspace.loading && !pendingImages,
+            complete = !allBuiltins.loading && !workspace.loading,
         )
     }
 
@@ -184,13 +179,11 @@ internal class ComposerTemplateCatalog(
         source({ service.workspace().choices() }) {
             if (!workspaceRead.pending) workspace = result(it)
         }
-    private val categoryRead = source(readImageCategories) { imageCategories = it == true }
 
     fun show() {
         open = true
         builtinRead.join()
         workspaceRead.join()
-        categoryRead.join()
     }
 
     fun refreshWorkspace() {
@@ -199,12 +192,11 @@ internal class ComposerTemplateCatalog(
         workspaceRead.refresh()
     }
 
-    fun close() {
+    fun close(keepScheduledRetry: Boolean = false) {
         open = false
-        builtinRead.cancel()
-        workspaceRead.cancel()
-        categoryRead.cancel()
-        imageCategories = null
+        val keep = keepScheduledRetry && current()
+        builtinRead.cancel(keep)
+        workspaceRead.cancel(keep)
         allBuiltins = TemplateList()
         workspace = TemplateList()
     }

@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import {
   and,
@@ -227,7 +228,7 @@ export const shareConnection$ = command(
       .select({
         connectionId: hosts.id,
         hostKind: hosts.hostKind,
-        connectionGeneration: hosts.connectionGeneration,
+        endpointId: registeredEndpointSql,
       })
       .from(hosts)
       .where(ownedShareable(owner, connectionId));
@@ -287,7 +288,7 @@ export const removeMemberRemoteAccess$ = command(
         userId: hosts.userId,
         orgId: hosts.orgId,
         hostKind: hosts.hostKind,
-        connectionGeneration: hosts.connectionGeneration,
+        endpointId: registeredEndpointSql,
       })
       .from(hosts)
       .innerJoin(versions, eq(versions.connectionId, hosts.id))

@@ -1,3 +1,4 @@
+import { artifactMutation, imageCover } from "./artifact-mutation";
 import {
   artifactEditorAccess,
   artifactEditorLibraryCandidates,
@@ -335,11 +336,14 @@ const resolveAuthorAndThread$ = command(
   },
 );
 
-const ARTIFACT_UPSERT_RETURNING = {
-  id: artifacts.id,
-  authorUserId: artifacts.authorUserId,
-  chatThreadId: artifacts.chatThreadId,
-} as const;
+function publicationResult() {
+  return {
+    streamSeq: artifactMutation().as("stream_seq"),
+    id: artifacts.id,
+    authorUserId: artifacts.authorUserId,
+    chatThreadId: artifacts.chatThreadId,
+  } as const;
+}
 
 function isSharedCatalogRow(
   row: { readonly orgId: string; readonly authorUserId: string },
@@ -397,19 +401,21 @@ function insertPublication(
   kind: "presentation" | "website" | null,
   update?: PgUpdateSetSource<typeof artifacts>,
 ) {
-  const insert = db.insert(artifacts).values(values);
   const statement = (
     update
-      ? insert.onConflictDoUpdate({
-          target: [
-            artifacts.orgId,
-            artifacts.authorUserId,
-            artifacts.logicalKey,
-          ],
-          set: update,
-        })
-      : insert.onConflictDoNothing()
-  ).returning(ARTIFACT_UPSERT_RETURNING);
+      ? db
+          .insert(artifacts)
+          .values(values)
+          .onConflictDoUpdate({
+            target: [
+              artifacts.orgId,
+              artifacts.authorUserId,
+              artifacts.logicalKey,
+            ],
+            set: update,
+          })
+      : db.insert(artifacts).values(values).onConflictDoNothing()
+  ).returning(publicationResult());
   if (!kind || env("OKOU_ARTIFACT_REWARDS") !== "true") {
     return statement;
   }
@@ -481,7 +487,7 @@ export const upsertFileArtifact$ = command(
       args.filename,
     );
     const thumbnail = effectiveContentType.startsWith("image/")
-      ? { url: args.sourceUrl }
+      ? imageCover(args.fileId, args.filename)
       : null;
     const createdAt = args.createdAt ?? nowDate();
     const metadata = {
@@ -521,7 +527,7 @@ export const upsertFileArtifact$ = command(
           // Retrying completion must not clear a finished poster.
           thumbnail: effectiveContentType.startsWith("video/")
             ? sql`case when ${artifacts.entityId} = ${args.fileId} then ${artifacts.thumbnail} end`
-            : thumbnail,
+            : sql`case when ${artifacts.currentFileId} is null then ${thumbnail ? JSON.stringify(thumbnail) : null}::jsonb else ${artifacts.thumbnail} end`,
         })
         .where(
           and(
@@ -531,7 +537,7 @@ export const upsertFileArtifact$ = command(
             eq(artifacts.kind, "file"),
           ),
         )
-        .returning(ARTIFACT_UPSERT_RETURNING);
+        .returning(publicationResult());
       signal.throwIfAborted();
       if (!row) {
         throw new Error("File artifact conflict did not match a catalog row");
@@ -603,7 +609,7 @@ export const upsertGeneratedImageArtifact$ = command(
         chatThreadId: ownership.chatThreadId,
         sourceUrl: args.sourceUrl,
         title: args.filename,
-        thumbnail: { url: args.sourceUrl },
+        thumbnail: imageCover(args.fileId, args.filename),
         visibility: "private",
         category: "image",
         createdAt: updatedAt,
@@ -618,12 +624,12 @@ export const upsertGeneratedImageArtifact$ = command(
           chatThreadId: sql`COALESCE(${artifacts.chatThreadId}, ${ownership.chatThreadId})`,
           sourceUrl: args.sourceUrl,
           title: args.filename,
-          thumbnail: { url: args.sourceUrl },
+          thumbnail: sql`case when ${artifacts.currentFileId} is null then excluded.thumbnail else ${artifacts.thumbnail} end`,
           category: "image",
           updatedAt,
         },
       })
-      .returning(ARTIFACT_UPSERT_RETURNING);
+      .returning(publicationResult());
     signal.throwIfAborted();
     if (!row) {
       throw new Error("Generated image artifact upsert returned no row");
@@ -733,7 +739,7 @@ export const upsertHostedSiteArtifact$ = command(
             ...(args.visibility ? audienceRoleChanges(args.visibility) : {}),
           })
           .where(eq(artifacts.id, existing.id))
-          .returning(ARTIFACT_UPSERT_RETURNING)
+          .returning(publicationResult())
       : await insertPublication(
           db,
           {
@@ -764,6 +770,7 @@ export const upsertHostedSiteArtifact$ = command(
 );
 
 interface ListArtifactCatalogArgs {
+  readonly ownedOnly: boolean;
   readonly orgId: string;
   readonly userId: string;
   readonly limit?: number;
@@ -821,7 +828,7 @@ type ArtifactCatalogListRow = Parameters<typeof toArtifactSummary>[0] & {
   } | null;
 };
 
-function artifactCatalogOwnerFilter(userId: string): SQL {
+export function artifactCatalogOwnerFilter(userId: string): SQL {
   return inArray(artifacts.authorUserId, [
     userId,
     sharedThreadArtifactAuthorUserId(userId),
@@ -837,6 +844,7 @@ function artifactCatalogQueryHash(
       JSON.stringify([
         args.orgId,
         args.userId,
+        args.ownedOnly,
         args.kind ?? null,
         args.chatThreadId ?? null,
         args.keyword ?? null,
@@ -1038,13 +1046,14 @@ export const listArtifactCatalog$ = command(
       eq(artifacts.orgId, args.orgId),
       artifactCatalogOwnerFilter(args.userId),
     );
-    const editorScope = args.chatThreadId
-      ? undefined
-      : and(
-          inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
-          not(ownerScope!),
-          artifactEditorAccess(args, true),
-        );
+    const editorScope =
+      args.ownedOnly || args.chatThreadId
+        ? undefined
+        : and(
+            inArray(artifacts.id, artifactEditorLibraryCandidates(args)),
+            not(ownerScope!),
+            artifactEditorAccess(args, true),
+          );
     const ownRows = authorCatalog(args.userId).unionAll(
       authorCatalog(sharedThreadArtifactAuthorUserId(args.userId)),
     );

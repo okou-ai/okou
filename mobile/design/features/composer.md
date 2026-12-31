@@ -21,7 +21,7 @@ Use the [shared capsule dimensions and corner radii](../shared/foundations.md#sp
 | --- | --- |
 | Resting | One centered line in a capsule. Use `What can I help with?` in `Placeholder`. |
 | Focused, text or quotes present | Open the card with a bottom toolbar. Start full-width text `17` from the top, leaving `62` at the bottom and at least `116` total height. Grow from two to six lines, then scroll. |
-| Banners, quota notices, voice drafts or [attachments](drafts-and-delivery.md#attachments) | Stack rows `8` above the frame. Attachments, recording and conversion alone leave an empty capsule compact. |
+| Banners, quota notices, voice drafts or [attachments](drafts-and-delivery.md#attachments) | Stack rows `8` above the frame. Attachments, recording and upload alone leave an empty capsule compact. |
 
 Keep the editor open for suggestions, sheets and For You direction editing.
 Fold an empty editor without quotes when focus leaves or the keyboard hides.
@@ -52,6 +52,17 @@ placeholder text. Accepting it inserts editable text without sending.
 
 - In the compact capsule, show only the single-line suggestion. Tapping the
   text area opens an empty editor when the window allows expansion.
+- Move the shared first line with the caret throughout the
+  [composer transition](../shared/motion.md#shared-mobile-motion-tokens).
+  Fade in the remaining text and `Use` as the toolbar clears them. On fold,
+  retire the action immediately and reverse the motion from the visible
+  height. A suggestion arriving during a fold must not make the frame
+  grow again. Typing replaces the hint immediately. If the editor is still
+  opening, continue from its visible height to the draft height over the
+  remaining time. If several lines arrive together, reveal them above
+  the toolbar as space opens up.
+- Keep the editor open while keyboard focus moves to `Use`. Activating
+  the button returns focus to the editable draft.
 - In the expanded editor, place a localized `Use` button after the last
   visible word. Leave the first line full width when the preview wraps.
   Move text with the button if it would otherwise sit on its own line.
@@ -87,18 +98,15 @@ attachment strip available even in short windows.
 
 ## Voice input
 
-By default, keep the mic beside Send, including with text in the draft.
+Keep the mic beside Send in chats and reply forks, including with text in
+the draft. [For You](for-you.md#directions-and-send-outcomes) has no mic.
 Request permission only on tap or hold. Offer system settings after denial.
-[For You](for-you.md#directions-and-send-outcomes) accepts dictation only and
-never attaches the temporary audio.
 
 Tap to replace the toolbar without changing keyboard visibility. Show
 `Discard recording` (`x`), a `28`-unit live waveform scrolling in from the
-trailing edge, amber `Send recording` (`arrow-up`) and `Transcribe recording`
-(`check`). Show `Uploading recording…` or `Preparing text…` during processing.
-Disable ordinary Send while recording or converting. Transcription inserts
-editable text without sending a voice message. Leave the text intact on
-silence, quota or conversion failure, or if the original selection changed.
+trailing edge and amber `Send recording` (`arrow-up`). Show `Uploading recording…`
+while uploading. Disable ordinary Send during recording and upload.
+Keep typed text intact. Restoring a recording never sends it automatically.
 
 ### Voice clips
 
@@ -116,54 +124,59 @@ Keep draft removal separate. See
 
 ### Recording controls
 
-**Android** labels the mic `Record voice`. Record only in the foreground for
-up to `60s`. Reserve a tabular `08 / 60 s` timer that turns `Error` in the
-last ten seconds. After granting permission, start a fresh hold.
+**Android** labels the mic `Record voice`. Record only in the foreground.
+Keep the display awake during recording. After granting permission, start
+a fresh hold. Stop on interruption or leaving the foreground.
+
+Allow slight finger movement when tapping a recording control. Dragging
+off the button cancels the tap. Keep the editor underneath out of reach
+while the recording tray fades.
+
+At start, use the remaining whole seconds in this message. Count all
+voice clips and their known sizes, including pending and failed uploads.
+An empty message allows `13:39`. A five-minute local recording leaves
+`8:39`. At 32 clips or under one second remaining, ask the user to send
+or remove a clip. Keep this limit fixed through the gesture.
+
+Show tabular elapsed time such as `1:08` beside the tap waveform and above
+the hold waveform. Switch to time left at one minute, including shorter
+budgets from the start, and use `Error` in the last ten seconds. Reserve
+space for both formats. Shorten the waveform first, then allow a two-line
+timer. If the time would split or the countdown would be cut off, put
+the timer above the controls for the whole recording. Keep tap targets
+in place. Expose both times to screen readers and
+announce countdown thresholds without speaking every tick.
+
+On timeout, confirm the saved chat draft in a status banner. Discard still
+removes the recording. If capture fails partway through, retain usable
+audio and explain the interruption.
 
 Holding expands a circle from the mic over `400ms` with fast-out-slow-in easing
 from `PrimaryAction` through `PrimaryContainer` to `Surface`. Fade an early
 release over `150ms`. Hide the keyboard without shifting the mic or targets.
-Mirror `To text` and `Send` in RTL. Keep both circles in thumb reach, moving
-them inward or lower in short landscape or high positions. Match hit areas to
-the circles, give haptic feedback on crossing and keep the release hint clear
-of the finger.
-
-For You shows only `Release to transcribe`. Transcribe on release or at the
-time limit. Keep only the text on interruption or failure. For silence show
-`No speech detected.`
-
-In chats and reply forks, keep the clip if transcription fails, the quota
-runs out or the selection changes. For silence show
-`No speech detected. Your recording is saved.`
+Mirror the Send target in RTL. Keep it in thumb reach, moving it inward or
+lower in short landscape or high positions. Match its hit area to the circle,
+give haptic feedback on crossing and keep the release hint clear of the finger.
 
 | Release | Outcome |
 | --- | --- |
-| `Send` | Upload privately and send once if the same draft is still active and unchanged. Upload failure cancels automatic sending, even after retry. |
-| `To text` | Restore focus and keyboard, dictate into the original selection and put the caret after the transcript. |
+| `Send` (tap or hold) | Upload privately. Send once when all attachments are ready and the same draft is active and unchanged. Any upload failure cancels automatic sending, even after retry. |
 | Elsewhere, stop, Back, interruption or time limit | Keep a draft. The time limit overrides a highlighted target. |
 
-Keep one row of `FloatingControl` clips with `To text` and upload retry.
+Keep one row of `FloatingControl` clips with upload retry. When a tapped
+recording cannot be sent, replace the arrow with `audio-lines` labelled
+`Save draft` in the same filled icon button.
 Allow `32` clips and `25 MiB` of audio per message. If restoring a failed send
 puts the draft over either limit, explain the limit and pause sending and sync.
 Keep full-length synced recordings. If local audio is lost, keep the chip
-removable and disable playback, conversion and retry.
+removable and disable playback and retry.
 
 **iOS** labels the tap-only mic `Voice input` and records continuously without
-a countdown. Keep one draft chip above the composer. If dictation finds no
-speech, show `No speech detected.` and discard the silent recording. After
-interruption, capture or transcription failure, quota denial or a changed
-selection, show `Recording saved` for retained audio and allow sending or
-transcribing again. For an interruption show `Recording paused. Use the saved
+a countdown. Keep one draft chip above the composer. After interruption,
+capture or upload failure, show `Recording saved` for retained audio and
+allow sending again. For an interruption show `Recording paused. Use the saved
 recording when you're ready.` Show errors above the composer with
 `Open Settings` for denied access.
-
-### Voice-only recording
-
-Hide transcription for new and restored recordings and the mic in For You.
-Keep discard, waveform and send in the tray. On Android remove the `To text`
-target and chip action. Releasing outside Send still saves a draft. When a
-tapped recording cannot be sent, replace the arrow with `audio-lines` labelled
-`Save draft` in the same filled icon button.
 
 ## Quoted passages
 
@@ -178,8 +191,8 @@ compact Android window or keyboard layout). Keep `+` and Send reachable.
 - Focus and scroll to `Ask or comment on this quote` below each new excerpt.
   Show text between quotes when populated or focused. Keep a newly emptied
   field visible while its `+` menu is open and until focus returns.
-- Target the active field for [tools](composer-tools.md), mentions, attachments
-  and dictation. Allow quote-only sends.
+- Target the active field for [tools](composer-tools.md), mentions and
+  attachments. Allow quote-only sends.
 - Removing a quote joins the surrounding text without losing references.
   Return to one field after the last removal. Discard the note except in
   [iOS reply forks](#reply-forks).
@@ -248,9 +261,14 @@ the composer when composing inside a Project.
   opens empty and folding it hides `Use`. Check short, wrapped and truncated
   prompts, including a line that fits without the button. Tap the previous
   line before using the button and confirm only the button fills the draft.
-- Accept a suggestion by touch or keyboard and confirm it remains editable.
-- Check microphone denial, interruption and the recording limit. Compare
-  silence with a failed transcription and check voice-only labels on saved clips.
+- Accept a suggestion by touch or keyboard and keep editing without sending.
+  Check that late suggestions and resumed edits keep the height continuous.
+  The first edit hides the suggestion and multiline drafts stay clear of
+  the toolbar, including when editing resumes during a send.
+- Check microphone denial, interruption and the recording limit. Reopen a
+  saved recording, send it once and check retry after an upload failure.
+- On Android, check that tapping or holding to send a recording with a file
+  delivers both together in one message.
 - Edit and remove adjacent quotes in RTL without losing intervening text.
 - Remove a fork’s quote and check the note, source link and Project. Check
   dismissal and retry after an unconfirmed send on each platform.

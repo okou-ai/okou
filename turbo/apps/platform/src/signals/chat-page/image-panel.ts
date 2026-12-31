@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
+import { panelSearchParams$, updatePanelSearchParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
@@ -61,7 +61,7 @@ const readGalleryCandidates$ = command(
   },
 );
 
-const readGallery$ = command(
+export const readGallery$ = command(
   async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
     const gallery = await set(readGalleryCandidates$, location, signal);
     signal.throwIfAborted();
@@ -124,7 +124,6 @@ export const imageFullscreen$ = computed((get) => {
 export function selectGalleryEntry(
   images: Gallery | null | undefined,
   imageId: string,
-  showThumbnails: boolean,
 ) {
   const index =
     images?.findIndex(({ id }) => {
@@ -133,9 +132,7 @@ export function selectGalleryEntry(
   return {
     current: images?.[index]?.ref,
     thumbnails:
-      images && images.length > 1 && index >= 0 && showThumbnails
-        ? { images, index }
-        : undefined,
+      images && images.length > 1 && index >= 0 ? { images, index } : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
   };
@@ -157,7 +154,7 @@ export const selectGalleryImage$ = command(
     const location = get(imageLocation$);
     const ref =
       location && images
-        ? selectGalleryEntry(images, location.imageId, false).current
+        ? selectGalleryEntry(images, location.imageId).current
         : undefined;
     if (ref) {
       set(
@@ -203,6 +200,6 @@ export const navigateGallery$ = command(({ get, set }, imageId: string) => {
   if (imageId && imageId !== get(imageLocation$)?.imageId) {
     const next = new URLSearchParams(get(panelSearchParams$));
     next.set("pnl_imageId", imageId);
-    set(replacePanelParams$, next);
+    set(updatePanelSearchParams$, next);
   }
 });

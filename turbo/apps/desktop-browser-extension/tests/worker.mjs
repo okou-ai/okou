@@ -7,6 +7,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { webOrigin } from "../src/common.js";
 import { controller } from "../src/driver.js";
+import { clearField, clickNode } from "./driver-commands.mjs";
 
 function event() {
   const listeners = new Set();
@@ -207,6 +208,9 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
     getBoundingClientRect() {
       return { x: 20, y: 30, width: 80, height: 20 };
     }
+    scrollIntoView({ behavior }) {
+      assert.equal(behavior, "instant");
+    }
     get value() {
       return writes.at(-1) ?? "";
     }
@@ -233,12 +237,15 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
           return { nodes: [{ backendDOMNodeId: 5 }] };
         if (method === "DOM.resolveNode")
           return { object: { objectId: "field" } };
+        if (method === "Page.getLayoutMetrics")
+          return { visualViewport: { pageX: 0, pageY: 100 } };
         assert.equal(method, "Runtime.callFunctionOn");
         assert.equal(params.objectId, "field");
         // Exercise the extension's actual serialized functions against a DOM
         // fixture. Only the local driver supplies declarations to the debugger.
         const fn = runInNewContext("(" + params.functionDeclaration + ")", {
           HTMLInputElement: Input,
+          getComputedStyle: () => ({ visibility: "visible", opacity: "1" }),
           InputEvent: Event,
           Event,
         });
@@ -269,23 +276,10 @@ test("a shared edit stays on its resolved node and is consumed even if the user 
   const insert = (text) => execute("Input.insertText", { text });
   async function select() {
     await focus();
-    await call("function() { this.select && this.select(); this.value = ''; }");
+    await call(clearField);
   }
   async function click() {
-    await execute("Runtime.callFunctionOn", {
-      objectId: object.objectId,
-      functionDeclaration:
-        "function(x, y) { let topDoc = this.ownerDocument; }",
-      arguments: [{ value: 60 }, { value: 40 }],
-    });
-    for (const type of ["mousePressed", "mouseReleased"])
-      await execute("Input.dispatchMouseEvent", {
-        x: 60,
-        y: 40,
-        type,
-        button: "left",
-        clickCount: 1,
-      });
+    await clickNode(execute, object.objectId);
   }
   await click();
   assert.equal(clicks, 1);
