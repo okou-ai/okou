@@ -60,9 +60,11 @@ only for the dial exchange. It exposes the reason as the code on
   identify a failed grant or local identity check.
 - `invalid_target`, `invalid_routes` and `endpoint_setup_failed` identify
   failures preparing the iroh connection.
-- `dial_failed` and `dial_timeout` distinguish a failed iroh connect from
-  expiry of the adapter's dial deadline. The adapter can also observe
-  `access_revoked` or `shutdown` while connecting.
+- `connect_start`, `handshake_failed` and `connection_failed` distinguish a
+  failure to start the connection, a failed QUIC handshake and other iroh
+  connection errors. `dial_timeout` covers both an iroh timeout and expiry
+  of the adapter's dial deadline. The adapter can also observe `access_revoked`
+  or `shutdown` while connecting.
 
 Never forward raw errors, credentials, addresses or unknown close text.
 Older browsers ignore the close details. A peer without a recognized reason

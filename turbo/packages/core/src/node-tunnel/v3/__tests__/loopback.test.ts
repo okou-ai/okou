@@ -157,7 +157,12 @@ it.each([
   },
 );
 
-it.each(["ticket_invalid", "dial_timeout"])(
+it.each([
+  "ticket_invalid",
+  "handshake_failed",
+  "connection_failed",
+  "dial_timeout",
+])(
   "surfaces the local dial failure %s through the control acquisition",
   async (reason) => {
     const { Socket, connect } = installBridge();

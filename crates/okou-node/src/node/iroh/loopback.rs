@@ -25,8 +25,7 @@ use tokio_tungstenite::{WebSocketStream, accept_hdr_async_with_config};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::TUNNEL_V3_ALPN;
-use super::endpoint::{IrohEndpointConfig, build_endpoint, build_endpoint_addr};
+use super::endpoint::{IrohEndpointConfig, build_endpoint, build_endpoint_addr, dial_endpoint};
 use super::identity::IrohIdentity;
 use crate::node::{
     context::NodeContext,
@@ -227,14 +226,12 @@ async fn handle(
             Ok(Err(reason)) => return reject_dial(&mut ws, reason).await,
             Err(_) => return reject_dial(&mut ws, "authorization_timeout").await,
         };
-    let dial = timeout(HANDSHAKE, endpoint.connect(target, TUNNEL_V3_ALPN));
     tokio::select! {
         _ = revoke.cancelled() => reject_dial(&mut ws, ctx.cancel_reason()).await,
         _ = ws.next() => {}
-        result = dial => match result {
-            Ok(Ok(conn)) => serve(ws, &endpoint, conn, sessions, revoke.clone()).await,
-            Ok(Err(_)) => reject_dial(&mut ws, "dial_failed").await,
-            Err(_) => reject_dial(&mut ws, "dial_timeout").await,
+        result = dial_endpoint(&endpoint, target) => match result {
+            Ok(conn) => serve(ws, &endpoint, conn, sessions, revoke.clone()).await,
+            Err(reason) => reject_dial(&mut ws, reason).await,
         }
     }
     endpoint.close().await;
