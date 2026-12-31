@@ -100,7 +100,7 @@ function notificationTemplate(
 }
 
 function buildNotificationOutboundEmail(
-  owner: Owner & { readonly runId: string },
+  owner: Owner,
   body: NotifyMailBody,
   email: string,
   chatThreadId: string | null,
