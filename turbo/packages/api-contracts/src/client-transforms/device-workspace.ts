@@ -14,7 +14,7 @@ function ios(
     path: route.path,
     status,
     maxVersion: "0.155.3",
-    since: "#PENDING",
+    since: "#61851",
     transform,
   };
 }

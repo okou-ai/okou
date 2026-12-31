@@ -165,7 +165,7 @@
   {"method":"DELETE","route":"/api/remote-devices/:deviceId","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019"},
   {"method":"PATCH","route":"/api/remote-devices/:deviceId","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019","body":{"displayName":"a"}},
   {"method":"PUT","route":"/api/remote-devices/:deviceId/access","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/access","body":{"mode":"denied"}},
-  {"method":"PUT","route":"/api/remote-devices/:deviceId/service-access","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/service-access","body":{"service":"control","action":"approve","threadId":"53000000-0000-4000-8000-000000000018"}},
+  {"method":"PUT","route":"/api/remote-devices/:deviceId/service-access","target":"/api/remote-devices/53000000-0000-4000-8000-000000000019/service-access","body":{"service":"control","action":"allow","expiresIn":"1h"}},
   {"method":"GET","route":"/api/remote-devices/directory"},
   {"method":"GET","route":"/api/remote-devices/sync","target":"/api/remote-devices/sync?live=1&since=2"},
   {"method":"GET","route":"/api/remotes/overview"},

@@ -1348,7 +1348,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
       mailbox.drafts.set(id, sent);
       return respond(200, {
         mailDraftId: id,
-        mailDraftUrl: "https://app.okou.ai/mail/drafts/" + id,
+        mailDraftUrl: "https://app.okou.ai/actions/" + id,
         mailDraft: sent,
       });
     },

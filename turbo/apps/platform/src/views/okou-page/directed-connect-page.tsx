@@ -426,10 +426,9 @@ function CustomDirectedReconnectCard({
         }}
         attempt={pending}
       />
-      {active?.kind === "custom-reconnect" &&
-        active.originalUrl === signals.originalUrl && (
-          <CustomReconnectDialog action={active} />
-        )}
+      {active?.originalUrl === signals.originalUrl && (
+        <CustomReconnectDialog action={active} />
+      )}
     </>
   );
 }

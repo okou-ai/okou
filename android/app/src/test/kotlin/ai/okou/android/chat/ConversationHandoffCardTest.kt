@@ -6,12 +6,9 @@ import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import java.util.concurrent.*
-import java.util.concurrent.atomic.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.Flow
-import okhttp3.mockwebserver.MockResponse
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -31,7 +28,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
         val paywallUrl =
             "https://app.okou.ai/?settings=billing&billingView=plans&presentationPaywallRun=11111111-1111-4111-8111-111111111111"
         val markdown = "Free workspaces can create up to 12 slides.\n\n($paywallUrl)"
-        billingPlanTest(markdown, nullStatus = 403) { emitTier ->
+        billingPlanTest(markdown) { emitTier ->
             compose.waitForCardText("Current plan: Free")
             assertDisplayed("Free workspaces can create up to 12 slides.")
             assertMissing(
@@ -40,7 +37,7 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
                 compose.onApprovalText("Action unavailable"),
             )
             text("Compare plans on Web").assertIsEnabled()
-            compose.tapCardAction("Compare plans on Web", fromDialog = true)
+            compose.tapDialogAction("Compare plans on Web")
             assertCustomTabLaunched(paywallUrl)
             emitTier("pro")
             compose.waitForCardText("Current plan: Pro")
@@ -54,28 +51,9 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
         }
     }
 
-    private fun withHandoffFixture(
-        endpoint: String,
-        respond: (Int) -> MockResponse,
-        block: (ChatListApiFixture, AtomicInteger) -> Unit,
-    ): Unit =
-        ChatListApiFixture().use { fixture ->
-            val reads = AtomicInteger()
-            fixture.commandResponse = { request ->
-                if (request.path == endpoint) respond(reads.incrementAndGet()) else null
-            }
-            block(fixture, reads)
-        }
-
-    private class TierEmitter(private val emit: (String?, ChatChanges) -> Unit) {
-        operator fun invoke(tier: String?, change: ChatChanges = ChatChanges(billing = true)) =
-            emit(tier, change)
-    }
-
     private fun billingPlanTest(
         markdown: String,
-        nullStatus: Int = 400,
-        block: (TierEmitter) -> Unit,
+        block: ((String?) -> Unit) -> Unit,
     ): Unit =
         ChatListApiFixture().use { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
@@ -88,16 +66,15 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
                             "\"tier\":\"$value\"",
                         )
                         .toJsonResponse()
-                } ?: httpStatusResponse(nullStatus)
+                } ?: httpStatusResponse(403)
             }
             render(fixture, markdown, invalidations = changes)
-            val tierEmitter = TierEmitter { nextTier, change ->
+            block { nextTier ->
                 compose.runOnIdle {
                     tier.set(nextTier)
-                    check(changes.tryEmit(change))
+                    check(changes.tryEmit(ChatChanges(billing = true)))
                 }
             }
-            block(tierEmitter)
         }
 
     private fun assertCustomTabLaunched(expectedUrl: String) {
@@ -109,21 +86,13 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
 
     private fun render(
         fixture: ChatListApiFixture,
-        markdown: String = "",
-        request: ConversationHandoff? = null,
-        fontScale: Float = 1f,
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        dark: Boolean = false,
-        open: Boolean = true,
+        markdown: String,
+        invalidations: Flow<ChatChanges>,
     ) {
         compose.renderConversationCard(
-            {
-                if (request != null) ConversationHandoffCard(request, androidx.compose.ui.Modifier)
-                else ActionCardMarkdown(markdown, ConversationActionContext(threadId))
-            },
+            { ActionCardMarkdown(markdown, ConversationActionContext(threadId)) },
             invalidations,
-            fontScale,
-            dark,
+            fontScale = 1f,
         ) { scope ->
             val apkFinancialCards =
                 ApkFinancialCards(
@@ -136,6 +105,6 @@ internal class ConversationHandoffCardTest : ActivityComposeFixture() {
                 )
             ConversationActionCardStores(financialCards = apkFinancialCards)
         }
-        if (open) compose.openApproval("conversation_handoff")
+        compose.openApproval("conversation_handoff")
     }
 }

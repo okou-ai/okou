@@ -1,4 +1,7 @@
-import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
+import {
+  WorkspacePanelClose,
+  WorkspacePanelFullscreen,
+} from "./workspace-panel-toggle.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   sidebarViewport,
@@ -690,6 +693,9 @@ export function RemotePanelActions({
 }) {
   const { t } = useTranslation();
   const Close = sidebar ? WorkspacePanelClose : PanelClose;
+  const Fullscreen = sidebar
+    ? WorkspacePanelFullscreen
+    : SidebarFullscreenAction;
   const viewport = sidebar ? sidebarViewport : standaloneViewport;
   const fullscreen = useGet(viewport.active$);
   const toggle = useSet(viewport.toggle$);
@@ -700,7 +706,7 @@ export function RemotePanelActions({
   return (
     <PanelControls
       fullscreen={
-        <SidebarFullscreenAction
+        <Fullscreen
           alwaysVisible
           fullscreen={fullscreen}
           onToggleFullscreen={() => {

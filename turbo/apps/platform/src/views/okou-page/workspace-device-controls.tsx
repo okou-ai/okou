@@ -33,7 +33,8 @@ import { RemoteDeviceSwitcher } from "./remote-device-switcher.tsx";
 import { DesktopMenu, RemotePanelActions } from "./remote-desktop.tsx";
 import { SidebarDesktopControls } from "./remote-session-bar.tsx";
 import { agentNames } from "../../signals/agent-catalog.ts";
-import { AgentIcon, AgentActions, Status } from "./remote-agent.tsx";
+import { AgentIcon, AgentActions } from "./remote-agent.tsx";
+import { AgentStatus } from "./agent-status.tsx";
 import { ProjectMenu } from "../projects/project-git.tsx";
 
 interface Props {
@@ -118,7 +119,7 @@ function AgentMenu({ tool }: Pick<Props, "tool">) {
               <span className="truncate" dir="auto">
                 {s.name}
               </span>
-              <Status session={s} />
+              <AgentStatus session={s} />
               {tool === "agent" && s.name === name && (
                 <Check className="ms-auto" />
               )}

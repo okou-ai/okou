@@ -187,7 +187,6 @@ import {
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
-import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
@@ -323,20 +322,9 @@ function createThreadMetadata(threadMeta$: Computed<ThreadMeta | null>) {
   const threadTitle$ = computed((get): string | null => {
     return get(threadMeta$)?.title ?? null;
   });
-  const threadTitleParts$ = computed((get) => {
-    return getChatThreadTitleParts(get(threadTitle$));
-  });
-  const threadTitleEmoji$ = computed((get) => {
-    return get(threadTitleParts$).emoji;
-  });
-  const threadTitleText$ = computed((get) => {
-    return get(threadTitleParts$).text;
-  });
   return {
     threadExists$,
     threadTitle$,
-    threadTitleEmoji$,
-    threadTitleText$,
   };
 }
 

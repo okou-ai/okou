@@ -536,12 +536,6 @@ internal sealed interface CustomConnectorOAuthStartResult {
     ) : CustomConnectorOAuthStartResult
 }
 
-data class CustomConnectorBranding(
-    val id: String,
-    val displayName: String,
-    val iconDataUrl: String?,
-)
-
 data class ConnectorPermission(val name: String, val description: String?)
 
 data class ConnectorAccountTarget(val target: ConnectorTarget, val connectionId: String?) {

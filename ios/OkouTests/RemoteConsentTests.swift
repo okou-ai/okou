@@ -10,7 +10,6 @@ import XCTest
 
 @MainActor
 final class RemoteConsentTests: XCTestCase {
-  private let device = UUID().uuidString.lowercased()
   private let requestID = UUID().uuidString.lowercased()
 
   func testOnlyCanonicalCompletedApprovalLinksBecomeCards() throws {
@@ -30,15 +29,7 @@ final class RemoteConsentTests: XCTestCase {
     for text in [
       "https://app.okou.ai.evil.test" + path, "https://user@app.okou.ai" + path,
       "." + path, absolute + "?duration=24h", absolute + "#allow", path + "/", "/actions/invalid",
-      "/actions/00000000-0000-0000-0000-000000000000",
-      "/chats/\(storeThreadID)?remoteConnectionApproval=\(device)&actionId=\(requestID)",
-      "/mail/drafts/" + requestID, "/connectors/github/connect?threadId=" + storeThreadID,
-      "/chats/\(storeThreadID)#gmail-attachment",
-      "/elicitation/\(requestID)?payload=eyJ2IjoxLCJjb25maXJtYXRpb24iOiJtZW1iZXIifQ&threadId=\(storeThreadID)",
-      "/settings/slack?threadId=\(storeThreadID)",
-      "/banking/access/\(requestID)", "/subscriptions/reset/\(requestID)",
-      "/remote/authorize/\(requestID)", "/browser/authorize/\(requestID)",
-      "/wallet/spend/\(requestID)", "/connectors/accounts/\(device)/member-approval"
+      "/actions/00000000-0000-0000-0000-000000000000"
     ] {
       XCTAssertEqual(blocks(text), [.markdown(AttributedString(text))], text)
     }

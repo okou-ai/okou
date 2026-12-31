@@ -119,10 +119,6 @@ export function batchMailUrl(
   return `https://app.okou.ai${batchMailPath(context, ids, title)}`;
 }
 
-export function batchMailRefPath(batchId: string): string {
-  return `/mail/drafts/batch?batch=${batchId}`;
-}
-
 export function batchMailRefUrl(context: TestContext, batchId: string): string {
   return (
     "https://app.okou.ai" +

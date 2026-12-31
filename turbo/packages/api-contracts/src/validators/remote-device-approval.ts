@@ -74,24 +74,21 @@ export function computerServicePolicy(
   return { service, action: "allow", partial: false, expiresAt } as const;
 }
 
-// Service-less Mac links predate groups. Default them to Control, excluding TCP.
 export function remoteApprovalScope(
-  device: Pick<RemoteDirectoryDevice, "services" | "batchAccess">,
-  service: ApprovalService | undefined,
+  device: Pick<RemoteDirectoryDevice, "services">,
+  service: ApprovalService,
 ) {
-  const { services, batchAccess } = device;
+  const { services } = device;
   if (!services?.length) return undefined;
   if (
-    service
-      ? service !== "control" &&
-        service !== "network" &&
-        !services.some((item) => {
-          return item.service === service;
-        })
-      : !batchAccess
+    service !== "control" &&
+    service !== "network" &&
+    !services.some((item) => {
+      return item.service === service;
+    })
   )
     return undefined;
-  const target = remoteServiceGroup(service ?? "exec");
+  const target = remoteServiceGroup(service);
   const requested = services.filter((item) => {
     return remoteServiceGroup(item.service) === target;
   });

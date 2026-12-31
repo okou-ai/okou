@@ -1,6 +1,7 @@
 import { useRender } from "@base-ui/react/use-render";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "../../lib/utils";
 import { Button, buttonVariants } from "./button";
 import { ScrollArea, ScrollBar } from "./scroll-area";
@@ -146,6 +147,17 @@ export function PanelControls({
       {close}
     </div>
   );
+}
+
+/** Move a tool's control into the host's fixed controls, or keep it inline. */
+export function PanelControlPortal({
+  container,
+  children,
+}: {
+  container: HTMLElement | null;
+  children: ReactNode;
+}) {
+  return container ? createPortal(children, container) : children;
 }
 
 type ControlProps = Omit<

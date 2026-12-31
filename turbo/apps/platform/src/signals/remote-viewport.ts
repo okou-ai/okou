@@ -3,6 +3,7 @@ import { animationFrame } from "signal-timers";
 import { nodePanel } from "./remote-node.ts";
 import { standaloneAgent } from "./remote-agent.ts";
 import { standaloneTerminal } from "./remote-terminal.ts";
+import { inPanelControls } from "./chat-page/panel-controls.ts";
 import { panelRouteParams$, toggleNodeFullscreen$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
@@ -60,7 +61,8 @@ function createRemoteViewport(sidebar: boolean) {
               get(agent.dialog$) ||
               !(event.target instanceof Element) ||
               (!element.contains(event.target) &&
-                event.target !== element.ownerDocument.body) ||
+                event.target !== element.ownerDocument.body &&
+                !(sidebar && inPanelControls(event.target))) ||
               event.target.closest(
                 '[role="dialog"], [role="menu"], [role="listbox"]',
               )

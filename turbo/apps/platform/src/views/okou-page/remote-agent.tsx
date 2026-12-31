@@ -51,6 +51,7 @@ import { nodePanel } from "../../signals/remote-node.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
+import { AgentStatus } from "./agent-status.tsx";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
 import { TerminalLink } from "./terminal-link.tsx";
 
@@ -72,52 +73,6 @@ export function AgentIcon({
         ? "claude-code-oauth-token"
         : "antigravity";
   return <ProviderIcon type={type} size={size} />;
-}
-
-export function Status({
-  session,
-}: {
-  readonly session: Pick<Session, "state">;
-}) {
-  const { t } = useTranslation();
-  const state = session.state;
-  const label =
-    state === "blocked"
-      ? t(($) => {
-          return $.localAgent.blocked;
-        })
-      : state === "working"
-        ? t(($) => {
-            return $.localAgent.working;
-          })
-        : state === "done"
-          ? t(($) => {
-              return $.localAgent.done;
-            })
-          : state === "error"
-            ? t(($) => {
-                return $.localAgent.error;
-              })
-            : state === "idle"
-              ? t(($) => {
-                  return $.localAgent.idle;
-                })
-              : null;
-  return (
-    label && (
-      <span
-        className={cn(
-          "shrink-0 text-xs text-muted-foreground",
-          state === "blocked" && "text-amber-700 dark:text-amber-400",
-          state === "working" && "text-sky-700 dark:text-sky-400",
-          state === "done" && "text-emerald-700 dark:text-emerald-400",
-          state === "error" && "text-destructive",
-        )}
-      >
-        {label}
-      </span>
-    )
-  );
 }
 
 export function AgentList({ full = false }: { readonly full?: boolean }) {
@@ -160,7 +115,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
             {providers[s.agent]} · {s.cwd}
           </span>
         </span>
-        <Status session={s} />
+        <AgentStatus session={s} />
         <ChevronRight
           aria-hidden
           className="size-4 shrink-0 text-muted-foreground"
@@ -908,7 +863,7 @@ export function StandaloneAgent({ deviceId }: { readonly deviceId: string }) {
         id: session.name,
         title: session.name,
         icon: <AgentIcon agent={session.agent} />,
-        detail: <Status session={session} />,
+        detail: <AgentStatus session={session} />,
         select: () => {
           if (session.name !== name) {
             send({ type: "attach", name: session.name });

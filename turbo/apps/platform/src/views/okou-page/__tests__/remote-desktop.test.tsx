@@ -2429,6 +2429,64 @@ test("Home discovers the first and last Agent sessions without listing all devic
   expect(syncReads).toBe(1);
 });
 
+test("A computer's tab follows its agent while another item is open", async () => {
+  const session = liveAgent("home", "docs", "blocked");
+  const { id, status } = agentComputers([session, liveAgent("okou", "okou")]);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const path = completedMarkdownReply(context, "The build is waiting.");
+  await setupPage({
+    context,
+    path:
+      path + "?sb_type=agents&pnl_type=node&pnl_tool=agent&pnl_deviceId=" + id,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  const panel = await screen.findByTestId("chat-thread-sidebar-pane");
+  click(await findFastControl("button", "Open in the right panel", panel));
+  click(await findFastControl("menuitem", "Artifacts"));
+  const tab = await findFastControl("tab", "Build Mac", panel);
+  expect(tab).toHaveAttribute("aria-selected", "false");
+  await waitFor(() => {
+    expect(tab).toHaveAccessibleDescription("Needs input");
+  });
+  await status(session.name, "working");
+  await waitFor(() => {
+    expect(tab).toHaveAccessibleDescription("Working");
+  });
+});
+
+test("Escape leaves full screen while focus stays on the panel's corner button", async () => {
+  const session = liveAgent("home", "docs");
+  const { id } = agentComputers([session]);
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const path = completedMarkdownReply(context, "The build is waiting.");
+  await setupPage({
+    context,
+    path: path + "?pnl_type=node&pnl_deviceId=" + id,
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  const user = userEvent.setup();
+  const panel = await screen.findByTestId("chat-thread-sidebar-pane");
+  const leaveWithEscape = async () => {
+    await user.click(
+      await findFastControl("button", "Enter fullscreen", panel),
+    );
+    await expect(
+      findFastControl("button", "Exit fullscreen", panel),
+    ).resolves.toHaveFocus();
+    await user.keyboard("{Escape}");
+    await findFastControl("button", "Enter fullscreen", panel);
+  };
+  await leaveWithEscape();
+  click(await findFastControl("button", "Open in the right panel", panel));
+  click(await findFastControl("menuitem", "Cloud browser"));
+  await findFastControl("tab", "Cloud browser", panel);
+  await leaveWithEscape();
+});
+
 async function openAgentSidebar() {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");

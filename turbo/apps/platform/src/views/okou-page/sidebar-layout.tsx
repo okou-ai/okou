@@ -43,6 +43,9 @@ import {
   closeWorkspacePanel$,
   threadPanelLayoutRootRef$,
 } from "../../signals/chat-page/panel-coordinator.ts";
+import { canUseMainTabs$ } from "../../signals/chat-page/main-tabs.ts";
+import { MainTabs } from "./main-tabs.tsx";
+import { ChatPageActions, ChatPageHeader } from "./chat-page-layout.tsx";
 import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
 import type { ReactNode } from "react";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
@@ -59,6 +62,7 @@ import {
 import {
   AutomationMenuButton,
   ChatThreadHeaderTitle,
+  WorkspaceChatActions,
   ChatThreadFeedbackSlot,
   SideChatPanel,
   ThreadAutomationsSidebarSlot,
@@ -497,6 +501,18 @@ function useWorkspacePanel(): WorkspacePanel {
   return { open: false, content: null };
 }
 
+function WorkspaceMainHeader({ chat }: { readonly chat: boolean }) {
+  return (
+    <ChatPageHeader divided={chat}>
+      <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
+        <SidebarReveal />
+        <MainTabs />
+      </div>
+      <ChatPageActions>{chat && <WorkspaceChatActions />}</ChatPageActions>
+    </ChatPageHeader>
+  );
+}
+
 function PageLayout({
   children,
   sidebar,
@@ -512,6 +528,7 @@ function PageLayout({
 
   const titlebar = useGet(macWorkspaceTitlebar$);
   const agentChatPage = activeRoute === "home";
+  const mainTabs = useGet(canUseMainTabs$);
   const unified = useGet(workspaceModeEnabled$);
 
   const workspaceHeader = (
@@ -547,6 +564,7 @@ function PageLayout({
         pwaNavigation && "[--okou-safe-b:0px]",
       )}
     >
+      {mainTabs && <WorkspaceMainHeader chat={activeRoute === "chat"} />}
       {children}
     </div>
   );

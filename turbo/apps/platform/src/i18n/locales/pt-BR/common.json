@@ -72,6 +72,7 @@
   },
   "appShell": {
     "closeMainTab": "Fechar aba",
+    "closeOtherTabs": "Fechar outras abas",
     "homeTab": "Início",
     "mainTabs": "Abas principais",
     "panelStart": {

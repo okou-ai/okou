@@ -13,16 +13,12 @@ import {
   NODE_TUNNEL_V3_CAPABILITY,
   NODE_V3_PRESENCE,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
 import { command } from "ccstate";
 import { and, eq, gt, sql, or } from "drizzle-orm";
-import { object, string, uuid } from "zod";
-import {
-  parseRawRows,
-  pgTimestampWithoutTimezoneToDateSchema,
-} from "../../lib/db-raw-rows";
+import { object, uuid } from "zod";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import {
@@ -38,81 +34,50 @@ import {
 import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
 import { computerGrantAllowed } from "./computer-access-limit";
 
-// Installed iOS sends a device ID with no service. This target is
-// internal to approval and cannot be selected through service settings.
-export type ServiceChange =
-  | RemoteServiceChange
-  | {
-      service: "ios-connection";
-      action: "approve";
-      threadId: string;
-    };
-
-const savedChange = object({
-  id: uuid(),
-  displayName: string(),
-  expiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
-});
+const savedChange = object({ id: uuid() });
 
 function serviceTargets(
-  service: ServiceChange["service"],
+  service: RemoteServiceChange["service"],
   includeDesktop: boolean,
   includeResources: boolean,
 ) {
   const batch = service === "all" || service === "mac";
-  // Installed iOS confirms the entire device. Include only operations
-  // available to this recipient, preserving denials and longer grants.
-  const legacyNode = service === "ios-connection";
   const control = service === "control";
   const targets = batch
     ? remoteServiceSchema.options
-    : legacyNode
-      ? availableServices(includeDesktop, includeResources)
-      : control
-        ? availableServices(includeDesktop, includeResources).filter((item) => {
-            return remoteServiceGroup(item) === "control";
-          })
-        : [service];
+    : control
+      ? availableServices(includeDesktop, includeResources).filter((item) => {
+          return remoteServiceGroup(item) === "control";
+        })
+      : [service];
   const selected = sql.join(
     targets.map((item) => {
       return sql`(${item}::text)`;
     }),
     sql`,`,
   );
-  return { batch, legacyNode, control, targets, selected };
-}
-
-function serviceGrantHours(change: ServiceChange) {
-  if (change.action === "approve") {
-    return "expiresIn" in change && change.expiresIn
-      ? computerAccessHours[change.expiresIn]
-      : 1;
-  }
-  return change.action === "allow"
-    ? computerAccessHours[change.expiresIn]
-    : null;
+  return { batch, control, targets, selected };
 }
 
 function servicePolicyChange(
   owner: RemoteDeviceOwner,
   deviceId: string,
-  change: ServiceChange,
+  change: RemoteServiceChange,
   {
     desktop: includeDesktop,
     resources: includeResources,
   }: { desktop: boolean; resources: boolean },
 ) {
-  const approval = change.action === "approve";
-  const action = approval ? "allow" : change.action;
-  const duration = serviceGrantHours(change);
+  const { action } = change;
+  const duration =
+    action === "allow" ? computerAccessHours[change.expiresIn] : null;
   const timestamp = remoteDeviceStatementTime();
   const expiry =
     duration === null
       ? sql`NULL::timestamp`
       : sql`${timestamp} + ${duration}::integer * interval '1 hour'`;
-  const threadId = approval ? change.threadId : undefined;
   const cutoff = action === "allow" ? expiry : timestamp;
-  const { batch, legacyNode, control, targets, selected } = serviceTargets(
+  const { batch, control, targets, selected } = serviceTargets(
     change.service,
     includeDesktop,
     includeResources,
@@ -124,7 +89,6 @@ function servicePolicyChange(
     action: "device.access_changed",
     deviceId,
     connectionKind: sql`saved.host_kind`,
-    threadId,
     details: auditDetailsSql({
       displayName: sql`saved.display_name`,
       permissions: sql`(SELECT jsonb_agg(jsonb_build_object(
@@ -135,20 +99,8 @@ function servicePolicyChange(
       expiresAt: expiry,
     }),
   });
-  // Existing clients have no way to represent a partial decision. Do not let
-  // an old confirmation replace a custom grant or undo an explicit denial.
-  const mayApprove =
-    batch || control
-      ? sql`NOT EXISTS (
-      SELECT 1 FROM ${grants} WHERE ${grants.deviceId}=${hosts.id}
-        AND ${grants.service} IN (VALUES ${selected})
-        AND (${eq(grants.action, "deny")} OR
-          (${change.service === "mac"} AND ${eq(grants.action, "allow")} AND
-           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, timestamp)})))
-    )`
-      : sql`true`;
   const revoked =
-    approval || (action === "allow" && duration === null)
+    action === "allow" && duration === null
       ? sql`false`
       : sql`COALESCE(
       (SELECT bool_or(${eq(grants.action, "allow")} AND
@@ -159,45 +111,25 @@ function servicePolicyChange(
       owned.access_allowed AND
         (owned.access_expires_at IS NULL OR owned.access_expires_at > ${cutoff}),
       false)`;
-  const ownedThread = threadId
-    ? sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${and(eq(chatThreads.id, threadId), eq(chatThreads.orgId, owner.orgId), eq(chatThreads.userId, owner.userId))})`
-    : sql`TRUE`;
   return {
-    approval,
     action,
     timestamp,
     expiry,
-    ownedThread,
     withinLimit: computerGrantAllowed(owner.orgId, action, duration),
     revoked,
     batch,
     selected,
     targets,
-    mayApprove,
-    legacyNode,
-    // Existing clients grant one hour. Never shorten a longer grant.
-    replaceThrough:
-      legacyNode || (control && approval && !("expiresIn" in change))
-        ? expiry
-        : timestamp,
-    memberMayApprove:
-      control && approval
-        ? sql`NOT EXISTS (
-      SELECT 1 FROM ${memberGrants}
-      WHERE ${memberGrants.deviceId}=${hosts.id} AND ${eq(memberGrants.userId, owner.userId)}
-        AND ${memberGrants.service} IN (VALUES ${selected}) AND ${eq(memberGrants.action, "deny")}
-    )`
-        : sql`true`,
-    result: sql`saved.id, saved.display_name AS "displayName", ${expiry} AS "expiresAt", ${audit} AS audit_event_id`,
+    result: sql`saved.id, ${audit} AS audit_event_id`,
     changed:
-      legacyNode || batch || control
+      batch || control
         ? sql`EXISTS (SELECT 1 FROM changed)`
         : sql`(SELECT count(*) FROM changed WHERE changed.service IN (VALUES ${selected}))=${targets.length}`,
   };
 }
 
 function supportsTarget(
-  service: ServiceChange["service"],
+  service: RemoteServiceChange["service"],
   capabilities: readonly string[],
   desktop: boolean,
   mac: boolean,
@@ -267,7 +199,7 @@ export const changeRemoteService$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     deviceId: string,
-    requested: ServiceChange,
+    change: RemoteServiceChange,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
@@ -292,17 +224,13 @@ export const changeRemoteService$ = command(
     }
     const standalone = host.hostKind === "standalone";
     const mac = host.hostKind === "desktop";
-    const change =
-      requested.service === "ios-connection" && mac
-        ? { ...requested, service: "mac" as const }
-        : requested;
     const desktop = host.capabilities.includes(NODE_SCREEN_CAPABILITY);
     const own = host.userId === owner.userId;
     const policy = servicePolicyChange(owner, deviceId, change, {
       desktop: desktop && own,
       resources: own && host.capabilities.includes(NODE_RESOURCES_CAPABILITY),
     });
-    const { approval, action, timestamp, expiry, batch, legacyNode } = policy;
+    const { action, timestamp, expiry, batch } = policy;
     if (!supportsTarget(change.service, host.capabilities, desktop, mac, own)) {
       return undefined;
     }
@@ -323,25 +251,19 @@ export const changeRemoteService$ = command(
          SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
-         AND ${registeredEndpointSql} IS NOT DISTINCT FROM ${host.endpointId}::text AND ${policy.ownedThread}
-         AND ${policy.memberMayApprove} AND ${policy.withinLimit}
+         AND ${registeredEndpointSql} IS NOT DISTINCT FROM ${host.endpointId}::text
+         AND ${policy.withinLimit}
          FOR SHARE OF ${shares}
        ), changed AS (
           INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)
           SELECT id,${owner.userId},target.service,${action},${expiry} FROM saved
           CROSS JOIN (VALUES ${policy.selected}) AS target(service)
           ON CONFLICT(connection_id,user_id,service) DO UPDATE SET action=excluded.action,expires_at=excluded.expires_at
-          WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${policy.replaceThrough}
           RETURNING connection_id,service,action,expires_at
        ), ${advanceMemberVersions(owner)} SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
       `),
       );
-      return rows[0]
-        ? {
-            ...rows[0],
-            hostOwnerId: host.userId,
-          }
-        : undefined;
+      return rows[0] ? { hostOwnerId: host.userId } : undefined;
     }
     const rows = parseRawRows(
       savedChange,
@@ -349,10 +271,9 @@ export const changeRemoteService$ = command(
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, host_kind, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
-        AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
-AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)
+        AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)
         AND ${registeredEndpointSql} IS NOT DISTINCT FROM ${host.endpointId}::text
-        AND ${policy.ownedThread} AND ${policy.withinLimit}
+        AND ${policy.withinLimit}
       FOR UPDATE
     ), ${saveHostAccess(policy)}, changed AS (
       INSERT INTO ${grants} (connection_id,service,action,expires_at)
@@ -361,27 +282,20 @@ AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABIL
       UNION ALL
       SELECT id,other.service,'allow',access_expires_at FROM saved
       CROSS JOIN (VALUES ('exec'),('fs'),('forward'),('desktop')) AS other(service)
-      WHERE ${standalone && !legacyNode} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
+      WHERE ${standalone} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
         AND other.service NOT IN (VALUES ${policy.selected}) AND (other.service <> 'desktop' OR desktop)
       ON CONFLICT (connection_id,service) DO UPDATE
         SET action=excluded.action,expires_at=excluded.expires_at
-        WHERE excluded.service IN (VALUES ${policy.selected}) AND
-          (NOT ${approval} OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${policy.replaceThrough})
-          AND (NOT ${batch && action === "allow"} OR ${grants.action}<>'deny'
-            OR (NOT ${approval} AND (
+        WHERE excluded.service IN (VALUES ${policy.selected})
+          AND (NOT ${batch && action === "allow"} OR ${grants.action}<>'deny' OR (
               SELECT count(*) FROM ${grants} previous WHERE previous.connection_id=excluded.connection_id AND previous.action='deny'
-            )=${remoteServiceSchema.options.length}))
+            )=${remoteServiceSchema.options.length})
       RETURNING connection_id,service,expires_at
     ) SELECT ${policy.result} FROM saved
       WHERE ${policy.changed}
   `),
     );
     signal.throwIfAborted();
-    return rows[0]
-      ? {
-          ...rows[0],
-          hostOwnerId: host.userId,
-        }
-      : undefined;
+    return rows[0] ? { hostOwnerId: host.userId } : undefined;
   },
 );
