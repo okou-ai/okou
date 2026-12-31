@@ -2,6 +2,7 @@ package ai.okou.android.web
 
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
+import ai.okou.android.R
 import ai.okou.android.api.generated.OrganizationRole
 import androidx.compose.ui.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
