@@ -2702,6 +2702,11 @@ test("the composer can mention an exact live Agent while other @ results are pen
   await waitFor(() => {
     expect(editor).toHaveTextContent(/Check @private-build.*Build Mac/);
   });
+  // Losing the catalog hides its decrypted label without changing the target.
+  peer.offline();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Check @Agent");
+  });
   pending.resolve();
   click(await findEnabledButton("Send"));
   const body = await sent.promise;

@@ -1,6 +1,7 @@
 import { InlineReferenceContent, inlineReferenceVariants } from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { Bot } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { agentReferences$ } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
 
@@ -9,6 +10,7 @@ export function LocalAgentReference({
 }: {
   readonly part: { readonly connectionId: string; readonly instanceId: string };
 }) {
+  const { t } = useTranslation();
   const agent = useGet(agentReferences$).get(
     part.connectionId + "/" + part.instanceId,
   );
@@ -19,7 +21,13 @@ export function LocalAgentReference({
       })}
     >
       <Bot size={14} aria-hidden />
-      <span className="max-w-40 truncate">@{agent?.title ?? "Agent"}</span>
+      <span className="max-w-40 truncate">
+        @
+        {agent?.title ??
+          t(($) => {
+            return $.localAgent.title;
+          })}
+      </span>
       {agent && (
         <span className="max-w-28 truncate text-muted-foreground">
           {agent.computer}
