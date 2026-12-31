@@ -1,7 +1,7 @@
 import { recordMainLocation$ } from "./chat-page/main-tabs.ts";
 import { beforePanelChange$ } from "./chat-page/panel-tabs.ts";
 import { setupActionPage$ } from "./chat-page/action-page.ts";
-import { nodePanel } from "./remote-node.ts";
+import { checkMacAccess$ } from "./remote-node.ts";
 import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
@@ -793,12 +793,7 @@ export const bootstrap$ = command(
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
     set(setupChatThreadIndicators$);
-    set(
-      setupDesktopComputer$,
-      nodePanel.checkMacAccess$,
-      openDefaultSettings$,
-      signal,
-    );
+    set(setupDesktopComputer$, checkMacAccess$, openDefaultSettings$, signal);
     set(setupComposerWorkflows$, signal);
     set(setupLoggers$);
 

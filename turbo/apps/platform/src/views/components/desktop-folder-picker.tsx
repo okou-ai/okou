@@ -1,6 +1,6 @@
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { Button, Input, ScrollArea, ScrollBar } from "@okouai/ui";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useSet } from "ccstate-react";
 import {
   ArrowUp,
@@ -15,23 +15,26 @@ import { useTranslation } from "react-i18next";
 import type {
   DesktopFolderBrowserSignals,
   WorkspaceDirectoryBrowseErrorCode,
-  WorkspaceDirectoryBrowseState,
+  DirectoryFailure,
 } from "../../signals/okou-page/thread-workspace.ts";
 import { folderBasename } from "../../signals/projects/project-path.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
-function activeBrowseListing(
-  browse: WorkspaceDirectoryBrowseState,
-  deviceId: string,
-): WorkspaceDirectoryListing | null {
-  if (browse.status === "idle" || browse.deviceId !== deviceId) {
-    return null;
-  }
-  if (browse.status === "loaded") {
-    return browse.listing;
-  }
-  return browse.previous;
+// The dialog owns the first folder request as well as subsequent navigation.
+export function useFolderBrowser(
+  browser: DesktopFolderBrowserSignals,
+  signal: AbortSignal,
+) {
+  const [request, browse] = useLoadableSet(browser.browseDirectory$);
+  return {
+    browser,
+    loading: request.state === "loading",
+    open(deviceId: string, path: string | null) {
+      detach(browse(deviceId, path, signal), Reason.DomCallback);
+    },
+  };
 }
+export type FolderBrowser = ReturnType<typeof useFolderBrowser>;
 
 function BrowseErrorText({
   code,
@@ -87,10 +90,7 @@ function BrowseErrorText({
 interface FolderListingBodyProps {
   readonly listing: WorkspaceDirectoryListing | null;
   readonly loading: boolean;
-  readonly error: Extract<
-    WorkspaceDirectoryBrowseState,
-    { status: "error" }
-  > | null;
+  readonly error: DirectoryFailure | undefined;
   readonly pathEditing: boolean;
   readonly pathDraft: string;
   readonly onOpenFolder: (path: string | null) => void;
@@ -375,10 +375,7 @@ function FolderAddressBar({
 }: {
   readonly listing: WorkspaceDirectoryListing | null;
   readonly loading: boolean;
-  readonly error: Extract<
-    WorkspaceDirectoryBrowseState,
-    { status: "error" }
-  > | null;
+  readonly error: DirectoryFailure | undefined;
   readonly pathEditing: boolean;
   readonly pathDraft: string;
   readonly onOpenFolder: (path: string) => void;
@@ -473,13 +470,11 @@ function FolderAddressBar({
 }
 
 export function DesktopFolderPicker({
-  browser,
-  deviceId,
+  folders,
   deviceMenu,
   onConfirm,
 }: {
-  readonly browser: DesktopFolderBrowserSignals;
-  readonly deviceId: string;
+  readonly folders: FolderBrowser;
   readonly deviceMenu?: {
     readonly displayName: string;
     readonly onBack: () => void;
@@ -487,22 +482,20 @@ export function DesktopFolderPicker({
   readonly onConfirm: (path: string, homePath: string | undefined) => void;
 }) {
   const { t } = useTranslation();
-  const signal = useViewSignal();
-  const browse = useGet(browser.browse$);
+  const { browser, loading } = folders;
+  const directory = useGet(browser.directory$);
   const pathEditing = useGet(browser.pathEditing$);
   const pathDraft = useGet(browser.pathDraft$);
-  const browseDirectory = useSet(browser.browseDirectory$);
   const startPathEdit = useSet(browser.startPathEdit$);
   const cancelPathEdit = useSet(browser.cancelPathEdit$);
   const setPathDraft = useSet(browser.setPathDraft$);
   const reset = useSet(browser.reset$);
-  const listing = activeBrowseListing(browse, deviceId);
-  const loading = browse.status === "loading" && browse.deviceId === deviceId;
-  const error =
-    browse.status === "error" && browse.deviceId === deviceId ? browse : null;
-
+  if (!directory) {
+    return null;
+  }
+  const { deviceId, listing, failure: error } = directory;
   function openFolder(path: string | null) {
-    detach(browseDirectory(deviceId, path, signal), Reason.DomCallback);
+    folders.open(deviceId, path);
   }
   function confirmFolder(path: string) {
     onConfirm(path, listing?.homePath);

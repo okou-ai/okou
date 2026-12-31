@@ -1,3 +1,5 @@
+import { agentLauncher } from "../../signals/agent-launcher.ts";
+import { useNodePanel } from "./use-node-panel.ts";
 import { agentNames as providers } from "../../signals/agent-catalog.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -47,13 +49,13 @@ import {
   terminalDevice,
 } from "../../signals/remote-device-directory.ts";
 import { standaloneAgent } from "../../signals/remote-agent.ts";
-import { nodePanel } from "../../signals/remote-node.ts";
-import { detach, Reason } from "../../signals/utils.ts";
-import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
+import {
+  DesktopFolderPicker,
+  useFolderBrowser,
+} from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { AgentStatus } from "./agent-status.tsx";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
-import { TerminalLink } from "./terminal-link.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
@@ -76,6 +78,7 @@ export function AgentIcon({
 }
 
 export function AgentList({ full = false }: { readonly full?: boolean }) {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const { sessions, agents, phase } = useGet(nodePanel.agent.view$);
   const select = useSet(nodePanel.select$);
@@ -179,7 +182,8 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
 export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
   const { t } = useTranslation();
   const view = useGet(panel.view$);
-  const show = useSet(panel.showDialog$);
+  const create = useSet(panel.createSession$);
+  const confirmEnd = useSet(panel.confirmEnd$);
   const past = view.sessions.filter((s) => {
     return s.state === "ended";
   });
@@ -188,7 +192,7 @@ export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
       <DropdownMenuItem
         disabled={view.agents.length === 0}
         onClick={() => {
-          show("new");
+          create();
         }}
       >
         <Plus />
@@ -200,7 +204,7 @@ export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
       {view.name && (
         <DropdownMenuItem
           onClick={() => {
-            show("end");
+            confirmEnd(true);
           }}
         >
           <X />
@@ -261,39 +265,29 @@ function EndedSessions({
   );
 }
 
-type SetupSignals = Pick<
-  AgentSignals,
-  | "cwd$"
-  | "setCwd$"
-  | "folderBrowser"
-  | "chooseAgent$"
-  | "view$"
-  | "dialog$"
-  | "showDialog$"
-  | "defaultName$"
-  | "action$"
-  | "checkAgents$"
-  | "requestInstall$"
->;
 interface SetupProps {
   readonly onInstall?: () => void;
-  readonly panel: SetupSignals;
   readonly deviceId: string;
 }
-
+interface ChoicesProps {
+  readonly panel: Pick<
+    AgentSignals,
+    "createSession$" | "requestInstall$" | "checkAgents$" | "view$"
+  >;
+}
 interface AgentPanelProps {
   readonly panel: AgentSignals;
   readonly deviceId: string;
 }
 
-function WorkingFolder({ panel, deviceId }: SetupProps) {
+function WorkingFolder({ deviceId }: SetupProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const cwd = useGet(panel.cwd$);
-  const setCwd = useSet(panel.setCwd$);
-  const browser = panel.folderBrowser;
+  const cwd = useGet(agentLauncher.draft$)?.cwd ?? "";
+  const setCwd = useSet(agentLauncher.setCwd$);
+  const browser = agentLauncher.folderBrowser;
   const open = useGet(browser.step$) === "folders";
-  const selectDevice = useSet(browser.selectDevice$);
+  const folders = useFolderBrowser(browser, signal);
   const cancel = useSet(browser.reset$);
   const pathEditing = useGet(browser.pathEditing$);
   const cancelPathEdit = useSet(browser.cancelPathEdit$);
@@ -323,10 +317,7 @@ function WorkingFolder({ panel, deviceId }: SetupProps) {
         open={open}
         onOpenChange={(next, details) => {
           if (next) {
-            detach(
-              selectDevice(deviceId, cwd || null, signal),
-              Reason.DomCallback,
-            );
+            folders.open(deviceId, cwd || null);
           } else if (pathEditing && details.reason === "escape-key") {
             details.cancel();
             cancelPathEdit();
@@ -353,11 +344,7 @@ function WorkingFolder({ panel, deviceId }: SetupProps) {
           <DialogHeader>
             <DialogTitle>{selectFolder}</DialogTitle>
           </DialogHeader>
-          <DesktopFolderPicker
-            browser={browser}
-            deviceId={deviceId}
-            onConfirm={setCwd}
-          />
+          <DesktopFolderPicker folders={folders} onConfirm={setCwd} />
         </DialogContent>
       </Dialog>
     </div>
@@ -372,7 +359,6 @@ function useComputerName(deviceId: string) {
 function NewSessionFields({
   agents,
   selected,
-  panel,
   deviceId,
   defaultName,
   onInstall,
@@ -382,7 +368,7 @@ function NewSessionFields({
   readonly defaultName: string;
 }) {
   const { t } = useTranslation();
-  const choose = useSet(panel.chooseAgent$);
+  const choose = useSet(agentLauncher.chooseAgent$);
   const options = agents.map((agent) => {
     return {
       value: agent,
@@ -433,7 +419,7 @@ function NewSessionFields({
           </SelectContent>
         </Select>
       </div>
-      <WorkingFolder panel={panel} deviceId={deviceId} />
+      <WorkingFolder deviceId={deviceId} />
       <label className="grid gap-1.5 text-sm">
         {t(($) => {
           return $.localAgent.name;
@@ -458,76 +444,69 @@ function NewSessionFields({
   );
 }
 
-function SessionDialog({ panel, deviceId }: AgentPanelProps) {
+function EndSessionDialog({ panel }: Pick<AgentPanelProps, "panel">) {
   const { t } = useTranslation();
-  const dialog = useGet(panel.dialog$);
-  const { name } = useGet(panel.view$);
-  const show = useSet(panel.showDialog$);
-  const ending = dialog?.kind === "end";
-  const title = ending
-    ? t(($) => {
-        return $.localAgent.end;
-      })
-    : t(($) => {
-        return $.localAgent.create;
-      });
+  const name = useGet(panel.ending$);
+  const confirm = useSet(panel.confirmEnd$);
+  const send = useSet(panel.action$);
+  const title = t(($) => {
+    return $.localAgent.end;
+  });
   return (
-    <Dialog
-      open={dialog !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          show(null);
-        }
-      }}
-    >
-      <DialogContent maxWidth="sm" hideWhenNestedOpen>
+    <Dialog open={name !== null} onOpenChange={confirm}>
+      <DialogContent maxWidth="sm">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {ending && (
-            <DialogDescription>
-              {t(
-                ($) => {
-                  return $.localAgent.confirm;
-                },
-                { name },
-              )}
-            </DialogDescription>
-          )}
+          <DialogDescription>
+            {t(
+              ($) => {
+                return $.localAgent.confirm;
+              },
+              { name: name ?? "" },
+            )}
+          </DialogDescription>
         </DialogHeader>
-        <SessionForm panel={panel} deviceId={deviceId} />
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            {t(($) => {
+              return $.remoteDevices.cancel;
+            })}
+          </DialogClose>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              if (name) {
+                send({ type: "stop", name });
+              }
+            }}
+          >
+            {title}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
 export function SessionForm({
-  panel,
   deviceId,
   pending = false,
   failed = false,
   onInstall,
 }: SetupProps & { readonly pending?: boolean; readonly failed?: boolean }) {
   const { t } = useTranslation();
-  const dialog = useGet(panel.dialog$);
-  const cwd = useGet(panel.cwd$);
-  const defaultName = useGet(panel.defaultName$);
-  const { agents, name } = useGet(panel.view$);
-  const send = useSet(panel.action$);
+  const draft = useGet(agentLauncher.draft$);
+  const defaultName = useGet(agentLauncher.defaultName$);
+  const { agents } = useGet(agentLauncher.view$);
+  const send = useSet(agentLauncher.action$);
   const selected =
-    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : null;
-  const ending = dialog?.kind === "end";
+    draft?.agent && agents.includes(draft.agent) ? draft.agent : null;
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending) {
-          return;
-        }
-        if (ending) {
-          if (name) {
-            send({ type: "stop", name });
-          }
           return;
         }
         if (!selected) {
@@ -542,18 +521,15 @@ export function SessionForm({
         });
       }}
     >
-      {!ending && (
-        <fieldset disabled={pending} className="min-w-0">
-          <NewSessionFields
-            agents={agents}
-            selected={selected}
-            panel={panel}
-            deviceId={deviceId}
-            defaultName={defaultName}
-            onInstall={onInstall}
-          />
-        </fieldset>
-      )}
+      <fieldset disabled={pending} className="min-w-0">
+        <NewSessionFields
+          agents={agents}
+          selected={selected}
+          deviceId={deviceId}
+          defaultName={defaultName}
+          onInstall={onInstall}
+        />
+      </fieldset>
       {failed && (
         <p role="alert" className="text-sm text-destructive">
           {t(($) => {
@@ -572,16 +548,11 @@ export function SessionForm({
         <Button
           type="submit"
           pending={pending}
-          disabled={!ending && (!selected || !cwd.trim())}
-          variant={ending ? "destructive" : "default"}
+          disabled={!selected || !draft?.cwd.trim()}
         >
-          {ending
-            ? t(($) => {
-                return $.localAgent.end;
-              })
-            : t(($) => {
-                return $.localAgent.start;
-              })}
+          {t(($) => {
+            return $.localAgent.start;
+          })}
         </Button>
       </DialogFooter>
     </form>
@@ -594,7 +565,7 @@ const vendors = Object.freeze({
   antigravity: "Google",
 });
 
-export function CheckAgents({ panel }: Pick<SetupProps, "panel">) {
+export function CheckAgents({ panel }: ChoicesProps) {
   const { t } = useTranslation();
   const { checking, installation, canInstall } = useGet(panel.view$);
   const check = useSet(panel.checkAgents$);
@@ -641,11 +612,11 @@ function AgentSetupPanel({ panel, deviceId }: AgentPanelProps) {
   );
 }
 
-export function AgentChoices({ panel }: Pick<SetupProps, "panel">) {
+export function AgentChoices({ panel }: ChoicesProps) {
   const { t } = useTranslation();
   const { agents, installation, checking } = useGet(panel.view$);
   const send = useSet(panel.requestInstall$);
-  const show = useSet(panel.showDialog$);
+  const create = useSet(panel.createSession$);
   const busy = installation?.status === "pending";
   const hasMissingAgent = localAgent.options.some((agent) => {
     return !agents.includes(agent);
@@ -692,7 +663,7 @@ export function AgentChoices({ panel }: Pick<SetupProps, "panel">) {
                   size="sm"
                   disabled={busy}
                   onClick={() => {
-                    show("new", agent);
+                    create(agent);
                   }}
                 >
                   <Plus />
@@ -751,9 +722,8 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
   const { t } = useTranslation();
   const { phase, agents, canInstall, sessions } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
-  const signal = useViewSignal();
-  const show = useSet(panel.showDialog$);
-  const reconnect = useSet(panel.reconnect$);
+  const create = useSet(panel.createSession$);
+  const reconnect = useSet(panel.retry$);
   const connecting = phase === "connecting" || phase === "pending";
   const empty = phase === "empty";
   const info = connecting
@@ -781,7 +751,6 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
             });
   return (
     <section className="flex min-h-0 flex-1 flex-col h-full">
-      {phase === "ready" && <TerminalLink signals={panel} />}
       <div
         ref={mount}
         className={cn(
@@ -789,7 +758,7 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
           phase !== "ready" && "hidden",
         )}
       />
-      {panel === nodePanel.agent && empty && sessions.length ? (
+      {panel !== standaloneAgent && empty && sessions.length ? (
         <PanelBody contentClassName="p-4">
           <AgentList full />
         </PanelBody>
@@ -813,7 +782,7 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    show("new");
+                    create();
                   }}
                 >
                   <Plus />
@@ -824,12 +793,7 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
               ) : empty ? (
                 <CheckAgents panel={panel} />
               ) : (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    reconnect(deviceId, signal);
-                  }}
-                >
+                <Button variant="outline" onClick={reconnect}>
                   {t(($) => {
                     return $.webTerminal.retry;
                   })}
@@ -838,7 +802,7 @@ export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
           </div>
         )
       )}
-      <SessionDialog panel={panel} deviceId={deviceId} />
+      <EndSessionDialog panel={panel} />
     </section>
   );
 }
@@ -850,7 +814,7 @@ export function StandaloneAgent({ deviceId }: { readonly deviceId: string }) {
     standaloneAgent.view$,
   );
   const send = useSet(standaloneAgent.action$);
-  const show = useSet(standaloneAgent.showDialog$);
+  const create = useSet(standaloneAgent.createSession$);
   const title = t(($) => {
     return $.localAgent.title;
   });
@@ -895,7 +859,7 @@ export function StandaloneAgent({ deviceId }: { readonly deviceId: string }) {
         create={
           agents.length
             ? () => {
-                show("new");
+                create();
               }
             : undefined
         }

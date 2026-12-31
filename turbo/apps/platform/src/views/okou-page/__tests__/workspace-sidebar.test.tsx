@@ -3133,6 +3133,7 @@ test("The folded picker lists recent resources first and returns focus on Escape
     findFastControl("button", "Spare Mac", menu),
   ).resolves.toHaveAttribute("aria-current", "true");
   click(await findFastControl("button", "Release.txt", menu));
+  await within(panel()).findByText("Ship the build");
   expect(query().get("pnl_artifactId")).toBe(documentId);
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });

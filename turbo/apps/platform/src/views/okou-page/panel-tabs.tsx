@@ -152,6 +152,7 @@ function TabMenu({
 }) {
   const { t } = useTranslation();
   const activeId = useGet(activePanelTabId$);
+  const signal = useViewSignal();
   const activate = useSet(activatePanelTab$);
   const states = useGet(agentStates$);
   const close = useClosePanelTab();
@@ -231,7 +232,10 @@ function TabMenu({
                           className="min-w-0 flex-1 text-inherit"
                           aria-current={selected}
                           onClick={() => {
-                            activate(tab);
+                            detach(
+                              activate(tab.id, signal),
+                              Reason.DomCallback,
+                            );
                           }}
                         />
                       }

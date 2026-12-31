@@ -41,7 +41,7 @@ export type ResourceSample = Infer<typeof snapshot> & {
   readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
-type ResourceViewer = ResourceSample | null | undefined;
+type ResourceReading = ResourceSample | null | undefined;
 
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: AsyncIterable<Uint8Array>) {
@@ -77,7 +77,7 @@ const readResources$ = command(
   async (
     { set },
     id: string,
-    viewer$: State<ResourceViewer>,
+    sample$: State<ResourceReading>,
     signal: AbortSignal,
   ) => {
     const started = monotonicNow();
@@ -123,7 +123,7 @@ const readResources$ = command(
           },
         ];
 
-        set(viewer$, {
+        set(sample$, {
           ...value,
           network: session.networkStats?.(),
           traffic,
@@ -136,55 +136,59 @@ const readResources$ = command(
   },
 );
 
-export function createResourceMonitor(location: "sidebar" | "standalone") {
-  const viewer$ = state<ResourceViewer>(undefined);
-  const resetViewer$ = resetSignal();
-  const start$ = command(
-    async ({ get, set }, deviceId: string, parent: AbortSignal) => {
-      const devices = await get(remoteDeviceDirectory$);
-      parent.throwIfAborted();
-      const { device } = terminalDevice(devices, deviceId);
-      if (!device?.supportsResources) {
+export function createResourceMonitor() {
+  const sample$ = state<ResourceReading>(undefined);
+  const resetStream$ = resetSignal();
+  const watch$ = command(
+    ({ set }, id: string | undefined, owner: AbortSignal) => {
+      const signal = set(resetStream$, owner);
+      if (!id) {
+        set(sample$, undefined);
         return;
       }
-      const id = location === "sidebar" ? device.id : deviceId;
-      const follow = () => {
-        const signal = set(resetViewer$, parent);
-        if (document.hidden) {
-          return;
-        }
-        setLoop(
-          () => {
-            return set(readResources$, id, viewer$, signal).finally(() => {
-              if (!signal.aborted) {
-                set(viewer$, (last) => {
-                  return last ? { ...last, stale: true } : null;
-                });
-              }
-            });
-          },
-          5000,
-          signal,
-        );
-      };
-      parent.addEventListener(
-        "abort",
+      if (document.hidden) {
+        return;
+      }
+      setLoop(
         () => {
-          set(viewer$, undefined);
+          return set(readResources$, id, sample$, signal).finally(() => {
+            if (!signal.aborted) {
+              set(sample$, (last) => {
+                return last ? { ...last, stale: true } : null;
+              });
+            }
+          });
         },
-        { once: true },
+        5000,
+        signal,
       );
-      document.addEventListener("visibilitychange", onDomEventFn(follow), {
-        signal: parent,
-      });
-      follow();
     },
   );
 
   return {
-    start$,
+    watch$,
+    start$: command(async ({ get, set }, id: string, signal: AbortSignal) => {
+      const devices = await get(remoteDeviceDirectory$);
+      signal.throwIfAborted();
+      if (terminalDevice(devices, id).device?.supportsResources) {
+        const follow = () => {
+          set(watch$, id, signal);
+        };
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(sample$, undefined);
+          },
+          { once: true },
+        );
+        document.addEventListener("visibilitychange", onDomEventFn(follow), {
+          signal,
+        });
+        follow();
+      }
+    }),
     sample$: computed((get) => {
-      return get(viewer$);
+      return get(sample$);
     }),
   };
 }

@@ -1,3 +1,4 @@
+import { useNodePanel } from "../okou-page/use-node-panel.ts";
 import { SIDEBAR_LINE_CLASS } from "../okou-page/sidebar-surface.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -47,7 +48,6 @@ import { useTranslation } from "react-i18next";
 import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { terminalTheme$ } from "../../signals/terminal-themes.ts";
-import { nodePanel } from "../../signals/remote-node.ts";
 import {
   folderKey,
   gitSummaries$,
@@ -599,6 +599,7 @@ function ProjectName({ project }: { readonly project: Project }) {
 }
 
 export function ProjectMenu() {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const projects = useGet(nodePanel.localProjects$);
   const project = useGet(nodePanel.project$);
@@ -641,6 +642,7 @@ export function ProjectMenu() {
 }
 
 export function ProjectWorkspace() {
+  const nodePanel = useNodePanel();
   const { t } = useTranslation();
   const id = useGet(nodePanel.projectId$);
   const project = useGet(nodePanel.project$);

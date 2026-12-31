@@ -8,7 +8,7 @@ import {
   PopoverTrigger,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { useGet, useSet } from "ccstate-react";
+import { useGet } from "ccstate-react";
 import { Activity, ArrowDown, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { DesktopSignals } from "../../signals/remote-desktop.ts";
@@ -79,15 +79,13 @@ export function DesktopStatistics({
   readonly signals: DesktopSignals;
 }) {
   const { t } = useTranslation();
-  const monitor = useSet(signals.monitor$);
-  const host = useGet(signals.statsHost$);
   const stats = useGet(signals.stats$);
   const name = t(($) => {
     return $.remoteDesktop.stats;
   });
   const { latency, fps, download } = summary(stats);
   return (
-    <div ref={monitor} className="shrink-0">
+    <div className="shrink-0">
       <Popover>
         <PopoverTrigger
           aria-label={name}
@@ -111,11 +109,7 @@ export function DesktopStatistics({
             {download}
           </span>
         </PopoverTrigger>
-        <PopoverContent
-          portalContainer={host}
-          positionerClassName="z-10"
-          className="grid max-h-(--available-height) w-[26rem] max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
-        >
+        <PopoverContent className="grid max-h-(--available-height) w-[26rem] max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm">
           <PopoverHeader className="flex-row items-center justify-between">
             <PopoverTitle>{name}</PopoverTitle>
             <PopoverClose

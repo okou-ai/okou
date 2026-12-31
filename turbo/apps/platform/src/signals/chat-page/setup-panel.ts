@@ -3,7 +3,13 @@ import { setupWorkflowDetail$ } from "../workflows-page/workflow-detail-page-set
 import { workflowPanelId$ } from "../workflows-page/workflows-signals.ts";
 import { isPanel } from "../panel-routes.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
-import { nodePanel } from "../remote-node.ts";
+import {
+  nodePanel$,
+  setupNodePanel$,
+  selectedGitFolder$,
+  syncNodePanel$,
+  remotePanel$,
+} from "../remote-node.ts";
 import {
   panelCollapsed$,
   panelStartOpen$,
@@ -25,7 +31,7 @@ import {
   setupToolPanel$,
 } from "./tool-panel.ts";
 import { panelRouter, panelSearchParams$ } from "../route.ts";
-import { syncGitPanel$, folderKey } from "../projects/project-git.ts";
+import { syncGitPanel$, type Folder } from "../projects/project-git.ts";
 import { detach, Reason } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import {
@@ -72,17 +78,13 @@ const currentPanel$ = computed((get) => {
   if ((id === "mail" || id === "mails" || id === "mail-batch") && !mail) {
     return null;
   }
-  const tool = id === "node" ? get(nodePanel.tool$) : undefined;
-  const project = tool === "project" ? get(nodePanel.project$) : undefined;
-  const folder =
-    project && project.deviceId && project.path
-      ? { deviceId: project.deviceId, path: project.path }
-      : null;
+  const tool = get(remotePanel$)?.type;
+  const folder = tool === "project" ? get(selectedGitFolder$) : null;
   const threadId = params.get("pnl_threadId");
   return { id, tool, kind: get(panelRouter.type$), folder, threadId };
 });
 
-const selection$ = state<string | null>(null);
+const selection$ = state<string | Folder | null>(null);
 export const stopPanel$ = command(({ set }) => {
   set(panelRouter.stop$);
   set(selection$, null);
@@ -94,7 +96,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!panel) {
     return;
   }
-  const { kind, threadId, folder } = panel;
+  const { kind, threadId } = panel;
   if (kind !== "chat" || get(currentRightThread$)?.threadId !== threadId) {
     set(clearPanelThread$);
   }
@@ -102,8 +104,7 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
     set(clearToolPanel$);
   }
   if (kind === "node") {
-    await set(syncGitPanel$, folder, signal);
-    signal.throwIfAborted();
+    await set(setupNodePanel$, signal);
     return;
   }
   if (kind === "image") {
@@ -139,8 +140,8 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 // A history navigation can also hide a desktop with active input.
 const releaseHiddenDesktop$ = command(({ get, set }) => {
-  const { desktop } = nodePanel;
-  if (get(desktop.phase$) === "controlling") {
+  const desktop = get(nodePanel$)?.desktop;
+  if (desktop && get(desktop.phase$) === "controlling") {
     set(desktop.toggle$);
   }
 });
@@ -148,7 +149,7 @@ const releaseHiddenDesktop$ = command(({ get, set }) => {
 const panelSelection$ = computed((get) => {
   const panel = get(currentPanel$);
   if (panel?.folder) {
-    return folderKey(panel.folder);
+    return panel.folder;
   }
   if (panel?.tool === "agent") {
     return JSON.stringify(get(panelSearchParams$).get("pnl_agentSession"));
@@ -180,8 +181,11 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const { changed, signal } = set(panelRouter.setup$, parent);
   const previousSelection = get(selection$);
   const selection = get(panelSelection$);
-  if (panel.kind === "node") {
-    set(nodePanel.sync$, changed || previousSelection !== selection);
+  if (panel.kind === "node" && !changed) {
+    detach(
+      set(syncNodePanel$, previousSelection !== selection, signal),
+      Reason.Daemon,
+    );
   }
   if (!changed && previousSelection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
@@ -209,11 +213,16 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
       { once: true },
     );
   }
-  if (changed || panel.kind === "node") {
+  if (changed) {
     // Route delivery is synchronous. Each panel owns its setup until navigation.
     detach(set(setupPanel$, signal), Reason.Daemon);
-    if (changed) {
-      set(rememberPanelTab$);
+    set(rememberPanelTab$);
+  } else if (panel.kind === "node") {
+    if (
+      panel.folder ||
+      (previousSelection && typeof previousSelection === "object")
+    ) {
+      detach(set(syncGitPanel$, signal), Reason.Daemon);
     }
   } else if (id === "image") {
     detach(set(selectGalleryImage$, signal), Reason.Daemon);

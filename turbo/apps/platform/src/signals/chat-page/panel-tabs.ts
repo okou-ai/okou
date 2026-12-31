@@ -5,7 +5,7 @@ import { now } from "../../lib/time.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { focusAfterTabClose } from "../view-router.ts";
-import { onDomEventFn } from "../utils.ts";
+import { onDomEventFn, resetSignal } from "../utils.ts";
 import { catalogComputers$ } from "../agent-catalog.ts";
 import {
   authenticatedSessionKey$,
@@ -391,11 +391,37 @@ export const beforePanelChange$ = command(
   },
 );
 
-export const activatePanelTab$ = command(({ get, set }, tab: PanelTab) => {
+const navigateTab$ = command(({ get, set }, tab: PanelTab) => {
   if (canRestore(tab, get(currentChatThreadId$))) {
     set(panelRouter.navigate$, new URLSearchParams(tab.query));
   }
 });
+
+// A rendered row can predate the departing panel's final IndexedDB write.
+// Use its identity only. Resolve the query after all queued writes finish.
+const resetActivation$ = resetSignal();
+export const activatePanelTab$ = command(
+  async ({ get, set }, id: string, parent: AbortSignal) => {
+    const signal = set(resetActivation$, parent);
+    const active = get(activePanelTab$);
+    if (active?.id === id) {
+      set(panelRouter.navigate$, new URLSearchParams(active.query));
+      return;
+    }
+    const saved = get(savedPanelTabs$);
+    const rows = await saved;
+    signal.throwIfAborted();
+    if (saved !== get(savedPanelTabs$) || active !== get(activePanelTab$)) {
+      return;
+    }
+    const tab = rows.find((row) => {
+      return row.id === id;
+    });
+    if (tab) {
+      set(navigateTab$, tab);
+    }
+  },
+);
 
 export const switchPanelTab$ = command(
   async ({ get, set }, direction: "prev" | "next", signal: AbortSignal) => {
@@ -408,13 +434,13 @@ export const switchPanelTab$ = command(
     }
     if (!active || get(panelCollapsed$)) {
       const index = direction === "prev" ? 0 : tabs.length - 1;
-      set(activatePanelTab$, tabs[index]);
+      set(navigateTab$, tabs[index]);
       return;
     }
     if (tabs.length > 1) {
       const step = direction === "prev" ? -1 : 1;
       const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
-      set(activatePanelTab$, tabs[index]);
+      set(navigateTab$, tabs[index]);
     }
   },
 );
@@ -512,7 +538,7 @@ export const closePanelTab$ = command(
               get(activePanelTab$)?.id === neighbor?.id &&
               !get(panelCollapsed$)
             ) {
-              set(activatePanelTab$, tab);
+              set(navigateTab$, tab);
             }
           }),
         },
@@ -545,10 +571,17 @@ export const closeActivePanelTab$ = command(
 
 export const closeOtherPanelTabs$ = command(
   async ({ get, set }, tab: PanelTab, signal: AbortSignal) => {
-    const { tabs } = await get(panelTabs$);
+    const snapshot = get(panelTabs$);
+    const { tabs } = await snapshot;
     signal.throwIfAborted();
+    const selected = tabs.find((row) => {
+      return row.id === tab.id;
+    });
+    if (snapshot !== get(panelTabs$) || !selected) {
+      return;
+    }
     if (get(activePanelTab$)?.id !== tab.id) {
-      set(activatePanelTab$, tab);
+      set(navigateTab$, selected);
     }
     // Leaving a tab saves it, so remove the others afterwards.
     for (const { id } of tabs) {

@@ -327,6 +327,7 @@ function usePanelTabs() {
 
 function TabRow() {
   const { t } = useTranslation();
+  const signal = useViewSignal();
   const activate = useSet(activatePanelTab$);
   const { tabs, activeId, row } = usePanelTabs();
   const controls = useGet(chatPanelToggle$) === "hide";
@@ -347,11 +348,8 @@ function TabRow() {
       <Tabs
         value={activeId}
         onValueChange={(id) => {
-          const next = tabs.find((tab) => {
-            return tab.id === id;
-          });
-          if (next && next.id !== activeId) {
-            activate(next);
+          if (typeof id === "string" && id !== activeId) {
+            detach(activate(id, signal), Reason.DomCallback);
           }
         }}
         className="min-w-0"

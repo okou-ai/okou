@@ -201,7 +201,7 @@ function SessionTabs({
           >
             <ChevronDown size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal className="w-64">
+          <DropdownMenuContent align="end" className="w-64">
             {tabs.map(({ id, title, icon, detail, select }) => {
               return (
                 <DropdownMenuItem key={id} onClick={select}>
@@ -253,9 +253,7 @@ export function StandaloneSessionHeader(props: SessionHeaderProps) {
           >
             <Ellipsis size={16} />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal>
-            {props.options}
-          </DropdownMenuContent>
+          <DropdownMenuContent align="end">{props.options}</DropdownMenuContent>
         </DropdownMenu>
       )}
       <RemotePanelActions onClose={props.onClose} />
