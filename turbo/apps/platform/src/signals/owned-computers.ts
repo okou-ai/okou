@@ -79,7 +79,12 @@ function joinComputers(
       }),
     ];
   });
-  return [...devices, ...live.shared.map(readDirectoryItem)];
+  // Mention limits apply to the combined directory, in name order.
+  return [...devices, ...live.shared.map(readDirectoryItem)].sort((a, b) => {
+    return (
+      a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+    );
+  });
 }
 
 const read$ = state<{

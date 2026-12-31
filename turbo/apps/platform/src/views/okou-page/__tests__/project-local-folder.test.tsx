@@ -1,3 +1,4 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
@@ -57,9 +58,9 @@ function installDesktopDevice(options?: {
       (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
   };
   const kind = options?.kind ?? "desktop";
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+  mockDeviceDirectory(context, () => {
     const { expiresAt } = fileAccess;
-    return respond(200, {
+    return {
       devices: [
         {
           id: DEVICE_ID,
@@ -90,7 +91,7 @@ function installDesktopDevice(options?: {
           ],
         },
       ],
-    });
+    };
   });
   return fileAccess;
 }
@@ -545,8 +546,8 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
   });
   mockChatLifecycle(context, { threadId: thread.id });
   let expiresAt: string | null = null;
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id: DEVICE_ID,
@@ -571,7 +572,7 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -691,8 +692,8 @@ test("starts a project with a device folder from the new chat picker", async () 
 test.each(["ask", "deny"] as const)(
   "browses project folders when Agent file access is set to %s",
   async (action) => {
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: DEVICE_ID,
@@ -716,7 +717,7 @@ test.each(["ask", "deny"] as const)(
             ],
           },
         ],
-      });
+      };
     });
     mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
     await projectEditor(context, [], { path: "chat" });
@@ -754,8 +755,8 @@ test.each(["project", "chat"])(
     };
     const thread = chatListThread(905, "Edit site", { projectId: local.id });
     mockChatLifecycle(context, { threadId: thread.id });
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id: DEVICE_ID,
@@ -774,7 +775,7 @@ test.each(["project", "chat"])(
             ],
           },
         ],
-      });
+      };
     });
     context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
       return respond(409, {
