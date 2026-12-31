@@ -49,6 +49,7 @@ class SettingsOverviewSlots(
     val appUpdates: UpdateSettings?,
     val support: @Composable () -> Unit,
     val accountEmail: String?,
+    val revealAccountFailure: (suspend () -> Unit)? = null,
     val account: @Composable (accountRows: @Composable () -> Unit) -> Unit,
 )
 
@@ -97,9 +98,12 @@ internal suspend fun SettingsOverviewSlots.revealForFocus(
             is SettingsFocusAction.Row -> action.page
         }
     val items = overviewItems(pages)
-    val target = items.first { page in it.destinations }
-    if (position.layoutInfo.visibleItemsInfo.none { it.key == target }) {
-        position.scrollToItem(items.indexOf(target))
+    position.revealItem(items, items.first { page in it.destinations })
+}
+
+private suspend fun LazyListState.revealItem(items: List<OverviewItem>, target: OverviewItem) {
+    if (layoutInfo.visibleItemsInfo.none { it.key == target }) {
+        scrollToItem(items.indexOf(target))
     }
 }
 
@@ -150,6 +154,13 @@ internal fun SettingsOverview(
                 return@LaunchedWhenInteractive
             }
             slots.position.restorePinnedItem(restored, index)
+        }
+    }
+    slots.revealAccountFailure?.let { reveal ->
+        LaunchedWhenInteractive {
+            // A shorter window can restore the list without composing the inline error.
+            slots.position.revealItem(items, OverviewItem.AccountRows)
+            reveal()
         }
     }
     slots.appUpdates?.let { it.feedback(snackbar) }

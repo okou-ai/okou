@@ -79,7 +79,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -96,7 +95,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -105,7 +103,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,7 +126,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal typealias SettingsNotificationRow = @Composable () -> Unit
@@ -298,12 +294,21 @@ internal fun SessionRoot(
                                             state.stage == SessionStage.Unavailable &&
                                                 !state.working
                                         val signOutFailure =
-                                            rememberSignOutFailure(
-                                                destination,
-                                                state,
-                                                overviewPosition,
-                                                signOutReturn,
-                                            )
+                                            if (state.entryFailure == SessionEntryFailure.SignOut)
+                                                remember { BringIntoViewRequester() }
+                                            else null
+                                        // Only the initiating visit moves. Consume the request even
+                                        // if the user interrupts the scroll to the inline error.
+                                        val revealSignOutFailure: (suspend () -> Unit)? =
+                                            if (signOutFailure != null && signOutReturn.value) {
+                                                {
+                                                    try {
+                                                        signOutFailure.bringIntoView()
+                                                    } finally {
+                                                        signOutReturn.value = false
+                                                    }
+                                                }
+                                            } else null
                                         // A link failure should outlive its row while scrolling.
                                         val scope = rememberCoroutineScope()
                                         val linkFailure: (String) -> Unit = { message ->
@@ -362,6 +367,7 @@ internal fun SessionRoot(
                                                     support = { SettingsSupportRows(linkFailure) },
                                                     accountEmail =
                                                         LocalWorkspaceAccount.current?.email,
+                                                    revealAccountFailure = revealSignOutFailure,
                                                     account = { rows ->
                                                         SettingsAccountSection(
                                                             {
@@ -634,32 +640,6 @@ private fun workspaceRowHeight(): Dp {
         }
     val padding = OkouListDefaults.RowContentPadding
     return lines + OkouSpace.one + padding.calculateTopPadding() + padding.calculateBottomPadding()
-}
-
-// Only the initiating visit should move. The error can outlive several visits to Settings.
-@Composable
-private fun rememberSignOutFailure(
-    destination: SettingsDestination,
-    state: SessionUiState,
-    position: LazyListState,
-    pendingReturn: MutableState<Boolean>,
-): BringIntoViewRequester? {
-    if (
-        destination.screen != SettingsDestination.Overview ||
-            state.entryFailure != SessionEntryFailure.SignOut
-    )
-        return null
-    val reveal = remember { BringIntoViewRequester() }
-    LaunchedEffect(reveal) {
-        if (!pendingReturn.value) return@LaunchedEffect
-        pendingReturn.value = false
-        // A shorter window can restore the list without composing the last group.
-        val layout = snapshotFlow { position.layoutInfo }.first { it.totalItemsCount > 0 }
-        val account = layout.totalItemsCount - 1
-        if (layout.visibleItemsInfo.none { it.index == account }) position.scrollToItem(account)
-        reveal.bringIntoView()
-    }
-    return reveal
 }
 
 @Composable
