@@ -240,10 +240,7 @@ import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { ArtifactDownloadMenu } from "./artifact-actions.tsx";
 import { McpMark } from "./components/mcp-mark.tsx";
 import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
-import {
-  activeChatConnectorAction$,
-  closeChatConnectorActionConnectDialog$,
-} from "../../signals/chat-page/connector-action-block.ts";
+
 import {
   asInputChatEvent,
   chatEventDisplayError,
@@ -268,16 +265,7 @@ import {
   shareableEventFromChatEvent,
   type SharedThreadSelectionPhase,
 } from "../../signals/chat-page/chat-thread-sharing.ts";
-import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
-import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
-import {
-  CustomConnectorConnectDialog,
-  CustomReconnectDialog,
-} from "./components/settings/custom-connector-connect-dialog.tsx";
-import {
-  defaultBuiltinConnectorAccountOptions,
-  defaultCustomConnectorAccountOptions,
-} from "../../signals/okou-page/settings/connector-account-dialogs.ts";
+
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -2308,7 +2296,6 @@ export function ChatThreadPage() {
       >
         {leftPane && <ChatThreadPane isMain pane={leftPane} />}
       </div>
-      <ChatConnectorActionConnectModal />
     </>
   );
 }
@@ -3853,90 +3840,6 @@ function FinishedRunRow({
         />
       ) : null}
     </div>
-  );
-}
-
-function ChatConnectorActionConnectModal() {
-  const active = useGet(activeChatConnectorAction$);
-
-  if (!active) {
-    return null;
-  }
-
-  return <ActiveChatConnectorActionConnectModal />;
-}
-
-function ActiveChatConnectorActionConnectModal() {
-  const active = useGet(activeChatConnectorAction$);
-  const close = useSet(closeChatConnectorActionConnectDialog$);
-  const accountLabelOf = useConnectorAccountLabel();
-
-  if (!active) {
-    return null;
-  }
-
-  if (active.kind === "custom-reconnect") {
-    return <CustomReconnectDialog action={active} />;
-  }
-
-  if (active.kind === "custom") {
-    const { connector, account } = active;
-    const accountOptions = defaultCustomConnectorAccountOptions(
-      connector,
-      account,
-    );
-    return accountOptions ? (
-      <CustomConnectorConnectDialog
-        connector={connector}
-        accountMode={
-          account
-            ? { kind: "reconnect", connectionId: account.id, account }
-            : { kind: "add" }
-        }
-        accountOptions={accountOptions}
-        origin={{ kind: "chat-action" }}
-      />
-    ) : null;
-  }
-
-  if (active.kind === "catalog-reconnect") {
-    return (
-      <ConnectModal
-        item={active.catalogItem}
-        accountLabel={accountLabelOf(active.account)}
-        accountMode={{
-          kind: "reconnect",
-          connectionId: active.account.id,
-          authMethod: active.account.authMethod,
-        }}
-        accountOptions={{
-          account: { intent: "reconnect", connectionId: active.account.id },
-        }}
-        onClose={close}
-        origin={{ kind: "chat-action" }}
-      />
-    );
-  }
-
-  const accountOptions = defaultBuiltinConnectorAccountOptions(
-    active.catalogItem,
-  );
-  if (!accountOptions) {
-    return null;
-  }
-  const reconnectAuthMethod =
-    accountOptions.account.intent === "reconnect"
-      ? active.catalogItem.connection?.authMethod
-      : undefined;
-
-  return (
-    <ConnectModal
-      item={active.catalogItem}
-      accountOptions={accountOptions}
-      reconnectAuthMethod={reconnectAuthMethod}
-      onClose={close}
-      origin={{ kind: "chat-action" }}
-    />
   );
 }
 

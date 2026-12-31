@@ -7,7 +7,6 @@ import type { WalletChangedPayload } from "@okouai/api-contracts/contracts/realt
 import {
   type WalletCreateSpend,
   type WalletSpendListQuery,
-  type WalletConnectStatus,
   type WalletConnectionStatus,
   type WalletSpend,
   type WalletSpendCredentials,
@@ -335,57 +334,6 @@ export const walletSettingsStatus$ = command(
       revocationPending: Boolean(pending),
       connectionStatus,
       scopeChange,
-    };
-  },
-);
-
-export const walletConnectStatus$ = command(
-  async (
-    { get },
-    owner: WalletOwner,
-    state: string,
-  ): Promise<WalletConnectStatus> => {
-    const db = get(db$);
-    const [attempt] = await db
-      .select({
-        id: linkWalletOAuthAttempts.id,
-        status: linkWalletOAuthAttempts.status,
-        expiresAt: linkWalletOAuthAttempts.expiresAt,
-        authorizationId: linkWalletConnections.authorizationId,
-        revokedAt: linkWalletConnections.revokedAt,
-      })
-      .from(linkWalletOAuthAttempts)
-      .leftJoin(
-        linkWalletConnections,
-        and(
-          eq(linkWalletConnections.orgId, owner.orgId),
-          eq(linkWalletConnections.userId, owner.userId),
-          eq(linkWalletConnections.authorizationId, linkWalletOAuthAttempts.id),
-          isNotNull(linkWalletConnections.encryptedCredentials),
-        ),
-      )
-      .where(
-        and(
-          eq(linkWalletOAuthAttempts.stateHash, hash(state)),
-          eq(linkWalletOAuthAttempts.orgId, owner.orgId),
-          eq(linkWalletOAuthAttempts.userId, owner.userId),
-          eq(linkWalletOAuthAttempts.scope, "workspace_user"),
-        ),
-      )
-      .limit(1);
-    if (!attempt) {
-      return { status: "unavailable" };
-    }
-    if (attempt.status === "completed") {
-      return attempt.authorizationId === attempt.id && !attempt.revokedAt
-        ? { status: "authorized", authorizationId: attempt.id }
-        : { status: "unavailable" };
-    }
-    if (attempt.status === "failed") {
-      return { status: "failed" };
-    }
-    return {
-      status: attempt.expiresAt.getTime() <= now() ? "expired" : "pending",
     };
   },
 );

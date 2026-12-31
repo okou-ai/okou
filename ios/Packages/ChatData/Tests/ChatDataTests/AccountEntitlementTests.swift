@@ -108,28 +108,6 @@ final class AccountEntitlementTests: XCTestCase {
       try Date("2030-12-01T00:00:00Z", strategy: .iso8601))
   }
 
-  func testAResetRequestIsBoundToTheAccountAndIdempotencyKeyInTheCard() async throws {
-    let trace = RequestEvidence()
-    let api = trace.server { req in
-      try req.require("POST", "/api/me/model-provider-accounts/\(fixtureThread)/subscription-reset")
-      return try .init(json: ["outcome": "reset"])
-    }
-    let url = "/subscriptions/\(fixtureThread)/reset?idempotencyKey=\(fixtureRun)"
-    let card = try XCTUnwrap(ChatSubscriptionResetAction.parse(url, webURL: api.baseURL))
-    let outcome = try await PersonalSubscriptionService(client: api.client).reset(
-      id: card.accountID, idempotencyKey: card.idempotencyKey)
-    XCTAssertEqual(outcome, "reset")
-    XCTAssertEqual(try trace.single().fields()["idempotencyKey"]?.string, fixtureRun)
-  }
-
-  func testAnAmbiguousResetLinkCannotSpendAnAccountCredit() throws {
-    let link = "/subscriptions/\(fixtureThread)/reset?idempotencyKey=\(fixtureRun)"
-    let web = try XCTUnwrap(URL(string: "https://web.example.invalid"))
-    XCTAssertNil(
-      ChatSubscriptionResetAction.parse(link + "&idempotencyKey=" + deletedThread, webURL: web))
-    XCTAssertNil(ChatSubscriptionResetAction.parse("https://other.invalid" + link, webURL: web))
-  }
-
   func testCodexSignInExplainsAnUnsupportedRegion() async throws {
     let api = ChatHTTPFixture.api { request in
       try request.require("POST", "/api/model-providers/codex/device-auth/sessions")

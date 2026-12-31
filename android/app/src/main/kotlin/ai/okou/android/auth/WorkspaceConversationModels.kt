@@ -179,17 +179,11 @@ internal fun ViewModelStore.workspaceConversation(
             changes = changes,
             featureSwitches = entries.featureSwitches,
             connectorAuthorization = connectorAuthorization,
-            permissionInvalidations = entries.connectorPermissions.invalidations,
-            onPermissionsChanged = entries.connectorPermissions::cardApplied,
             onSessionFailure = onFailure,
             onPlanChanged = {
                 recovery.refresh()
                 entries.settings.defaultModel.evictCatalogOptions()
                 entries.settings.defaultModel.foreground(foreground.value)
-            },
-            onConnectorChanged = onConnectorChanged,
-            onRemoteDeviceChanged = {
-                entries.computers?.onExternalChange()
             },
             recovery = recovery,
             composer = composer,

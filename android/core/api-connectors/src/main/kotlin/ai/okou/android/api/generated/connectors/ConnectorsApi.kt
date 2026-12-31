@@ -20,19 +20,6 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface ConnectorsApi {
-    @GET("/api/mcp-connectors/tools/form")
-    suspend fun `mcpToolForm`(
-        @Header("Authorization") token: String,
-        @Query("requestId") `queryRequestId`: String,
-        @Query("threadId") `queryThreadId`: String,
-    ): Response<McpToolConfirmation>
-
-    @POST("/api/mcp-connectors/tools/answer")
-    suspend fun `answerMcpToolForm`(
-        @Header("Authorization") token: String,
-        @Body body: McpToolAnswerRequest,
-    ): Response<McpToolCallback>
-
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
@@ -69,13 +56,6 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
         @Path("connectionId") `pathConnectionId`: String,
         @Body body: ConnectorAccountPolicyRequest,
-    ): Response<ConnectorAccountPolicy>
-
-    @POST("/api/connector-account-access/{connectionId}/approve")
-    suspend fun `approveConnectorAccount`(
-        @Header("Authorization") token: String,
-        @Path("connectionId") `pathConnectionId`: String,
-        @Body body: ApproveConnectorAccountRequest,
     ): Response<ConnectorAccountPolicy>
 
     @GET("/api/connector-permissions")

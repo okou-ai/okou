@@ -228,11 +228,8 @@ export const selectMailPanel$ = command(
     }
     if (location.view === "detail") {
       const { mailDraftId } = location;
-      const href = "/mail/drafts/" + mailDraftId;
       const draft = set(resources.drafts.register$, {
         mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
       });
       if (switching) {
         set(draft.reloadDraft$);

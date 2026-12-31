@@ -1,3 +1,4 @@
+import { toolConfirmation } from "./tool-confirmation";
 import { v5 as uuidv5 } from "uuid";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../../chat-actions";
@@ -340,10 +341,10 @@ export function createWorkspaceToolsFixture(
       options?: { verifyReplay: true },
     ) => {
       const query = { threadId: run.threadId, requestId };
-      const form = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("token" in form.body)) {
-        throw new Error("Expected an unanswered tool request");
-      }
+      const form = await accept(
+        toolConfirmation(context, headers, query.requestId),
+        [200],
+      );
       const actions = setupApp({ context, routes: chatActionsRoutes })(
         chatActionsContract,
       );
@@ -365,13 +366,7 @@ export function createWorkspaceToolsFixture(
       if (options?.verifyReplay) {
         expect((await accept(submit(), [200])).body).toStrictEqual(saved.body);
       }
-      const reopened = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("callback" in reopened.body)) {
-        throw new Error("Expected saved decision");
-      }
-      expect(reopened.body.payload).toStrictEqual(form.body.payload);
-      expect(reopened.body.callback.refused).toBe(refused);
-      return reopened.body.callback;
+      await accept(toolConfirmation(context, headers, requestId), [404]);
     };
     const resume = (requestId: string) => {
       return api.tools({

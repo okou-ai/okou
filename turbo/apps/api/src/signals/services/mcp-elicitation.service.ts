@@ -151,16 +151,14 @@ export const consumeMcpElicitation$ = command(
       and(
         ownedPendingElicitation(owner, requestId, binding.connectionId),
         eq(mcpElicitations.encryptedInvocation, row.encryptedInvocation),
-        // A legacy form has no action. Once issued, the invocation is bound
-        // to the exact member response, including declines and cancellations.
-        sql`NOT EXISTS (SELECT 1 FROM ${chatActionRequests} a
-            WHERE a.id=${uuidv5("mcp.elicitation", requestId)}::uuid AND (
-              a.org_id<>${owner.orgId} OR a.user_id<>${owner.userId}
-              OR a.chat_thread_id IS DISTINCT FROM ${owner.chatThreadId}::uuid
-              OR a.action_type<>'mcp.elicitation' OR a.schema_version<>1
-              OR a.outcome IS NULL OR a.expires_at<=statement_timestamp()
-              OR a.result->'answer' IS DISTINCT FROM ${JSON.stringify(validatedAnswer)}::jsonb
-            ))`,
+        // A pending invocation alone never proves a member's decision.
+        sql`EXISTS (SELECT 1 FROM ${chatActionRequests} a
+            WHERE a.id=${uuidv5("mcp.elicitation", requestId)}::uuid
+              AND a.org_id=${owner.orgId} AND a.user_id=${owner.userId}
+              AND a.chat_thread_id=${owner.chatThreadId}::uuid
+              AND a.action_type='mcp.elicitation' AND a.schema_version=1
+              AND a.outcome IS NOT NULL AND a.expires_at>statement_timestamp()
+              AND a.result->'answer'=${JSON.stringify(validatedAnswer)}::jsonb)`,
       ),
     );
     signal.throwIfAborted();

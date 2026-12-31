@@ -7,7 +7,6 @@
     <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
     <string name="chat_remote_authorization_unavailable">此远程访问链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
     <string name="conversation_action_checking">正在检查请求…</string>
-    <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
     <string name="conversation_action_cancelled">已取消请求</string>
     <string name="conversation_action_check_failed">无法检查此请求。</string>
     <string name="conversation_action_continue">继续</string>
@@ -16,7 +15,6 @@
     <string name="conversation_action_done">完成</string>
     <string name="conversation_approval_waiting">等待你确认</string>
     <string name="conversation_approval_loading">正在加载请求…</string>
-    <string name="conversation_approval_continues">确认后聊天将继续。</string>
     <string name="conversation_action_cancel_request">取消请求</string>
     <string name="approval_service">服务</string>
 </resources>

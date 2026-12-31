@@ -1,5 +1,6 @@
 import { object, string, uuid } from "zod";
 import { authHeadersSchema, initContract } from "./base";
+import { toolConfirmationSchema } from "./mcp-connectors";
 import { apiErrorSchema } from "./errors";
 import {
   createSchema,
@@ -40,6 +41,14 @@ export const chatActionsContract = c.router({
       ...errors,
     },
     summary: "Create an approval bound to the authenticated source",
+  },
+  toolConfirmation: {
+    method: "GET",
+    path: "/api/chat/actions/:actionId/tool-confirmation",
+    headers: authHeadersSchema,
+    pathParams,
+    responses: { 200: toolConfirmationSchema, ...errors },
+    summary: "Read the tool form for this member's action",
   },
   get: {
     method: "GET",

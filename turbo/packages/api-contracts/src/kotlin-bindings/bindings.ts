@@ -145,18 +145,9 @@ import {
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
-import {
-  browserAuthorizationRequestsContract,
-  browserContract,
-  browserSessionSchema,
-} from "../contracts/browser";
+import { browserContract, browserSessionSchema } from "../contracts/browser";
 import { browserUserActionsContract } from "../contracts/browser-user-actions";
-import { walletUserContract } from "../contracts/wallet";
-import { bankingWorkspaceContract } from "../contracts/banking";
-import {
-  mcpConnectorsContract,
-  toolConfirmationPayloadSchema,
-} from "../contracts/mcp-connectors";
+
 import {
   mailContract,
   mailDraftSchema,
@@ -198,7 +189,6 @@ export type KotlinApiDomain =
   | "common"
   | "core"
   | "artifacts"
-  | "banking"
   | "browser"
   | "connectors"
   | "mail"
@@ -357,13 +347,6 @@ const connectorBindings = [
     response: "ConnectorAccountPolicy",
     request: "ConnectorAccountPolicyRequest",
     route: chatConnectorAccessContract.updateAccountPolicy,
-  },
-  {
-    name: "approveConnectorAccount",
-    domain: "connectors",
-    response: "ConnectorAccountPolicy",
-    request: "ApproveConnectorAccountRequest",
-    route: chatConnectorAccessContract.approveAccount,
   },
   {
     name: "connectorPermissionGrants",
@@ -567,60 +550,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: browserUserActionsContract.cancel,
   },
   {
-    domain: "banking",
-    name: "bankingStatus",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.accessRequestStatus,
-  },
-  {
-    domain: "banking",
-    name: "createBankingConnectSession",
-    request: "CreateBankingConnectSessionRequest",
-    response: "BankingConnectSession",
-    route: bankingWorkspaceContract.createConnectSession,
-  },
-  {
-    domain: "banking",
-    name: "saveBankingGrant",
-    request: "SaveBankingGrantRequest",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.saveGrant,
-  },
-  {
-    domain: "banking",
-    name: "revokeBankingGrant",
-    request: "RevokeBankingGrantRequest",
-    response: "BankingWorkspaceStatus",
-    route: bankingWorkspaceContract.revokeGrant,
-  },
-  {
-    domain: "connectors",
-    name: "mcpToolForm",
-    response: "McpToolConfirmation",
-    route: mcpConnectorsContract.toolForm,
-  },
-  {
-    domain: "connectors",
-    name: "answerMcpToolForm",
-    request: "McpToolAnswerRequest",
-    response: "McpToolCallback",
-    route: mcpConnectorsContract.answerToolForm,
-  },
-  {
-    domain: "mail",
-    name: "gmailAttachmentAccess",
-    response: "GmailAttachmentAccess",
-    route: webFilesContract.gmailAttachmentAccess,
-  },
-  {
-    domain: "mail",
-    name: "continueWithGmailAttachments",
-    request: "GmailAttachmentApproval",
-    response: "GmailAttachmentConnect",
-    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
-    route: webFilesContract.continueWithGmailAttachments,
-  },
-  {
     domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
@@ -692,19 +621,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "browserSession",
     response: "BrowserSessionResponse",
     route: browserContract.get,
-  },
-  {
-    domain: "browser",
-    name: "browserAuthorizationRequest",
-    response: "BrowserAuthorizationRequest",
-    route: browserAuthorizationRequestsContract.get,
-  },
-  {
-    domain: "browser",
-    name: "applyBrowserAuthorizationRequest",
-    request: "ApplyBrowserAuthorizationRequest",
-    response: "BrowserAuthorizationResult",
-    route: browserAuthorizationRequestsContract.apply,
   },
   ...connectorBindings,
   {
@@ -897,19 +813,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "importedSkills",
     response: "ImportedSkills",
     route: skillImportSessionsContract.listSkills,
-  },
-  {
-    domain: "workflows",
-    name: "reviewGmailTrigger",
-    response: "GmailTriggerReview",
-    route: workflowAutomationsContract.reviewGmailTrigger,
-  },
-  {
-    domain: "workflows",
-    name: "confirmGmailTrigger",
-    request: "GmailTriggerConfirmation",
-    response: "GmailTriggerReceipt",
-    route: workflowAutomationsContract.confirmGmailTrigger,
   },
   {
     domain: "workflows",
@@ -1197,18 +1100,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: billingStatusContract.get,
   },
   {
-    name: "walletConnectStatus",
-    request: "WalletConnectStatusRequest",
-    response: "WalletConnectStatus",
-    route: walletUserContract.connectStatus,
-  },
-  {
-    name: "walletSpendStatus",
-    request: "WalletSpendStatusRequest",
-    response: "WalletSpendStatus",
-    route: walletUserContract.spendStatus,
-  },
-  {
     domain: "settings",
     name: "usagePackCredits",
     response: "UsagePackCredits",
@@ -1379,13 +1270,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "SetRemoteDeviceSharingRequest",
     response: "Unit",
     route: remoteDevicesContract.setSharing,
-  },
-  {
-    name: "approveRemoteBatch",
-    domain: "remote-devices",
-    request: "ApproveRemoteBatchRequest",
-    response: "Unit",
-    route: remoteDevicesContract.approveBatch,
   },
   {
     name: "setRemoteDeviceServiceAccess",
@@ -2159,71 +2043,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    domain: "banking",
-    name: "BankingWorkspaceStatus",
-    schema: bankingWorkspaceContract.accessRequestStatus.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "banking",
-    name: "CreateBankingConnectSessionRequest",
-    schema: bankingWorkspaceContract.createConnectSession.body,
-    direction: "input",
-  },
-  {
-    domain: "banking",
-    name: "BankingConnectSession",
-    schema: bankingWorkspaceContract.createConnectSession.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "banking",
-    name: "SaveBankingGrantRequest",
-    schema: bankingWorkspaceContract.saveGrant.body,
-    direction: "input",
-  },
-  {
-    domain: "banking",
-    name: "RevokeBankingGrantRequest",
-    schema: bankingWorkspaceContract.revokeGrant.body,
-    direction: "input",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolConfirmationPayload",
-    schema: toolConfirmationPayloadSchema,
-    representation: "raw-object",
-    direction: "output",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolCallback",
-    schema: mcpConnectorsContract.answerToolForm.responses[200],
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    domain: "connectors",
-    name: "McpToolConfirmation",
-    schema: mcpConnectorsContract.toolForm.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolAnswerContent",
-    schema:
-      mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
-        .content,
-    representation: "raw-object",
-    direction: "input",
-  },
-  {
-    domain: "connectors",
-    name: "McpToolAnswerRequest",
-    schema: mcpConnectorsContract.answerToolForm.body,
-    direction: "input",
-  },
-  {
     domain: "browser",
     name: "BrowserSessionResponse",
     schema: browserContract.get.responses[200],
@@ -2353,31 +2172,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "mail",
-    name: "GmailAttachmentAccess",
-    schema: webFilesContract.gmailAttachmentAccess.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentApproval",
-    schema: webFilesContract.continueWithGmailAttachments.body,
-    direction: "input",
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentConnect",
-    schema: webFilesContract.continueWithGmailAttachments.responses[200],
-    direction: "output",
-    reusableOutput: true,
-  },
-  {
-    domain: "mail",
-    name: "GmailAttachmentReceipt",
-    schema: webFilesContract.continueWithGmailAttachments.responses[201],
-    direction: "output",
-  },
-  {
-    domain: "mail",
     name: "ReviewedSendRequest",
     schema: mailContract.sendReviewedDraft.body,
     direction: "input",
@@ -2427,24 +2221,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
         .omit({ message: true })
         .array(),
     }),
-    direction: "output",
-  },
-  {
-    domain: "browser",
-    name: "BrowserAuthorizationRequest",
-    schema: browserAuthorizationRequestsContract.get.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "browser",
-    name: "ApplyBrowserAuthorizationRequest",
-    schema: browserAuthorizationRequestsContract.apply.body,
-    direction: "input",
-  },
-  {
-    domain: "browser",
-    name: "BrowserAuthorizationResult",
-    schema: browserAuthorizationRequestsContract.apply.responses[200],
     direction: "output",
   },
   ...new Map(
@@ -2651,24 +2427,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "official",
       "workflow",
     ],
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerReview",
-    schema: workflowAutomationsContract.reviewGmailTrigger.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerConfirmation",
-    schema: workflowAutomationsContract.confirmGmailTrigger.body,
-    direction: "input",
-  },
-  {
-    domain: "workflows",
-    name: "GmailTriggerReceipt",
-    schema: workflowAutomationsContract.confirmGmailTrigger.responses[201],
-    direction: "output",
   },
   {
     domain: "workflows",
@@ -3205,26 +2963,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "WalletConnectStatusRequest",
-    schema: walletUserContract.connectStatus.body,
-    direction: "input",
-  },
-  {
-    name: "WalletConnectStatus",
-    schema: walletUserContract.connectStatus.responses[200],
-    direction: "output",
-  },
-  {
-    name: "WalletSpendStatusRequest",
-    schema: walletUserContract.spendStatus.body,
-    direction: "input",
-  },
-  {
-    name: "WalletSpendStatus",
-    schema: walletUserContract.spendStatus.responses[200],
-    direction: "output",
-  },
-  {
     domain: "settings",
     name: "UsagePackCredits",
     schema: billingUsagePackCreditsContract.get.responses[200],
@@ -3493,12 +3231,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "SetRemoteDeviceSharingRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.setSharing.body,
-    direction: "input",
-  },
-  {
-    name: "ApproveRemoteBatchRequest",
-    domain: "remote-devices",
-    schema: remoteDevicesContract.approveBatch.body,
     direction: "input",
   },
   {

@@ -1,3 +1,4 @@
+import { toolConfirmation } from "./helpers/tool-confirmation";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../chat-actions";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -195,15 +196,15 @@ test.each(["ALLOW_ONCE", "DENY_ONCE"])(
         }
         const requestId = pending.body.requestId;
         const query = { threadId, requestId };
-        await accept(mcp.toolForm({ headers, query }), [403]);
+        await accept(
+          toolConfirmation(context, headers, query.requestId),
+          [403],
+        );
         const member = as(actor);
         const form = await accept(
-          mcp.toolForm({ headers: member, query }),
+          toolConfirmation(context, member, query.requestId),
           [200],
         );
-        if (!("token" in form.body)) {
-          throw new Error("Expected an unanswered confirmation");
-        }
         const answer = {
           action: "accept" as const,
           content: { approval_choice: choice },

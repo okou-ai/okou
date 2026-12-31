@@ -352,14 +352,6 @@ internal data class ServiceReadSnapshot(
     val permissionGrants: ConnectorRead<Map<String, ConnectorPermissionGrant>>,
 )
 
-sealed interface ConnectorPermissionInvalidation {
-    data object Refresh : ConnectorPermissionInvalidation
-
-    data object EditorSaved : ConnectorPermissionInvalidation
-
-    data class CardApplied(val cardId: String) : ConnectorPermissionInvalidation
-}
-
 data class ConnectorRealtimeInvalidation(
     val targets: Set<ConnectorTarget> = emptySet(),
     val accountAccessChanged: Boolean = false,

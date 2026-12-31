@@ -18,7 +18,7 @@ struct OkouApp: App {
     #endif
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("--mobile-design-system") || isResultStyles
-        || isChatSyncStatus || isComputerAuthorizationPreview
+        || isChatSyncStatus
     #else
       return false
     #endif
@@ -36,14 +36,6 @@ struct OkouApp: App {
   private static var isChatSyncStatus: Bool {
     #if DEBUG
       ProcessInfo.processInfo.arguments.contains("--chat-sync-status")
-    #else
-      false
-    #endif
-  }
-
-  private static var isComputerAuthorizationPreview: Bool {
-    #if DEBUG
-      ProcessInfo.processInfo.arguments.contains("--computer-access-cards")
     #else
       false
     #endif
@@ -102,9 +94,7 @@ struct OkouApp: App {
             ForYouDeckGallery()
           } else {
             #if DEBUG
-              if Self.isComputerAuthorizationPreview {
-                NavigationStack { ComputerAuthorizationGallery() }
-              } else if Self.isChatSyncStatus {
+              if Self.isChatSyncStatus {
                 NavigationStack { ChatSyncStatusGallery() }
               } else if Self.isResultStyles {
                 NavigationStack { ResultStylesPage() }

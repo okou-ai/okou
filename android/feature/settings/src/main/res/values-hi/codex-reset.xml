@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Codex का इस्तेमाल रीसेट करें</string>
-    <string name="conversation_reset_reconnect">इस्तेमाल रीसेट करने के लिए इस Codex खाते को फिर से कनेक्ट करें।</string>
-    <string name="conversation_reset_unsupported">इस खाते का इस्तेमाल रीसेट नहीं किया जा सकता।</string>
-    <string name="conversation_reset_credits_unknown">रीसेट क्रेडिट की शेष राशि उपलब्ध नहीं है।</string>
-    <string name="conversation_reset_no_credit">कोई रीसेट क्रेडिट उपलब्ध नहीं है।</string>
-    <string name="conversation_reset_applying">Codex का इस्तेमाल रीसेट हो रहा है…</string>
-    <string name="conversation_reset_done">Codex का इस्तेमाल रीसेट हो गया</string>
-    <string name="conversation_reset_nothing">रीसेट करने के लिए कोई इस्तेमाल नहीं था।</string>
-    <string name="conversation_reset_already_redeemed">यह रीसेट अनुरोध पहले ही इस्तेमाल किया जा चुका है।</string>
     <string name="recovery_reset_unknown">मूल रीसेट का नतीजा अभी पक्का नहीं है।</string>
     <string name="recovery_reset_retry">मूल रीसेट की जाँच करें</string>
     <string name="recovery_checking_reset">मूल अनुरोध की जाँच हो रही है…</string>
