@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.15](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.14...runner-storage-v0.18.15) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** preserve claude code turns across session backup pruning ([#61511](https://github.com/okou-ai/okou/issues/61511)) ([30c8436](https://github.com/okou-ai/okou/commit/30c843685177903b4dde70cdbea8da4c6f4dbc99))
+
 ## [0.18.14](https://github.com/okou-ai/okou/compare/runner-storage-v0.18.13...runner-storage-v0.18.14) (2026-12-30)
 
 
