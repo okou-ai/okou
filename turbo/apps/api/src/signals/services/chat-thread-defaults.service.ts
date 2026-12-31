@@ -1,38 +1,64 @@
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
-import { and, eq } from "drizzle-orm";
-
 import { command } from "ccstate";
-import { writeDb$ } from "../external/db";
-import { modelCatalog$, visibleModelSettings } from "./model-catalog.service";
+import { and, eq } from "drizzle-orm";
+import { db$ } from "../external/db";
+import type {
+  ExecutionMemberIdentity,
+  ExecutionMemberPreferences,
+} from "./execution-member-metadata.service";
+import { visibleModelSettings } from "./model-catalog.service";
+import {
+  defaultModelFirstPin,
+  loadModelRouting$,
+  type ModelRouting,
+} from "./model-selection.service";
 
-interface NewChatThreadDefaults {
-  readonly modelSettings: ModelSettings;
+type ThreadPreferences = Pick<
+  ExecutionMemberPreferences,
+  "selectedModel" | "serviceTier" | "modelSettings"
+>;
+
+/** The saved choice may be unavailable. Keep its identity for admission while
+ * projecting only visible effort settings into a new thread. */
+export function newChatThreadDefaults(
+  routing: ModelRouting,
+  preference: ThreadPreferences | null | undefined,
+) {
+  return {
+    ...defaultModelFirstPin(routing, preference),
+    modelSettings: visibleModelSettings(
+      routing.catalog,
+      preference?.modelSettings,
+    ),
+  };
 }
+
+export type NewChatThreadDefaults = ReturnType<typeof newChatThreadDefaults>;
 
 export const loadNewChatThreadDefaults$ = command(
   async (
     { get, set },
-    args: { readonly orgId: string; readonly userId: string },
-    signal?: AbortSignal,
-  ): Promise<NewChatThreadDefaults> => {
-    const db = set(writeDb$);
-    const [catalog, [member]] = await Promise.all([
-      get(modelCatalog$),
-      db
-        .select({ modelSettings: orgMembersMetadata.modelSettings })
+    owner: ExecutionMemberIdentity & { readonly model?: string | null },
+    signal: AbortSignal,
+  ) => {
+    const [routing, [preference]] = await Promise.all([
+      set(loadModelRouting$, owner, signal),
+      get(db$)
+        .select({
+          selectedModel: orgMembersMetadata.selectedModel,
+          serviceTier: orgMembersMetadata.serviceTier,
+          modelSettings: orgMembersMetadata.modelSettings,
+        })
         .from(orgMembersMetadata)
         .where(
           and(
-            eq(orgMembersMetadata.orgId, args.orgId),
-            eq(orgMembersMetadata.userId, args.userId),
+            eq(orgMembersMetadata.orgId, owner.orgId),
+            eq(orgMembersMetadata.userId, owner.userId),
           ),
         )
         .limit(1),
     ]);
-    signal?.throwIfAborted();
-    return {
-      modelSettings: visibleModelSettings(catalog, member?.modelSettings),
-    };
+    signal.throwIfAborted();
+    return { routing, defaults: newChatThreadDefaults(routing, preference) };
   },
 );

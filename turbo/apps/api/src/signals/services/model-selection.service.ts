@@ -1,8 +1,4 @@
-import type {
-  ChatThreadServiceTier,
-  CodexServiceTier,
-} from "@okouai/api-contracts/contracts/chat-threads";
-import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validators/chat-threads";
+import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderCredentialScope } from "@okouai/api-contracts/contracts/model-providers";
 import {
   isPersonalSubscriptionProviderType,
@@ -15,22 +11,19 @@ import {
   isAutoSelectedModel,
 } from "@okouai/core/auto-run-model";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
 import { db$ } from "../external/db";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { memberModelRouteContextFromAccounts } from "./effective-model-route.service";
-import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
+import type {
+  ExecutionMemberIdentity,
+  ExecutionMemberPreferences,
+} from "./execution-member-metadata.service";
 import {
   memberSubscriptionModelRoutesFromCatalog,
   type MemberSubscriptionModelRoute,
 } from "./member-subscription-models.service";
-import type {
-  MemberModelBootstrap,
-  OrgModelBootstrap,
-} from "./model-bootstrap.service";
 import {
   catalogDisplayName,
   catalogSubscriptionUpstreamModel,
@@ -43,13 +36,9 @@ import {
   catalogModelForSelectedId,
   isCatalogCodexServiceTierSupported,
 } from "./model-route-capabilities.service";
-import type { ExecutionOrgPlan } from "./execution-org-context.service";
-
-export interface ModelSelectionBootstrap {
-  readonly org: OrgModelBootstrap;
-  readonly member: MemberModelBootstrap;
-  readonly memberMetadata: ExecutionMemberMetadata;
-  readonly featureSwitchContext: FeatureSwitchContext;
+export interface ModelRouting {
+  readonly catalog: ModelCatalog;
+  readonly subscriptions: readonly MemberSubscriptionModelRoute[];
 }
 export interface ModelFirstPin {
   readonly modelProviderId: string | null;
@@ -57,9 +46,6 @@ export interface ModelFirstPin {
     BuiltInModelProviderType | PersonalSubscriptionProviderType;
   readonly modelProviderCredentialScope: ModelProviderCredentialScope;
   readonly selectedModel: string;
-}
-export interface DefaultModelFirstPin extends ModelFirstPin {
-  readonly serviceTier: ChatThreadServiceTier | null;
 }
 /** A saved personal choice can retain its owner even after losing its route. */
 export function isUnavailablePersonalPin(pin: ModelFirstPin): boolean {
@@ -70,7 +56,7 @@ export function isUnavailablePersonalPin(pin: ModelFirstPin): boolean {
 }
 
 /** New thread, member, input and Run selections use the canonical Auto ID. */
-export function autoSelectionPin(): ModelFirstPin {
+function autoSelectionPin(): ModelFirstPin {
   return {
     modelProviderId: null,
     modelProviderType: "built-in",
@@ -117,73 +103,44 @@ function unavailablePersonalPin(
   }
   return null;
 }
-interface SelectionParams {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly orgPlanCapabilities?: ExecutionOrgPlan | null;
-  readonly catalog?: ModelCatalog;
-  readonly modelBootstrap?: ModelSelectionBootstrap;
-}
-const modelRoutingFacts$ = command(
-  async ({ get, set }, params: SelectionParams, signal?: AbortSignal) => {
-    const captured = params.modelBootstrap;
-    if (
-      captured &&
-      (captured.org.orgId !== params.orgId ||
-        captured.member.orgId !== params.orgId ||
-        captured.member.userId !== params.userId)
-    ) {
-      throw new Error("Model bootstrap identity mismatch");
+/** Direct sends already have these routes in their member snapshot. */
+export const loadModelRouting$ = command(
+  async (
+    { get, set },
+    owner: ExecutionMemberIdentity & { readonly model?: string | null },
+    signal: AbortSignal,
+  ): Promise<ModelRouting> => {
+    if (owner.model === null || owner.model === AUTO_SELECTED_MODEL) {
+      return {
+        catalog: await set(loadModelCatalog$, signal),
+        subscriptions: [],
+      };
     }
-    const db = get(db$);
-    const [catalog, accounts, preferences] = await Promise.all([
-      captured?.org.catalog ?? params.catalog ?? set(loadModelCatalog$, signal),
-      captured
-        ? captured.member.accounts.map((account) => {
-            return {
-              ...account,
-              providerId: account.modelProviderId,
-            };
-          })
-        : db
-            .select({
-              type: modelProviderAccounts.type,
-              providerId: modelProviderAccounts.modelProviderId,
-              isActive: modelProviderAccounts.isActive,
-              needsReconnect: modelProviderAccounts.needsReconnect,
-            })
-            .from(modelProviderAccounts)
-            .where(
-              and(
-                eq(modelProviderAccounts.orgId, params.orgId),
-                eq(modelProviderAccounts.userId, params.userId),
-                isNull(modelProviderAccounts.disconnectedAt),
-              ),
-            ),
-      captured
-        ? captured.memberMetadata.preferences
-          ? [captured.memberMetadata.preferences]
-          : []
-        : db
-            .select({
-              selectedModel: orgMembersMetadata.selectedModel,
-              serviceTier: orgMembersMetadata.serviceTier,
-            })
-            .from(orgMembersMetadata)
-            .where(
-              and(
-                eq(orgMembersMetadata.orgId, params.orgId),
-                eq(orgMembersMetadata.userId, params.userId),
-              ),
-            )
-            .limit(1),
+    const [catalog, accounts] = await Promise.all([
+      set(loadModelCatalog$, signal),
+      get(db$)
+        .select({
+          type: modelProviderAccounts.type,
+          providerId: modelProviderAccounts.modelProviderId,
+          isActive: modelProviderAccounts.isActive,
+          needsReconnect: modelProviderAccounts.needsReconnect,
+        })
+        .from(modelProviderAccounts)
+        .where(
+          and(
+            eq(modelProviderAccounts.orgId, owner.orgId),
+            eq(modelProviderAccounts.userId, owner.userId),
+            isNull(modelProviderAccounts.disconnectedAt),
+          ),
+        ),
     ]);
-    signal?.throwIfAborted();
-    const member = memberModelRouteContextFromAccounts(accounts);
+    signal.throwIfAborted();
     return {
       catalog,
-      preference: preferences[0],
-      subscriptions: memberSubscriptionModelRoutesFromCatalog(catalog, member),
+      subscriptions: memberSubscriptionModelRoutesFromCatalog(
+        catalog,
+        memberModelRouteContextFromAccounts(accounts),
+      ),
     };
   },
 );
@@ -211,105 +168,84 @@ export function isReplacedModelSelection(
     model !== null && resolveCatalogModel(catalog, model).kind === "replaced"
   );
 }
-export const resolveDefaultModelFirstPin$ = command(
-  async (
-    { set },
-    params: SelectionParams,
-    signal?: AbortSignal,
-  ): Promise<DefaultModelFirstPin> => {
-    const facts = await set(modelRoutingFacts$, params, signal);
-    const model = facts.preference?.selectedModel;
-    const selectedModel = model
-      ? resolveRunSelectionModel(facts.catalog, model)
+export function defaultModelFirstPin(
+  facts: ModelRouting,
+  preference:
+    | Pick<ExecutionMemberPreferences, "selectedModel" | "serviceTier">
+    | null
+    | undefined,
+): ModelFirstPin & { readonly codexServiceTier: CodexServiceTier | null } {
+  const model = preference?.selectedModel;
+  const selectedModel = model
+    ? resolveRunSelectionModel(facts.catalog, model)
+    : null;
+  const personal = facts.subscriptions.find((entry) => {
+    return entry.model === selectedModel;
+  });
+  if (!personal) {
+    // Keep the saved Grok choice so admission can report lost access
+    // instead of silently starting a metered Auto run.
+    const unavailable = model && unavailablePersonalPin(facts.catalog, model);
+    if (unavailable && unavailable.modelProviderType === "grok") {
+      return { ...unavailable, codexServiceTier: null };
+    }
+    return { ...autoSelectionPin(), codexServiceTier: null };
+  }
+  const codexServiceTier =
+    preference?.serviceTier === "priority" &&
+    personal.serviceTier === "priority"
+      ? "fast"
       : null;
-    const personal = facts.subscriptions.find((entry) => {
-      return entry.model === selectedModel;
-    });
-    if (!personal) {
-      // Keep the saved Grok choice so admission can report lost access
-      // instead of silently starting a metered Auto run.
-      const unavailable = model && unavailablePersonalPin(facts.catalog, model);
-      if (unavailable && unavailable.modelProviderType === "grok") {
-        return { ...unavailable, serviceTier: null };
-      }
-      return { ...autoSelectionPin(), serviceTier: null };
-    }
-    const tier = facts.preference?.serviceTier;
-    const serviceTier =
-      tier === "priority" && personal.serviceTier === "priority"
-        ? "priority"
-        : null;
-    return { ...subscriptionPin(personal), serviceTier };
-  },
-);
-export const resolveModelSelectionPin$ = command(
-  async (
-    { set },
-    params: SelectionParams & {
-      readonly purpose: "configure" | "capture";
-      readonly modelSelection: {
-        readonly modelProviderId: string;
-        readonly selectedModel: string;
-      };
-    },
-    signal: AbortSignal,
-  ): Promise<ModelFirstPin | ReturnType<typeof badRequestMessage>> => {
-    // New intents canonicalize; queued snapshots below retain their captured ID.
-    const requestedModel = params.modelSelection.selectedModel;
-    if (
-      requestedModel === AUTO_SELECTED_MODEL ||
-      (params.purpose === "capture" && isAutoSelectedModel(requestedModel))
-    ) {
-      return autoSelectionPin();
-    }
-    const facts = await set(modelRoutingFacts$, params, signal);
-    const selectedModel = resolveRunSelectionModel(
+  return { ...subscriptionPin(personal), codexServiceTier };
+}
+
+export function resolveModelSelectionPin(
+  facts: ModelRouting,
+  requestedModel: string | null,
+  purpose: "configure" | "capture",
+): ModelFirstPin | ReturnType<typeof badRequestMessage> {
+  // New intents canonicalize; queued snapshots below retain their captured ID.
+  if (
+    requestedModel === null ||
+    requestedModel === AUTO_SELECTED_MODEL ||
+    (purpose === "capture" && isAutoSelectedModel(requestedModel))
+  ) {
+    return autoSelectionPin();
+  }
+  const selectedModel = resolveRunSelectionModel(facts.catalog, requestedModel);
+  const personal = facts.subscriptions.find((entry) => {
+    return entry.model === selectedModel;
+  });
+  if (
+    purpose === "configure" &&
+    !personal &&
+    selectedModel !== null &&
+    catalogSubscriptionUpstreamModel(
       facts.catalog,
-      requestedModel,
+      selectedModel,
+      "antigravity",
+    ) !== null
+  ) {
+    return badRequestMessage(
+      "This model requires a connected personal Google AI subscription.",
     );
-    const personal = facts.subscriptions.find((entry) => {
-      return entry.model === selectedModel;
-    });
-    if (
-      params.purpose === "configure" &&
-      !personal &&
-      selectedModel !== null &&
-      catalogSubscriptionUpstreamModel(
-        facts.catalog,
-        selectedModel,
-        "antigravity",
-      ) !== null
-    ) {
-      return badRequestMessage(
-        "This model requires a connected personal Google AI subscription.",
-      );
-    }
-    if (personal) {
-      if (
-        params.modelSelection.modelProviderId !==
-          MODEL_FIRST_SELECTION_PROVIDER_ID &&
-        params.modelSelection.modelProviderId !== personal.providerId
-      ) {
-        return badRequestMessage(
-          "Unknown personal subscription for this workspace member",
-        );
-      }
-      return subscriptionPin(personal);
-    }
-    // Canonical personal metadata preserves ownership even when its route is disabled;
-    // classification is not permission to execute that route, so the pick rejects it.
-    const unavailable =
-      params.purpose === "capture"
-        ? unavailablePersonalPin(facts.catalog, requestedModel)
-        : null;
-    return (
-      unavailable ??
-      badRequestMessage(
-        "Select Okou or a model from your connected personal subscription",
-      )
-    );
-  },
-);
+  }
+  if (personal) {
+    return subscriptionPin(personal);
+  }
+  // Canonical personal metadata preserves ownership even when its route is disabled;
+  // classification is not permission to execute that route, so the pick rejects it.
+  const unavailable =
+    purpose === "capture"
+      ? unavailablePersonalPin(facts.catalog, requestedModel)
+      : null;
+  return (
+    unavailable ??
+    badRequestMessage(
+      "Select Okou or a model from your connected personal subscription",
+    )
+  );
+}
 export const SUBSCRIPTION_LABELS = {
   "codex-oauth-token": "Codex",
   "claude-code-oauth-token": "Claude",
@@ -360,22 +296,17 @@ export function unsupportedCodexServiceTier(tier: CodexServiceTier) {
   );
 }
 
-export function validateCodexServiceTier(params: {
-  readonly catalog: ModelCatalog;
-  readonly pin: ModelFirstPin;
-  readonly codexServiceTier: CodexServiceTier | null;
-}): ReturnType<typeof badRequestMessage> | undefined {
-  if (params.codexServiceTier === null) {
-    return undefined;
-  }
+export function pinSupportsServiceTier(
+  catalog: ModelCatalog,
+  pin: ModelFirstPin,
+  tier: CodexServiceTier,
+): boolean {
   return isCatalogCodexServiceTierSupported(
-    params.catalog,
-    params.pin.selectedModel,
-    params.codexServiceTier,
-    params.pin.modelProviderType,
-  )
-    ? undefined
-    : unsupportedCodexServiceTier(params.codexServiceTier);
+    catalog,
+    pin.selectedModel,
+    tier,
+    pin.modelProviderType,
+  );
 }
 export function resolveQueuedModelSelectionPinFromSnapshot(params: {
   readonly catalog: ModelCatalog;

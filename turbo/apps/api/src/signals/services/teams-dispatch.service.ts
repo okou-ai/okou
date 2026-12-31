@@ -53,7 +53,6 @@ import {
   type IntegrationInputAsset,
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import { ensureTeamsChatThreadRoute$ } from "./teams-chat-ingress.service";
 import {
@@ -1104,15 +1103,6 @@ const persistTeamsChatMessage$ = command(
     const route = await set(
       ensureTeamsChatThreadRoute$,
       {
-        initialModel: await set(
-          resolveDefaultModelFirstPin$,
-          {
-            orgId: args.installation.executionOrgId,
-            userId: args.connection.userId,
-            orgPlanCapabilities: undefined,
-          },
-          signal,
-        ),
         connectionId: args.connection.id,
         conversationId: args.activity.conversationId,
         threadId,

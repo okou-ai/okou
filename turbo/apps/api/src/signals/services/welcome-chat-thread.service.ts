@@ -5,10 +5,8 @@ import { env } from "../../lib/env";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { welcomeThreadContent } from "../../lib/welcome-thread-content";
 import { createChatThread$ } from "./chat-thread.service";
-import {
-  isUnavailablePersonalPin,
-  resolveDefaultModelFirstPin$,
-} from "./model-selection.service";
+import { isUnavailablePersonalPin } from "./model-selection.service";
+import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { userPreferences } from "./user-data.service";
 
 interface WelcomeThreadAction {
@@ -53,13 +51,9 @@ export interface WelcomeThreadDeliveryOutcome {
 
 export const createWelcomeChatThread$ = command(
   async ({ get, set }, args: WelcomeThreadAction, signal: AbortSignal) => {
-    const pin = await set(
-      resolveDefaultModelFirstPin$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
+    const { defaults } = await set(loadNewChatThreadDefaults$, args, signal);
     signal.throwIfAborted();
-    if (isUnavailablePersonalPin(pin)) {
+    if (isUnavailablePersonalPin(defaults)) {
       return badRequestMessage(
         "Your default subscription model is unavailable. Select an available model before creating a welcome thread.",
       );
@@ -77,8 +71,9 @@ export const createWelcomeChatThread$ = command(
         ...args,
         title: content.title,
         eventId: undefined,
-        selectedModel: pin.selectedModel,
-        codexServiceTier: pin.serviceTier === "priority" ? "fast" : null,
+        selectedModel: defaults.selectedModel,
+        codexServiceTier: defaults.codexServiceTier,
+        modelSettings: defaults.modelSettings,
         initialAssistantMessage: content.content,
         replayExisting: false,
       },

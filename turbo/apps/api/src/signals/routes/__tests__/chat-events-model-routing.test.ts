@@ -144,6 +144,86 @@ describe("CHAT-02: model-first routing", () => {
     expect(model).toBe("claude-fable-5-1");
   });
 
+  it("inherits the same member selection on ordinary creation and a first send without a model", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    const model = "claude-fable-5-1";
+    await fixture.api.updateUserModelPreference(actor, model, {
+      model,
+      effort: "high",
+    });
+    const created = await accept(
+      threads(actor).create({
+        headers,
+        body: { clientThreadId: randomUUID() },
+      }),
+      [201],
+    );
+    const sent = await accept(
+      setupApp({ context, routes: chatEventsRoutes })(chatEventsContract).send({
+        headers,
+        body: {
+          clientThreadId: randomUUID(),
+          clientEventId: randomUUID(),
+          prompt: "Use my default",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Use my default" }],
+          },
+        },
+      }),
+      [201],
+    );
+    const { events } = await threadEvents(actor);
+    const expected = {
+      selectedModel: model,
+      modelSettings: { [model]: { effort: "high" } },
+    };
+    for (const threadId of [created.body.id, sent.body.threadId]) {
+      const metadata = await fixture.chat.readThreadMetadata(actor, threadId);
+      expect(metadata).toMatchObject(expected);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "created",
+          chatThreadId: threadId,
+          ...expected,
+        }),
+      );
+    }
+  });
+
+  it("captures a retired model's effort on its successor for the new thread and run", async () => {
+    const fixture = createChatEventsFixture(context);
+    const { actor } = await setupEntitledClaudeActor(fixture);
+    const { threadId, runId } = await fixture.sendChatRun(actor, {
+      prompt: "Start on the current Fable model",
+      model: "claude-fable-5",
+      runOptions: { reasoningEffort: "high" },
+    });
+    const expected = {
+      selectedModel: "claude-fable-5-1",
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    };
+    const metadata = await fixture.chat.readThreadMetadata(actor, threadId);
+    expect(metadata.selectedModel).toBe(expected.selectedModel);
+    expect(metadata.modelSettings).toStrictEqual(expected.modelSettings);
+    const { events } = await threadEvents(actor);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadId,
+        ...expected,
+      }),
+    );
+    const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+    expect(execution.modelUsageProvider).toBe(expected.selectedModel);
+    expect(execution.platformEnvironment).toMatchObject({
+      OKOU_REASONING_EFFORT: "high",
+    });
+    await fixture.completeChatRunOk(runId, sandboxHeaders);
+  });
+
   it.each(["priority", "ultrafast"] as const)(
     "keeps %s for an Astra effort change and rejects it when switching to Sonnet",
     async (serviceTier) => {

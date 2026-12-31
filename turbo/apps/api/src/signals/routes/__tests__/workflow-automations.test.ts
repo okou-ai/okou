@@ -1195,6 +1195,7 @@ describe("okou workflow automations", () => {
     const { actor, workflowId } = await setupOrgWorkflow({ tier: "team" });
     await runsApi.ensurePersonalSubscriptionModel(actor, {
       model: "claude-fable-5-1",
+      effort: "high",
     });
 
     asActor(actor);
@@ -1210,6 +1211,26 @@ describe("okou workflow automations", () => {
     if (!threadId) {
       throw new Error("Expected created webhook-received automation thread");
     }
+
+    const expected = {
+      selectedModel: "claude-fable-5-1",
+      modelSettings: { "claude-fable-5-1": { effort: "high" } },
+    };
+    const feed = await createChatFilesBddApi(context).requestThreadEvents(
+      actor,
+      {},
+      [200],
+    );
+    if (feed.status !== 200) {
+      throw new Error("Expected the automation thread feed");
+    }
+    expect(feed.body.events).toContainEqual(
+      expect.objectContaining({
+        kind: "created",
+        chatThreadId: threadId,
+        ...expected,
+      }),
+    );
 
     const publications = captureAblyPublications(context);
     await accept(
@@ -1240,7 +1261,7 @@ describe("okou workflow automations", () => {
         [200],
       ),
     ]);
-    expect(threadMeta.body.selectedModel).toBe("claude-fable-5-1");
+    expect(threadMeta.body).toMatchObject(expected);
     expect(threadListAfter.body).toStrictEqual([]);
   });
 

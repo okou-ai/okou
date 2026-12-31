@@ -49,7 +49,6 @@ import {
   readyIntegrationInputAsset,
   type IntegrationInputFile,
 } from "./integration-input-assets.service";
-import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.service";
 import {
   bindTelegramReplyMessageRoute$,
@@ -1012,15 +1011,6 @@ const persistTelegramChatMessage$ = command(
       return { inserted: false };
     }
     const threadArgs = {
-      initialModel: await set(
-        resolveDefaultModelFirstPin$,
-        {
-          orgId: args.source.orgId,
-          userId: args.source.userLink.userId,
-          orgPlanCapabilities: undefined,
-        },
-        signal,
-      ),
       userId: args.source.userLink.userId,
       orgId: args.source.orgId,
       currentTime,

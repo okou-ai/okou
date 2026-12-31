@@ -151,10 +151,7 @@ import {
 import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import {
-  prepareChatThreadInsert,
-  createdChatThreadFromRow,
-} from "./chat-thread-create.service";
+import { createdChatThreadFromRow } from "./chat-thread-create.service";
 import { calculateNextRun } from "./time-automation";
 import {
   workflowAutomationAccountConnectorSlug,
@@ -1743,7 +1740,7 @@ function webhookCreationAdmissionPlan(args: WebhookAutomationCreateArgs) {
 }
 
 function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
-  const values = preparedWorkflowThreadValues(
+  const thread = preparedWorkflowThreadValues(
     {
       orgId: args.input.orgId,
       userId: args.input.member.userId,
@@ -1754,21 +1751,6 @@ function webhookThreadPublicationValues(args: WebhookAutomationCreateArgs) {
     args.threadPreparation,
     randomUUID(),
   );
-  const thread = {
-    ...values,
-    selectedModel: prepareChatThreadInsert({
-      orgId: values.orgId,
-      userId: values.userId,
-      title: values.title,
-      hidden: values.hidden,
-      modelSettings: args.threadPreparation.modelSettings,
-      selectedModel: values.selectedModel,
-      codexServiceTier: values.codexServiceTier,
-      lastMessageAt: values.lastMessageAt,
-      createdAt: values.createdAt,
-      updatedAt: values.updatedAt,
-    }).values.selectedModel,
-  };
   // The prepared preferences are ordinary inputs. Validate before any write.
   createdChatThreadFromRow(thread);
   return thread;

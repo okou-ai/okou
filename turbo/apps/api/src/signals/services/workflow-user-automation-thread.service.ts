@@ -1,6 +1,9 @@
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
-import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
+import {
+  loadNewChatThreadDefaults$,
+  type NewChatThreadDefaults,
+} from "./chat-thread-defaults.service";
 import {
   workflowUserAutomationThreads,
   workflows,
@@ -9,23 +12,16 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
-import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
 
-import {
-  isUnavailablePersonalPin,
-  resolveDefaultModelFirstPin$,
-  type DefaultModelFirstPin,
-} from "./model-selection.service";
+import { isUnavailablePersonalPin } from "./model-selection.service";
 export interface WorkflowThreadPreparation {
   readonly hidden: boolean;
-  readonly initialModel: DefaultModelFirstPin;
+  readonly initialModel: NewChatThreadDefaults;
   readonly title: string;
-  readonly modelSettings: ModelSettings;
 }
 
 type WorkflowThreadDefaults = WorkflowUserAutomationThreadOwner & {
@@ -39,7 +35,7 @@ const loadWorkflowThreadDefaults$ = command(
     signal: AbortSignal,
   ): Promise<WorkflowThreadPreparation> => {
     const db = set(writeDb$);
-    const [[context], defaults] = await Promise.all([
+    const [[context], { defaults: initialModel }] = await Promise.all([
       db
         .select({
           officialDefinitionName: workflows.officialDefinitionName,
@@ -58,21 +54,10 @@ const loadWorkflowThreadDefaults$ = command(
     if (context && context.officialDefinitionName !== null) {
       throw new Error(RETIRED_WORKFLOW_RUN_MESSAGE);
     }
-    const initialModel = await set(
-      resolveDefaultModelFirstPin$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        orgPlanCapabilities: undefined,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
     return {
       title: args.workflowTitle,
       hidden: false,
       initialModel,
-      modelSettings: defaults.modelSettings,
     };
   },
 );
@@ -146,8 +131,8 @@ export function preparedWorkflowThreadValues(
     orgId: args.orgId,
     title: preparation.title,
     selectedModel: pin.selectedModel,
-    codexServiceTier: pin.serviceTier === "priority" ? ("fast" as const) : null,
-    modelSettings: explicitModelSettings(preparation.modelSettings),
+    codexServiceTier: pin.codexServiceTier,
+    modelSettings: explicitModelSettings(pin.modelSettings),
     lastMessageAt: args.currentTime,
     createdAt: args.currentTime,
     updatedAt: args.currentTime,

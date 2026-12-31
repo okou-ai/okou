@@ -10,9 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import {
   type CodexServiceTier,
-  type ChatThreadServiceTier,
   chatThreadsContract,
-  MODEL_FIRST_SELECTION_PROVIDER_ID,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
@@ -25,18 +23,12 @@ import {
   createChatThread$,
 } from "../services/chat-thread.service";
 import {
-  autoSelectionPin,
-  validateCodexServiceTier,
-  resolveDefaultModelFirstPin$,
-  resolveModelSelectionPin$,
+  isUnavailablePersonalPin,
+  resolveModelSelectionPin,
 } from "../services/model-selection.service";
 import { chatThreadServiceTierFromCodex } from "../services/chat-thread-event.service";
-import { resolveChatReasoningEffort } from "../services/chat-reasoning-effort.service";
+import { resolveChatModelSettings } from "../services/chat-reasoning-effort.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
-import {
-  type ModelCatalog,
-  modelCatalog$,
-} from "../services/model-catalog.service";
 import type { RouteEntry } from "../route-entry";
 const createBody$ = bodyResultOf(chatThreadsContract.create);
 
@@ -67,13 +59,6 @@ const committedClientThread$ = computed(async (get) => {
     .limit(1);
   return thread ? { kind: "existing" as const, ...thread } : undefined;
 });
-
-function modelFirstSelection(selectedModel: string) {
-  return {
-    modelProviderId: MODEL_FIRST_SELECTION_PROVIDER_ID,
-    selectedModel,
-  };
-}
 
 interface ChatThreadCreateSettings {
   readonly title: string | null;
@@ -125,45 +110,6 @@ function chatThreadCreateResponse(
   });
 }
 
-const initialThreadModel$ = command(
-  async (
-    { set },
-    owner: { readonly orgId: string; readonly userId: string },
-    requested: {
-      readonly model?: string | null;
-      readonly serviceTier?: ChatThreadServiceTier | null;
-    },
-    catalog: ModelCatalog,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly selectedModel: string | null;
-    readonly codexServiceTier: CodexServiceTier | null;
-  }> => {
-    const initial =
-      requested.model === undefined
-        ? await set(
-            resolveDefaultModelFirstPin$,
-            {
-              orgId: owner.orgId,
-              userId: owner.userId,
-              orgPlanCapabilities: undefined,
-              catalog,
-            },
-            signal,
-          )
-        : { selectedModel: requested.model, serviceTier: null };
-    signal.throwIfAborted();
-    const serviceTier =
-      requested.serviceTier === undefined
-        ? initial.serviceTier
-        : requested.serviceTier;
-    return {
-      selectedModel: initial.selectedModel,
-      codexServiceTier: serviceTier === "priority" ? "fast" : serviceTier,
-    };
-  },
-);
-
 const createInner$ = command(
   async ({ get, set }, workspaceId: string | null, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -176,63 +122,40 @@ const createInner$ = command(
     if (body.data.initialRemoteAccessOverrides?.length) {
       return badRequestMessage("Standalone remote access is unavailable");
     }
-    const catalog = await get(modelCatalog$);
-    signal.throwIfAborted();
-    const { selectedModel, codexServiceTier } = await set(
-      initialThreadModel$,
-      auth,
-      body.data,
-      catalog,
+    const { model, serviceTier, reasoningEffort } = body.data;
+    const { routing, defaults } = await set(
+      loadNewChatThreadDefaults$,
+      { orgId: auth.orgId, userId: auth.userId, model },
       signal,
     );
     signal.throwIfAborted();
     const pin =
-      selectedModel === null
-        ? autoSelectionPin()
-        : await set(
-            resolveModelSelectionPin$,
-            {
-              purpose: "configure",
-              orgId: auth.orgId,
-              userId: auth.userId,
-              modelSelection: modelFirstSelection(selectedModel),
-              catalog,
-            },
-            signal,
-          );
-    signal.throwIfAborted();
+      model === undefined
+        ? defaults
+        : resolveModelSelectionPin(routing, model, "configure");
     if ("status" in pin) {
       return pin;
     }
-    const codexServiceTierError = validateCodexServiceTier({
-      catalog,
+    if (isUnavailablePersonalPin(pin)) {
+      return badRequestMessage(
+        "The selected personal subscription model is unavailable",
+      );
+    }
+    const tier =
+      serviceTier === undefined && model === undefined
+        ? defaults.codexServiceTier
+        : (serviceTier ?? null);
+    const settings = resolveChatModelSettings({
+      catalog: routing.catalog,
       pin,
-      codexServiceTier,
-    });
-    if (codexServiceTierError) {
-      return codexServiceTierError;
-    }
-
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    const effort = resolveChatReasoningEffort({
-      catalog,
-      selectedModel: pin.selectedModel,
-      modelProviderType: pin.modelProviderType,
+      codexServiceTier: tier === "priority" ? "fast" : tier,
       modelSettings: defaults.modelSettings,
-      requested: body.data.reasoningEffort,
+      requested: reasoningEffort,
     });
-    if ("status" in effort) {
-      return effort;
+    if ("status" in settings) {
+      return settings;
     }
-
+    const { selectedModel, codexServiceTier, modelSettings } = settings;
     const thread = await set(
       createChatThread$,
       {
@@ -243,8 +166,8 @@ const createInner$ = command(
         projectId: body.data.projectId,
         clientThreadId: body.data.clientThreadId,
         eventId: body.data.eventId,
-        selectedModel: pin.selectedModel,
-        modelSettings: effort.modelSettings,
+        selectedModel,
+        modelSettings,
         workspace: body.data.workspace,
         workspaceId,
         codexServiceTier,
@@ -269,7 +192,7 @@ const createInner$ = command(
 
     return chatThreadCreateResponse(thread, {
       title: body.data.title ?? null,
-      selectedModel: pin.selectedModel,
+      selectedModel,
       codexServiceTier,
     });
   },

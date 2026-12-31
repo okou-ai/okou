@@ -31,10 +31,7 @@ import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
 import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
-import {
-  AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
-} from "@okouai/core/auto-run-model";
+import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import {
   pgInt8ToSafeIntegerSchema,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -70,9 +67,6 @@ import {
 } from "@okouai/api-contracts/contracts/link-layout";
 import {
   modelSettingsSchema,
-  withModelReasoningEffort,
-  type ModelSettings,
-  type ModelSettingsPatch,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -118,13 +112,7 @@ import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
 import { requestIO } from "../context/request-io";
 import { publishThreadListChanged$ } from "../external/realtime";
-import {
-  bestEffort,
-  joinAll,
-  joinAllInOrder,
-  settle,
-  settleIncludingAbort,
-} from "../utils";
+import { bestEffort, joinAll, settle, settleIncludingAbort } from "../utils";
 import {
   agentEnvironmentScalarSubquerySql,
   bootstrapEnvironmentRowSchema,
@@ -135,9 +123,7 @@ import {
 } from "./agent-run-context.signals";
 import {
   resolveRunSelectionModel,
-  type ModelSelectionBootstrap,
-  resolveDefaultModelFirstPin$,
-  unsupportedCodexServiceTier,
+  type ModelRouting,
 } from "./model-selection.service";
 import {
   queuedChatThreadPublicationPlan,
@@ -164,7 +150,10 @@ import {
   capturedModelReplacement,
   resolveChatInputModelSelection$,
 } from "./chat-input-model.service";
-import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
+import type { ResolvedChatModelSettings } from "./chat-reasoning-effort.service";
+import { newChatThreadDefaults } from "./chat-thread-defaults.service";
+import type { ExecutionMemberPreferences } from "./execution-member-metadata.service";
+import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import { prepareChatThreadInsert } from "./chat-thread-create.service";
 
 import {
@@ -185,12 +174,6 @@ import {
   withServerSourceAnnotation,
 } from "./chat-user-message.service";
 import { env } from "../../lib/env";
-import {
-  type ModelCatalog,
-  visibleModelSettings,
-} from "./model-catalog.service";
-import { isCatalogCodexServiceTierSupported } from "./model-route-capabilities.service";
-import type { ExecutionOrgPlan } from "./execution-org-context.service";
 import {
   shouldDispatchCancelSideEffects,
   dispatchCancelSideEffects$,
@@ -985,74 +968,11 @@ const resolveIncomingAttachFileMetadata$ = command(
     return resolved.value;
   },
 );
-/**
- * The thread's requested settings. The input captures its effective model at
- * enqueue; the pick launches that model after its credit admission.
- */
-interface ThreadRunSettings {
-  readonly selectedModel: string;
-  readonly modelSettings: ModelSettings;
-  readonly modelSettingsPatch: ModelSettingsPatch | undefined;
-  readonly codexServiceTier: CodexServiceTier | null;
-}
-function requestedThreadRunSettings(
-  catalog: ModelCatalog,
-  body: NormalSendBody,
-  current: {
-    readonly selectedModel: string;
-    readonly modelSettings: ModelSettings;
-    readonly codexServiceTier: CodexServiceTier | null;
-  },
-): ThreadRunSettings | ReturnType<typeof badRequestMessage> {
-  // An explicit null selects Auto; omission keeps the current selection.
-  const selectedModel =
-    body.model === undefined
-      ? current.selectedModel
-      : body.model === null || isAutoSelectedModel(body.model)
-        ? AUTO_SELECTED_MODEL
-        : body.model;
-  const effort = resolveChatReasoningEffort({
-    catalog,
-    selectedModel,
-    modelSettings: current.modelSettings,
-    requested: body.runOptions?.reasoningEffort,
-  });
-  if ("status" in effort) {
-    return effort;
-  }
-  // An effort update inherits the tier even when it also selects a model.
-  // Validate that tier before writing the selection to the thread.
-  const selectedTier =
-    body.runOptions?.codexServiceTier ??
-    (body.runOptions?.reasoningEffort === undefined
-      ? null
-      : current.codexServiceTier);
-  if (
-    selectedTier !== null &&
-    !isCatalogCodexServiceTierSupported(catalog, selectedModel, selectedTier)
-  ) {
-    return unsupportedCodexServiceTier(selectedTier);
-  }
-  return {
-    selectedModel,
-    modelSettings: effort.modelSettings,
-    modelSettingsPatch: effort.modelSettingsPatch,
-    codexServiceTier:
-      body.model === undefined && body.runOptions === undefined
-        ? current.codexServiceTier
-        : selectedTier,
-  };
-}
-/**
- * Apply the send's explicit Computer Use or cloud browser selection. Only an
- * explicitly selected host is looked up: it is written to the thread, so it
- * must belong to the caller. The pick re-checks the thread's host.
- */
 interface ExistingSendThread {
   readonly kind: "existing";
   readonly threadId: string;
-  readonly runSettings: ThreadRunSettings;
-  readonly current: ThreadRunSettings;
+  readonly runSettings: ResolvedChatModelSettings;
+  readonly current: ExistingSendThreadRow;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -1060,7 +980,7 @@ interface NewSendThread {
   readonly kind: "new";
   readonly threadId: string;
   readonly clientThreadId: string | undefined;
-  readonly runSettings: ThreadRunSettings;
+  readonly runSettings: ResolvedChatModelSettings;
 }
 type SendThread = ExistingSendThread | NewSendThread;
 
@@ -1098,125 +1018,6 @@ function normalSendInputFacts(
   };
 }
 
-const resolveSendThread$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly body: NormalSendBody;
-      readonly catalog: ModelCatalog;
-      readonly existing?: {
-        readonly thread: ExistingSendThreadRow;
-      };
-      readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
-      readonly modelBootstrap: ModelSelectionBootstrap;
-      readonly context: AgentRunContextSignals;
-    },
-    signal: AbortSignal,
-  ): Promise<SendThread | NormalSendFailure> => {
-    const member = { orgId: args.orgId, userId: args.userId };
-    if (args.existing) {
-      const current = {
-        ...args.existing.thread,
-        modelSettings: modelSettingsSchema.parse(
-          args.existing.thread.modelSettings,
-        ),
-        modelSettingsPatch: undefined,
-      };
-      const runSettings = requestedThreadRunSettings(
-        args.catalog,
-        args.body,
-        current,
-      );
-      if ("status" in runSettings) {
-        return runSettings;
-      }
-      return {
-        kind: "existing",
-        threadId: args.existing.thread.id,
-        runSettings,
-        current,
-      };
-    }
-    if (args.body.revokesEventId !== undefined) {
-      return badRequestMessage("Recommended follow-up is no longer available");
-    }
-    const initialModel =
-      args.body.model === undefined
-        ? await set(
-            resolveDefaultModelFirstPin$,
-            {
-              ...member,
-              orgPlanCapabilities: args.orgPlanCapabilities,
-              modelBootstrap: args.modelBootstrap,
-            },
-            signal,
-          )
-        : null;
-    const memberMetadata = await get(args.context.memberMetadata$);
-    signal.throwIfAborted();
-    const defaults = {
-      modelSettings: visibleModelSettings(
-        args.catalog,
-        memberMetadata.preferences?.modelSettings,
-      ),
-    };
-    const runSettings = requestedThreadRunSettings(args.catalog, args.body, {
-      selectedModel: initialModel?.selectedModel ?? AUTO_SELECTED_MODEL,
-      modelSettings: defaults.modelSettings,
-      codexServiceTier:
-        initialModel?.serviceTier === "priority" ? "fast" : null,
-    });
-    if ("status" in runSettings) {
-      return runSettings;
-    }
-    return {
-      kind: "new",
-      threadId: args.body.clientThreadId ?? args.context.chatThreadId,
-      clientThreadId: args.body.clientThreadId,
-      runSettings,
-    };
-  },
-);
-/**
- * A stored or requested selection of a replaced model is written as the
- * successor its input captured, so the thread, its event and the run agree.
- */
-function withCapturedModelReplacement(
-  catalog: ModelCatalog,
-  thread: SendThread,
-  modelSelection: ChatInputModelSelection,
-): SendThread {
-  const { runSettings } = thread;
-  const successor = capturedModelReplacement(
-    catalog,
-    runSettings.selectedModel,
-    modelSelection,
-  );
-  if (successor === null || runSettings.selectedModel === null) {
-    return thread;
-  }
-  const replacedModel = runSettings.selectedModel;
-  const patch = runSettings.modelSettingsPatch;
-  const modelSettingsPatch =
-    patch === undefined ? undefined : { ...patch, model: successor };
-  return {
-    ...thread,
-    ...(thread.kind === "existing" ? { replacedModel } : {}),
-    runSettings: {
-      selectedModel: successor,
-      modelSettings: modelSettingsPatch
-        ? withModelReasoningEffort(
-            runSettings.modelSettings,
-            modelSettingsPatch,
-          )
-        : runSettings.modelSettings,
-      modelSettingsPatch,
-      codexServiceTier: modelSelection.codexServiceTier,
-    },
-  };
-}
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1845,7 +1646,7 @@ function normalSendPublicationQuery(
         ? chatThreadMutation({
             kind: "insert",
             name: "normal_send_thread",
-            values: created.values,
+            values: created,
             source: sql`WHERE ${project?.gate ?? sql`true`}`,
             ignoreExisting: true,
             eventName: "normal_send_list_events",
@@ -2186,53 +1987,80 @@ const prepareNormalSendInput$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly body: NormalSendBody;
-      readonly thread: SendThread;
-      readonly catalog: ModelCatalog;
-      readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
-      readonly modelBootstrap: ModelSelectionBootstrap;
+      readonly existing: ExistingSendThreadRow | null | undefined;
+      readonly threadId: string;
+      readonly routing: ModelRouting;
+      readonly preferences: ExecutionMemberPreferences | null;
       readonly attachments: NormalSendAttachmentRead;
     },
     signal: AbortSignal,
   ) => {
-    const model = set(
+    const { body, existing, routing } = args;
+    const current = existing
+      ? {
+          ...existing,
+          modelSettings: modelSettingsSchema.parse(existing.modelSettings),
+        }
+      : newChatThreadDefaults(routing, args.preferences);
+    const selectedModel =
+      body.model === undefined
+        ? current.selectedModel
+        : (body.model ?? AUTO_SELECTED_MODEL);
+    const storedTier =
+      body.model === undefined && body.runOptions === undefined;
+    // Effort-only edits preserve the tier. A new explicit selection starts without one.
+    const inheritTier =
+      storedTier ||
+      (body.runOptions?.reasoningEffort !== undefined &&
+        (existing || body.model === undefined));
+    const result = await set(
       resolveChatInputModelSelection$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        ...args.thread.runSettings,
-        reasoningEffort: args.body.runOptions?.reasoningEffort,
-        orgPlanCapabilities: args.orgPlanCapabilities,
-        catalog: args.catalog,
-        modelBootstrap: args.modelBootstrap,
+        selectedModel,
+        modelSettings: current.modelSettings,
+        codexServiceTier:
+          body.runOptions?.codexServiceTier ??
+          (inheritTier ? current.codexServiceTier : null),
+        reasoningEffort: body.runOptions?.reasoningEffort,
+        storedTier,
+        routing,
       },
       signal,
     );
-    const [attachments, modelSelection] = await joinAllInOrder(
-      [
-        (async () => {
-          const attachments = await args.attachments;
-          if (!attachments.ok) {
-            throw attachments.error;
-          }
-          return attachments.value;
-        })(),
-        model,
-      ],
-      signal,
-    );
     signal.throwIfAborted();
-    if ("status" in modelSelection) {
-      return modelSelection;
+    if ("status" in result) {
+      return result;
     }
-    return {
-      attachFileMetadata: attachments,
-      modelSelection,
-      thread: withCapturedModelReplacement(
-        args.catalog,
-        args.thread,
-        modelSelection,
-      ),
-    };
+    // The attachment read is already in flight. A bad model still wins over missing files.
+    const attachments = await args.attachments;
+    signal.throwIfAborted();
+    if (!attachments.ok) {
+      throw attachments.error;
+    }
+    const { settings: runSettings, modelSelection } = result;
+    const thread: SendThread = existing
+      ? {
+          kind: "existing",
+          threadId: existing.id,
+          current: existing,
+          runSettings,
+          replacedModel: capturedModelReplacement(
+            routing.catalog,
+            selectedModel,
+            modelSelection,
+          )
+            ? selectedModel
+            : undefined,
+        }
+      : {
+          kind: "new",
+          threadId: body.clientThreadId ?? args.threadId,
+          clientThreadId: body.clientThreadId,
+          runSettings,
+        };
+    return { attachFileMetadata: attachments.value, modelSelection, thread };
   },
 );
 function preparedNormalSendEvent(
@@ -2242,19 +2070,18 @@ function preparedNormalSendEvent(
   chatRunSource: ChatRunSourceAnnotation | null,
   prepared: {
     readonly inputId: string;
-    readonly modelBootstrap: ModelSelectionBootstrap;
+    readonly preferences: ExecutionMemberPreferences | null;
     readonly sourceNodeAccess: boolean;
     readonly sourceAutonomyBudget: number | null;
   },
 ) {
-  const { inputId, modelBootstrap, sourceAutonomyBudget } = prepared;
+  const { inputId, preferences, sourceAutonomyBudget } = prepared;
   return normalSendEvent({
     modelSelection,
     id: inputId,
     threadId: threadId,
     userMessage: normalSendUserMessage(args, chatRunSource, {
-      format:
-        modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
+      format: preferences?.presentationFormat ?? null,
     }),
     sourceNodeAccess: prepared.sourceNodeAccess,
     firebaseTestLab: args.firebaseTestLab,
@@ -2279,22 +2106,28 @@ function settledNormalSendResponse(threadId: string, createdAt: Date | null) {
 }
 const prepareNormalSendModels$ = command(
   async ({ get }, context: AgentRunContextSignals, signal: AbortSignal) => {
-    const [orgModels, memberModels, memberMetadata, featureSwitchContext] =
-      await Promise.all([
-        get(context.modelFacts$),
-        get(context.memberModels$),
-        get(context.memberMetadata$),
-        get(context.featureSwitches$),
-      ]);
+    const [orgModels, memberModels, memberMetadata] = await Promise.all([
+      get(context.modelFacts$),
+      get(context.memberModels$),
+      get(context.memberMetadata$),
+    ]);
     signal.throwIfAborted();
+    if (
+      orgModels.orgId !== context.orgId ||
+      memberModels.orgId !== context.orgId ||
+      memberModels.userId !== context.userId
+    ) {
+      throw new Error("Model bootstrap identity mismatch");
+    }
     return {
-      orgModels,
-      modelBootstrap: {
-        org: orgModels,
-        member: memberModels,
-        memberMetadata,
-        featureSwitchContext,
+      routing: {
+        catalog: orgModels.catalog,
+        subscriptions: memberSubscriptionModelRoutesFromCatalog(
+          orgModels.catalog,
+          memberModels.member,
+        ),
       },
+      preferences: memberMetadata.preferences,
     };
   },
 );
@@ -2582,7 +2415,7 @@ const captureSendModels$ = command(
     if (!capturedModels.ok) {
       throw capturedModels.error;
     }
-    return { ...authorized, ...capturedModels.value, catalog, attachments };
+    return { ...authorized, ...capturedModels.value, attachments };
   },
 );
 
@@ -2783,24 +2616,7 @@ const prepareNormalSendPublicationInput$ = command(
       if ("status" in prepared) {
         return prepared;
       }
-      const { args, existing, catalog, orgModels, modelBootstrap, context } =
-        prepared;
-      const resolvedThread = await set(
-        resolveSendThread$,
-        {
-          ...args,
-          orgPlanCapabilities: orgModels.capabilities,
-          catalog,
-          modelBootstrap,
-          context,
-          existing: existing ? { thread: existing } : undefined,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if ("status" in resolvedThread) {
-        return resolvedThread;
-      }
+      const { args, existing, routing, preferences, context } = prepared;
       if (args.body.revokesEventId !== undefined) {
         return badRequestMessage(
           "Recommended follow-up is no longer available",
@@ -2810,10 +2626,10 @@ const prepareNormalSendPublicationInput$ = command(
         prepareNormalSendInput$,
         {
           ...args,
-          thread: resolvedThread,
-          orgPlanCapabilities: orgModels.capabilities,
-          catalog,
-          modelBootstrap,
+          existing,
+          threadId: context.chatThreadId,
+          routing,
+          preferences,
           attachments: prepared.attachments,
         },
         signal,

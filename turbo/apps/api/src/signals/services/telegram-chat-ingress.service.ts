@@ -247,11 +247,8 @@ export const createTelegramChatThread$ = command(
     args: TelegramChatThreadCreateArgs,
     signal: AbortSignal,
   ): Promise<TelegramChatThreadBinding> => {
-    const defaults = await set(
-      loadNewChatThreadDefaults$,
-      { orgId: args.orgId, userId: args.userId },
-      signal,
-    );
+    const { defaults } = await set(loadNewChatThreadDefaults$, args, signal);
+    signal.throwIfAborted();
     const thread = integrationChatThreadValues(args, randomUUID(), defaults);
     const db = set(writeDb$);
     const mutation = chatThreadMutation({
