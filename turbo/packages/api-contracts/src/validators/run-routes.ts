@@ -30,7 +30,7 @@ const runContextStorageMountOutcomeSchema = zEnum([
   "failed",
 ]);
 
-export const runContextStorageMountSchema = object({
+const runContextStorageMountSchema = object({
   kind: runContextStorageMountKindSchema,
   name: string(),
   mountPath: string(),

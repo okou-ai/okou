@@ -65,7 +65,7 @@ const httpMethods = [
   "OPTIONS",
 ] as const;
 
-export type HttpMethod = (typeof httpMethods)[number];
+type HttpMethod = (typeof httpMethods)[number];
 type RustMethodVariant =
   "Get" | "Post" | "Put" | "Patch" | "Delete" | "Head" | "Options";
 
@@ -134,7 +134,7 @@ export type DecodePathNode =
       readonly value: DecodePathNode;
     };
 
-export interface DecodePathField {
+interface DecodePathField {
   readonly name: string;
   readonly node: DecodePathNode;
 }

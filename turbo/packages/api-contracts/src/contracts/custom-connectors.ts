@@ -42,10 +42,8 @@ import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 import { apiErrorSchema } from "./errors";
 
 export {
-  CUSTOM_CONNECTOR_INJECTION_TEMPLATE_MAX_CHARS,
   CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
   customConnectorSlugSchema,
-  customConnectorFieldKindSchema,
   customConnectorFieldSchema,
   customConnectorHeaderInjectionSchema,
   customConnectorQueryInjectionSchema,
@@ -55,15 +53,8 @@ export {
   customConnectorOAuthTokenEndpointAuthMethodSchema,
   customConnectorOAuthPkceMethodSchema,
   customConnectorOAuthConfigSchema,
-  customConnectorPermissionBundleRefSchema,
-  customConnectorSkillMarkdownSchema,
-  customConnectorMcpTransportSchema,
   customConnectorManagedStatusSchema,
-  customConnectorHttpAuthResponseSchema,
-  customConnectorHttpResponseCoreSchema,
   customConnectorHttpResponseSchema,
-  customConnectorMcpResponseCoreSchema,
-  customConnectorMcpAuthResponseSchema,
   customConnectorMcpResponseSchema,
   customConnectorResponseSchema,
   isIntegrationManagedCustomConnector,

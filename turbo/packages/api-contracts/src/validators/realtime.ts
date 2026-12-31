@@ -78,7 +78,7 @@ const userPreferenceKinds = [
   "cloudBrowserEnabledByDefault",
 ] as const;
 
-export type UserPreferenceKind = (typeof userPreferenceKinds)[number];
+type UserPreferenceKind = (typeof userPreferenceKinds)[number];
 
 const USER_PREFERENCE_KIND_SET: ReadonlySet<string> = new Set(
   userPreferenceKinds,

@@ -28,12 +28,7 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 
-export {
-  mailProviderSchema,
-  mailDraftStatusSchema,
-  mailBounceSchema,
-  mailBounceReasonSchema,
-} from "../validators/mail";
+export { mailProviderSchema, mailDraftStatusSchema } from "../validators/mail";
 
 const c = initContract();
 const gmailApprovalSchema = object({

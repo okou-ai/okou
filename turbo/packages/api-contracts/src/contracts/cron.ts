@@ -686,24 +686,6 @@ export const cronPruneStoragePresignedUrlsContract = c.router({
   },
 });
 
-// Export schemas for reuse
-export {
-  cleanupResultSchema,
-  cronSnapshotChatEventsResponseSchema,
-  cronProcessUsageEventsResponseSchema,
-  cronReconcileBillingEntitlementsResponseSchema,
-  cronTelegramCleanupResponseSchema,
-  cronConnectorOauthStateCleanupResponseSchema,
-  cronPruneMemoryVersionsResponseSchema,
-  cronBrowserReconcileResponseSchema,
-  cronExecuteWorkflowAutomationsResponseSchema,
-  cronRenewGmailWatchesResponseSchema,
-  cronRenewGoogleFormsWatchesResponseSchema,
-  cronRenewGoogleCalendarWatchesResponseSchema,
-  cronRenewGoogleWorkspaceEventSubscriptionsResponseSchema,
-  cronPruneStoragePresignedUrlsResponseSchema,
-};
-
 /** Each invocation has a fixed budget. The handlers own their claim and retry policies. */
 export const cronProcessBackgroundJobsContract = c.router({
   process: {

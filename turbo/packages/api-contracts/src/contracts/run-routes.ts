@@ -8,10 +8,6 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { cancelRunResponseSchema, queueResponseSchema } from "./runs";
 import { runContextResponseSchema } from "../validators/run-routes";
-export {
-  runContextResponseSchema,
-  runContextStorageMountSchema,
-} from "../validators/run-routes";
 
 const c = initContract();
 
