@@ -1,6 +1,10 @@
 import { command, computed } from "ccstate";
 import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
-import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  previousSidebarShortcut,
+  nextSidebarShortcut,
+  sidebarSectionShortcuts,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
   sidebarSections,
@@ -136,8 +140,8 @@ export const setupChatListShortcut$ = command(
     setupGlobalShortcut(
       {
         ...sectionBindings,
-        "mod+shift+arrowup": move,
-        "mod+shift+arrowdown": move,
+        [previousSidebarShortcut]: move,
+        [nextSidebarShortcut]: move,
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,

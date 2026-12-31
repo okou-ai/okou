@@ -20,7 +20,8 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+import { activePanelTabId$, panelTabId } from "../chat-page/panel-tabs.ts";
+import type { PanelTab } from "../external/panel-tab-store.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -32,6 +33,7 @@ import {
 } from "../external/connectors.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import {
+  panelPinned$,
   panelSearchParams$,
   sidebarSection$,
   sidebarSearchParams$,
@@ -371,7 +373,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
+export type DirectoryResource =
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
   | {
@@ -382,17 +384,31 @@ type Resource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource) => {
+  ({ get, set }, resource: DirectoryResource, tabs?: readonly PanelTab[]) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
+    const params = panelParams(resource);
+    // Open the requested view, but keep a matching tab's pin. The current
+    // URL owns changes that have not yet reached the saved tab strip.
+    if (get(desktopWorkspaceMode$)) {
+      const id = panelTabId(params);
+      const pinned =
+        id === get(activePanelTabId$)
+          ? get(panelPinned$)
+          : tabs?.some((tab) => {
+              return (
+                tab.id === id &&
+                new URLSearchParams(tab.query).get("pnl_pinned") === "1"
+              );
+            });
+      if (pinned) {
+        params.set("pnl_pinned", "1");
+      }
     }
     set(prepareNarrowPanelScroll$);
-    set(navigatePanel$, panelParams(resource));
+    set(navigatePanel$, params);
   },
 );
 

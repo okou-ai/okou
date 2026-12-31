@@ -721,6 +721,39 @@ test("Switching from devices to artifacts redirects the shortcut and preserves t
   expect(editor).toHaveTextContent("Keep this draft");
 });
 
+test("Reopening pinned tabs from the sidebar keeps each pin across directories", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Pin panel"));
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Pin panel"));
+  await findFastControl("tab", "Spare Mac", panel());
+
+  click(await button("Device"));
+  const search = await screen.findByPlaceholderText("Search devices");
+  await button("Spare Mac");
+  search.focus();
+  await userEvent.keyboard(previousRow);
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await expect(button("Pin panel")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(search).toHaveFocus();
+
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await expect(button("Pin panel")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await findFastControl("tab", "Spare Mac", panel());
+});
+
 test("Connector leaves both shortcuts to the focused control and omits them from help", async () => {
   await openWorkspace(threadPath + "?sb_type=connectors");
   const search = await screen.findByPlaceholderText("Search connectors");

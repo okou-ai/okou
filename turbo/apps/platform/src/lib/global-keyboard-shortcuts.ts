@@ -27,6 +27,9 @@ export interface ShortcutHint {
 
 export type Shortcuts = Record<ShortcutAction, ShortcutHint>;
 
+export const previousSidebarShortcut = "mod+shift+arrowup";
+export const nextSidebarShortcut = "mod+shift+arrowdown";
+
 export function sidebarSectionShortcuts(index: number) {
   const digit = index + 1;
   // Browser tabs and standalone PWA chat rows already own Mod+number.

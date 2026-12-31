@@ -1,5 +1,9 @@
 import { isShortcutAction } from "@okouai/api-contracts/validators/keyboard-shortcuts";
-import type { Shortcuts } from "../../lib/global-keyboard-shortcuts.ts";
+import {
+  previousSidebarShortcut,
+  nextSidebarShortcut,
+  type Shortcuts,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
@@ -98,8 +102,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
 ] as const satisfies readonly ShortcutDefinition[];
 
 const WORKSPACE_SIDEBAR_SHORTCUTS = [
-  { key: "mod+shift+arrowup", labelId: "previousSidebarItem" },
-  { key: "mod+shift+arrowdown", labelId: "nextSidebarItem" },
+  { key: previousSidebarShortcut, labelId: "previousSidebarItem" },
+  { key: nextSidebarShortcut, labelId: "nextSidebarItem" },
 ] as const satisfies readonly ShortcutDefinition[];
 
 const PROJECT_FOLD_SHORTCUTS = [
@@ -160,8 +164,8 @@ const CHAT_THREAD_SHORTCUT_SECTIONS = [
     shortcuts: [
       { key: "mod+arrowup", labelId: "scrollTop" },
       { key: "mod+arrowdown", labelId: "scrollBottom" },
-      { key: "mod+shift+arrowup", labelId: "previousThread" },
-      { key: "mod+shift+arrowdown", labelId: "nextThread" },
+      { key: previousSidebarShortcut, labelId: "previousThread" },
+      { key: nextSidebarShortcut, labelId: "nextThread" },
       ...PROJECT_FOLD_SHORTCUTS,
     ],
   },
@@ -174,7 +178,7 @@ const AGENT_CHAT_SHORTCUT_SECTIONS = [
     titleId: "global",
     shortcuts: [
       ...GLOBAL_NAVIGATION_SHORTCUTS,
-      { key: "mod+shift+arrowdown", labelId: "openFirstThread" },
+      { key: nextSidebarShortcut, labelId: "openFirstThread" },
     ],
   },
   PINNED_SHORTCUT_SECTION,
