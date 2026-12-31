@@ -3603,7 +3603,6 @@
       "apply": "Applicare",
       "cancel": "Annulla",
       "close": "Chiudi",
-      "closeWindow": "Chiudi la finestra",
       "connect": "Connettiti",
       "connecting": "Connessione...",
       "create": "Crea",
@@ -3624,6 +3623,7 @@
     "authorizationWindow": {
       "blocked": "Impossibile aprire la finestra di autorizzazione. Consenti i popup per questo sito e riprova.",
       "description": "{{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
+      "oauth": "OAuth",
       "open": "Apri {{connector}}",
       "source": {
         "agent": "Richiesta da un agente",
@@ -3635,13 +3635,12 @@
     },
     "callback": {
       "connected": "{{connector}} connesso",
-      "connectedAs": "Connesso come {{username}}. Chiudi questa finestra e torna alla pagina originale per continuare.",
-      "connectedDescription": "Il tuo account è stato collegato. Chiudi questa finestra e torna alla pagina originale per continuare.",
+      "connectedAs": "Connesso come {{username}}.",
+      "connectedDescription": "Il tuo account è collegato.",
       "connecting": "Connessione {{connector}}…",
       "connectingDescription": "Ti preghiamo di attendere mentre terminiamo la connessione del tuo account.",
       "customConnectorLabel": "Connettore personalizzato",
       "documentTitle": "Connetti {{connector}}",
-      "errorDescription": "{{error}} Chiudi questa finestra e riprova.",
       "errorFallback": "Si è verificato un errore durante la connessione.",
       "failed": "Connessione non riuscita",
       "failedTitle": "Impossibile connettersi {{connector}}",
@@ -3659,8 +3658,7 @@
       "nativeErrorDescription": "{{error}} Torna a Okou per riprovare.",
       "oauthConfirm": "Continua solo se hai richiesto questa connessione per {{workspace}} come {{user}}.",
       "oauthRecovery": "Il link potrebbe essere scaduto. Controlla l’account e lo spazio di lavoro usati all’inizio.",
-      "oauthReturn": "Apri l’app da cui hai iniziato per completare la connessione.",
-      "success": "Connesso"
+      "oauthReturn": "Apri l’app da cui hai iniziato per completare la connessione."
     },
     "card": {
       "connectAria": "Connetti {{connector}}",
@@ -3965,8 +3963,10 @@
     "directed": {
       "connectDocumentTitle": "Connetti {{connector}}",
       "connected": "{{connector}} connesso",
-      "needsConnector": "{{assistantName}} necessita di {{connector}} per procedere",
-      "reconnecting": "Riconnessione..."
+      "reconnecting": "Riconnessione...",
+      "requestCancelled": "Richiesta di connessione annullata",
+      "requestCompleted": "Richiesta di connessione completata",
+      "requestExpired": "Richiesta di connessione scaduta"
     },
     "expiration": {
       "inDays_one": "Scade tra {{count}} giorno",
@@ -4331,12 +4331,9 @@
       }
     },
     "redirect": {
-      "back": "Torna a {{brandName}}",
       "errorDescription": "Torna a {{brandName}} e prova a connetterti di nuovo.",
-      "errorStatus": "Impossibile avviare la connessione",
       "errorTitle": "Impossibile aprire {{connector}}",
       "mobileWarning": "L'app {{connector}} potrebbe non supportare questo collegamento OAuth. Completa questa connessione nell'app web {{brandName}} su un computer.",
-      "preparing": "Preparazione di una connessione sicura",
       "redirectDescription": "Continuerai su {{connector}} per autorizzare {{brandName}}.",
       "redirectTitle": "Reindirizzamento a {{connector}}…"
     },

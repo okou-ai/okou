@@ -112,10 +112,10 @@ test("chat-capability-connectors-013 Public data requires an explicit grant boun
     expect(requested.settled()).toBeFalsy();
     click(connect);
     await requested.promise;
-    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByText("Public data connected")).toBeNull();
     expect(enabled).toBeFalsy();
     allow.resolve();
-    await screen.findByText("Connected");
+    await screen.findByText("Public data connected");
     expect(enabled).toBeTruthy();
   } finally {
     if (!allow.settled()) {

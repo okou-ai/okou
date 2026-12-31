@@ -21,11 +21,19 @@ import { initSentry } from "../../../lib/sentry.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
+  completedConversation,
+  createChatCapabilityHelpers,
+  readyChat,
+  RUN_PATH,
+  RUN_THREAD_ID,
+} from "./chat-capability-test-helpers.ts";
+import {
   captureAuthorizationTabs,
   customConnector,
   mockOAuthCompletions,
   mockSavedConnectorAccounts,
   getConnectorAction,
+  queryConnectorAction,
   publicStatusItem,
 } from "./connector-page-test-helpers.ts";
 const context = testContext();
@@ -62,7 +70,7 @@ function enter(
         arguments: { connectorSlug, connectionId },
       },
       reviewId,
-      { threadId: crypto.randomUUID() },
+      { threadId: RUN_THREAD_ID },
     ),
   });
 }
@@ -156,6 +164,10 @@ test("a denied opener write lets the member continue the same Wati authorization
   await expect(
     screen.findByText("Wati connected"),
   ).resolves.toBeInTheDocument();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
   expect(
     telemetry.reports.filter((item) => {
       return item.type === "exception";
@@ -549,9 +561,7 @@ test("The expired GitHub OAuth account offers reconnection without switching to 
   });
   completed.resolve();
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
-  await waitFor(() => {
-    return expect(screen.getByText("Connected")).toBeInTheDocument();
-  });
+  await screen.findByText("GitHub connected");
   authWindow.close();
 });
 
@@ -592,6 +602,71 @@ test("Reopening a manual custom directed-connect dialog clears unsaved credentia
   expect(secondInput).toHaveValue("");
 });
 
+test("The member can return to the original chat without starting a connection", async () => {
+  accounts(() => {
+    return [];
+  });
+  githubMethods();
+  const popup = context.mocks.browser.open(null);
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation("List my repositories."),
+  });
+  await enter("github");
+  await screen.findByRole("heading", { name: "Connect GitHub" });
+  expect(getConnectorAction("button", "Connect")).toBeEnabled();
+  click(getConnectorAction("link", "Return to Okou"));
+  await screen.findByText("List my repositories.");
+  expect(location.pathname).toBe(RUN_PATH);
+  expect(popup.calls).toHaveLength(0);
+});
+
+test("A connected account without a source chat can return to the Okou home page", async () => {
+  const account = connectorAccountFixture({
+    kind: "builtin",
+    connectorSlug: "github",
+  });
+  accounts(() => {
+    return [account];
+  });
+  githubMethods();
+  await setupPage({
+    context,
+    path: mockReview(context, {
+      actionType: "connector.connect",
+      arguments: { connectorSlug: "github" },
+    }),
+  });
+  await screen.findByText("GitHub connected");
+  expect(getConnectorAction("button", "Reconnect")).toBeEnabled();
+  click(getConnectorAction("link", "Return to Okou"));
+  await readyChat();
+  expect(location.pathname).toBe("/");
+});
+
+test("Reopening a completed connection lets the member return to the original conversation", async () => {
+  const path = mockReview(
+    context,
+    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    reviewId,
+    { threadId: RUN_THREAD_ID, status: "completed" },
+  );
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation(
+      "Connect GitHub.\n\nhttps://app.okou.ai" + path,
+    ),
+  });
+  await setupPage({ context, path, host: "app.okou.ai" });
+  await screen.findByRole("heading", { name: "Connection request completed" });
+  const link = await screen.findByText("Return to Okou", { selector: "a" });
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByText("Connect GitHub.");
+  expect(location.pathname).toBe(RUN_PATH);
+  const card = within(await screen.findByTestId("chat-action-card"));
+  await card.findByText("Review requested");
+  expect(card.queryByText("Return to Okou")).toBeNull();
+});
+
 test("An exact expired account link identifies Personal without claiming success", async () => {
   const personal = connectorAccountFixture(
     { kind: "builtin", connectorSlug: "github" },
@@ -613,7 +688,10 @@ test("An exact expired account link identifies Personal without claiming success
   await screen.findByText("Personal");
   expect(screen.getByText("Reconnect required")).toBeInTheDocument();
   expect(screen.queryByText("GitHub connected")).toBeNull();
-  expect(screen.queryByText("Connected")).toBeNull();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
 });
 
 test("A missing exact account has a recovery link", async () => {
@@ -623,6 +701,10 @@ test("A missing exact account has a recovery link", async () => {
   githubMethods();
   await enter("github", crypto.randomUUID());
   await screen.findByText("Manage accounts", { selector: "a" });
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
   expect(screen.queryByText("Reconnect")).toBeNull();
 });
 
@@ -667,4 +749,96 @@ test("An unavailable saved token method cannot switch to the remaining OAuth met
       selector: "button",
     }),
   ).toBeNull();
+});
+
+test.each([
+  ["expired", "Connection request expired"],
+  ["cancelled", "Connection request cancelled"],
+] as const)(
+  "Reopening a connection marked %s preserves the source chat without reusing the authorization",
+  async (status, title) => {
+    const path = mockReview(
+      context,
+      {
+        actionType: "connector.connect",
+        arguments: { connectorSlug: "google-sheets" },
+      },
+      reviewId,
+      { threadId: RUN_THREAD_ID, status },
+    );
+    await setupPage({ context, path });
+    await screen.findByRole("heading", { name: title });
+    expect(screen.getByText("Google Sheets")).toBeInTheDocument();
+    expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    expect(
+      queryConnectorAction("link", "Reconnect")?.getAttribute("href"),
+    ).toBe(
+      status === "expired" ? "/connectors?keywords=google-sheets" : undefined,
+    );
+    expect(queryConnectorAction("button", "Connect")).toBeNull();
+  },
+);
+
+test("A completed authorization returns to the trusted chat without starting another attempt", async () => {
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    reviewId,
+    { threadId: RUN_THREAD_ID, status: "completed", continued: true },
+  );
+  await setupPage({ context, path });
+  await screen.findByRole("heading", { name: "Connection request completed" });
+  expect(screen.getByText(/Task queued/u)).toBeInTheDocument();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
+  expect(queryConnectorAction("button", "Connect")).toBeNull();
+});
+
+test("An unavailable authorization can return to its verified conversation", async () => {
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, { results: [] });
+  });
+  await setupPage({ context, path });
+  await screen.findByText(/This link may have expired/u);
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
+  expect(getConnectorAction("button", "Switch account")).toBeEnabled();
+});
+
+test("An amended action URL cannot set the return destination", async () => {
+  const path = mockReview(
+    context,
+    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  await setupPage({ context, path: path + "?threadId=" + RUN_THREAD_ID });
+  await screen.findByRole("heading", { name: "Invalid link" });
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    "/",
+  );
+  expect(getConnectorAction("link", "Browse workflows")).toHaveAttribute(
+    "href",
+    "/workflows",
+  );
 });

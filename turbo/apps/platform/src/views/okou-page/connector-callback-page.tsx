@@ -1,11 +1,16 @@
-import { AlertCircle, Check, Loader2, Plug, WalletCards } from "lucide-react";
+import { Plug, WalletCards } from "lucide-react";
 import { useLoadable } from "ccstate-react";
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
+import { buttonVariants } from "@okouai/ui/components/ui/button";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectorFlowCard } from "./connector-flow-card.tsx";
+import {
+  CONNECTOR_ICON_SIZE,
+  ConnectorFlowActions,
+  ConnectorFlowCard,
+  ConnectorRetryLink,
+} from "./connector-flow-card.tsx";
 import { MercuryDisclosure } from "./components/settings/mercury-disclosure.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { callbackCustomConnector$ } from "../../signals/connectors-page/custom-connector-callback.ts";
@@ -24,7 +29,9 @@ interface ConnectorCallbackPageProps {
 }
 
 function linkWalletIcon(label: string) {
-  return <WalletCards size={20} role="img" aria-label={label} />;
+  return (
+    <WalletCards size={CONNECTOR_ICON_SIZE} role="img" aria-label={label} />
+  );
 }
 
 export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
@@ -33,6 +40,7 @@ export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
   return (
     <ConnectorCallbackPage
       {...props}
+      custom
       connectorLabel={connector?.displayName ?? props.connectorLabel}
       iconContent={
         connector ? (
@@ -40,10 +48,14 @@ export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
             id={connector.id}
             displayName={connector.displayName}
             iconDataUrl={connector.iconDataUrl}
-            size={20}
+            size={CONNECTOR_ICON_SIZE}
           />
         ) : (
-          <Plug size={20} role="img" aria-label={props.connectorLabel} />
+          <Plug
+            size={CONNECTOR_ICON_SIZE}
+            role="img"
+            aria-label={props.connectorLabel}
+          />
         )
       }
     />
@@ -51,6 +63,7 @@ export function CustomConnectorCallbackPage(props: ConnectorCallbackPageProps) {
 }
 
 export function ConnectorCallbackPage({
+  custom = false,
   connectorIcon,
   iconContent,
   connectorSlug,
@@ -59,7 +72,9 @@ export function ConnectorCallbackPage({
   username,
   errorMessage,
   nativeReturnUrl,
-}: ConnectorCallbackPageProps): React.JSX.Element {
+}: ConnectorCallbackPageProps & {
+  readonly custom?: boolean;
+}): React.JSX.Element {
   const { t } = useTranslation();
   const title =
     status === "success"
@@ -72,7 +87,9 @@ export function ConnectorCallbackPage({
       : status === "error"
         ? t(
             ($) => {
-              return $.connectors.callback.failedTitle;
+              return connectorSlug || iconContent
+                ? $.connectors.callback.failedTitle
+                : $.connectors.callback.failed;
             },
             { connector: connectorLabel },
           )
@@ -85,6 +102,7 @@ export function ConnectorCallbackPage({
 
   return (
     <ConnectorFlowCard
+      status={status}
       connectorSlug={connectorSlug}
       connectorIcon={connectorIcon}
       iconContent={
@@ -100,41 +118,25 @@ export function ConnectorCallbackPage({
         />
       }
     >
-      {status === "loading" ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 size={16} className="animate-spin" aria-hidden="true" />
-          <span>
-            {t(($) => {
-              return $.connectors.callback.finishing;
-            })}
-          </span>
-        </div>
+      {nativeReturnUrl ? (
+        <a
+          className={buttonVariants({ className: "w-full" })}
+          href={nativeReturnUrl}
+        >
+          {t(($) => {
+            return $.connectors.actions.returnToOkou;
+          })}
+        </a>
       ) : (
-        <div className="flex flex-col items-center gap-4">
-          <div
-            className={
-              status === "success"
-                ? "flex items-center gap-2 text-sm text-emerald-600"
-                : "flex items-center gap-2 text-sm text-destructive"
-            }
-          >
-            {status === "success" ? (
-              <Check size={16} aria-hidden="true" />
-            ) : (
-              <AlertCircle size={16} aria-hidden="true" />
-            )}
-            <span>
-              {status === "success"
-                ? t(($) => {
-                    return $.connectors.callback.success;
-                  })
-                : t(($) => {
-                    return $.connectors.callback.failed;
-                  })}
-            </span>
-          </div>
-          <ConnectorCallbackAction nativeReturnUrl={nativeReturnUrl} />
-        </div>
+        <ConnectorFlowActions
+          primary={
+            status === "error" &&
+            (connectorSlug || custom) &&
+            connectorSlug !== "link" && (
+              <ConnectorRetryLink slug={connectorSlug} />
+            )
+          }
+        />
       )}
       {connectorSlug === "mercury" ? (
         <MercuryDisclosure className="w-full border-t border-border/50 pt-4 text-left" />
@@ -171,12 +173,7 @@ function ConnectorCallbackDescription({
           },
           { error },
         )
-      : t(
-          ($) => {
-            return $.connectors.callback.errorDescription;
-          },
-          { error },
-        );
+      : error;
   }
   if (username) {
     return nativeReturnUrl
@@ -200,33 +197,4 @@ function ConnectorCallbackDescription({
     : t(($) => {
         return $.connectors.callback.connectedDescription;
       });
-}
-
-function ConnectorCallbackAction({
-  nativeReturnUrl,
-}: {
-  readonly nativeReturnUrl?: string;
-}): React.JSX.Element {
-  const { t } = useTranslation();
-  return nativeReturnUrl ? (
-    <a
-      className={buttonVariants({ variant: "outline" })}
-      href={nativeReturnUrl}
-    >
-      {t(($) => {
-        return $.connectors.actions.returnToOkou;
-      })}
-    </a>
-  ) : (
-    <Button
-      variant="outline"
-      onClick={() => {
-        window.close();
-      }}
-    >
-      {t(($) => {
-        return $.connectors.actions.closeWindow;
-      })}
-    </Button>
-  );
 }

@@ -3568,7 +3568,6 @@
       "apply": "Anwenden",
       "cancel": "Abbrechen",
       "close": "Schließen",
-      "closeWindow": "Fenster schließen",
       "connect": "Verbinden",
       "connecting": "Verbinden...",
       "create": "Erstellen",
@@ -3589,6 +3588,7 @@
     "authorizationWindow": {
       "blocked": "Autorisierungsfenster konnte nicht geöffnet werden. Erlaube Pop-ups für diese Website und versuche es erneut.",
       "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "oauth": "OAuth",
       "open": "{{connector}} öffnen",
       "source": {
         "agent": "Von einem Agenten angefordert",
@@ -3600,13 +3600,12 @@
     },
     "callback": {
       "connected": "{{connector}} verbunden",
-      "connectedAs": "Verbunden als {{username}}. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
-      "connectedDescription": "Ihr Konto wurde verbunden. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
+      "connectedAs": "Als {{username}} verbunden.",
+      "connectedDescription": "Dein Konto ist jetzt verbunden.",
       "connecting": "Verbinden von {{connector}}…",
       "connectingDescription": "Bitte warten Sie, während wir die Verbindung Ihres Kontos abgeschlossen haben.",
       "customConnectorLabel": "Benutzerdefinierte Integration",
       "documentTitle": "Verbinden Sie {{connector}}",
-      "errorDescription": "{{error}} Schließen Sie dieses Fenster und versuchen Sie es erneut.",
       "errorFallback": "Beim Herstellen der Verbindung ist ein Fehler aufgetreten.",
       "failed": "Verbindung fehlgeschlagen",
       "failedTitle": "{{connector}} konnte nicht verbunden werden",
@@ -3624,8 +3623,7 @@
       "nativeErrorDescription": "{{error}} Kehre zu Okou zurück, um es erneut zu versuchen.",
       "oauthConfirm": "Fahre nur fort, wenn du diese Verbindung als {{user}} für {{workspace}} angefordert hast.",
       "oauthRecovery": "Der Link ist möglicherweise abgelaufen. Prüfe das ursprüngliche Konto und den Arbeitsbereich.",
-      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast.",
-      "success": "Verbunden"
+      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast."
     },
     "card": {
       "connectAria": "Verbinden Sie {{connector}}",
@@ -3929,8 +3927,10 @@
     "directed": {
       "connectDocumentTitle": "Verbinden Sie {{connector}}",
       "connected": "{{connector}} verbunden",
-      "needsConnector": "{{assistantName}} benötigt {{connector}}, um fortzufahren",
-      "reconnecting": "Verbindung wird wieder hergestellt..."
+      "reconnecting": "Wird erneut verbunden …",
+      "requestCancelled": "Verbindungsanfrage abgebrochen",
+      "requestCompleted": "Verbindungsanfrage abgeschlossen",
+      "requestExpired": "Verbindungsanfrage abgelaufen"
     },
     "expiration": {
       "inDays_one": "Läuft in {{count}} Tag ab",
@@ -4292,12 +4292,9 @@
       }
     },
     "redirect": {
-      "back": "Zurück zu {{brandName}}",
       "errorDescription": "Kehren Sie zu {{brandName}} zurück und versuchen Sie erneut, eine Verbindung herzustellen.",
-      "errorStatus": "Die Verbindung kann nicht gestartet werden",
       "errorTitle": "{{connector}} konnte nicht geöffnet werden",
       "mobileWarning": "Die {{connector}}-App unterstützt diesen OAuth-Link möglicherweise nicht. Bitte schließen Sie diese Verbindung in der Web-App {{brandName}} auf einem Computer ab.",
-      "preparing": "Vorbereiten einer sicheren Verbindung",
       "redirectDescription": "Sie fahren mit {{connector}} fort, um {{brandName}} zu autorisieren.",
       "redirectTitle": "Weiterleitung zu {{connector}}…"
     },
