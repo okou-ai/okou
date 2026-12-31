@@ -1256,7 +1256,6 @@ describe("workflows execution", () => {
       const firstRun = await publicAutomationRun.start(
         actor,
         scheduleAutomation.body.id,
-        runnerGroup,
       );
       await publicAutomationRun.complete(actor, firstRun.runId, runnerGroup, {
         output: "Initial schedule run finished",
@@ -1305,7 +1304,6 @@ describe("workflows execution", () => {
       const copiedRun = await publicAutomationRun.start(
         actor,
         copiedSchedule.id,
-        runnerGroup,
       );
       await publicAutomationRun.complete(actor, copiedRun.runId, runnerGroup, {
         output: "Copied schedule run finished",

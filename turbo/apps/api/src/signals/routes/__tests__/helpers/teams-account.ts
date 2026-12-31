@@ -23,7 +23,6 @@ export async function connectTeamsAccountForTest(
   options: {
     readonly learnSender?: boolean;
     readonly displayName?: string;
-    readonly principalName?: string;
   } = {},
 ): Promise<void> {
   await memberships.set(
@@ -65,8 +64,7 @@ export async function connectTeamsAccountForTest(
       return HttpResponse.json({
         id: fixture.teamsAadObjectId,
         displayName: options.displayName ?? "Ada Lovelace",
-        userPrincipalName:
-          options.principalName ?? fixture.teamsUserPrincipalName,
+        userPrincipalName: fixture.teamsUserPrincipalName,
       });
     }),
     http.get(

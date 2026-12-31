@@ -6,7 +6,6 @@ import { randomUUID } from "node:crypto";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv } from "../../../../lib/env";
-import { artifactCatalogRoutes } from "../../artifact-catalog";
 import { chatThreadRoutes } from "../../chat-threads";
 import { sharedThreadRoutes } from "../../shared-threads";
 import { welcomeChatThreadRoutes } from "../../welcome-chat-threads";
@@ -21,7 +20,6 @@ export function createThreadSharingFixture(context: TestContext) {
     context,
     routes: [
       ...sharedThreadRoutes,
-      ...artifactCatalogRoutes,
       ...welcomeChatThreadRoutes,
       ...chatThreadRoutes,
     ],
