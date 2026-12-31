@@ -18,7 +18,6 @@ import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.SourceSpan
-import org.commonmark.node.Text
 import org.commonmark.parser.InlineParser
 import org.commonmark.parser.Parser
 import org.commonmark.parser.SourceLine
@@ -31,14 +30,14 @@ import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.parser.block.ParserState
 import org.commonmark.text.Characters
-import org.jsoup.nodes.Entities
 
 data class MarkdownDisclosure(val initiallyOpen: Boolean, val bodySize: Int)
 
-internal class MarkdownSummary(val label: Text, val disclosure: MarkdownDisclosure) : Paragraph() {
+internal class MarkdownSummary(val label: SummaryLabel, val disclosure: MarkdownDisclosure) :
+    Paragraph() {
     init {
-        sourceSpans = label.sourceSpans
-        appendChild(label)
+        sourceSpans = label.content.sourceSpans
+        appendChild(label.content)
     }
 }
 
@@ -51,7 +50,6 @@ private val openingTag =
         """<details(?:\s+(open)(?:\s*=\s*(?:"[^"]*"|'[^']*'|open))?)?\s*>\s*""",
         RegexOption.IGNORE_CASE,
     )
-private val summaryTag = Regex("""<summary\s*>([^<]+)</summary\s*>""", RegexOption.IGNORE_CASE)
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
 // A bare opening tag in a literal block cannot start a section without a summary.
@@ -250,7 +248,7 @@ internal class DisclosureTables(private val boundaries: DisclosureBoundaries) :
 private class DisclosureLine(
     val line: SourceSpan,
     val opening: Boolean?,
-    val label: Text?,
+    val label: SummaryLabel?,
     val closes: Boolean,
     text: String,
 ) : HtmlBlock() {
@@ -419,29 +417,37 @@ internal class DisclosureBlockFactory(
         }
         val opening = openingTag.matchAt(literal, 0)
         val afterOpening = opening?.value?.length ?: 0
-        val summary = summaryTag.matchAt(literal, afterOpening)
-        val label =
-            summary?.groups?.get(1)?.let {
-                val raw = it.value.trim()
-                val offset = start + it.range.first + it.value.indexOf(raw)
-                Text(Entities.unescape(raw)).apply {
-                    span.subSpan(offset, offset + raw.length)?.let(::addSourceSpan)
+        val label = if (state.index == 0) source.readSummary(span, start + afterOpening) else null
+        val bodyStart = label?.end ?: (lineStart + start + afterOpening)
+        val multiline = bodyStart > lineStart + span.length
+        val end =
+            if (multiline)
+                Characters.findLineBreak(source, bodyStart).let {
+                    if (it < 0) source.length else it
                 }
-            }
-        val bodyStart = afterOpening + (summary?.value?.length ?: 0)
-        val closes = closingTag.matches(literal.subSequence(bodyStart, literal.length).trimStart())
+            else lineStart + span.length
+        val tail = source.subSequence(bodyStart, end).trim()
+        val closes = closingTag.matches(tail)
         val node =
             DisclosureLine(span, opening?.let { it.groups[1] != null }, label, closes, literal)
         // Consume only the prefix on a fresh line. Inside a container or another
         // header, the example stays literal. CommonMark starts the body at its
         // original column and can continue the paragraph on subsequent lines.
-        val hasTail = !closes && bodyStart < literal.length
-        val startsBody = state.index == 0 && label != null && hasTail
+        val hasTail = !closes && tail.isNotEmpty()
+        val startsBody = label != null && hasTail
         if (state.index == 0) nextParagraph = lineStart.takeIf { label != null && !closes }
-        if (startsBody) boundaries.consider(lineStart)
+        if (startsBody || multiline) boundaries.consider(lineStart)
         return BlockStart.of(
                 object : LiteralLineParser(node) {
                     override fun isContainer() = startsBody
+
+                    override fun tryContinue(state: ParserState): BlockContinue? {
+                        val offset = checkNotNull(state.line.sourceSpan).inputIndex
+                        if (offset >= bodyStart) return BlockContinue.none()
+                        return BlockContinue.atIndex(
+                            minOf(bodyStart - offset, state.line.content.length),
+                        )
+                    }
 
                     override fun parseInlines(inlineParser: InlineParser) {
                         if (node.parent is Document && (startsBody || !hasTail)) return
@@ -452,7 +458,7 @@ internal class DisclosureBlockFactory(
                     }
                 },
             )
-            .atIndex(if (startsBody) start + bodyStart else start)
+            .atIndex(if (startsBody) minOf(bodyStart - lineStart, span.length) else start)
     }
 }
 

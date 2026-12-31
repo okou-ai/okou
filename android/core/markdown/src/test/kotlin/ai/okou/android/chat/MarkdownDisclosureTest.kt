@@ -340,6 +340,8 @@ class MarkdownDisclosureTest {
         for (source in
             listOf(
                 start + "First\n\nLast\n</det",
+                "<details><summary>\n<b>Title</b>\n</summary>First\n\nLast\n</det",
+                "<details><summary>Outer</summary>\n<details><summary>\n<i>Title</i>\n</summary>\nBody\n</details>\n</details>",
                 "<details>\nNo label\n</details>",
                 start + start + "Nested\n</details>\n</details>",
                 start + "<summary>Extra</summary>\nLast\n</details>",

@@ -32,7 +32,7 @@ class SafeHtmlSpanNode(val kind: SafeHtmlKind) : CustomNode()
 
 class MarkdownTimeNode(val epochMillis: Long?) : CustomNode()
 
-private val safeStyles =
+internal val safeStyles =
     mapOf(
         "b" to SafeHtmlKind.Bold,
         "strong" to SafeHtmlKind.Bold,
@@ -79,7 +79,7 @@ internal object ConversationLineBreakBlockFactory : AbstractBlockParserFactory()
 }
 
 // The renderer and search visitors should stay within CommonMark's inline nesting limit.
-private const val MaxInlineNesting = 100
+internal const val MaxInlineNesting = 100
 
 private data class HtmlSpanTag(
     val name: String,

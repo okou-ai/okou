@@ -29,6 +29,23 @@ class ConversationMarkdownRichInlineTest {
     }
 
     @Test
+    fun aFormattedSummaryKeepsOneLabelForDisplayCopyAndFind() {
+        val title = "<strong>Build &amp; test</strong> <code>app.apk</code>"
+        val wrapped = title.replace(" <code>", "\n  <code>")
+        val expected = listOf("Build & test app.apk", "Ready", "After")
+        for (label in listOf(title, "\n  $wrapped\n")) {
+            val source = "<details open><summary>$label</summary>**Ready**</details>\nAfter"
+            val blocks = markdownBlocks(source, foldSections = true)
+            val summary = blocks.first() as MarkdownBlock.Paragraph
+            assertEquals(source, MarkdownDisclosure(true, 1), summary.disclosure)
+            assertEquals(source, expected.first(), summary.text.text)
+            assertTrue((blocks[1] as MarkdownBlock.Paragraph).text.spanStyles.isNotEmpty())
+            assertCopy(expected.joinToString("\n\n"), source)
+            assertEquals(source, expected, passages(source).map { it.text })
+        }
+    }
+
+    @Test
     fun singleAndMultilineDisclosuresKeepTheSameFormattingCopyAndFindTargets() {
         assertDisclosureBody("**校验值** 3 < 5 and `</details>`", "校验值 3 < 5 and </details>")
         assertDisclosureBody("**Build\nready**", "Build ready")

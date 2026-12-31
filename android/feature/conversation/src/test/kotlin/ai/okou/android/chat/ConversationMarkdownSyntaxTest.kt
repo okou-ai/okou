@@ -61,6 +61,33 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     }
 
     @Test
+    fun findingAStyledSummaryKeepsOneCollapsedButton() {
+        val source =
+            "<details>\n<summary>\n<strong><mark>Build</mark></strong>\n" +
+                "<code>app.apk</code>\n</summary>\nReady\n</details>\nAfter"
+        val target = ConversationFindTarget("reply", "0")
+        renderMarkdown(
+            source,
+            "reply",
+            links = recordingLinks(),
+            highlight = ConversationFindHighlight(target, reveal = { target.finishPositioning() }),
+        )
+        val button = text("Build app.apk")
+        button.assertHasClickAction().assert(hasStateDescription("Collapsed"))
+        val label = button.annotatedText()
+        val mark = label.spanStyles.single { it.item.background != Color.Unspecified }
+        assertEquals("Build", label.text.substring(mark.start, mark.end))
+        assertTrue(label.spanStyles.any { it.item.fontWeight == FontWeight.SemiBold })
+        val code =
+            label.getStringAnnotations(ConversationInlineCodeAnnotation, 0, label.length).single()
+        assertEquals("app.apk", label.text.substring(code.start, code.end))
+        assertTrue(label.getLinkAnnotations(0, label.length).isEmpty())
+        assertDisplayedWithout("After", "Ready")
+        button.performClick()
+        assertDisplayed("Ready", "After")
+    }
+
+    @Test
     fun openingAFindResultRevealsTheMatchedParagraphAndStillAllowsClosing() {
         val match =
             conversationMarkdownFindPassages(verification, false, emptyMap()).single {
