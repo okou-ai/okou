@@ -1040,6 +1040,30 @@ impl Destination {
         Ok(())
     }
 
+    pub(super) fn update_mtime(
+        self,
+        modified: std::time::SystemTime,
+        cancelled: &CancellationToken,
+    ) -> Result<()> {
+        check_active(cancelled)?;
+        check_parent(&self.path, &self.directory)?;
+        let existing = self
+            .existing
+            .as_ref()
+            .map(local::FileVersion::from)
+            .ok_or(Error::BadRequest("Cannot update mtime of a missing file"))?;
+        let leaf = self
+            .path
+            .file_name()
+            .ok_or(Error::BadRequest("Expected a file name"))?;
+        local::update_tree_mtime(
+            self.directory.handle.as_fd(),
+            Path::new(leaf),
+            &existing,
+            modified,
+        )
+    }
+
     pub async fn stage(self, host: Option<HostUpload>) -> Result<Upload> {
         let mode = self.mode();
         tokio::task::spawn_blocking(move || Upload::create(self.directory, self.path, mode, host))
@@ -1090,6 +1114,17 @@ pub(super) fn sync_volumes(
 }
 
 pub(super) type BufferedFile = (Destination, FileAttributes, Bytes);
+pub(super) type TouchFile = (Destination, std::time::SystemTime);
+
+pub(super) fn touch_group(
+    files: impl ExactSizeIterator<Item = TouchFile>,
+    cancelled: &CancellationToken,
+) -> Result<()> {
+    for (dest, modified) in files {
+        dest.update_mtime(modified, cancelled)?;
+    }
+    Ok(())
+}
 
 #[cfg(target_os = "linux")]
 enum StagedGroupItem {
