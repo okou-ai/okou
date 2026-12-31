@@ -4,11 +4,10 @@ Use the [action card and approval sheet](conversation-cards.md#conversation-acti
 for non-approval interactive previews, browser/MCP forms, Options cards, and
 attachment pickers from the active chat. Verify the request, account, and
 current access before enabling submission. Refresh visible status on return and
-when permissions change. Refer to
-[follow-ups](conversation-cards.md#follow-ups) for confirmed submissions with
-missing chat messages; see
-[Conversation approvals](conversation-approvals.md) for authorization, access
-grants, Gmail triggers/files, and billing handoffs.
+when permissions change. See [follow-ups](conversation-cards.md#follow-ups)
+for inputs delivered by the app. For authorization, access grants, Gmail
+triggers or files and billing handoffs, follow
+[Conversation approvals](conversation-approvals.md#review-from-a-chat-link).
 
 ## Cloud Browser session preview
 
@@ -61,6 +60,11 @@ check after site rejection.
   `Done` in place of native submission and cancellation.
 
 ## MCP form elicitation requests
+
+For a tool request reached through a [chat approval](conversation-approvals.md#review-from-a-chat-link),
+`Review` opens the verified form on the web. The server records the response
+and queues the result. Ordinary chat questions use the inline or sheet
+controls below.
 
 Show the supplied title, source and message. Load the signed-in member's form on
 entry unless the chat already records the answer. Expired or mismatched requests

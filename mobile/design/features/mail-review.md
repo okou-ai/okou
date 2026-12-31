@@ -5,6 +5,12 @@ on Android or an approval sheet on iOS. Opening a review never sends mail.
 
 ## Conversation card and link routing
 
+When a [verified chat request](conversation-approvals.md#review-from-a-chat-link)
+identifies a pending draft or batch, show its card. Open review on tap.
+Only a confirmed send counts as sent. A missing draft, queued send or partial
+batch cannot confirm the whole request. The server can continue the original
+chat after a confirmed single send when requested.
+
 Use [conversation resource cards](conversation-cards.md#conversation-resource-cards)
 for standalone links. On Android, links within prose, lists, quotes and
 tables stay inline and open the same review on tap. Android’s `Find messages`

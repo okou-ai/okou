@@ -258,9 +258,10 @@ copy unless a feature documents an explicit exception:
 
 ## Platform compliance and consent gates
 
-- **Android Google Play distribution:** Suppress external billing, plan-upgrade,
-  top-up, and Link Wallet purchase links in Play builds (website APK and debug
-  builds retain them where applicable).
+- **Android Google Play distribution** — Omit app-provided external billing,
+  plan upgrade, top-up and Link Wallet purchase actions and links. Keep
+  [links in agent replies](../features/conversation-approvals.md#billing-and-link-wallet-handoffs)
+  as ordinary links. Website APK and debug builds retain eligible controls.
 - **iOS third-party AI data-sharing consent:** Require one-time
   `Share with AI services` consent (Settings Privacy) in the main app before
   sending chat content, voice, For You directions, continuation replies, or
