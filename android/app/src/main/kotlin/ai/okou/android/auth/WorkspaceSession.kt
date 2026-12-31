@@ -368,6 +368,7 @@ class CanonicalWorkspaceSession(
     override fun close() {
         hostVisibilityRegistration?.close()
         thisPhone.close()
+        artifacts.closeDirectory()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

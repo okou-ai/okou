@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.requireRequest
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -22,7 +21,6 @@ class ArtifactDirectoryReadTest {
     fun coldListsAndMentionsWaitForOneSyncAndNeverSendALegacyCursor() = runTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts
-            service.prepareDirectory()
             val list =
                 async(start = CoroutineStart.UNDISPATCHED) { service.page(ArtifactQuery(), null) }
             val mentions =
@@ -57,7 +55,6 @@ class ArtifactDirectoryReadTest {
     fun coldFailureDoesNotChangeTheSelectedSource() = runTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts
-            service.prepareDirectory()
             val offline = IOException("Offline")
             service.directoryFailed(offline)
             assertEquals(
@@ -69,16 +66,11 @@ class ArtifactDirectoryReadTest {
                 runCatching { service.mentionCandidates("") { emptyMap() } }.exceptionOrNull(),
             )
             assertEquals(0, api.server.requestCount)
-            service.installDirectory(null)
             // A pending startup draft must never switch to the authenticated network lookup.
             assertTrue(
                 service.mentionCandidates("photo", localOnly = true) { emptyMap() }.isEmpty(),
             )
-            assertTrue(service.page(ArtifactQuery(), null).items.isEmpty())
-            assertEquals(
-                "/api/artifacts/catalog",
-                api.server.requireRequest().requestUrl?.encodedPath,
-            )
+            assertEquals(0, api.server.requestCount)
         }
     }
 }

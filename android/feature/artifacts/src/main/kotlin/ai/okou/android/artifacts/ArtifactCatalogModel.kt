@@ -310,13 +310,6 @@ private constructor(
     private var catalogVisible = false
     private var catalogJob: Job? = null
     private val catalogRefresh = PendingArtifactRefresh()
-    private val catalogWrites =
-        ResourceWriteQueue(
-            viewModelScope,
-            ::isAuthorized,
-            { cleared },
-            "Could not update the confirmed chat artifact catalog",
-        )
     private val relatedWrites =
         ResourceWriteQueue(
             viewModelScope,
@@ -801,7 +794,6 @@ private constructor(
         updateRows(ids, removeFavorite = false)
         evictThumbnails(ids)
         previewStore.evictArtifacts(ids)
-        cache?.let { store -> catalogWrites.withdraw { store.invalidateArtifactCatalogs(ids) } }
         if (restart && catalogJob?.isActive == true) readCatalog()
         syncAll()
         search?.artifactsUnavailable(ids)
@@ -1303,32 +1295,11 @@ private constructor(
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
+            if (debounce && query.filter == ArtifactFilter.Favorites)
+                delay(ArtifactCatalogSearchDebounceMillis)
             if (!isAuthorized()) return@launch
-            var base = current.catalog
-            if (base == null && threadId != null && cache != null) {
-                base = restoreCatalog(threadId)
-                currentCoroutineContext().ensureActive()
-                if (!isAuthorized()) return@launch
-                if (base != null) {
-                    catalogs.remember(
-                        query,
-                        CachedCatalog(base, snapshotClock.markNow()),
-                        8,
-                        retain = {
-                            previewStore.isRetainedQuery(it) || catalogObservers.isMounted(it)
-                        },
-                    )
-                    updateCatalog {
-                        it.copy(
-                            catalog = base,
-                            reading = catalogRead(append, threadId, base, startedAt),
-                        )
-                    }
-                }
-            }
             try {
-                val targetSize = if (append) 0 else base?.page?.items?.size ?: 0
+                val targetSize = if (append) 0 else current.catalog?.page?.items?.size ?: 0
                 val fresh = loadPages(query, cursor, targetSize, stopBefore = failedCursor)
                 val snapshot =
                     if (append) {
@@ -1338,12 +1309,6 @@ private constructor(
                     } else ConfirmedArtifactCatalog(fresh, wallMillis())
                 currentCoroutineContext().ensureActive()
                 if (!isAuthorized()) return@launch
-                if (threadId != null && cache != null) {
-                    val appendedTo = base.takeIf { append }
-                    catalogWrites.save(threadId) {
-                        cache.saveArtifactCatalog(threadId, snapshot, appendedTo)
-                    }
-                }
                 val cachedAt =
                     if (append) catalogs[query]?.cachedAt ?: snapshotClock.markNow()
                     else snapshotClock.markNow()
@@ -1501,20 +1466,7 @@ private constructor(
 
     private fun deleteCachedResources(threadId: String?) {
         val store = cache ?: return
-        catalogWrites.withdraw(threadId) { store.deleteArtifactCatalog(threadId) }
         relatedWrites.withdraw(threadId) { store.deleteRelatedResources(threadId) }
-    }
-
-    private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
-        return try {
-            catalogWrites.await(threadId)
-            cache?.loadArtifactCatalog(threadId)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            Log.w("ArtifactCatalog", "Could not read the confirmed chat artifact catalog")
-            null
-        }
     }
 
     internal suspend fun readPage(

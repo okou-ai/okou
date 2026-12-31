@@ -28,7 +28,6 @@ import {
   catalogCategories,
   type ArtifactLibraryCollection,
 } from "./create-artifact-catalog-signals.ts";
-import { artifactLocalSyncEnabled$ } from "../external/feature-switch.ts";
 import { reconcileDirectory$ } from "./owned-artifacts.ts";
 import { artifactLibraryViewport } from "./artifact-library-viewport.ts";
 
@@ -197,10 +196,7 @@ export const reloadArtifactCatalog$ = pageCatalog.reload$;
 // Realtime invalidation already refreshes the directory. Only a user retry
 // should start another sync after the first checkpoint request failed.
 export const retryArtifactCatalog$ = command(({ get, set }) => {
-  if (
-    get(artifactLocalSyncEnabled$) &&
-    get(artifactLibraryCollection$) !== "favorites"
-  ) {
+  if (get(artifactLibraryCollection$) !== "favorites") {
     set(reconcileDirectory$);
     return;
   }

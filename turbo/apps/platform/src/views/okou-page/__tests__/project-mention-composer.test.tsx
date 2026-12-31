@@ -1,6 +1,9 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import {
+  artifactSnapshot,
+  serveArtifactDirectory,
+} from "../../../mocks/artifact-snapshot.ts";
+import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
@@ -101,27 +104,16 @@ function planWorkspace(caseId: number) {
 test("a project chat offers chats and artifacts without offering the matching project", async () => {
   const pending = context.mocks.deferred<undefined>();
   const workspace = planWorkspace(952);
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    async ({ query, respond }) => {
-      await pending.promise;
-      return respond(200, {
-        artifacts:
-          query.keyword === "plan"
-            ? [
-                {
-                  id: crypto.randomUUID(),
-                  title: "Plan report",
-                  sourceChatThread: {
-                    id: workspace.threads[1]!.id,
-                    title: "Elsewhere",
-                  },
-                },
-              ]
-            : [],
-      });
-    },
-  );
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+    await pending.promise;
+    return respond(
+      200,
+      artifactSnapshot(
+        [artifact({ title: "Plan report" })],
+        workspace.threads[1]!.id,
+      ),
+    );
+  });
   const editor = await openProjectChat(workspace);
   await fill(editor, "@plan");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
@@ -138,13 +130,10 @@ test("a project chat offers chats and artifacts without offering the matching pr
 
 test("a query with no match keeps the menu open to say so, and Escape dismisses it", async () => {
   const pending = context.mocks.deferred<undefined>();
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    async ({ respond }) => {
-      await pending.promise;
-      return respond(200, { artifacts: [] });
-    },
-  );
+  context.mocks.api(artifactSyncContract.read, async ({ respond }) => {
+    await pending.promise;
+    return respond(200, artifactSnapshot([]));
+  });
   const editor = await openProjectChat(planWorkspace(953));
   await fill(editor, "@zzqx");
   const panel = await screen.findByTestId("chat-thread-suggestion-menu");
@@ -236,7 +225,7 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       title: "Quarterly chart",
       sourceChatThread: {
         id: finance.id,
-        title: finance.title,
+        title: finance.title ?? "",
       },
     },
     {
@@ -244,7 +233,7 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       title: "Quarterly chart",
       sourceChatThread: {
         id: sales.id,
-        title: sales.title,
+        title: sales.title ?? "",
       },
     },
   ];
@@ -258,13 +247,11 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
       sent.resolve(body);
     },
   });
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    ({ query, respond }) => {
-      return respond(200, {
-        artifacts: query.keyword === "quarterly" ? candidates : [],
-      });
-    },
+  serveArtifactDirectory(
+    context,
+    candidates.map((candidate) => {
+      return artifact(candidate);
+    }),
   );
   const editor = await openProjectChat({
       caseId: 949,
@@ -381,50 +368,9 @@ test("shared computers rank alongside personal computers in the mention menu and
   });
 });
 
-test("a late artifact response cannot replace results for the latest keyword", async () => {
-  const first = context.mocks.deferred<undefined>();
-  const release = context.mocks.deferred<undefined>();
-  const workspace = planWorkspace(959);
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    async ({ query, respond }) => {
-      if (query.keyword === "old") {
-        first.resolve(undefined);
-        await release.promise;
-      }
-      return respond(200, {
-        artifacts: [
-          {
-            id: crypto.randomUUID(),
-            title: query.keyword === "old" ? "Old chart" : "New chart",
-            sourceChatThread: {
-              id: workspace.chat.id,
-              title: workspace.chat.title,
-            },
-          },
-        ],
-      });
-    },
-  );
-  const editor = await openProjectChat(workspace);
-  await fill(editor, "@old");
-  await first.promise;
-  await fill(editor, "@new");
-  const panel = await screen.findByTestId("chat-thread-suggestion-menu");
-  await within(panel).findByText("New chart");
-  release.resolve(undefined);
-  await userEvent.setup({ delay: null }).keyboard("{Enter}");
-  await waitFor(() => {
-    expect(editor).toHaveTextContent("New chart");
-  });
-});
-
 test("artifact suggestions wait for the first personal directory and use visible chats", async () => {
   const pending = context.mocks.deferred<undefined>();
   const workspace = planWorkspace(956);
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.ArtifactLocalSync] });
-  });
   const legacy: unknown[] = [];
   context.mocks.api(
     artifactMentionCandidatesContract.search,
