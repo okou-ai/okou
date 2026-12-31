@@ -9,6 +9,7 @@ import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.artifacts.visibleRelatedChatTitles
 import ai.okou.android.auth.LocalWorkspaceAccount
+import ai.okou.android.chat.ApprovalReviewHost
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -42,6 +43,7 @@ import ai.okou.android.chat.ConversationToolbarDestination
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalApprovalReviewHost
 import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.SendFlightOverlay
@@ -1083,7 +1085,18 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             remember(pageContext.interaction, models.composer) {
                 WorkspaceConversationComposerHost(models.composer)
             }
+        val reviewHost =
+            if (
+                currentMain &&
+                    pageTargets.chatTarget != null &&
+                    pageTargets.chatTarget.id == session.targets.visibleConversationId
+            ) {
+                remember(pageContext.interaction, session.conversationSnackbar) {
+                    ApprovalReviewHost(pageContext.interaction, session.conversationSnackbar)
+                }
+            } else null
         CompositionLocalProvider(
+            LocalApprovalReviewHost provides reviewHost,
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
         ) {
             WorkspaceConversationTranscriptHost(
@@ -1330,6 +1343,7 @@ private fun WorkspaceConversationTranscriptHost(
                 val threadState =
                     rememberWorkspaceConversationThreadState(inputs.listState, threadId)
                 val startupFailed = state.cachedStartupFailed
+                val reviewHost = LocalApprovalReviewHost.current
                 ConversationRoute(
                     history,
                     threadId,
@@ -1353,6 +1367,7 @@ private fun WorkspaceConversationTranscriptHost(
                         session.conversationSnackbar.takeIf {
                             currentMain &&
                                 session.targets.visibleConversationId == threadId &&
+                                reviewHost?.activeSheet == null &&
                                 !chrome.conversationFeedbackInOptions
                         },
                     feedbackBottomPadding =

@@ -3,11 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.connectors.ConnectorService
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
@@ -20,6 +20,13 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     private val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
     private val thread = "10000000-0000-7000-8000-000000000001"
     private val opened = mutableListOf<String>()
+    private var activeThread = thread
+    private val links =
+        ConversationLinkActions(
+            open = { link, _ -> opened.add((link as ConversationLink.Web).url.toString()) },
+            restoreKey = null,
+            restored = {},
+        )
 
     private fun view(type: String, actions: String, status: String = "pending") =
         """{"schemaVersion":1,"actionId":"$id","threadId":"$thread",
@@ -29,19 +36,21 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     private fun render(
         transport: ApiTransport,
+        actions: ConversationLinkActions = links,
         verify: suspend () -> Unit = { error("Unexpected verification") },
     ) {
         val connectors = ConnectorService(transport, verify)
-        val handler =
-            object : UriHandler {
-                override fun openUri(uri: String) {
-                    opened.add(uri)
-                }
-            }
         compose.renderConversationCard(
             content = {
-                CompositionLocalProvider(LocalUriHandler provides handler) {
-                    ActionCardMarkdown("/actions/$id", ConversationActionContext(thread))
+                val source =
+                    rememberConversationInteraction(thread, 0, null) { activeThread == thread }
+                val host = remember(source) { ApprovalReviewHost(source, SnackbarHostState()) }
+                CompositionLocalProvider(LocalApprovalReviewHost provides host) {
+                    ActionCardMarkdown(
+                        "/actions/$id",
+                        ConversationActionContext(thread),
+                        links = actions,
+                    )
                 }
             },
         ) {
@@ -53,8 +62,8 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         compose.waitForCardText("Verified request")
     }
 
-    private fun open(transport: ApiTransport) {
-        render(transport)
+    private fun open(transport: ApiTransport, actions: ConversationLinkActions = links) {
+        render(transport, actions)
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
     }
@@ -194,9 +203,42 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             server.requireRequest("GET", "/api/chat/actions/$id?details=grouped")
             assertTrue(opened.isEmpty())
             compose.onNodeWithText("Review").performClick()
+            text("Only this account").assertIsDisplayed()
+            desc("Close").performClick()
+            waitGone(hasText("Review"))
             compose.runOnIdle {
                 assertEquals(listOf(BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$id"), opened)
             }
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun reviewIsDisabledWithoutAWebDestination() = withMockApiTransport { server, transport ->
+        server.enqueueJson(view("gmail.trigger", "[]"))
+        open(transport, links.copy(canOpenNonMail = false))
+        text("Review").assertIsNotEnabled()
+        desc("Close").performClick()
+        waitGone(hasText("Review"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aRetiredReviewCannotOpenInAnotherChatOrAfterReopening() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(view("gmail.trigger", "[]"))
+            open(transport)
+            val review = text("Review").clickAction()
+            compose.runOnIdle {
+                activeThread = "another-chat"
+                review()
+                activeThread = thread
+            }
+            desc("Close").performClick()
+            waitGone(hasText("Review"))
+            tag("chat-action-card").performClick()
+            awaitLabel("Review").assertIsEnabled()
+            compose.runOnIdle { review() }
+            assertTrue(opened.isEmpty())
             assertEquals(1, server.requestCount)
         }
 

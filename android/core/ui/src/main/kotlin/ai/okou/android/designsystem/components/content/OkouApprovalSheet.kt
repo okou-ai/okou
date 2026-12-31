@@ -2,6 +2,8 @@ package ai.okou.android.designsystem.components.content
 
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.SettingsModal
+import ai.okou.android.SettingsModalSnackbar
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.actions.OkouCloseButton
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
@@ -65,10 +67,15 @@ fun OkouApprovalSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
+    feedback: SettingsSheetFeedback? = null,
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsModal(onDismissRequest, dismissible = dismissible) {
+    SettingsModal(
+        onDismissRequest,
+        dismissible = dismissible,
+        snackbar = feedback?.let { { width, above -> SettingsModalSnackbar(it, width, above) } },
+    ) {
         Box(modifier) {
             OkouApprovalSheetContent(
                 title,

@@ -6,6 +6,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ChatActionView
@@ -39,14 +40,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +59,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +70,21 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 internal fun allowNativeApproval(actionType: String): Boolean =
     financialActions != null ||
         actionType !in setOf("bank.access", "wallet.approval", "wallet.connect")
+
+internal class ApprovalReviewHost(
+    val interaction: ConversationInteraction,
+    snackbar: SnackbarHostState,
+) {
+    val feedback =
+        SettingsSheetFeedback(
+            snackbar,
+            modifier = Modifier.testTag("conversation_feedback"),
+            manageTimeout = false,
+        )
+    var activeSheet by mutableStateOf<Any?>(null)
+}
+
+internal val LocalApprovalReviewHost = compositionLocalOf<ApprovalReviewHost?> { null }
 
 @Composable
 internal fun ApprovalCard(
@@ -93,7 +113,6 @@ private fun ApprovalCardContent(
     unavailable: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val browser = LocalUriHandler.current
     var open by remember { mutableStateOf(false) }
     val state = model.state.collectAsStateWithLifecycle().value
     val view = state.view
@@ -232,19 +251,51 @@ private fun ApprovalCardContent(
         )
     }
     if (!open) return
+    val reviewHost =
+        if (pending != null && !state.canApprove)
+            LocalApprovalReviewHost.current?.takeIf {
+                pending.threadId == null || pending.threadId == it.interaction.threadId
+            }
+        else null
+    val sheet = remember(reviewHost) { Any() }
+    if (reviewHost != null) {
+        // The modal covers the transcript, so only this sheet should display its Snackbar.
+        DisposableEffect(sheet) {
+            reviewHost.activeSheet = sheet
+            onDispose {
+                if (reviewHost.activeSheet === sheet) reviewHost.activeSheet = null
+            }
+        }
+    }
     OkouApprovalSheet(
         title = stringResource(R.string.chat_approval_title),
         closeLabel = stringResource(UiR.string.updates_close),
         onDismissRequest = { open = false },
         dismissible = !busy,
+        feedback = reviewHost?.feedback?.takeIf { reviewHost.activeSheet === sheet },
         footer =
             if (pending == null) null
             else {
                 {
                     if (!state.canApprove) {
+                        val link =
+                            remember(action) {
+                                ConversationLink.Web(action.originalUrl.toHttpUrl())
+                            }
+                        val target by rememberUpdatedState(links?.takeIf { it.canOpen(link) })
                         OkouActionButton(
                             label = stringResource(R.string.chat_approval_review),
-                            onClick = { browser.openUri(action.originalUrl) },
+                            enabled = reviewHost != null && target != null,
+                            onClick = {
+                                if (
+                                    open &&
+                                        model.state.value == state &&
+                                        reviewHost != null &&
+                                        reviewHost.activeSheet === sheet &&
+                                        reviewHost.interaction.canAct()
+                                )
+                                    target?.open(link, focusKey)
+                            },
                         )
                     } else {
                         Row(

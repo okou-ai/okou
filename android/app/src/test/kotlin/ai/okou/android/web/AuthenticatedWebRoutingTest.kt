@@ -82,6 +82,50 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     }
 
     @Test
+    fun unavailableBrowserKeepsApprovalOpenWithOneConversationErrorAndAllowsRetry() {
+        val id = "a8c6b33e-1b2c-41c3-8b45-3fc523c23441"
+        val url = BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$id"
+        app.transport.historyReply = url
+        app.transport.interceptCommandPath("/api/chat/actions/$id", "GET") {
+            """{"schemaVersion":1,"actionId":"$id","threadId":"$CHAT_PERSONAL",
+                "request":{"actionType":"gmail.trigger","arguments":{}},"status":"pending",
+                "continued":false,"dialog":{"title":"Review recurring Gmail automation",
+                "description":"Check this mailbox","actions":[],"details":[],"reviewRequired":true}}"""
+                .toJsonResponse()
+        }
+        app.inAppAuthWebSupported = false
+        awaitChatList()
+        text("Personal chat").performClick()
+        awaitLabel("Review recurring Gmail automation").performClick()
+        val review = awaitLabel("Review")
+        val error = conversationFeedback("Couldn’t open a browser.")
+        withCheckedActivities(app) {
+            review.performClick()
+            awaitMatch(error).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
+            review.assertIsEnabled()
+            advanceAndSettle(FEEDBACK_TIMEOUT_MILLIS)
+            node(error).assertDoesNotExist()
+        }
+        app.inAppAuthWebSupported = true
+        review.performClick()
+        assertAuthenticatedWebLaunched(url.toHttpUrl(), "")
+        node(error).assertDoesNotExist()
+    }
+
+    @Test
+    fun parameterizedActionLinkKeepsItsQueryWithoutBecomingANativeApproval() {
+        val url =
+            BuildConfig.WEB_ORIGIN.trimEnd('/') +
+                "/actions/a8c6b33e-1b2c-41c3-8b45-3fc523c23441?label=A%2BB&tag=one&tag=two"
+        app.transport.historyReply = "[Review in browser]($url)"
+        app.inAppAuthWebSupported = false
+        awaitChatList()
+        text("Personal chat").performClick()
+        awaitLabel("Review in browser").performFirstLinkClick()
+        assertCustomTabLaunched(url)
+    }
+
+    @Test
     fun markdownDocumentLinksRouteFirstPartyToAuthenticatedWebAndExternalToCustomTabs() {
         val firstPartyUrl = "${BuildConfig.WEB_ORIGIN}/settings/workspace"
         val externalUrl = "https://example.com/docs"
