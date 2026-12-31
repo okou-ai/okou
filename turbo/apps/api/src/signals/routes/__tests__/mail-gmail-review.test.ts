@@ -79,16 +79,12 @@ async function reviewMailbox(
   const { mailDraftId } = await linked(actor, thread.id, draftId);
   const headers = as(actor);
   const params = { mailDraftId };
-  const input = (
-    requestId?: string,
-    choice = "ALLOW_ONCE",
-    revision = messageId,
-  ) => {
+  const input = (requestId?: string, choice = "ALLOW_ONCE") => {
     return {
       headers: as(actor),
       params,
       body: {
-        messageId: revision,
+        messageId,
         ...(requestId ? { answer: { requestId, choice } } : {}),
       },
     };

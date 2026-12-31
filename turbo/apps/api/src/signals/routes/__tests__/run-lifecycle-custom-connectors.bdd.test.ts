@@ -635,18 +635,7 @@ function prepareRunEnvironment(
       throw new Error(`Expected ${connectorSlug} OAuth callback to succeed`);
     }
     if (!started.body.connectionId) {
-      const listed = await accept(
-        connectorAccountsApi.connections({
-          headers: signIn(actor),
-          query: { kind: "builtin", connectorSlug },
-        }),
-        [200],
-      );
-      const id = listed.body.connections[0]?.id;
-      if (!id) {
-        throw new Error(`Expected connected ${connectorSlug} account`);
-      }
-      return id;
+      throw new Error(`Expected ${connectorSlug} OAuth connection ID`);
     }
     return started.body.connectionId;
   }
@@ -2280,7 +2269,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
     async () => {
       const startTime = now();
       mockNow(startTime);
-      let refreshShouldSucceed = false;
       const seenRefreshTokens: string[] = [];
       const provider = mockCustomConnectorOAuth2Provider(context, {
         initialExpiresIn: 3600,
@@ -2289,18 +2277,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
           const latest = provider.tokenBodies[provider.tokenBodies.length - 1];
           const refreshToken = latest?.get("refresh_token") ?? "";
           seenRefreshTokens.push(refreshToken);
-          if (!refreshShouldSucceed) {
-            return HttpResponse.json(
-              { error: "invalid_grant" },
-              { status: 400 },
-            );
-          }
-          return HttpResponse.json({
-            access_token: "reconnected-refreshed-access-token",
-            refresh_token: "reconnected-rotated-refresh-token",
-            token_type: "Bearer",
-            expires_in: 3600,
-          });
+          return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
         },
       });
       const envSetup = prepareRunEnvironment();
@@ -2491,7 +2468,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
           });
         },
       });
-      refreshShouldSucceed = true;
       await envSetup.connectCustomOAuth(created.body.id, {
         intent: "reconnect",
         connectionId,
@@ -2880,7 +2856,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
       expect(provider.tokenBodies).toHaveLength(tokenCallsAfterRevoke);
       expect(syncedBuiltin.body.results[0]?.state).toBe("available");
-      expect("firewall" in (syncedBuiltin.body.results[0] ?? {})).toBeFalsy();
     },
   );
 

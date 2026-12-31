@@ -76,7 +76,7 @@ function mockSlackOAuthGrant(
     team_id: grant.teamId,
     real_name: "Slack User",
     profile: {
-      email: grant.email ?? `${grant.slackUserId}@slack.test`,
+      email: `${grant.slackUserId}@slack.test`,
       display_name: "Slack User",
     },
   });
@@ -198,7 +198,6 @@ async function followEntry(entry: string | null | undefined) {
 interface SlackGrant {
   readonly teamId: string;
   readonly slackUserId: string;
-  readonly email?: string;
   /** Bot scopes Slack grants; defaults to the requested bot scopes. */
   readonly botScopes?: string;
 }

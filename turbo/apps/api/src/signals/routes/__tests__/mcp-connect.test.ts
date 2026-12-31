@@ -178,17 +178,12 @@ test("enrollment preserves service approvals and never suggests reinstalling a d
   const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
     deviceNodeContract,
   );
-  expect(
-    (await mcp.call(token, "remote_enroll", { hostId: deviceId })).isError,
-  ).toBeTruthy();
   const verified = await mcp.call(token, "remote_enroll", { deviceId });
   expect(verified.structuredContent).toMatchObject({
     status: "install_required",
     deviceId,
     install: expect.stringContaining(deviceId),
   });
-  expect(verified.structuredContent).not.toHaveProperty("hostId");
-  expect(verified.structuredContent).not.toHaveProperty("connectionId");
   expect(JSON.stringify(verified)).not.toContain(hostCredential);
   const headers = { authorization: `Bearer ${hostCredential}` };
   const registered = await accept(

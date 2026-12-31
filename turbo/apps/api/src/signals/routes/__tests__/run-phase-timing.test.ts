@@ -33,12 +33,8 @@ import {
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
-// Dedicated unshared identities matching the FNV-1a rollout hashes so tests
-// exercise real identity classes without sharing rows across parallel files.
+// Dedicated identity matching the staff workspace hash.
 const STAFF_ORG_ID = "org_run_phase_timing_staff_0ajLKH";
-const ALLOWLISTED_OWNER_001_USER_ID = "user_run_phase_timing_001_04nuUH";
-const ALLOWLISTED_OWNER_007_USER_ID = "user_run_phase_timing_007_1X9eBm";
-const ALLOWLISTED_OWNER_008_USER_ID = "user_run_phase_timing_008_0uo0YH";
 
 const TIMING_OPTIONAL_ENVS = Object.freeze(["OPENROUTER_API_KEY"] as const);
 
@@ -349,7 +345,6 @@ describe("current Run phase timing", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { execution, okouToken, setTimingSwitch } = await startTimingRun({
-        actor: { userId: ALLOWLISTED_OWNER_007_USER_ID },
         initialTimingSwitch: false,
       });
 
@@ -377,9 +372,7 @@ describe("current Run phase timing", () => {
     "run-phase-timing-008 honors a live kill switch for an already issued Run token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { okouToken, setTimingSwitch } = await startTimingRun({
-        actor: { userId: ALLOWLISTED_OWNER_008_USER_ID },
-      });
+      const { okouToken, setTimingSwitch } = await startTimingRun();
 
       await expect(
         postAcceptedMark(okouToken, { phase: "research-start" }),
@@ -394,11 +387,10 @@ describe("current Run phase timing", () => {
   );
 
   it(
-    "run-phase-timing-001 gives the allowlisted owner three-point guidance and accepts legal raw observations",
+    "run-phase-timing-001 gives the owner three-point guidance and accepts legal raw observations",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { execution, okouToken } = await startTimingRun({
-        actor: { userId: ALLOWLISTED_OWNER_001_USER_ID },
         model: "claude-fable-5-1",
       });
 

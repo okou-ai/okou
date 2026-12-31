@@ -253,7 +253,6 @@ async function grantProMembers(actors: readonly ApiTestUser[]): Promise<void> {
 
 interface DispatchedRunInfo {
   readonly sandboxToken: string;
-  readonly cliAgentType: string;
 }
 
 async function registerDirectRunnerForTest() {
@@ -281,7 +280,6 @@ async function registerDirectRunnerForTest() {
         const envelope = runnerDispatchEnvelopeSchema.parse(JSON.parse(bytes));
         dispatchedRuns.set(envelope.executionContext.runId, {
           sandboxToken: envelope.executionContext.sandboxToken,
-          cliAgentType: envelope.executionContext.cliAgentType,
         });
         return HttpResponse.json({
           runnerId,
@@ -499,7 +497,6 @@ async function sendPromptAndWaitForRun(
     readonly threadId?: string;
     readonly prompt: string;
     readonly userMessage: UserMessageInputDocument;
-    readonly hasTextContent?: boolean;
     readonly sourceRunId?: string;
     readonly readEventId?: boolean;
   },
@@ -511,7 +508,7 @@ async function sendPromptAndWaitForRun(
       headers: signIn(member),
       body: {
         prompt: args.prompt,
-        hasTextContent: args.hasTextContent ?? true,
+        hasTextContent: true,
         clientEventId,
         model: null,
         userMessage: args.userMessage,
@@ -586,16 +583,10 @@ function titleModel(text: string) {
   return requests;
 }
 
-function referenceFromArtifactUrl(url: string): {
-  readonly parsed: URL;
-  readonly reference: string;
-} {
+function referenceFromArtifactUrl(url: string): string {
   const parsed = new URL(url);
   expect(parsed.pathname.startsWith("/artifacts/")).toBeTruthy();
-  return {
-    parsed,
-    reference: parsed.pathname.slice("/artifacts/".length),
-  };
+  return parsed.pathname.slice("/artifacts/".length);
 }
 
 async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
@@ -1126,7 +1117,7 @@ describe("shared-thread attachments", () => {
       if (!attachmentUrl) {
         throw new Error("Expected the shared attachment URL");
       }
-      const { reference } = referenceFromArtifactUrl(attachmentUrl);
+      const reference = referenceFromArtifactUrl(attachmentUrl);
 
       const [, ownerResolve, ownerDownload] = await Promise.all([
         accept(artifactRefs.publicUrl({ params: { reference } }), [404]),

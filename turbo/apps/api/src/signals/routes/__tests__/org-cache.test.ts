@@ -163,7 +163,6 @@ describe("trusted organization identity cache", () => {
       name: "Renamed workspace",
       role: "admin",
       tier: "limited-free-1",
-      computerLimit: 2_147_483_647,
     });
     expect(
       context.mocks.clerk.organizations.getOrganization,

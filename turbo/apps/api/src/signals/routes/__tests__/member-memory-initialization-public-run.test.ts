@@ -28,23 +28,15 @@ function session(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function member(
-  options: ApiTestUserOptions,
-  fundWorkspace = true,
-  configureRunner = true,
-) {
+async function member(options: ApiTestUserOptions) {
   const owner = createPublicRunnerMemory(context, options);
   const { actor, api, bdd } = owner;
   await owner.run(async () => {
     bdd.acceptStorageWrites();
     api.acceptStorageDownloads();
     api.acceptTelemetryIngest();
-    if (configureRunner) {
-      await api.configureRunnerGroup();
-    }
-    if (fundWorkspace) {
-      await owner.fund(bdd.user({ orgId: actor.orgId, orgRole: "org:admin" }));
-    }
+    await api.configureRunnerGroup();
+    await owner.fund(bdd.user({ orgId: actor.orgId, orgRole: "org:admin" }));
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     createFirewallApi(context).seedClerkDirectory(actor);
     await api.ensurePersonalSubscriptionModel(actor, {
