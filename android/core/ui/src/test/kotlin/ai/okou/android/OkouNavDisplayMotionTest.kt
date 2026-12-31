@@ -1,8 +1,11 @@
 package ai.okou.android
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import androidx.navigationevent.NavigationEvent
@@ -16,6 +19,50 @@ import org.robolectric.annotation.*
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
+    @Test
+    fun touchesFollowTheIncomingPageAndAPressSurvivesSettlement() {
+        val taps = mutableListOf<Int>()
+        setThemedContent(registerBackInput = false) {
+            OkouNavDisplay(
+                backStack = backStack,
+                modifier = Modifier.size(containerWidth, 240.dp).testTag(CONTAINER_TAG),
+            ) { page ->
+                Box(Modifier.fillMaxSize().testTag(pageTag(page))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(0.5f).clickable { taps += page })
+                }
+            }
+        }
+        val surface = compose.onNodeWithTag(CONTAINER_TAG)
+        val origin = pageLeft(0)
+        fun edge() = (pageLeft(1) - origin) / containerWidth.value
+        surface.performTouchInput { click(percentOffset(0.25f, 0.5f)) }
+        assertEquals(listOf(0), taps)
+        withManualClock {
+            applyOnIdle { backStack = listOf(0, 1) }
+            compose.advanceAndSettle(144)
+            val start = edge()
+            assertTrue(start > 0f && start < 1f)
+            // The same point on page 0 moves with the quarter-width parallax.
+            surface.performTouchInput { click(percentOffset(start / 4, 0.5f)) }
+            assertEquals(listOf(0), taps)
+
+            // Right of screen center, but inside the incoming page's translated left half.
+            val shifted = edge()
+            assertTrue(shifted > 0f && shifted < 1f)
+            surface.performTouchInput { click(percentOffset((1f + shifted) / 2, 0.5f)) }
+            assertEquals(listOf(0, 1), taps)
+
+            compose.advanceAndSettle(96)
+            val remaining = edge()
+            assertTrue(remaining > 0f && remaining < 0.5f)
+            // Press inside the overlap of the moving and final hit areas, then release at rest.
+            surface.performTouchInput { down(percentOffset((remaining + 0.5f) / 2, 0.5f)) }
+        }
+        pageNode(0, unmerged = true).assertDoesNotExist()
+        surface.performTouchInput { up() }
+        assertEquals(listOf(0, 1, 1), taps)
+    }
+
     @Test
     fun liveContentAppearsDuringTheSlideAndBackReversesBothPages() {
         render()
