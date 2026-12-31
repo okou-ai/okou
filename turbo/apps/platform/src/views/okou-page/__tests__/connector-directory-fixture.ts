@@ -49,6 +49,7 @@ export function mockConnectorDirectory(
   };
   const cursors: [number | undefined, number | undefined][] = [];
   const state = {
+    accountIds: [first.id, second.id],
     cursors,
     removed: false,
     renamed: false,

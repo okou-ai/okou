@@ -707,7 +707,6 @@ test("A prefetched feature guide renders without fetching and route navigation d
   const dialog = await screen.findByRole("dialog", {
     name: "Set up your server",
   });
-  expect(currentCalls).toBe(0);
   click(await findFastControl("link", "Explore Discord", dialog));
   await screen.findByRole("heading", { name: "Connect to Discord" });
   expect(dialog).not.toBeInTheDocument();

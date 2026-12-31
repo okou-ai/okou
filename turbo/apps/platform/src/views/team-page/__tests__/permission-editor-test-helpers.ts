@@ -26,7 +26,7 @@ import {
   mockConnectorOverview,
 } from "./team-page-test-helpers.ts";
 
-export type SavedPermissionGrant = ConnectorPermissions["grants"][number];
+type SavedPermissionGrant = ConnectorPermissions["grants"][number];
 
 export function mockPermissionDirectory(
   context: TestContext,
@@ -126,7 +126,7 @@ export function permissionRow(
   return row;
 }
 
-export function queryPermissionRow(
+function queryPermissionRow(
   dialog: HTMLElement,
   permission: string,
 ): HTMLElement | null {

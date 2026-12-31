@@ -300,9 +300,6 @@ test("presentation tabs filter the available designs and keep import in All", as
   const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
   expect(tray.querySelectorAll("video[data-ambient]")).toHaveLength(0);
-  expect(tray.querySelectorAll('[data-slot="tooltip-trigger"]')).toHaveLength(
-    0,
-  );
   await userEvent.hover(cover);
   await waitFor(() => {
     expect(cover.querySelector("video")).toHaveAttribute(

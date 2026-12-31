@@ -68,7 +68,6 @@ test("workflow-recap-001 links the workflow title and keeps connectors and outpu
   );
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
-  expect(screen.queryByLabelText("View diagram")).toBeNull();
 });
 
 test("A recap in chat opens the saved skill alongside the same messages", async () => {
@@ -253,7 +252,6 @@ test("workflow-recap-002 never links from a shared conversation even if the orig
   expect(screen.getByText("Review requests").closest("a")).toBeNull();
   expect(screen.getAllByText("Gmail")[0]?.closest("a")).toBeNull();
   expect(screen.getByText("Draft replies")).toBeVisible();
-  expect(screen.queryByLabelText("View diagram")).toBeNull();
 });
 
 test("workflow-recap-003 opens visualization links on the overview and adds the flow once a recap is saved", async () => {

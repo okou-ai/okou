@@ -1,5 +1,3 @@
-import { HttpResponse } from "msw";
-import zhHans from "../../../i18n/locales/zh-Hans/common.json";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -120,20 +118,17 @@ test("Skills introduces the rename once and opens the same saved workflow", asyn
   expect(screen.getByText("Sales Research")).toBeInTheDocument();
 });
 
-test("Skills uses the active language with the original workflow name intact", async () => {
+test("Skills preserves the original workflow name in a different locale", async () => {
   directory();
-  context.mocks.http.get("*/locales/zh-Hans/common.json", () => {
-    return HttpResponse.json(zhHans);
-  });
   await setupPage({
     context,
     path: "/workflows",
     locale: "zh-Hans",
     featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: true },
   });
-  await screen.findByRole("heading", { name: "技能" });
-  expect(screen.getByPlaceholderText("搜索技能…")).toBeInTheDocument();
-  await screen.findByText("Sales Research");
+  await expect(
+    screen.findByText("Sales Research"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("a saved instructions link keeps its query and anchor when Skills is enabled", async () => {

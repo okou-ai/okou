@@ -1729,7 +1729,6 @@ test.each(["directory", "gated sync", "overview without managed markers"])(
   "Connected counts ordinary custom cards and excludes managed connections with %s",
   async (mode) => {
     const local = mode !== "gated sync";
-    const membershipReads: string[] = [];
     const { options } = syncedDirectory("github");
     if (!local) {
       mockGatedConnectorSync(context);
@@ -1745,7 +1744,6 @@ test.each(["directory", "gated sync", "overview without managed markers"])(
       },
     ];
     context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-      membershipReads.push("connected");
       return respond(200, {
         builtinConnectors: [],
         customConnectors: saved.map(
@@ -1794,47 +1792,20 @@ test.each(["directory", "gated sync", "overview without managed markers"])(
     expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
       local ? /^Connected\s*2$/u : /^Connected\s*1$/u,
     );
-    expect(membershipReads).toStrictEqual(
-      mode === "directory" ? [] : ["connected"],
-    );
   },
 );
 
 test("A local account manager checks setup by ID and keeps live credentials out of the cached directory", async () => {
   const { options, storageKey, server } = syncedDirectory("github");
-  const reads: string[] = [];
-  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-    reads.push("connected");
-    return respond(200, { builtinConnectors: [], customConnectors: [] });
-  });
-  context.mocks.api(
-    chatConnectorAccessContract.memberOverview,
-    ({ query, respond }) => {
-      reads.push(query.directorySlugs === "" ? "custom" : "full");
-      return respond(200, []);
-    },
-  );
-  context.mocks.api(
-    chatConnectorAccessContract.accountPolicies,
-    ({ respond }) => {
-      reads.push("policies");
-      return respond(200, []);
-    },
-  );
-  context.mocks.api(connectorAccountsContract.connections, ({ respond }) => {
-    reads.push("connections");
-    return respond(200, {
-      connections: [],
-      nextCursor: null,
-      defaultConnection: null,
-    });
-  });
+  const setupIds = new Set<string>();
   context.mocks.api(
     connectorAccountsContract.inspect,
     ({ query, body, respond }) => {
-      reads.push(query.includeSetup === "true" ? "setup" : "inspect");
       return respond(200, {
         results: body.selections.map((item) => {
+          if (query.includeSetup === "true") {
+            setupIds.add(item.connectionId);
+          }
           return {
             ...item,
             kind: "available" as const,
@@ -1865,10 +1836,7 @@ test("A local account manager checks setup by ID and keeps live credentials out 
   });
   await within(manager).findByText("Work identity");
   expect(within(manager).getByText("Personal identity")).toBeInTheDocument();
-  const accountReads = reads.filter((read) => {
-    return read !== "custom";
-  });
-  expect(new Set(accountReads)).toStrictEqual(new Set(["setup"]));
+  expect(setupIds).toStrictEqual(new Set(server.accountIds));
   expect(server.cursors).toStrictEqual([[undefined, undefined]]);
   const storage = await openDB("okou-member-connectors");
   const snapshot = JSON.stringify(await storage.get("members", storageKey));

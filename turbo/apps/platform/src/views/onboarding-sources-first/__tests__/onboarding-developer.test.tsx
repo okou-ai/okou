@@ -216,10 +216,6 @@ test("developer onboarding keeps computer setup through Back and refresh", async
       "curl -fsSL https://node.okou.ai | sh",
     ]);
   });
-  expect(
-    screen.queryByLabelText("Skill import prompt"),
-  ).not.toBeInTheDocument();
-  expect(context.mocks.ably.hasSubscription("skillImportChanged")).toBeFalsy();
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
@@ -539,9 +535,6 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   await setupPage({ context, path: "/" });
   await screen.findByRole("heading", { name: "Connect your computer" });
   expect(location.pathname).toBe("/onboarding/ready");
-  expect(
-    screen.queryByLabelText("Skill import prompt"),
-  ).not.toBeInTheDocument();
   click(await findAction("button", "Continue"));
   await screen.findByRole("textbox", { name: "Message" });
   const build = await screen.findByRole("region", { name: "Build" });

@@ -158,7 +158,6 @@ export async function openBrowserChat(
     many?: boolean;
     direct?: boolean;
     workspaceMode?: boolean;
-    beforeStart?: () => void;
     onConnecting?: (url: string, socket: { open(): void }) => void;
     working?: boolean;
     completed?: boolean;
@@ -203,7 +202,6 @@ export async function openBrowserChat(
     );
   }
   const browser = mockBrowserViewer(context, initial, holdResume, options);
-  options.beforeStart?.();
   await setupPage({
     context,
     path: options.direct

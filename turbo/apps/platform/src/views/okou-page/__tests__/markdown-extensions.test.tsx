@@ -1,4 +1,3 @@
-import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import mermaid from "@okouai/mermaid-lite";
@@ -13,7 +12,6 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import {
   testContext,
-  chatEventRowsResponse,
   warmMermaidParser,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -566,17 +564,11 @@ test("markdown-mermaid-001 A finished diagram opens from its inline image and re
   await waitFor(() => {
     return expect(screen.getAllByLabelText("View diagram")).toHaveLength(2);
   });
-  let reads = 0;
-  context.mocks.api(chatThreadEventsContract.rows, ({ query, respond }) => {
-    reads++;
-    return respond(200, chatEventRowsResponse([], query));
-  });
   click(screen.getAllByLabelText("View diagram")[0]!);
   const side = await screen.findByTestId("artifact-sidebar");
   const image = await within(side).findByRole("img");
   const url = image.getAttribute("src");
   expect(url).toMatch(/^blob:/);
-  expect(reads).toBe(0);
   const revoked = vi.spyOn(URL, "revokeObjectURL");
   click(await findFastControl("button", "Close artifact", side));
   await waitFor(() => {

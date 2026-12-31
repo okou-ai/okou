@@ -203,7 +203,7 @@ test("platform-entrypoint-001 An abandoned page preserves its original cancellat
   }
 });
 
-test("clerk-bootstrap-001 Agents requests the production identity resource with same-origin account URLs", async () => {
+test("clerk-bootstrap-001 Shell requests the production identity resource with same-origin account URLs", async () => {
   const { core, runtime, provider, loadGate } = openShell("app.okou.ai");
   expect(core.dataset.clerkPublishableKey).toBe("fixture-production");
   core.dispatchEvent(new Event("load"));

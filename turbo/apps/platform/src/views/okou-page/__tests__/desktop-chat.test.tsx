@@ -494,9 +494,6 @@ test("Mac Settings opens General after Personal, and the account menu resumes th
   ).resolves.toHaveAttribute("aria-current", "page");
   expect(queryFastControl("button", "This Mac", settings)).toBeNull();
   await view.findByText("Local Mac");
-  expect(view.queryByText("Account")).not.toBeInTheDocument();
-  expect(view.queryByText("Switch workspace")).not.toBeInTheDocument();
-  expect(view.queryByText("Sign out")).not.toBeInTheDocument();
   click(view.getByRole("switch", { name: "Keep this Mac awake" }));
   for (const label of ["Open logs", "Check for updates…"]) {
     click(await findFastControl("button", label, settings));

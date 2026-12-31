@@ -136,13 +136,9 @@ export function threadListSnapshot(threads: readonly ThreadListItem[]) {
 }
 
 interface MockLifecycleControl {
-  setRunStatus: (status: RunStatus) => void;
-  setRunOutput: (content: string) => void;
   setThreadList: (list: ThreadListItem[]) => void;
-  setCodexServiceTier: (tier: CodexServiceTier | null) => void;
   completeRun: (content?: string) => void;
   failRun: (error: string, failureReason?: string) => void;
-  cancelRun: () => void;
 }
 
 type MockChatEvent = MockChatEventInput;
@@ -276,15 +272,13 @@ function initialMockThreadModelSelection(
     | {
         selectedModel?: string | null;
         codexServiceTier?: CodexServiceTier | null;
-        modelSettings?: ModelSettings;
         reasoningEffort?: ReasoningEffort | null;
       }
     | undefined,
 ) {
   const selectedModel = options?.selectedModel ?? null;
   const modelSettings =
-    options?.modelSettings ??
-    (selectedModel && options?.reasoningEffort
+    selectedModel && options?.reasoningEffort
       ? withModelReasoningEffort(
           {},
           {
@@ -292,7 +286,7 @@ function initialMockThreadModelSelection(
             effort: options.reasoningEffort,
           },
         )
-      : {});
+      : {};
   return {
     selectedModel,
     codexServiceTier: options?.codexServiceTier ?? null,
@@ -347,9 +341,7 @@ export function mockChatLifecycle(
     threadTitle?: string | null;
     selectedModel?: string | null;
     codexServiceTier?: CodexServiceTier | null;
-    modelSettings?: ModelSettings;
     reasoningEffort?: ReasoningEffort | null;
-    workspace?: ChatThreadWorkspace | null;
     activeRunIds?: string[];
     onQueuedEventAppend?: (body: {
       content?: string;
@@ -452,7 +444,6 @@ export function mockChatLifecycle(
   let threadTitle: string | null = options?.threadTitle ?? null;
   let { selectedModel, codexServiceTier, modelSettings } =
     initialMockThreadModelSelection(options);
-  const workspace: ChatThreadWorkspace | null = options?.workspace ?? null;
   let latestThreadEventId: string | null = null;
   let latestThreadEventSeqId: number | null = null;
   const queuedEvents: MockChatEvent[] = [];
@@ -527,7 +518,7 @@ export function mockChatLifecycle(
     return { threadId: body.threadId, createdAt: now };
   };
 
-  const terminal = new Set(["completed", "failed", "cancelled", "timeout"]);
+  const terminal = new Set(["completed", "failed", "cancelled"]);
 
   const associatedRunEvents = (): (MockChatEvent & { id: string })[] => {
     if (!runAssociated) {
@@ -613,7 +604,7 @@ export function mockChatLifecycle(
         selectedModel,
         modelSettings,
         serviceTier: codexServiceTier === "fast" ? ("priority" as const) : null,
-        workspace,
+        workspace: null,
       },
     ];
   };
@@ -949,21 +940,8 @@ export function mockChatLifecycle(
   );
 
   return {
-    setRunStatus: (s) => {
-      runStatus = s;
-    },
-    setRunOutput: (content) => {
-      resultContent = content;
-      assistantSeqId = allocateDynamicSeqId();
-      createChatEvent(threadId);
-    },
     setThreadList: (list) => {
       threadListOverride = list;
-    },
-    setCodexServiceTier: (tier) => {
-      codexServiceTier = tier;
-      latestThreadEventId = crypto.randomUUID();
-      latestThreadEventSeqId = (latestThreadEventSeqId ?? 0) + 1;
     },
     completeRun: (content?: string) => {
       const activeSeedRunId = activeRunIds.at(-1);
@@ -1011,9 +989,6 @@ export function mockChatLifecycle(
       assistantSeqId = allocateDynamicSeqId();
       createChatEvent(threadId);
       changeChatIndicators();
-    },
-    cancelRun: () => {
-      markRunCancelled();
     },
   };
 }

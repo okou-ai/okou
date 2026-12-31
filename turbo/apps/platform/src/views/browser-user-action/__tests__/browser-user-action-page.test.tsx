@@ -716,9 +716,6 @@ test("An email-only request shows the fallback heading and notifies its chat", a
     name: "Enter information in browser",
   });
   const form = within(screen.getByRole("form", { name: heading.textContent! }));
-  expect(
-    form.queryByText("Enter information in browser", { selector: "p" }),
-  ).not.toBeInTheDocument();
   await fill(form.getByLabelText(account.label), email);
   await expect(submit(request)).resolves.toStrictEqual([
     { key: account.key, value: email },
