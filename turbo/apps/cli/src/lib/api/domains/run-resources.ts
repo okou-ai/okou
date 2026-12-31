@@ -1,7 +1,4 @@
-import {
-  runResourcesContract,
-  TEMPLATE_KIND_HEADER,
-} from "@okouai/api-contracts/contracts/run-resources";
+import { runResourcesContract } from "@okouai/api-contracts/contracts/run-resources";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { uuid } from "zod";
 import { getClientConfig, handleError } from "../core/client-factory";
@@ -23,11 +20,6 @@ export async function getTemplateDownload(
   const result = await client.template({
     params: { templateId: uuid().parse(id), kind },
   });
-  if (result.status === 200) {
-    return {
-      ...result.body,
-      templateKind: result.headers.get(TEMPLATE_KIND_HEADER),
-    };
-  }
+  if (result.status === 200) return result.body;
   handleError(result, "Template unavailable");
 }

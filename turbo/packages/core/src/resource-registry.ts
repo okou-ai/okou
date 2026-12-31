@@ -4,7 +4,6 @@ import {
   type WebsiteTemplateItem,
 } from "./website-template-items";
 import {
-  PRESENTATION_DESIGN_INSTRUCTION,
   presentationImageInstructions,
   PRESENTATION_STATIC_HTML_INSTRUCTION,
   presentationDeliveryInstructions,
@@ -4405,8 +4404,6 @@ export function buildPresentationRunbookInstructionLines(args: {
     pkg.supportedFormats !== undefined &&
     !pkg.supportedFormats.includes("pptx");
   return [
-    PRESENTATION_DESIGN_INSTRUCTION,
-    "",
     `Selected presentation template: ${pkg.name} (${pkg.templateId})`,
     pkg.authoringFormat === pkg.outputFormat
       ? `Package output format: ${pkg.outputFormat.toUpperCase()}`

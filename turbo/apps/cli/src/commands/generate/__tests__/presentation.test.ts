@@ -74,8 +74,9 @@ describe("okou generate presentation command", () => {
     const stdout = mockConsoleLog.mock.calls.flat().join("\n");
     expect(stdout).toContain("# Okou generate presentation");
     expect(stdout).toContain(
-      "Select a built-in presentation template from the catalog below",
+      "If the user asks for a deck without a template, skip template selection and package downloads",
     );
+    expect(stdout).toContain("read the source and choose a built-in template");
     expect(stdout).toContain("API migration plan");
     expect(stdout).toContain("Requested output format: html");
     expect(stdout).toContain(
@@ -145,8 +146,6 @@ describe("okou generate presentation command", () => {
       let stdout = mockConsoleLog.mock.calls.flat().join("\n");
       expect(stdout.match(/^- New presentation format:/gm)).toHaveLength(1);
       expect(stdout.match(/^- Presentation slide count:/gm)).toHaveLength(1);
-      expect(stdout.match(/Read this guide once per deck/g)).toHaveLength(1);
-      expect(stdout).toContain("Give each slide one job");
       expect(stdout).toContain(
         "use the user's requested count or range; otherwise use 8 slides",
       );
@@ -266,8 +265,6 @@ describe("okou generate presentation command", () => {
 
       const stdout = mockConsoleLog.mock.calls.flat().join("\n");
       expect(stdout).toContain("Requested output format: pptx");
-      expect(stdout.match(/Read this guide once per deck/g)).toHaveLength(1);
-      expect(stdout).toContain("Give each slide one job");
       expect(stdout).toContain(
         "Author an editable native PPTX directly with the selected package",
       );
@@ -291,6 +288,10 @@ describe("okou generate presentation command", () => {
           "./generated/resources/pptx/schoolhouse-native/SKILL.md",
         );
       } else {
+        expect(stdout).toContain(
+          "skip template selection and package downloads",
+        );
+        expect(stdout).toContain("Render and inspect the slide images");
         expect(stdout).toContain("template:pptx-bloom-runbook");
         const packages = [...stdout.matchAll(/^Package: ([^;]+);/gm)].map(
           (match) => {
@@ -362,7 +363,7 @@ describe("okou generate presentation command", () => {
       packageId: "template:pptx-playful-launch-runbook",
     },
   ])(
-    "shows format choices and the $format package catalog in help",
+    "shows slide design guidance before the $format catalog in help",
     async ({ format, formatArgs, packageId }) => {
       let helpOutput = "";
       const command = createPresentationGenerateCommand()
@@ -392,8 +393,19 @@ describe("okou generate presentation command", () => {
       expect(helpOutput).toContain("--template <id>");
       expect(helpOutput).toContain("--slides <count>");
       expect(helpOutput).toContain("--visibility <visibility>");
-      expect(helpOutput).toContain(`Templates (presentation, ${format}):`);
-      expect(helpOutput).not.toContain("Give each slide one job");
+      const catalog = `Templates (presentation, ${format}):`;
+      expect(helpOutput).toContain(catalog);
+      expect(helpOutput.match(/Read this guide once per deck/g)).toHaveLength(
+        1,
+      );
+      const beforeCatalog = helpOutput.slice(0, helpOutput.indexOf(catalog));
+      expect(beforeCatalog).toContain("Give each slide one job");
+      expect(beforeCatalog).toContain(
+        "Use the existing preview to check focus",
+      );
+      expect(beforeCatalog).toContain(
+        "skip template selection and package downloads",
+      );
       expect(helpOutput).toContain("template:html-ppt-playful-launch");
       expect(helpOutput).toContain(`Package: ${packageId}`);
       expect(helpOutput).toContain(

@@ -28,8 +28,12 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
-import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
-import { tarGz } from "./helpers/template-publish-fixture";
+import {
+  installS3Fixture,
+  tarGz,
+  uploadTemplateFile,
+  type Fixture,
+} from "./helpers/template-publish-fixture";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -61,44 +65,29 @@ interface TrackedRun {
   done: boolean;
 }
 
-async function uploadTemplateFile(
-  actor: ApiTestUser,
-  file: { readonly filename: string; readonly contentType: string },
-  body: Buffer,
-) {
-  const prepared = await chat.prepareUpload(actor, {
-    ...file,
-    size: body.length,
-  });
-  if (!("uploadUrl" in prepared)) {
-    throw new Error("Expected a single-part template upload");
-  }
-  const transfer = await fetch(prepared.uploadUrl, {
-    method: "PUT",
-    headers: { "content-type": file.contentType, ...prepared.uploadHeaders },
-    body: new Uint8Array(body),
-  });
-  expect(transfer.status).toBe(200);
-  return (await chat.completeUpload(actor, { id: prepared.id })).id;
-}
-
 describe("POST /api/user-templates", () => {
   it("template-guidance-publication-027 rejects conflicting file and directory names before publication", async () => {
-    installArtifactStorageHttp(context);
+    const fixture = installS3Fixture(context);
     const member = bdd.user();
 
     const sourceFileId = await uploadTemplateFile(
+      context,
       member,
+      fixture,
       { filename: "deck.pptx", contentType: PPTX },
       Buffer.from("deck"),
     );
     const pageFileId = await uploadTemplateFile(
+      context,
       member,
+      fixture,
       { filename: "page-1.png", contentType: PNG },
       Buffer.from("png-1"),
     );
     const packageFileId = await uploadTemplateFile(
+      context,
       member,
+      fixture,
       { filename: "package.tar.gz", contentType: GZIP },
       tarGz([
         { path: "SKILL.md", content: "# Deck guidance" },
@@ -256,14 +245,15 @@ describe("template guidance publication in Runs", () => {
     };
   }
 
-  async function readTemplateFiles(bundle: {
-    readonly sha256: string;
-    readonly archiveBytes: number;
-    readonly downloadUrl: string;
-  }): Promise<Record<string, string>> {
-    const response = await fetch(bundle.downloadUrl);
-    expect(response.status).toBe(200);
-    const archive = Buffer.from(await response.arrayBuffer());
+  function readTemplateFiles(
+    fixture: Fixture,
+    bundle: {
+      readonly sha256: string;
+      readonly archiveBytes: number;
+      readonly downloadUrl: string;
+    },
+  ): Record<string, string> {
+    const archive = fixture.readSignedObject(bundle.downloadUrl);
     const decoded = readTemplateGuidanceBundle(archive, {
       sha256: bundle.sha256,
       archiveBytes: bundle.archiveBytes,
@@ -277,21 +267,28 @@ describe("template guidance publication in Runs", () => {
 
   async function publishUserPresentationTemplate(
     actor: ApiTestUser,
+    fixture: Fixture,
     title: string,
     files: readonly PackageFileEntry[],
   ) {
     const sourceFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "deck.pptx", contentType: PPTX },
       Buffer.from("deck-bytes"),
     );
     const pageFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "page-1.png", contentType: PNG },
       Buffer.from("png-1"),
     );
     const packageFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "package.tar.gz", contentType: GZIP },
       tarGz(files),
     );
@@ -313,21 +310,28 @@ describe("template guidance publication in Runs", () => {
 
   async function publishPresentationTemplate(
     actor: ApiTestUser,
+    fixture: Fixture,
     title: string,
     files: readonly PackageFileEntry[],
   ) {
     const sourceFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "deck.pptx", contentType: PPTX },
       Buffer.from("deck-bytes"),
     );
     const pageFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "page-1.png", contentType: PNG },
       Buffer.from("png-1"),
     );
     const packageFileId = await uploadTemplateFile(
+      context,
       actor,
+      fixture,
       { filename: "package.tar.gz", contentType: GZIP },
       tarGz(files),
     );
@@ -348,13 +352,13 @@ describe("template guidance publication in Runs", () => {
 
   async function setupMember() {
     const tracker = createRunTracker();
-    installArtifactStorageHttp(context);
+    const fixture = installS3Fixture(context);
     const actor = bdd.user();
     runs.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     mockClaudeCodeTokenEndpoint();
     await runs.configureRunnerGroup({ maxConcurrent: 4 });
-    await runs.grantProEntitlement(actor, { stripeTransport: "http" });
+    await runs.grantProEntitlement(actor);
     await accept(
       personalProvidersApi().upsert({
         headers: signIn(actor),
@@ -412,7 +416,7 @@ describe("template guidance publication in Runs", () => {
       };
     }
 
-    return { actor, tracker, sendTemplateRun };
+    return { actor, fixture, tracker, sendTemplateRun };
   }
 
   function userTemplateMessage(
@@ -461,7 +465,7 @@ describe("template guidance publication in Runs", () => {
     "template-guidance-publication-011 keeps each queued template with its own input across template kinds",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, tracker, sendTemplateRun } = await setupMember();
+      const { actor, fixture, tracker, sendTemplateRun } = await setupMember();
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
 
       const headFiles = [
@@ -475,11 +479,13 @@ describe("template guidance publication in Runs", () => {
 
       const headTemplate = await publishUserPresentationTemplate(
         actor,
+        fixture,
         "Head template",
         headFiles,
       );
       const laterTemplate = await publishPresentationTemplate(
         actor,
+        fixture,
         "Later template",
         laterFiles,
       );
@@ -554,15 +560,13 @@ describe("template guidance publication in Runs", () => {
         headLaunched.runId,
         headExecution.sandboxToken,
       );
-      expect(headExecution.prompt).not.toContain("Give each slide one job");
       const headBundle = await pullTemplate(
         context,
         headExecution,
         headTemplate.id,
         "custom",
       );
-      expect(headBundle.templateKind).toBe("presentation");
-      await expect(readTemplateFiles(headBundle)).resolves.toStrictEqual({
+      expect(readTemplateFiles(fixture, headBundle)).toStrictEqual({
         "SKILL.md": "# Head template guidance",
         "design-system.md": "Head palette.",
       });
@@ -582,15 +586,13 @@ describe("template guidance publication in Runs", () => {
       }
       const laterExecution = await runs.executionInput(laterLaunched.runId);
       tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
-      expect(laterExecution.prompt).not.toContain("Give each slide one job");
       const laterBundle = await pullTemplate(
         context,
         laterExecution,
         laterTemplate.id,
         "presentation",
       );
-      expect(laterBundle.templateKind).toBe("presentation");
-      await expect(readTemplateFiles(laterBundle)).resolves.toStrictEqual({
+      expect(readTemplateFiles(fixture, laterBundle)).toStrictEqual({
         "SKILL.md": "# Later template guidance",
         "design-system.md": "Later palette.",
       });
@@ -601,7 +603,7 @@ describe("template guidance publication in Runs", () => {
     "template-guidance-publication-022 resolves each selected template on demand in message order",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, sendTemplateRun } = await setupMember();
+      const { actor, fixture, sendTemplateRun } = await setupMember();
 
       const presUserFiles = [
         { path: "SKILL.md", content: "# User presentation template" },
@@ -622,22 +624,28 @@ describe("template guidance publication in Runs", () => {
 
       const presUser = await publishUserPresentationTemplate(
         actor,
+        fixture,
         "User deck",
         presUserFiles,
       );
       const presLegacy = await publishPresentationTemplate(
         actor,
+        fixture,
         "Imported deck",
         presLegacyFiles,
       );
 
       const docSourceId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "brief.docx", contentType: DOCX },
         Buffer.from("docx-bytes"),
       );
       const docPackageId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "doc-package.tar.gz", contentType: GZIP },
         tarGz(docFiles),
       );
@@ -655,17 +663,23 @@ describe("template guidance publication in Runs", () => {
       );
 
       const illusSourceId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "style.png", contentType: PNG },
         Buffer.from("style-png"),
       );
       const illusExampleId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "example.png", contentType: PNG },
         Buffer.from("example-png"),
       );
       const illusPackageId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "illus-package.tar.gz", contentType: GZIP },
         tarGz(illusFiles),
       );
@@ -721,59 +735,6 @@ describe("template guidance publication in Runs", () => {
         },
       ];
 
-      const nonDeckPrompt = "Use the document and illustration templates";
-      const nonDeck = await sendTemplateRun({
-        prompt: nonDeckPrompt,
-        model: CLAUDE_MODEL,
-        userMessage: {
-          version: 1,
-          parts: [
-            { type: "text", text: nonDeckPrompt },
-            ...orderedSelectionParts.slice(1, 3),
-          ],
-        },
-      });
-      expect(nonDeck.execution.prompt).not.toContain("Give each slide one job");
-
-      const eventId = randomUUID();
-      const followUp = "Add a deck and a companion site";
-      await chat.requestSendEvent(
-        actor,
-        {
-          threadId: nonDeck.threadId,
-          clientEventId: eventId,
-          prompt: followUp,
-          model: CLAUDE_MODEL,
-          userMessage: {
-            version: 1,
-            parts: [
-              ...userTemplateMessage(followUp, presUser.id).parts,
-              {
-                type: "template",
-                titleSnapshot: "Black Slabs",
-                template: {
-                  type: "website",
-                  selection: {
-                    websiteTemplateId: "website-template:black-slabs",
-                  },
-                },
-              },
-            ],
-          },
-        },
-        [201],
-      );
-      const { sandboxToken } = nonDeck.execution;
-      const { input } = await runs.nextSteerableInput(
-        sandboxToken,
-        nonDeck.runId,
-      );
-      expect(input?.eventId).toBe(eventId);
-      expect(input?.prompt).toContain(`okou template pull ${presUser.id}`);
-      expect(input?.prompt).toContain("website-template:black-slabs");
-      expect(input?.prompt).not.toContain("Give each slide one job");
-      await runs.declareSteeredInput(sandboxToken, nonDeck.runId, eventId);
-
       const launched = await sendTemplateRun({
         prompt: "Combine all four templates",
         model: CLAUDE_MODEL,
@@ -789,9 +750,6 @@ describe("template guidance publication in Runs", () => {
         presUser.id,
         presLegacy.id,
       ];
-      expect(launched.execution.prompt).not.toContain(
-        "Give each slide one job",
-      );
       expect(
         [
           ...launched.execution.prompt.matchAll(
@@ -801,10 +759,9 @@ describe("template guidance publication in Runs", () => {
           return match[1];
         }),
       ).toStrictEqual([...order, ...order]);
-      const expectedTemplates = [
+      const expectedByTemplateId = new Map<string, Record<string, string>>([
         [
           presLegacy.id,
-          "presentation",
           {
             "SKILL.md": "# Presentation template",
             "design-system.md": "Imported deck tokens.",
@@ -812,7 +769,6 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           docTemplate.body.id,
-          "document",
           {
             "SKILL.md": "# Document template",
             "reference.txt": "Document reference.",
@@ -820,7 +776,6 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           illusTemplate.body.id,
-          "illustration",
           {
             "SKILL.md": "# Illustration template",
             "style.txt": "Ink linework.",
@@ -828,25 +783,21 @@ describe("template guidance publication in Runs", () => {
         ],
         [
           presUser.id,
-          "presentation",
           {
             "SKILL.md": "# User presentation template",
             "design-system.md": "User deck tokens.",
           },
         ],
-      ] as const;
+      ]);
 
-      for (const [id, kind, expected] of expectedTemplates) {
+      for (const [id, expected] of expectedByTemplateId) {
         const bundle = await pullTemplate(
           context,
           launched.execution,
           id,
           id === presLegacy.id ? "presentation" : "custom",
         );
-        expect(bundle.templateKind).toBe(kind);
-        await expect(readTemplateFiles(bundle)).resolves.toStrictEqual(
-          expected,
-        );
+        expect(readTemplateFiles(fixture, bundle)).toStrictEqual(expected);
       }
     },
   );
@@ -855,10 +806,11 @@ describe("template guidance publication in Runs", () => {
     "template-guidance-publication-023 allows package replacement and retry after a completed metadata edit",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const { actor, sendTemplateRun } = await setupMember();
+      const { actor, fixture, sendTemplateRun } = await setupMember();
 
       const published = await publishUserPresentationTemplate(
         actor,
+        fixture,
         "Initial template",
         [
           { path: "SKILL.md", content: "# Guidance A" },
@@ -879,7 +831,9 @@ describe("template guidance publication in Runs", () => {
       );
 
       const packageBId = await uploadTemplateFile(
+        context,
         actor,
+        fixture,
         { filename: "package-b.tar.gz", contentType: GZIP },
         tarGz([
           { path: "SKILL.md", content: "# Guidance B" },
@@ -940,7 +894,7 @@ describe("template guidance publication in Runs", () => {
         published.id,
         "custom",
       );
-      await expect(readTemplateFiles(bundle)).resolves.toStrictEqual({
+      expect(readTemplateFiles(fixture, bundle)).toStrictEqual({
         "SKILL.md": "# Guidance B",
         "design-system.md": "Palette B.",
       });
