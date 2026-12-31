@@ -73,7 +73,7 @@ import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback
 import { setupArtifactWindow$ } from "./artifacts-page/artifact-window.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
-import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
+import { setupWorkflowDetail$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
@@ -374,27 +374,27 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.workflowDetail,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetail$),
   },
   {
     path: ROUTES.workflowDetailAutomations,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetail$),
   },
   {
     path: ROUTES.workflowDetailVisualization,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetail$),
   },
   {
     path: ROUTES.workflowDetailInstructions,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetail$),
   },
   {
     path: ROUTES.workflowDetailInfo,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorkflowDetail$),
   },
   {
     path: ROUTES.workflows,

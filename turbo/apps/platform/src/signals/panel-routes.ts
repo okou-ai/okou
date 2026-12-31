@@ -28,6 +28,7 @@ const panelTypes = [
   "computers",
   "automations",
   "queue",
+  "skill",
 ] as const;
 
 export type PanelType = (typeof panelTypes)[number] | NodeTab;
@@ -53,6 +54,9 @@ export function panelPath(params: URLSearchParams) {
       type: "node" as const,
       pathParams: { connectionId: params.get("pnl_connectionId") },
     };
+  }
+  if (type === "skill") {
+    return { type, pathParams: { workflowId: params.get("pnl_workflowId") } };
   }
   if (type === "device") {
     return { type, pathParams: { deviceId: params.get("pnl_deviceId") } };
