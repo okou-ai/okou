@@ -47,7 +47,6 @@ export const apiTestEnvironment = {
   RESEND_FROM_DOMAIN: "mail.example.com",
   GIT_COMMIT_SHA: testApiCommit,
   ENV: "development",
-  AXIOM_TOKEN_SESSIONS: "xaat-test-sessions",
   AXIOM_TOKEN_TELEMETRY: "xaat-test-telemetry",
   AXIOM_DATASET_SUFFIX: "dev",
   STRIPE_SECRET_KEY: "sk_test_dummy_for_unit_tests",

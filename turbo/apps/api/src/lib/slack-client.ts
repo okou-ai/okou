@@ -67,11 +67,9 @@ async function callSlackApi<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const url = new URL(`https://slack.com/api/${method}`);
-  if (params) {
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined) {
-        url.searchParams.set(key, String(value));
-      }
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) {
+      url.searchParams.set(key, String(value));
     }
   }
 

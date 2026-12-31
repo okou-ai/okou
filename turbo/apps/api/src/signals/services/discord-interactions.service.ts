@@ -181,8 +181,6 @@ const discordOrgPicker$ = command(
       });
     return discordAccountPicker({
       ...args,
-      action: "org",
-      connectionId: "-",
       options,
       ...(current.kind === "connected"
         ? { selected: current.binding.connectionId }
@@ -264,15 +262,10 @@ const discordAccountAction$ = command(
     const current = await set(readDiscordDmBinding$, actor.discordUserId);
     signal.throwIfAborted();
     if (current.kind === "selection-required") {
-      return control
-        ? discordAccountMessage(STALE_CONTROL)
-        : set(discordOrgPicker$, { actor, botToken }, signal);
+      return set(discordOrgPicker$, { actor, botToken }, signal);
     }
     if (current.kind !== "connected") {
       return discordConnectMessage(actor.guildId);
-    }
-    if (control && control.connectionId !== current.binding.connectionId) {
-      return discordAccountMessage(STALE_CONTROL);
     }
     const channelFailure = await set(
       discordChannelFailure$,

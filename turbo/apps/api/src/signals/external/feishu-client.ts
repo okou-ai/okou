@@ -848,14 +848,13 @@ export function feishuMessageHistoryUrl(
   args: {
     readonly containerType: "chat" | "thread";
     readonly containerId: string;
-    readonly pageSize?: number;
   },
 ): URL {
   const url = new URL(`${apiOrigin}/open-apis/im/v1/messages`);
   url.searchParams.set("container_id_type", args.containerType);
   url.searchParams.set("container_id", args.containerId);
   url.searchParams.set("sort_type", "ByCreateTimeDesc");
-  url.searchParams.set("page_size", String(args.pageSize ?? 50));
+  url.searchParams.set("page_size", "50");
   url.searchParams.set("with_sender_name", "true");
   // The rendered card representation can replace Markdown and artifact links
   // with image previews. Read the original schema for conversation context.

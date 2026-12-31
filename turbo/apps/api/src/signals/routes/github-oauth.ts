@@ -56,7 +56,7 @@ import { encryptPersistentSecretValue } from "../services/crypto.utils";
 import { upsertBuiltinConnectorTokenConnection$ } from "../services/connector-data.service";
 import { safeJsonParse, settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
-import { getOAuthApiOrigin } from "../../lib/oauth-origin";
+import { getApiCallbackOrigin } from "../../lib/oauth-origin";
 
 const REDIRECT_STATUS = 307;
 const GITHUB_CONNECTOR_SLUG = "github";
@@ -84,10 +84,6 @@ function jsonErrorResponse(error: string, status: number): Response {
 
 function appUrl(path: string): string {
   return `${env("APP_URL")}${path}`;
-}
-
-function githubApiOrigin(request: Request): string {
-  return getOAuthApiOrigin(request);
 }
 
 function replayGithubAppSetupCallbackAt(
@@ -554,7 +550,7 @@ const connectGithubUserAfterSetup$ = command(
 const installGithubOauth$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const request = get(request$).raw;
-    const callbackOrigin = githubApiOrigin(request);
+    const callbackOrigin = getApiCallbackOrigin();
     const appSlug = optionalEnv("GITHUB_APP_SLUG");
     if (!appSlug) {
       return jsonErrorResponse("GitHub App integration is not configured", 503);
@@ -708,7 +704,7 @@ const connectGithubUserOauth$ = command(
       return redirectResponse(appUrl("/workflows"));
     }
 
-    const origin = githubApiOrigin(request);
+    const origin = getApiCallbackOrigin();
     // Preserve database availability preflight before catalog resolution.
     set(writeDb$);
     const resolver = await set(readConnectorResolver$, [GITHUB_CONNECTOR_SLUG]);

@@ -10,37 +10,20 @@ import {
   validateResponse,
 } from "@okouai/api-contracts/contracts/trpc-contract";
 import { createStore, type Command, type Computed } from "ccstate";
-import type { Context, Handler } from "hono";
+import type { Handler } from "hono";
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
-import { monotonicNow, now } from "../../lib/time";
-import { logger } from "../../lib/log";
+import { now } from "../../lib/time";
 import { initHono$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
-import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
-
-const L = logger("SignalRoute");
-
-interface JsonResponseObservation {
-  readonly byteLength: number;
-  readonly serializationDurationMs: number;
-}
-
-export type JsonResponseObserver = (
-  context: Context,
-  observation: JsonResponseObservation,
-) => void;
 
 interface HonoSignalHandlerOptions {
   readonly requestBodyPolicy?: RequestBodyPolicy;
   readonly responseTransforms?: readonly ClientResponseTransform[];
   readonly initializeServices$: Command<void, []>;
-
-  readonly observeJsonResponse?: JsonResponseObserver;
-  readonly streamJsonResponse?: boolean;
 }
 
 interface RouteResult {
@@ -130,9 +113,6 @@ export function honoSignalHandler(
     initializeServices$,
     responseTransforms = [],
     requestBodyPolicy,
-
-    observeJsonResponse,
-    streamJsonResponse,
   }: HonoSignalHandlerOptions,
 ): Handler {
   return async (context) => {
@@ -183,8 +163,7 @@ export function honoSignalHandler(
 
     // Older clients receive the response shape they were built against. The
     // transforms run on the body validated above and their output is the old
-    // contract by design, so it is not validated again. Both serialization
-    // paths below send, and observe, the transformed body.
+    // contract by design, so it is not validated again.
     const body = selectClientResponseTransforms({
       transforms: responseTransforms,
       client: context.req.header(CLIENT_TYPE_HEADER),
@@ -202,60 +181,6 @@ export function honoSignalHandler(
       );
     }
 
-    if (
-      (!observeJsonResponse && !streamJsonResponse) ||
-      status < 200 ||
-      status >= 300
-    ) {
-      return context.json(body, status as ContentfulStatusCode);
-    }
-
-    const serializationStartedAt = monotonicNow();
-    const serialized = JSON.stringify(body);
-    if (serialized === undefined) {
-      throw new Error("JSON response could not be serialized");
-    }
-    const serializationDurationMs = Math.max(
-      0,
-      monotonicNow() - serializationStartedAt,
-    );
-    // Streaming avoids the function's buffered response ceiling. Bytes are
-    // sliced after UTF-8 encoding, so a boundary cannot corrupt a character.
-    const bytes = streamJsonResponse
-      ? new TextEncoder().encode(serialized)
-      : null;
-    let offset = 0;
-    const stream =
-      bytes === null
-        ? null
-        : new ReadableStream<Uint8Array>({
-            pull(controller) {
-              if (offset >= bytes.length) {
-                controller.close();
-                return;
-              }
-              const end = Math.min(offset + 64 * 1024, bytes.length);
-              controller.enqueue(bytes.subarray(offset, end));
-              offset = end;
-            },
-          });
-    const jsonResponse = context.body(
-      stream ?? serialized,
-      status as ContentfulStatusCode,
-      {
-        "Content-Type": "application/json",
-      },
-    );
-    const observationResult = safeSync(() => {
-      observeJsonResponse?.(context, {
-        byteLength: Buffer.byteLength(serialized),
-        serializationDurationMs,
-      });
-    });
-    if ("error" in observationResult) {
-      // An ordinary observation error must not fail a successful claim.
-      L.warn("JSON response observation failed");
-    }
-    return jsonResponse;
+    return context.json(body, status as ContentfulStatusCode);
   };
 }
