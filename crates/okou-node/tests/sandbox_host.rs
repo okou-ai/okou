@@ -102,6 +102,8 @@ enum Failure {
     Presence,
     #[cfg(feature = "dev-relay")]
     Refresh,
+    #[cfg(all(feature = "dev-relay", target_os = "linux"))]
+    RunSocket,
     Relay,
 }
 
@@ -218,6 +220,61 @@ async fn renew_relay(api: &TcpListener, mut reply: Value, endpoint: &Value) -> T
     update
 }
 
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+async fn fail_run_socket(
+    node: &mut tokio::process::Child,
+    path: &str,
+    peer: &iroh::Endpoint,
+    transport: &Value,
+) {
+    let port = transport["directAddrs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|addr| addr.as_str()?.parse::<std::net::SocketAddrV4>().ok())
+        .unwrap()
+        .port();
+    let addr = iroh::EndpointAddr::new(transport["endpointId"].as_str().unwrap().parse().unwrap())
+        .with_ip_addr(([127, 0, 0, 1], port).into());
+    let conn = peer
+        .connect(addr, okou_node::node::iroh::TUNNEL_V3_ALPN)
+        .await
+        .unwrap();
+    // Confirm QUIC is established while the control stream is still unopened.
+    let mut probe = conn.open_uni().await.unwrap();
+    probe.finish().unwrap();
+    probe.stopped().await.unwrap();
+
+    // Force accept(2) to fail in this child alone, with the Guest pipe still open.
+    let limit = libc::rlimit {
+        rlim_cur: 3,
+        rlim_max: 3,
+    };
+    let pid = node.id().unwrap() as libc::pid_t;
+    // SAFETY: the unreaped child owns this PID and the kernel reads a valid limit.
+    let result = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut()) };
+    assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
+    // The failed accept drops the listener. If that wins the race with
+    // Tokio checking the queued connection, the client sees ECONNRESET.
+    let pending = UnixStream::connect(path).await;
+    if let Err(error) = &pending {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
+    let reason = conn.closed().await;
+    // Either the active endpoint (empty reason) or its session can close first.
+    // Neither may claim Guest exit or an independent publisher withdrawal.
+    assert!(
+        matches!(&reason, iroh::endpoint::ConnectionError::ApplicationClosed(close)
+        if close.error_code.into_inner() == 0
+            && matches!(close.reason.as_ref(), b"" | b"link closed")),
+        "{reason:?}"
+    );
+    // Child::wait closes stdin unless we keep the Guest's end of the pipe.
+    let _guest = node.stdin.take().unwrap();
+    assert_eq!(node.wait().await.unwrap().code(), Some(1));
+    assert!(!Path::new(path).exists());
+}
+
 async fn exercise(failure: Failure) {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let run = Uuid::new_v4();
@@ -256,8 +313,8 @@ async fn exercise(failure: Failure) {
     );
     let mut existing = remote_dial(&path).await;
     let mut pending = None;
-    let mut failing = if failure == Failure::Register {
-        register
+    let (mut failing, stage) = if failure == Failure::Register {
+        (register, "register")
     } else {
         let mut reply = json!({"runId":run,"nodeId":thread,"subject":"org:user","keys":[],
             "v3Channel":"test","relayOnDemand":true,"irohRelays":["https://127.0.0.1:1"],"irohRelayToken":"test"});
@@ -275,13 +332,22 @@ async fn exercise(failure: Failure) {
             .unwrap();
         let (presence, _) = request(&api, "realtime-token").await;
         if failure == Failure::Presence {
-            presence
+            (presence, "realtime-token")
         } else {
             pending = Some(request_relay(&api, presence).await);
             if expired.is_some() {
-                renew_relay(&api, reply, endpoint).await
+                (renew_relay(&api, reply, endpoint).await, "refresh")
             } else {
-                request(&api, "state").await.0
+                let (state, hints) = request(&api, "state").await;
+                assert_eq!(&hints["irohTransport"]["endpointId"], endpoint);
+                #[cfg(all(feature = "dev-relay", target_os = "linux"))]
+                if failure == Failure::RunSocket {
+                    fail_run_socket(&mut node, &path, &existing.peer, &hints["irohTransport"])
+                        .await;
+                    existing.peer.close().await;
+                    return;
+                }
+                (state, "refresh")
             }
         }
     };
@@ -301,13 +367,6 @@ async fn exercise(failure: Failure) {
     drop(pending);
     let mut report = String::new();
     BufReader::new(out).read_line(&mut report).await.unwrap();
-    let stage = match failure {
-        Failure::Register => "register",
-        Failure::Presence => "realtime-token",
-        #[cfg(feature = "dev-relay")]
-        Failure::Refresh => "refresh",
-        Failure::Relay => "refresh",
-    };
     assert_eq!(
         serde_json::from_str::<Value>(&report).unwrap(),
         json!({"stage":stage,"status":503})
@@ -342,6 +401,14 @@ async fn presence_failure_keeps_remote_dials() {
 #[tokio::test]
 async fn refresh_failure_keeps_remote_dials() {
     timeout(Duration::from_secs(15), exercise(Failure::Refresh))
+        .await
+        .unwrap();
+}
+
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn run_socket_failure_while_guest_is_alive_reports_link_loss() {
+    timeout(Duration::from_secs(15), exercise(Failure::RunSocket))
         .await
         .unwrap();
 }

@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   panelRouter,
   panelSearchParams$,
@@ -33,7 +31,7 @@ export const imageLocation$ = computed((get) => {
 export type ImageLocation = NonNullable<ReturnType<typeof imageLocation$.read>>;
 
 const readGalleryCandidates$ = command(
-  async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
+  async ({ set }, location: ImageLocation, signal: AbortSignal) => {
     const { threadId, groupId, imageId } = location;
     const range = {
       dataKey: { kind: "chat-event", threadId },
@@ -45,11 +43,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const mediaGalleryEnabled = (await get(featureSwitches$))[
-      FeatureSwitchKey.ChatMediaGallery
-    ];
-    signal.throwIfAborted();
-    const cached = galleryCandidates(rows, groupId, mediaGalleryEnabled);
+    const cached = galleryCandidates(rows, groupId);
     if (cached.candidates.has(imageId)) {
       return cached;
     }
@@ -60,7 +54,7 @@ const readGalleryCandidates$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return galleryCandidates(rowsAfterSync, groupId, mediaGalleryEnabled);
+    return galleryCandidates(rowsAfterSync, groupId);
   },
 );
 

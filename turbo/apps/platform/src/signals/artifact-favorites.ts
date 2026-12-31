@@ -2,7 +2,6 @@ import {
   localFavorites$,
   reconcileDirectory$,
 } from "./artifacts-page/owned-artifacts.ts";
-import { reloadFavorites$ } from "./artifacts-page/artifact-catalog-reload.ts";
 import { command, computed, state } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
@@ -50,7 +49,6 @@ export const changeArtifactFavorite$ = command(
       return false;
     }
     set(reconcileDirectory$);
-    set(reloadFavorites$);
     toast.success(
       i18n.t(($) => {
         return favorited
@@ -120,31 +118,18 @@ function createArtifactFavoriteScope() {
     }
     if ("artifactId" in source) {
       const favorites = await get(localFavorites$);
-      if (favorites) {
-        return {
-          artifactId: source.artifactId,
-          favorited: favorites.has(source.artifactId),
-        };
-      }
+      return favorites
+        ? {
+            artifactId: source.artifactId,
+            favorited: favorites.has(source.artifactId),
+          }
+        : null;
     }
     const confirmed = get(confirmed$);
     if (confirmed) {
       return confirmed;
     }
     const client = get(apiClient$)(artifactFavoritesContract);
-    if ("artifactId" in source) {
-      const { artifactId } = source;
-      const result = await accept(
-        client.status({
-          query: { artifactIds: artifactId },
-        }),
-        [200],
-      );
-      return {
-        artifactId,
-        favorited: result.body.favorites[artifactId] === true,
-      };
-    }
     const result = await accept(
       client.resolve({
         query: { url: source.url },

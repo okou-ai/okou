@@ -1,5 +1,4 @@
-import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
-import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mockMessageArtifactDetails } from "./chat-attachment-test-helpers.ts";
 import { catalogFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
@@ -202,12 +201,11 @@ export function mockArtifactConversation(
     activeRunIds: options.activeRunIds ? [...options.activeRunIds] : undefined,
   });
 
-  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
-    return respond(
-      200,
-      artifactSnapshot(options.catalog, NAVIGATION_ARTIFACT_THREAD_ID),
-    );
-  });
+  serveArtifactDirectory(
+    context,
+    options.catalog,
+    NAVIGATION_ARTIFACT_THREAD_ID,
+  );
   context.mocks.api(
     artifactCatalogContract.get,
     ({ params, query, respond }) => {

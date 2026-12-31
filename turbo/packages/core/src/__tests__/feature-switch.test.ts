@@ -52,7 +52,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.CollapseLongUserMessages,
-    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.SessionRestore,
     FeatureSwitchKey.WorkflowAsSkills,

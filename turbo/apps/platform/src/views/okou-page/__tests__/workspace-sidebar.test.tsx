@@ -2431,17 +2431,10 @@ test("Connecting a new service from the picker opens provider authorization besi
   );
 });
 
-test("Workspace favorites preview a saved file from another owner and keep the chat in place", async () => {
+test("Workspace favorites preview a saved file and keep the chat in place", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   const saved = artifact({ id: documentId, title: "Saved review.txt" });
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: [
-        { artifactId: documentId, artifact: saved, createdAt: saved.createdAt },
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [saved, share], null, [saved.id]);
   const url = "https://files.example.test/saved.txt";
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
@@ -2451,19 +2444,19 @@ test("Workspace favorites preview a saved file from another owner and keep the c
         fileId: "a0000000-0000-4000-a000-000000000029",
         url,
       }),
-      isOwner: false,
+      isOwner: true,
     });
   });
   context.mocks.http.get(url, () => {
-    return HttpResponse.text("Shared review content");
+    return HttpResponse.text("Saved review content");
   });
   await setupPage(page);
-  await button("Release.txt");
+  await button(saved.title);
   click(await button("Filter"));
   click(await findFastControl("menuitem", "Favorites"));
   click(await button("Saved review.txt"));
   await expect(
-    within(panel()).findByText("Shared review content"),
+    within(panel()).findByText("Saved review content"),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe(threadPath);
   expect(query().get("sb_filter")).toBe("favorites");
@@ -2474,21 +2467,14 @@ test("A favorited shared conversation opens its saved link without leaving chat"
     threadPath + "?sb_type=artifacts&sb_filter=favorites",
   );
   const saved = { ...share, title: "Team handoff" };
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: [
-        { artifactId: saved.id, artifact: saved, createdAt: saved.createdAt },
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [saved], null, [saved.id]);
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
       ...saved,
       kind: "shared-thread",
       sharedThreadId: shareId,
       sharedThread: { id: shareId },
-      isOwner: false,
+      isOwner: true,
     });
   });
   await setupPage(page);
@@ -2762,18 +2748,7 @@ test("Switching an artifact bookmark to shared chats replaces the file category 
 test("An Artifacts bookmark previews a shared favorite through the favorites API", async () => {
   const favorite = artifact({ id: documentId, title: "Shared plan.txt" });
   const url = "https://files.example.test/shared-plan.txt";
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    return respond(200, {
-      favorites: [
-        {
-          artifactId: documentId,
-          createdAt: favorite.createdAt,
-          artifact: favorite,
-        },
-      ],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(context, [], null, [documentId]);
   context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
     return respond(200, {
       ...fileArtifactDetail(favorite, {
@@ -2788,8 +2763,12 @@ test("An Artifacts bookmark previews a shared favorite through the favorites API
   context.mocks.http.get(url, () => {
     return HttpResponse.text("Our shared plan");
   });
-  await setupPage(mobilePage("/artifacts?collection=favorites"));
-  click(await button("Shared plan.txt"));
+  await setupPage(
+    mobilePage(
+      "/artifacts?collection=favorites&pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
+        documentId,
+    ),
+  );
   await within(panel()).findByText("Our shared plan");
   expect(query().get("pnl_artifactSource")).toBe("favorite");
 });

@@ -183,7 +183,7 @@ class CanonicalWorkspaceSessionTest {
             """{"chatThreadId":"$CHAT_PERSONAL","role":"user","content":"launch notes","createdAt":"$CHAT_DATE","seqId":23,"runId":null}"""
         server.enqueueJson(
             """{"results":[{"chatThreadId":"$CHAT_PERSONAL","matchedMessage":$message,"matchedRanges":[{"start":0,"end":6}]}]}""",
-            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,"deletes":[],"upserts":[{"threadId":null,"artifact":{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}}]}""",
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,"deletes":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]},"upserts":[{"threadId":null,"artifact":{"id":"cover","kind":"image","title":"launch cover","thumbnail":{"url":"$thumbnail"},"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}}]}""",
         )
 
         val search = session.search
@@ -213,7 +213,7 @@ class CanonicalWorkspaceSessionTest {
         owner(workspaceId = "org-b").use { replacement ->
             server.enqueueJson(
                 """{"results":[]}""",
-                """{"userId":"user-a","orgId":"org-b","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[]}""",
+                """{"userId":"user-a","orgId":"org-b","reset":true,"throughSeq":0,"more":false,"deletes":[],"upserts":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}""",
             )
             expectFailure<IllegalStateException> { search.searchMessages("launch") }
             expectFailure<IllegalStateException> { search.searchArtifacts("launch") }

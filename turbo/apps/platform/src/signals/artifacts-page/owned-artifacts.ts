@@ -34,8 +34,7 @@ interface Owner {
   cache: Awaited<ReturnType<typeof openArtifactCache>>;
   signal: AbortSignal;
   directory?: ArtifactDirectory;
-  // undefined while loading, null for an older API without the relation stream.
-  favorites?: FavoriteCheckpoint | null;
+  favorites?: FavoriteCheckpoint;
 }
 const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
@@ -53,7 +52,7 @@ const activeDirectoryId$ = computed((get) => {
     : null;
 });
 export function replayFavorites(
-  current: FavoriteCheckpoint | null | undefined,
+  current: FavoriteCheckpoint | undefined,
   page: UserArtifactPage,
 ) {
   if (!page.reset) {
@@ -105,10 +104,11 @@ const refreshArtifactDirectory$ = command(
         return;
       }
       directory = replayArtifactPage(owner.scope, directory, body);
-      favorites = body.favorites
-        ? replayFavorites(favorites, body.favorites)
-        : null;
-      if (!body.more && !body.favorites?.more) {
+      if (!body.favorites) {
+        throw new Error("Missing personal favorites page");
+      }
+      favorites = replayFavorites(favorites, body.favorites);
+      if (!body.more && !body.favorites.more) {
         break;
       }
     }
@@ -121,7 +121,7 @@ const refreshArtifactDirectory$ = command(
         : directory;
     signal.throwIfAborted();
     const savedFavorites =
-      favorites !== owner.favorites && (favorites || owner.favorites)
+      favorites !== owner.favorites
         ? await owner.cache.saveFavorites(owner.favorites, favorites)
         : favorites;
     signal.throwIfAborted();

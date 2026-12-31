@@ -20,7 +20,6 @@ import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import {
   createArtifactDirectory,
   catalogCategories,
-  ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import type { PanelTab } from "../external/panel-tab-store.ts";
 import { activatePanelTab$ } from "../chat-page/panel-tabs.ts";
@@ -30,7 +29,6 @@ import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
   builtinConnectorsReloadVersion$,
   connectorCatalogStatusBySlug$,
-  createDebouncedCatalogKeyword,
   subscribeBuiltinConnectorChanges$,
   withBuiltinConnectorDefaults,
 } from "../external/connectors.ts";
@@ -226,34 +224,23 @@ export const filterDirectory$ = command(({ set }, filter: DirectoryFilter) => {
   set(setDirectoryOption$, "sb_filter", filter);
 });
 
-const artifactSearch = createDebouncedCatalogKeyword(
-  ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
-);
 const artifactKeyword$ = computed((get) => {
   return get(sidebarSection$) === "artifacts"
     ? get(directorySearch$).trim()
     : "";
 });
-const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
-export const sidebarCatalog = createArtifactDirectory(
-  computed(async (get) => {
-    return get(directoryFilter$) !== "favorites"
-      ? get(artifactKeyword$)
-      : await get(remoteKeyword$);
+export const sidebarCatalog = createArtifactDirectory(artifactKeyword$, {
+  category$: directoryCategory$,
+  ascending$: directoryAscending$,
+  favorites$: computed((get) => {
+    return get(directoryFilter$) === "favorites";
   }),
-  {
-    category$: directoryCategory$,
-    ascending$: directoryAscending$,
-    favorites$: computed((get) => {
-      return get(directoryFilter$) === "favorites";
-    }),
-    kind$: computed((get) => {
-      return get(directoryFilter$) === "shared-thread"
-        ? "shared-thread"
-        : get(sidebarSearchParams$).get("sb_tab");
-    }),
-  },
-);
+  kind$: computed((get) => {
+    return get(directoryFilter$) === "shared-thread"
+      ? "shared-thread"
+      : get(sidebarSearchParams$).get("sb_tab");
+  }),
+});
 
 export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
@@ -267,13 +254,6 @@ export const searchDirectory$ = command(
       params.set("sb_search", search);
     } else {
       params.delete("sb_search");
-    }
-    if (get(sidebarSection$) === "artifacts") {
-      if (search.trim() && get(directoryFilter$) === "favorites") {
-        set(artifactSearch.scheduleKeyword$, search.trim(), signal);
-      } else {
-        set(artifactSearch.cancel$);
-      }
     }
     set(updateSidebarSearchParams$, params);
   },

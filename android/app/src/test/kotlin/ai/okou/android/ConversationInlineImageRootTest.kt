@@ -201,15 +201,20 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
     @Test
     fun repeatedBareAndAngleBracketImagesShareAReadAndDeniedReferencesStayStatic() {
+        // List tiles display both occurrences at the same size without a thumbnail strip.
         val fixture = installInlineImage {
-            "![$readyAlt](/artifacts/$readyReference)\n\n" +
-                "![Duplicate](<https://app.okou.ai/artifacts/$readyReference>)\n\n" +
-                "![$deniedAlt](/artifacts/$deniedReference)"
+            """
+                ![$readyAlt](/artifacts/$readyReference "image_list") Release readiness
+
+                ![Duplicate](<https://app.okou.ai/artifacts/$readyReference> "image_list") Same chart
+
+                ![$deniedAlt](/artifacts/$deniedReference "image_list") Restricted report
+            """
+                .trimIndent()
         }
-        assertUnavailableStatic(fixture.deniedAlt, any = true)
-        val ready = hasContentDescription(fixture.readyAlt)
-        node(ready).performScrollTo()
-        waitAny(ready and noImageState)
+        awaitMatch(loadedImage(fixture.readyAlt)).assertIsDisplayed()
+        awaitMatch(loadedImage("Duplicate")).assertIsDisplayed()
+        assertUnavailableStatic(fixture.deniedAlt)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         val expected = setOf(fixture.readyReference, fixture.deniedReference)
         assertEquals(expected, fixture.references.toSet())

@@ -7,7 +7,6 @@ import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
-import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
   chatSearchContract,
   chatThreadsContract,
@@ -126,14 +125,6 @@ export const chatThreadHandlers = [
 
   mockApi(artifactSyncContract.read, ({ respond }) => {
     return respond(200, artifactSnapshot([]));
-  }),
-
-  mockApi(artifactFavoritesContract.status, ({ query, respond }) => {
-    return respond(200, {
-      favorites: Object.fromEntries(
-        query.artifactIds.split(",").map((id) => [id, false]),
-      ),
-    });
   }),
 
   mockApi(artifactAccessContract.listShares, ({ respond }) => {

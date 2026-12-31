@@ -1,4 +1,119 @@
 use super::*;
+use crate::cli::SandboxNodeShutdown;
+use rustix::process::{Pid, WaitOptions, waitpid};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+/// A real child acknowledges EOF and then stalls until the Guest reaps it.
+struct StalledNode {
+    shutdown: SandboxNodeShutdown,
+    pid: Pid,
+    stderr: BufReader<tokio::process::ChildStderr>,
+    socket: String,
+    scratch: std::path::PathBuf,
+}
+
+impl StalledNode {
+    async fn reap(self) {
+        tokio::time::timeout(Duration::from_secs(1), self.shutdown.reap())
+            .await
+            .expect("sandbox reuse must not wait for the remaining drain budget");
+        assert!(!std::path::Path::new(&self.socket).exists());
+        assert!(!self.scratch.exists());
+        assert!(matches!(
+            waitpid(Some(self.pid), WaitOptions::NOHANG),
+            Err(rustix::io::Errno::CHILD)
+        ));
+    }
+}
+
+async fn stalled_node() -> StalledNode {
+    use std::os::unix::net::UnixListener;
+    use std::process::Stdio;
+
+    let run_id = uuid::Uuid::new_v4();
+    let mut cmd = tokio::process::Command::new("/bin/sh");
+    cmd.args([
+        "-c",
+        r#"printf '\001'
+           printf '%s\n' "$TMPDIR" >&2
+           read -r line || { printf x >&2; kill -STOP $$; }"#,
+    ])
+    .env_remove("TMPDIR")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
+    let mut node = crate::cli::spawn_node(cmd, run_id).await.unwrap();
+    let pid = Pid::from_raw(node.child.id().unwrap().try_into().unwrap()).unwrap();
+    let mut stderr = BufReader::new(node.child.stderr.take().unwrap());
+    let mut line = String::new();
+    stderr.read_line(&mut line).await.unwrap();
+    let scratch = std::path::PathBuf::from(line.trim_end());
+    assert_eq!(scratch.parent(), Some(std::path::Path::new("/tmp")));
+    let dial = scratch.join("dial");
+    std::fs::create_dir(&dial).unwrap();
+    let _stream = UnixListener::bind(dial.join("streams.sock")).unwrap();
+    let socket = format!("/tmp/okou-node-{run_id}.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let mut shutdown = SandboxNodeShutdown::default();
+    crate::cli::stop_node(Some(node), Some(&mut shutdown)).await;
+    let ack = tokio::time::timeout(Duration::from_secs(5), stderr.read_u8()).await;
+    assert_eq!(ack.unwrap().unwrap(), b'x');
+    assert!(dial.join("streams.sock").exists());
+    StalledNode {
+        shutdown,
+        pid,
+        stderr,
+        socket,
+        scratch,
+    }
+}
+
+#[tokio::test]
+async fn node_that_exited_before_guest_shutdown_still_releases_its_socket() {
+    let run_id = uuid::Uuid::new_v4();
+    let socket = format!("/tmp/okou-node-{run_id}.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let mut cmd = tokio::process::Command::new("/bin/sh");
+    cmd.args(["-c", r#"printf '\001'; exit 1"#])
+        .stdout(std::process::Stdio::piped());
+    let mut node = crate::cli::spawn_node(cmd, run_id).await.unwrap();
+    assert!(!node.child.wait().await.unwrap().success());
+    crate::cli::stop_node(Some(node), None).await;
+    assert!(!std::path::Path::new(&socket).exists());
+}
+
+#[tokio::test]
+async fn stalled_node_is_reaped_even_if_finalization_is_still_running() {
+    let mut node = stalled_node().await;
+    raw_http_test_support::clock::advance_timer_phase(Duration::from_secs(2)).await;
+    // The child has to exit before we signal that the Guest is ready to leave.
+    let eof = tokio::time::timeout(Duration::from_secs(1), node.stderr.read(&mut [0]))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(eof, 0);
+    node.reap().await;
+}
+
+async fn finish_while_node_drains(
+    runtime: &GuestRuntime,
+    completion: RunCompletion,
+    dir: &std::path::Path,
+) -> (Option<CompletionOwner>, Result<(), AgentError>) {
+    let node = stalled_node().await;
+    let prepared = crate::finalization::prepare_recovery_finalization_for_runtime(runtime).await;
+    let outcome = finish_run_in_dir(runtime, completion, prepared, dir).await;
+    assert!(
+        waitpid(Some(node.pid), WaitOptions::NOHANG)
+            .unwrap()
+            .is_none()
+    );
+    // Even a successful /complete must let the Guest exit before the deadline.
+    node.reap().await;
+    outcome
+}
 
 #[test]
 fn payload_uses_the_generated_failure_reason_contract() {
@@ -46,7 +161,7 @@ async fn completion_stops_waiting_for_a_stalled_diagnostics_rpc() {
 }
 
 #[tokio::test]
-async fn finish_run_defers_to_runner_for_host_classification_without_posting_complete() {
+async fn finish_run_defers_to_runner_for_host_classification_while_node_drains() {
     use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
     use httpmock::prelude::*;
     use std::time::Duration;
@@ -93,12 +208,10 @@ async fn finish_run_defers_to_runner_for_host_classification_without_posting_com
             workload_containment: None,
             process_control_endpoint: None,
         };
-        let prepared =
-            crate::finalization::prepare_recovery_finalization_for_runtime(&runtime).await;
         let stage_dir = dir.path().join("shm");
         std::fs::create_dir_all(&stage_dir).unwrap();
 
-        let (owner, result) = finish_run_in_dir(
+        let (owner, result) = finish_while_node_drains(
             &runtime,
             RunCompletion {
                 exit_code: 1,
@@ -107,7 +220,6 @@ async fn finish_run_defers_to_runner_for_host_classification_without_posting_com
                 last_event_sequence: Some(17),
                 defer_for_host_classification: true,
             },
-            prepared,
             &stage_dir,
         )
         .await;
@@ -225,7 +337,7 @@ async fn finish_run_defers_for_host_classification_even_when_recovery_finalizati
 }
 
 #[tokio::test]
-async fn finish_run_posts_complete_directly_when_not_deferred() {
+async fn finish_run_posts_complete_directly_while_node_drains() {
     use httpmock::prelude::*;
     use std::time::Duration;
 
@@ -296,11 +408,10 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
             HttpMockResponse::builder().status(503).build()
         });
     });
-    let prepared = crate::finalization::prepare_recovery_finalization_for_runtime(&runtime).await;
     let stage_dir = dir.path().join("shm");
     std::fs::create_dir_all(&stage_dir).unwrap();
 
-    let (owner, result) = finish_run_in_dir(
+    let (owner, result) = finish_while_node_drains(
         &runtime,
         RunCompletion {
             exit_code: 1,
@@ -309,7 +420,6 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
             last_event_sequence: Some(5),
             defer_for_host_classification: false,
         },
-        prepared,
         &stage_dir,
     )
     .await;

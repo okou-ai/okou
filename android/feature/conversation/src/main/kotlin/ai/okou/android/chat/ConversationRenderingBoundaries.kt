@@ -124,9 +124,6 @@ interface ConversationArtifactPresentation {
     val hasInlineImages: Boolean
         get() = visualSource != null
 
-    val mediaGalleryEnabled: Boolean
-        get() = false
-
     val canOpenPreview: Boolean
         get() = false
 

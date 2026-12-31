@@ -15,7 +15,7 @@ class MentionRootApplication : ComposerRootApplication() {
         remoteDeviceDirectoryService = fixture.workspace.remoteDeviceDirectory
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") { mentionDevices("Weekly") }
         fixture.chats.interceptCommandPath("/api/artifacts/sync", "GET") {
-            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":1,"more":false,"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]},
               "deletes":[],"upserts":[{"threadId":"$CHAT_PERSONAL","artifact":{
               "id":"$MentionArtifactId","title":"Research report","kind":"file",
               "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","thumbnail":null}}]}"""

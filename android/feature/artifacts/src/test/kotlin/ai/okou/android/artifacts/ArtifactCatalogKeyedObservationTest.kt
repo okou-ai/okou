@@ -111,7 +111,7 @@ class ArtifactCatalogKeyedObservationTest {
             }
 
         suspend fun switchCatalog(query: Query, clear: Boolean = false): ArtifactCatalogState {
-            model.query(query, debounce = false)
+            model.query(query)
             return awaitCatalog(query, clear)
         }
 

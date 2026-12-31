@@ -764,7 +764,6 @@ class MessageArtifactCoversTest {
                     pngResponse(coverBytes)
                 }
                 "/covers/keep-del.png" -> pngResponse(coverBytes)
-                "/api/artifact-favorites/status" -> """{"favorites":{}}""".toJsonResponse()
                 "/api/artifacts/catalog/$targetId" ->
                     if (req.method == "DELETE") """{"deleted":true}""".toJsonResponse()
                     else MockResponse().setResponseCode(404)

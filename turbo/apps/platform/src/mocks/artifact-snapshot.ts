@@ -9,6 +9,7 @@ import { mockedClerk } from "../__tests__/mock-auth.ts";
 export function artifactSnapshot(
   artifacts: readonly ArtifactSummary[],
   threadId: string | null = null,
+  favoriteIds: readonly string[] = [],
 ): ArtifactSyncPage {
   const userId = mockedClerk.user?.id;
   const orgId = mockedClerk.organization?.id;
@@ -25,6 +26,15 @@ export function artifactSnapshot(
       return { artifact, threadId: artifact.sourceChatThread?.id ?? threadId };
     }),
     deletes: [],
+    favorites: {
+      reset: true,
+      throughSeq: favoriteIds.length,
+      more: false,
+      upserts: favoriteIds.map((artifactId) => {
+        return { artifactId, createdAt: "2026-11-27T12:00:00.000000Z" };
+      }),
+      deletes: [],
+    },
   };
 }
 
@@ -33,9 +43,13 @@ export function serveArtifactDirectory(
   context: TestContext,
   artifacts: readonly ArtifactSummary[],
   threadId: string | null = null,
+  favoriteIds: readonly string[] = [],
 ) {
   context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
-    const page = artifactSnapshot(artifacts, threadId);
+    const page = artifactSnapshot(artifacts, threadId, favoriteIds);
+    if (query.favoritesSince === page.favorites?.throughSeq && page.favorites) {
+      page.favorites = { ...page.favorites, reset: false, upserts: [] };
+    }
     if (Number(query.since) === page.throughSeq) {
       return respond(200, { ...page, reset: false, upserts: [] });
     }

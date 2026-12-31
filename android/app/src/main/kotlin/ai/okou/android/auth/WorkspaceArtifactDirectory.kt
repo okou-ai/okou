@@ -37,7 +37,7 @@ internal suspend fun observeArtifactDirectory(
     }
     merge(
             foreground.filter { it }.map { Unit },
-            service.favoriteChanges,
+            service.directoryChanges,
             changes.filter { it.resync || it.artifactDirectory }.map { Unit },
         )
         .conflate()

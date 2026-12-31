@@ -324,14 +324,12 @@
     "favorites": {
       "add": "Aggiungi ai preferiti",
       "added": "Aggiunto ai preferiti",
-      "continueBrowsing": "Carica altri elementi per continuare a sfogliare i tuoi preferiti.",
       "emptyDescription": "Salva gli artefatti nei preferiti dal menu delle azioni aggiuntive per ritrovarli qui.",
       "emptyTitle": "Ancora nessun preferito",
       "favorited": "Nei preferiti",
       "remove": "Rimuovi dai preferiti",
       "removed": "Rimosso dai preferiti",
       "title": "Preferiti",
-      "unavailable": "Artefatto non disponibile",
       "view": "Visualizza preferiti"
     },
     "fileBadges": {

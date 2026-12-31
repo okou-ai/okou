@@ -570,7 +570,7 @@ class ChatResourceRemovalTest : ChatCacheStoreFixture() {
                     val held = states.first { it.relatedChats.checking }
                     assertNull(held.relatedChats.confirmed)
 
-                    model.query(unaffectedQuery, debounce = false)
+                    model.query(unaffectedQuery)
                     val warm = unaffected.first {
                         it.relatedChats.confirmed != null
                     }

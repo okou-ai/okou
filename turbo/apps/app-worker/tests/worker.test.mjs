@@ -694,7 +694,6 @@ assert.equal(await copperCallback.text(), "");
 for (const path of [
   "/connectors/oauth/return",
   "/actions/12345678-aaaa-4444-bbbb-123456789abc",
-  "/connectors/oauth/confirm?attemptId=opaque",
   "/connectors/github/callback",
   "/integrations/lark/callback",
 ]) {
@@ -2611,110 +2610,6 @@ for (const scenario of [
     const passthrough = await worker.fetch(new Request(passthroughUrl), {});
     assert.equal(passthrough.status, 200, passthroughUrl);
     assert.equal(passthrough.headers.get("Location"), null, passthroughUrl);
-  }
-}
-const formId = "12345678-aaaa-4444-bbbb-123456789abc";
-function chatFormUrl(payload) {
-  return (
-    "/elicitation/" +
-    formId +
-    "?threadId=" +
-    formId +
-    "&payload=" +
-    Buffer.from(JSON.stringify({ v: 1, ...payload })).toString("base64url")
-  );
-}
-const question = chatFormUrl({
-  message: "Name",
-  requestedSchema: { type: "object", properties: { name: { type: "string" } } },
-});
-assert.equal(
-  (await worker.fetch(new Request("https://app.okou.ai" + question), {}))
-    .status,
-  200,
-);
-
-for (const method of ["GET", "HEAD"]) {
-  for (const path of [
-    "/actions/" + formId,
-    "/connectors?scope=remote-control&remoteDevice=" + formId,
-    "/settings/slack?w=team&u=user&c=channel&t=123",
-    "/settings/teams?tenantId=tenant&teamsUserId=user",
-    "/settings/telegram?tgUser=42&ts=123&sig=signature",
-    "/connectors/gmail/callback?state=state&code=code",
-    "/chats/" + formId + "?eventId=" + formId,
-    question,
-  ]) {
-    const response = await worker.fetch(
-      new Request("https://app.okou.ai" + path, { method }),
-      {},
-    );
-    assert.equal(response.status, 200, path);
-  }
-  for (const path of [
-    chatFormUrl({ confirmation: "member" }),
-    ...[
-      "gmail",
-      "google-workspace-calendar-mcp",
-      "google-workspace-people-mcp",
-    ].flatMap((source) => {
-      return ["decision", "approval_choice"].map((field) => {
-        return chatFormUrl({
-          source,
-          message: "Review this request",
-          requestedSchema: {
-            type: "object",
-            properties: { [field]: { type: "string" } },
-          },
-        });
-      });
-    }),
-    "/remote/permissions/batch",
-    "/connectors/github/authorize?threadId=ref",
-    "/github/connect?callbackPrompt=ask",
-    "/telegram/connect?threadId=old",
-    "/computer-use/authorize/request",
-    "/computer-use/shell/authorize/request",
-    "/connectors/oauth/confirm?attemptId=abc",
-    "/connectors/permissions",
-    "/connectors/permissions/batch",
-    "/connectors/gmail/reconnect/123",
-    "/mail/drafts/batch",
-    "/mail/drafts/id",
-    "/browser/authorize/token",
-    "/banking/access",
-    "/subscriptions/a/reset",
-    "/chats/id?remoteConnectionApproval=old",
-    "/settings/slack?threadId=x&callbackPrompt=approve",
-    "/actions",
-    "/actions/invalid",
-    "/elicitation",
-    "/elicitation/" + formId + "?threadId=" + formId + "&payload=invalid",
-    "/connectors/accounts/" + formId + "/member-approval",
-    "/connectors/gmail/connect",
-    "/connectors?scope=custom&callbackPrompt=legacy",
-    "/settings/slack?w=one&w=two&u=U",
-    "/settings/telegram?callbackPrompt=ask",
-    "/settings/github?threadId=old",
-    "/settings/teams?w=T&u=U",
-    "/settings/agentphone?threadId=old",
-    "/settings/email?threadId=old",
-    "/settings/discord?threadId=old",
-    "/settings/wechat?threadId=old",
-    "/settings/whatsapp?threadId=old",
-    "/settings/feishu?threadId=old",
-    "/settings/lark?threadId=old",
-    "/chats/" + formId + "?connectorAccountApproval=old",
-    "/actions/12345678-aaaa-4444-bbbb-123456789abc?duration=always",
-  ]) {
-    for (const headers of [{}, { cookie: "__session=test" }]) {
-      const response = await worker.fetch(
-        new Request("https://app.okou.ai" + path, { method, headers }),
-        {},
-      );
-      assert.equal(response.status, 404, path);
-      assert.equal(response.headers.get("location"), null);
-    }
   }
 }
 

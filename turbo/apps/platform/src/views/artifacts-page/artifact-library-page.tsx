@@ -15,7 +15,6 @@ import {
   ArrowDown,
   ArrowUp,
   ExternalLink,
-  File,
   LayoutGrid,
   List,
   Loader2,
@@ -82,11 +81,7 @@ import {
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
-import {
-  ArtifactDeleteDialog,
-  ArtifactMoreMenu,
-} from "../okou-page/artifact-deletion.tsx";
-import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
+import { ArtifactDeleteDialog } from "../okou-page/artifact-deletion.tsx";
 import { useClosePanel } from "../okou-page/use-panel-actions.ts";
 import {
   displayCalendarDayFormat$,
@@ -277,10 +272,7 @@ function ArtifactLibraryCard({
         )}
       >
         {renderDetails ? (
-          <ArtifactCatalogCover
-            artifact={artifact}
-            covers$={entry.batch.covers$}
-          />
+          <ArtifactCatalogCover artifact={artifact} covers$={entry.covers$} />
         ) : (
           <span
             className={cn("block aspect-[16/10] w-full", TEMPLATE_TILE_MEDIA)}
@@ -499,7 +491,7 @@ function ArtifactLibrarySearch() {
         return $.artifacts.library.search;
       })}
       onChange={(value) => {
-        detach(setSearch(value, signal), Reason.DomCallback);
+        setSearch(value, signal);
       }}
     />
   );
@@ -625,86 +617,6 @@ function ArtifactLibraryCollectionToggle() {
   );
 }
 
-function UnavailableFavorite({
-  artifactId,
-  view,
-  renderDetails,
-}: {
-  readonly artifactId: string;
-  readonly view: LibraryView;
-  readonly renderDetails: boolean;
-}) {
-  const { t } = useTranslation();
-  const title = t(($) => {
-    return $.artifacts.favorites.unavailable;
-  });
-  const actions = renderDetails && (
-    <ArtifactMoreMenu>
-      <ArtifactFavoriteMenuItem artifactId={artifactId} favorited />
-    </ArtifactMoreMenu>
-  );
-  if (view === "list") {
-    return (
-      <TableRow
-        data-artifact-id={artifactId}
-        aria-label={title}
-        className="border-0 hover:bg-transparent"
-      >
-        <TableCell
-          className={cn(
-            LIBRARY_ROW_CELL_CLASS_NAME,
-            "px-3 py-0 text-sm text-muted-foreground",
-          )}
-        >
-          <span className="flex items-center gap-3 py-3">
-            <span
-              aria-hidden="true"
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill"
-            >
-              <File className="size-4" />
-            </span>
-            {title}
-          </span>
-        </TableCell>
-        <TableCell
-          className={cn(LIBRARY_ROW_CELL_CLASS_NAME, "hidden @3xl:table-cell")}
-        />
-        <TableCell
-          className={cn(LIBRARY_ROW_CELL_CLASS_NAME, "hidden @3xl:table-cell")}
-        />
-        <TableCell
-          className={cn(
-            LIBRARY_ROW_CELL_CLASS_NAME,
-            "py-0 pl-2 pr-3 text-right",
-          )}
-        >
-          {actions}
-        </TableCell>
-      </TableRow>
-    );
-  }
-  return (
-    <article
-      data-artifact-id={artifactId}
-      aria-label={title}
-      className="min-w-0"
-    >
-      <div
-        className={cn(
-          TEMPLATE_TILE_MEDIA,
-          "flex aspect-[16/10] items-center justify-center text-muted-foreground",
-        )}
-      >
-        <File aria-hidden="true" className="size-9" />
-      </div>
-      <div className="mt-1 flex h-8 items-center gap-3 pl-2 text-sm text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {actions}
-      </div>
-    </article>
-  );
-}
-
 function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   const { t } = useTranslation();
   const options = useCategoryOptions();
@@ -800,15 +712,6 @@ function ArtifactLibraryItem({
   readonly view: LibraryView;
 }) {
   const { artifact } = entry;
-  if (!artifact) {
-    return (
-      <UnavailableFavorite
-        artifactId={entry.id}
-        view={view}
-        renderDetails={renderDetails}
-      />
-    );
-  }
   return view === "grid" ? (
     <ArtifactLibraryCard
       entry={entry}
@@ -988,11 +891,6 @@ function groupArtifactsByDate(
 ): ArtifactDateGroup[] {
   const groups = new Map<number, ArtifactDateGroup>();
   for (const entry of artifacts) {
-    // Only the favorites collection, which is not grouped by date, lists
-    // unavailable artifacts.
-    if (!entry.artifact) {
-      continue;
-    }
     const date = new Date(entry.artifact.createdAt);
     const day = calendarDay(date, formatter);
     const group = groups.get(day);
@@ -1214,18 +1112,6 @@ function ArtifactLibraryContent({
           })}
         </Button>
       </div>
-    );
-  }
-  if (!content.data.artifacts.length && content.data.nextCursor) {
-    return (
-      <p
-        role="status"
-        className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
-      >
-        {t(($) => {
-          return $.artifacts.favorites.continueBrowsing;
-        })}
-      </p>
     );
   }
   if (!content.data.artifacts.length) {

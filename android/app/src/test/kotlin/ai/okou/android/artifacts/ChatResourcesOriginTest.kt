@@ -137,8 +137,7 @@ internal class ChatResourcesOriginTest : ArtifactPreviewUiFixture() {
                     val other =
                         ArtifactQuery(chatThreadId = "10000000-1000-4000-8000-00000000000$index")
                     compose.runOnIdle {
-                        if (index == 0) model.setActive(true, other)
-                        else model.query(other, debounce = false)
+                        if (index == 0) model.setActive(true, other) else model.query(other)
                     }
                     waitMainIdle("evict related cache $index") {
                         val state = model.observeCatalog(other).value.relatedChats
