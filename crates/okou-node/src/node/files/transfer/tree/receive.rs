@@ -1596,18 +1596,7 @@ fn prepare_sig_shard(
     mut basis_cache: Vec<u8>,
     cancelled: &CancellationToken,
 ) -> files::Result<SigShard> {
-    let planned_cache = specs
-        .iter()
-        .filter_map(|(_, old, _)| {
-            let sz = old.st_size as u64;
-            (sz > 0 && (sz >= delta::MIN_DELTA_BYTES || old.st_nlink > 1))
-                .then(|| usize::try_from(sz).ok())
-                .flatten()
-        })
-        .fold(0usize, |acc, n| acc.saturating_add(n))
-        .min(cache_cap);
-    // Reuse initialized storage. Only ranges filled by read_exact belong to this batch.
-    block::ensure_scratch_len_capped(&mut basis_cache, planned_cache, cache_cap);
+    // The pool retains initialized storage. Only freshly read ranges belong to this batch.
     let mut used = 0usize;
     let mut sigs = Vec::with_capacity(specs.len());
     let mut raw_sigs = Vec::new();
@@ -1627,7 +1616,12 @@ fn prepare_sig_shard(
                 {
                     let start = used;
                     let end = start + len;
-                    // The planned size includes every eligible range up to cache_cap.
+                    // Growing must preserve the earlier files in this shard.
+                    if end > basis_cache.len() {
+                        let additional = end - basis_cache.len();
+                        block::reserve_bounded(&mut basis_cache, additional, cache_cap);
+                        basis_cache.resize(end, 0);
+                    }
                     let dst = basis_cache.get_mut(start..end).ok_or_else(|| {
                         Error::Internal("Reuse basis cache buffer unavailable".into())
                     })?;
@@ -3349,6 +3343,24 @@ mod tests {
         assert!(weak_parent.upgrade().is_none());
         assert!(weak_empty.upgrade().is_none());
         assert!(weak_deep.upgrade().is_none());
+    }
+
+    #[test]
+    fn signature_cache_grows_only_for_whole_bases_that_fit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut specs = Vec::new();
+        for (name, size) in [("first", 4096), ("too-large", 16384), ("last", 4096)] {
+            let path = tmp.path().join(name);
+            fs::write(&path, vec![name.as_bytes()[0]; size]).unwrap();
+            let st = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+            specs.push((path, st, 4096));
+        }
+        let shard =
+            prepare_sig_shard(&specs, 0, 12 * 1024, Vec::new(), &CancellationToken::new()).unwrap();
+        assert_eq!(shard.basis_cache.len(), 8192);
+        assert!(shard.basis_ranges[1].is_none());
+        assert_eq!(&shard.basis_cache[..4096], &[b'f'; 4096]);
+        assert_eq!(&shard.basis_cache[4096..], &[b'l'; 4096]);
     }
 
     #[test]
