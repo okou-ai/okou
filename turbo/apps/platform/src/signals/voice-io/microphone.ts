@@ -4,6 +4,7 @@ import { bestEffort, onDomEventFn } from "../utils.ts";
 import { resolveAudioConfig } from "../../lib/voice-io/audio-config.ts";
 
 const VOICE_LEVEL_SAMPLE_INTERVAL_MS = 100;
+const MICROPHONE_PERMISSION = "microphone";
 
 export const audioInputAvailable$ = computed(() => {
   const hasMic =
@@ -151,7 +152,7 @@ export async function openMedia(signal: AbortSignal) {
   // A site with microphone access already granted can still be blocked by
   // the system. Not all browsers support querying the microphone permission.
   const [permission, request] = await Promise.allSettled([
-    navigator.permissions?.query({ name: "microphone" }),
+    navigator.permissions?.query({ name: MICROPHONE_PERMISSION }),
     requestMicrophone(audioConfig.constraints, signal),
   ]);
   signal.throwIfAborted();
@@ -166,7 +167,7 @@ export async function openMedia(signal: AbortSignal) {
     error instanceof DOMException &&
     error.name === "NotAllowedError" &&
     state !== "granted" &&
-    policy?.allowsFeature("microphone") !== false
+    policy?.allowsFeature(MICROPHONE_PERMISSION) !== false
   ) {
     return null;
   }
