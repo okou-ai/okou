@@ -18,8 +18,10 @@ class AuthenticatedWebRoutingApplication : SettingsTestApplication() {
     override fun onCreate() {
         workspaceRole = OrganizationRole.ADMIN
         workspaceComputerLimit = 5L
-        transport.interceptCommandPath("/api/remote-devices/directory") {
-            """{"devices":[]}""".toJsonResponse()
+        transport.interceptCommandPath("/api/remote-devices/sync", "GET") {
+            """{"userId":"user-a","orgId":"org-a","reset":true,"throughSeq":0,"more":false,
+               "deletes":[],"upserts":[],"live":{"owned":[],"shared":[]}}"""
+                .toJsonResponse()
         }
         transport.interceptCommandPath("/api/runs/queue") {
             """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}"""

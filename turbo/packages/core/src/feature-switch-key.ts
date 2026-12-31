@@ -15,7 +15,6 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ArtifactUploadFormat = "_artifactUploadFormat",
   ConnectorLocalSync = "connectorLocalSync",
-  RemoteDeviceLocalSync = "remoteDeviceLocalSync",
   ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
   ArtifactMentionRanking = "artifactMentionRanking",
   QwenImage35 = "qwenImage35",

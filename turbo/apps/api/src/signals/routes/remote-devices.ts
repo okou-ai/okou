@@ -180,11 +180,6 @@ const directoryItems$ = command(
 const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const owner = get(organizationAuthContext$);
-  const flags = await get(flags$);
-  signal.throwIfAborted();
-  if (!isFeatureEnabled(FeatureSwitchKey.RemoteDeviceLocalSync, flags)) {
-    return missing;
-  }
   const { since, live } = get(queryOf(remoteDeviceSyncContract.read));
   const body = await set(syncRemoteDevices$, owner, since, signal);
   signal.throwIfAborted();

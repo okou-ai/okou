@@ -49,25 +49,18 @@ internal suspend fun readComputerDirectory(
     service: RemoteDeviceDirectoryService,
     identity: WorkspaceIdentity,
     cache: ChatCacheStore.Lease,
-    features: WorkspaceFeatureSwitches,
     authorized: () -> Boolean,
     publish: (List<SavedComputer>) -> Unit,
 ): List<RemoteDeviceItem> {
     val serializer = RemoteDeviceSyncPage.serializer()
     val saved =
         cache.readComputers(serializer)?.takeIf { it.reset && !it.more && it.forMember(identity) }
-    val key = "remoteDeviceLocalSync"
-    val enabled = features.snapshot.value[key]
-    if (enabled != false && saved != null) publish(saved.titles())
+    if (saved != null) publish(saved.titles())
     suspend fun clear() {
         publish(emptyList())
         cache.writeComputers(serializer, null)
     }
     suspend fun sync(): List<RemoteDeviceItem>? {
-        if (!(enabled ?: (key in features.read()))) {
-            if (saved != null) clear()
-            return null
-        }
         var checkpoint = saved
         while (true) {
             val page = service.syncComputers(checkpoint?.throughSeq) ?: return null
