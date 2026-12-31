@@ -12,7 +12,13 @@ struct ComposerMentionSource: Equatable, Sendable {
   var projects: [ChatProject] = []
   var projectID: String?
   var threadID: String?
-  var rankArtifacts = false
+  private(set) var rankArtifacts = false
+
+  func rankingArtifacts(_ enabled: Bool) -> Self {
+    var source = self
+    source.rankArtifacts = enabled
+    return source
+  }
 
   private var activeProject: ChatProject? {
     let activeID: String?
