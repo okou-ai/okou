@@ -277,6 +277,19 @@ export const computerUseSessionHostsContract = c.router({
     pathParams: sessionHostPathParamsSchema,
     body: computerUseRuntimeBodySchema.extend(hostRegistrationSchema.shape),
   },
+  agentReady: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/agent-ready",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: hostRegistrationSchema,
+    responses: {
+      200: object({ ok: literal(true) }),
+      ...sessionHostResponses,
+    },
+    summary:
+      "Notify the owner when a host with live Agent sessions joins presence",
+  },
   v3Access: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/v3-access",

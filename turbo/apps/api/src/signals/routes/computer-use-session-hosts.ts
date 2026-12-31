@@ -41,6 +41,7 @@ import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   computerUseHostRealtime,
   createNodePresenceToken$,
+  publishMemberSignal$,
   publishRequiredComputerUpdateSafely$,
 } from "../external/realtime";
 import {
@@ -577,6 +578,26 @@ const stateHandlers = registrationHandlers(
   },
 );
 
+const agentReady$ = hostBodyHandler(
+  pathParamsOf(contract.agentReady),
+  bodyResultOf(contract.agentReady),
+  async ({ set }, { auth, params, body }, signal) => {
+    const host = await set(
+      resolveComputerUseHost$,
+      { ...auth.identity, ...params, ...body },
+      signal,
+    );
+    if (!host) {
+      return invalidConnection;
+    }
+    // Presence can reattach without a single change to the directory.
+    if (host.hasLocalAgentSession) {
+      await set(publishMemberSignal$, host, `localAgentHostOnline:${host.id}`);
+    }
+    return { status: 200 as const, body: { ok: true as const } };
+  },
+);
+
 // Installed hosts treat HOST_CONNECTION_INVALID as terminal and re-register
 // to receive the upgrade requirement. A generic 400 would leave them polling.
 const v3AccessRoute = Object.freeze({
@@ -824,6 +845,10 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: deviceHostHandlers.register },
   { route: contract.state, handler: stateHandlers.installed },
+  {
+    route: contract.agentReady,
+    handler: hostRoute("session-or-node", agentReady$),
+  },
   {
     route: v3AccessRoute,
     handler: hostRoute("session-or-node", v3Access$),

@@ -119,6 +119,7 @@ public actor HostRuntime {
   private var pendingStateRefresh = false
   private var stateDiagnostics = HostRequestDiagnostics()
   private var presenceTask: Task<Void, Never>?
+  private var agentReadyTask: Task<Void, Never>?
   private var presenceStops = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
@@ -429,6 +430,8 @@ public actor HostRuntime {
     await publish()
   }
   private func clearRegistrationTasks() {
+    agentReadyTask?.cancel()
+    agentReadyTask = nil
     stateTask = nil
     workspaceSyncTask?.cancel()
     workspaceSyncTask = nil
@@ -567,10 +570,19 @@ public actor HostRuntime {
     switch message["route"].string {
     case "v3Ready":
       presenceReady = true
+      // Keep best-effort directory notices off the node's access-request loop.
+      agentReadyTask?.cancel()
+      agentReadyTask = Task {
+        guard await node.hasLocalAgentSession, !Task.isCancelled, generation == current else { return }
+        _ = try? await request(
+          ApiRoutes.computerUseHostAgentReady(hostId: connection.id),
+          connection: connection, body: .object([:]), timeout: 5, generation: current)
+      }
       requestWorkspaceSync(generation: current, connection: connection)
       await publishConnectionStatus()
       return
     case "v3Offline":
+      agentReadyTask?.cancel()
       presenceReady = false
       await publishConnectionStatus()
       return

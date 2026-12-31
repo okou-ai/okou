@@ -200,6 +200,7 @@ pub async fn run_node_service(
             node: node.clone(),
             options: &options,
             os_version: &os_version,
+            has_agents: &|| latest.borrow().2,
             service: service.clone(),
             running: running.clone(),
             recovery,
@@ -308,6 +309,7 @@ struct Device<'a> {
     node: Arc<NodeContext>,
     options: &'a NodeRuntimeOptions,
     os_version: &'a str,
+    has_agents: &'a (dyn Fn() -> bool + Sync),
     service: Option<PathBuf>,
     running: Arc<RunningNode>,
     recovery: Option<RecoveryHooks>,
@@ -431,6 +433,22 @@ impl Device<'_> {
             }
         };
 
+        // Do not block access checks or the health watchdog on a best-effort notice.
+        let mut presence = client.presence();
+        let announce = async {
+            while presence.changed().await.is_ok() {
+                if !*presence.borrow_and_update() || !(self.has_agents)() {
+                    continue;
+                }
+                if let Err(error) = self
+                    .api
+                    .announce_agents(&grant.connection_id, &grant.endpoint_id)
+                    .await
+                {
+                    tracing::warn!(%error, "Cannot announce live Agent sessions");
+                }
+            }
+        };
         let health = self.watch_service_presence(client.presence());
         let listen = async {
             let outcome = run_listener(client.clone(), listen_stop).await;
@@ -498,7 +516,8 @@ impl Device<'_> {
 
         let supervise = async {
             tokio::select! {
-                () = updates => {},
+                // Foreground nodes have no updater. Keep their presence listener alive.
+                _ = async { tokio::join!(updates, announce) } => {},
                 () = stop.cancelled() => {},
             }
         };
@@ -848,6 +867,7 @@ mod tests {
             node,
             options: &options,
             os_version: "Linux",
+            has_agents: &|| false,
             service: None,
             running,
             recovery,
@@ -956,6 +976,7 @@ mod tests {
             node,
             options: &options,
             os_version: "Linux",
+            has_agents: &|| false,
             service: None,
             running,
             recovery,
@@ -983,6 +1004,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn attaching_presence_announces_live_agents_on_the_current_endpoint() {
+        use futures_util::StreamExt;
+        let server = MockServer::start_async().await;
+        let (_dir, options, node, running, api, recovery) = test_service_fixture(server.base_url());
+        let device = Device {
+            api,
+            node,
+            options: &options,
+            os_version: "Linux",
+            has_agents: &|| true,
+            service: None,
+            running,
+            recovery,
+        };
+        let grant = DeviceGrant {
+            connection_id: "host".into(),
+            endpoint_id: "a".repeat(64),
+            channel: "ch".into(),
+        };
+        let stop = CancellationToken::new();
+        let received = stop.clone();
+        let ready = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/computer-use/hosts/host/agent-ready")
+                    .header("authorization", "Bearer device-token")
+                    .json_body(serde_json::json!({"endpointId": grant.endpoint_id}));
+                then.respond_with(move |_| {
+                    received.cancel();
+                    httpmock::HttpMockResponse::builder()
+                        .status(200)
+                        .body(r#"{"ok":true}"#)
+                        .build()
+                });
+            })
+            .await;
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            device.presence_with(&grant, stop, |client, stop| async move {
+                let events = futures_util::stream::iter([ably_subscriber::Event::Connected])
+                    .chain(futures_util::stream::pending());
+                let host = v3_presence::Host::Device(&client);
+                tokio::select! {
+                    () = v3_presence::listen_events(&host, events) => {}
+                    () = stop.cancelled() => {}
+                }
+                Ok(())
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        ready.assert_calls_async(1).await;
+    }
+
+    #[tokio::test]
     async fn unexpected_presence_listener_exit_ends_presence_in_service_mode() {
         let server = MockServer::start_async().await;
         let (_dir, options, node, running, api, recovery) = test_service_fixture(server.base_url());
@@ -991,6 +1068,7 @@ mod tests {
             node,
             options: &options,
             os_version: "Linux",
+            has_agents: &|| false,
             service: None,
             running,
             recovery,
@@ -1041,6 +1119,7 @@ mod tests {
                 node,
                 options: &options,
                 os_version: "Linux",
+                has_agents: &|| false,
                 service: None,
                 running,
                 recovery,
@@ -1126,6 +1205,7 @@ mod tests {
             node,
             options: &options,
             os_version: "Linux",
+            has_agents: &|| false,
             service: None,
             running,
             recovery,
@@ -1206,6 +1286,7 @@ mod tests {
             node,
             options: &options,
             os_version: "Linux",
+            has_agents: &|| false,
             service: None,
             running,
             recovery,
@@ -1302,6 +1383,7 @@ mod tests {
                 node,
                 options: &options,
                 os_version: "Linux",
+                has_agents: &|| false,
                 service: None,
                 running,
                 recovery,

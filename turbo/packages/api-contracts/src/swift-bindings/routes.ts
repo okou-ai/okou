@@ -57,6 +57,10 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.state,
   },
   {
+    swiftName: "computerUseHostAgentReady",
+    route: computerUseSessionHostsContract.agentReady,
+  },
+  {
     swiftName: "computerUseHostV3Access",
     route: computerUseSessionHostsContract.v3Access,
   },

@@ -2,6 +2,7 @@ import { recordMainLocation$ } from "./chat-page/main-tabs.ts";
 import { beforePanelChange$ } from "./chat-page/panel-tabs.ts";
 import { setupActionPage$ } from "./chat-page/action-page.ts";
 import { nodePanel } from "./remote-node.ts";
+import { agentHostOnline$ } from "./agent-catalog.ts";
 import { setupDesktopComputer$ } from "./desktop-computer.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
@@ -797,6 +798,7 @@ export const bootstrap$ = command(
     set(
       setupDesktopComputer$,
       nodePanel.checkMacAccess$,
+      agentHostOnline$,
       openDefaultSettings$,
       signal,
     );

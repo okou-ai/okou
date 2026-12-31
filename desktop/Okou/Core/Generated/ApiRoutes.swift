@@ -64,6 +64,13 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
   }
 
+  /// Notify the owner when a host with live Agent sessions joins presence
+  public static func computerUseHostAgentReady(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/agent-ready")
+  }
+
   /// Read current revocation versions for this host registration
   public static func computerUseHostV3Access(hostId: String) -> ApiRoute {
     ApiRoute(

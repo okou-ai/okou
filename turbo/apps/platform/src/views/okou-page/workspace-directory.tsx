@@ -639,6 +639,23 @@ function AgentRows() {
           );
         })}
         {pending.map(({ id, name, reading }) => {
+          if (reading === "offline") {
+            return (
+              <div
+                key={id}
+                role="status"
+                className="flex h-8 items-center gap-2 px-3 text-sm text-muted-foreground"
+              >
+                <Laptop aria-hidden className="size-4 shrink-0" />
+                <span className="truncate">{name}</span>
+                <span className="ml-auto text-xs">
+                  {t(($) => {
+                    return $.localAgent.home.offline;
+                  })}
+                </span>
+              </div>
+            );
+          }
           const verify = reading === "verify";
           return (
             <Button

@@ -886,6 +886,40 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(child.didCloseInput)
   }
 
+  func testPresenceReadyAnnouncesLiveAgentsForTheRegisteredEndpoint() async throws {
+    let recorder = hostNodeRecorder()
+    let session = hostTestSession()
+    defer { session.invalidateAndCancel() }
+    let hostId = try XCTUnwrap(hostRegistration["hostId"].string)
+    let published = expectation(description: "Published the first session")
+    let announced = expectation(description: "Announced the ready endpoint")
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path.hasSuffix("/state") {
+        connection.reply(stateResponse())
+        if connection.body["hasLocalAgentSession"] == .bool(true) { published.fulfill() }
+      } else if path.hasSuffix("/agent-ready") {
+        XCTAssertEqual(path, "/api/computer-use/hosts/\(hostId)/agent-ready")
+        XCTAssertEqual(connection.body["endpointId"], hostRegistration["endpointId"])
+        connection.reply(.object(["ok": .bool(true)]))
+        announced.fulfill()
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = hostTestRuntime(session: session, recorder: recorder)
+    await runtime.start()
+    await waitForNode("v3Presence") { recorder.processes.first?.messageTypes.contains("v3Presence") == true }
+    let child = try XCTUnwrap(recorder.processes.first)
+    child.output(#"{"type":"agentPresence","hasLocalAgentSession":true}"#)
+    await fulfillment(of: [published], timeout: 3)
+    child.output(#"{"type":"v3Request","id":"ready","route":"v3Ready"}"#)
+    await fulfillment(of: [announced], timeout: 3)
+    await runtime.stop()
+  }
+
   func testPresenceHostPublishesPermissionChangesMadeDuringRegistration() async throws {
     let registering = expectation(description: "Registration is in flight")
     let synchronized = expectation(description: "The changed state is acknowledged")

@@ -98,6 +98,7 @@ function AgentSessionGroup({
   const open = useSet(openCatalogSession$);
   const panel = useSet(openThreadRemote$);
   const { reading, sessions } = useComputerSessions(id);
+  const unavailable = offline || reading === "offline";
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel className="truncate">{label}</DropdownMenuLabel>
@@ -115,7 +116,7 @@ function AgentSessionGroup({
           </DropdownMenuItem>
         );
       })}
-      {!sessions.length && !offline && (
+      {!sessions.length && !unavailable && (
         <DropdownMenuItem
           onClick={() => {
             panel(undefined, { type: "agent", connectionId: id });
@@ -148,7 +149,7 @@ function AgentSessionGroup({
           })}
         </DropdownMenuItem>
       )}
-      {offline && !sessions.length && (
+      {unavailable && !sessions.length && (
         <DropdownMenuItem disabled>
           {t(($) => {
             return $.localAgent.home.offline;

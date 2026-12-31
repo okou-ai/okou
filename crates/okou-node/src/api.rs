@@ -526,6 +526,22 @@ impl ApiClient {
         Ok(response.json().await?)
     }
 
+    pub(crate) async fn announce_agents(
+        &self,
+        connection_id: &str,
+        endpoint_id: &str,
+    ) -> Result<(), ApiError> {
+        self.tokens()?.check_enrollment()?;
+        let url = format!(
+            "{}/api/computer-use/hosts/{connection_id}/agent-ready",
+            self.base_url
+        );
+        let body = AccessRequest { endpoint_id };
+        self.authed_post_json::<_, serde_json::Value>(&url, &body, Duration::from_secs(5))
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn v3_access(
         &self,
         connection_id: &str,

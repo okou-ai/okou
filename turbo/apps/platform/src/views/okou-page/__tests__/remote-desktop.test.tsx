@@ -6,6 +6,10 @@ import { ByteStreamChannel } from "@okouai/core/node-tunnel/v3/mux";
 import { setPureBrowserIrohDialer$ } from "../../../signals/node-tunnel-transport.ts";
 
 import { serveNodeFs } from "../../../__tests__/node-tunnel-fixture.ts";
+import {
+  computerUseHostSchema,
+  computerUseHostsContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -199,6 +203,9 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   agent?: boolean;
+  connectFailure?: (
+    id: string,
+  ) => string | undefined | Promise<string | undefined>;
   agentReply?: typeof replyToAgent;
   agentForHost?: (id: string) => typeof replyToAgent;
   fs?: Parameters<typeof serveNodeFs>[1];
@@ -379,8 +386,14 @@ function arrangeDesktop(
   let requests = 0;
   context.mocks.api(
     nodeTunnelContract.connectV3,
-    ({ body, query, respond }) => {
+    async ({ body, query, respond }) => {
       expect(query.service).toBe("control");
+      const code = await terminal?.connectFailure?.(body.connectionId);
+      if (code) {
+        return respond(409, {
+          error: { code, message: "Control unavailable" },
+        });
+      }
       return respond(200, {
         service: "control",
         ticket: ++requests === 1 ? "first" : "renewed",
@@ -2161,6 +2174,7 @@ function liveAgent(name: string, folder: string, state = "working") {
 function agentComputers(
   first: ReturnType<typeof liveAgent>[],
   second?: ReturnType<typeof liveAgent>[],
+  connectFailure?: TerminalPeer["connectFailure"],
 ) {
   const id = crypto.randomUUID();
   const other = second ? crypto.randomUUID() : undefined;
@@ -2194,6 +2208,7 @@ function agentComputers(
     ids: [],
     requests,
     agent: true,
+    connectFailure,
     agentForHost(host) {
       return async (request, publish) => {
         if (request.type === "list") {
@@ -2522,11 +2537,112 @@ test("an expired instance cannot select a replacement named in the same link", a
   expect(requests).toStrictEqual([{ type: "list" }]);
 });
 
-test("the Agent sidebar waits for verification before subscribing to an active computer", async () => {
-  const { requests } = agentComputers([liveAgent("one", "web")]);
+async function openAgentSidebar() {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findFastControl("button", "Agent"));
+}
+
+test("the Agent sidebar shows Offline and reloads only the computer that comes online", async () => {
+  const connects: string[] = [];
+  let online = false;
+  const { id, other } = agentComputers(
+    [liveAgent("Build", "web")],
+    [liveAgent("Review", "docs")],
+    (host) => {
+      connects.push(host);
+      return host === id && !online ? "HOST_OFFLINE" : undefined;
+    },
+  );
+  const checked = context.mocks.deferred<void>();
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    if (!online) {
+      checked.resolve();
+    }
+    return respond(
+      200,
+      computerUseHostSchema.parse({
+        id: params.hostId,
+        displayName: "Build Mac",
+        appVersion: "1.10.0",
+        osVersion: "macOS 15",
+        status: online ? "online" : "offline",
+        supportedCapabilities: [],
+        permissions: { accessibility: true, screenRecording: true },
+        lastSeenAt: "2026-12-14T12:00:00Z",
+        createdAt: "2026-12-14T12:00:00Z",
+      }),
+    );
+  });
+  await openAgentSidebar();
+  const offline = await screen.findByText("Offline");
+  expect(offline.closest('[role="status"]')).toHaveTextContent("Build Mac");
+  expect(offline.closest("button")).toBeNull();
+  const review = await findFastControl("button", "Review");
+  await checked.promise;
+  online = true;
+  context.mocks.ably.trigger(`localAgentHostOnline:${id}`);
+  await findFastControl("button", "Build");
+  expect(offline).not.toBeInTheDocument();
+  expect(review).toBeVisible();
+  expect(
+    connects.filter((host) => {
+      return host === id;
+    }),
+  ).toHaveLength(2);
+  expect(
+    connects.filter((host) => {
+      return host === other;
+    }),
+  ).toHaveLength(1);
+});
+
+test("the Agent sidebar keeps an online Mac notification ahead of an offline response", async () => {
+  const opened = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let first = true;
+  const { id } = agentComputers(
+    [liveAgent("Build", "web")],
+    undefined,
+    async () => {
+      if (first) {
+        first = false;
+        opened.resolve();
+        await release.promise;
+        return "HOST_OFFLINE";
+      }
+      return undefined;
+    },
+  );
+  const { update } = macComputer({ connectionId: id, status: "connecting" });
+  await openAgentSidebar();
+  await opened.promise;
+  update({ status: "online" });
+  release.resolve();
+  await expect(findFastControl("button", "Build")).resolves.toBeVisible();
+});
+
+test("the Agent sidebar keeps Retry for other Control conflicts", async () => {
+  const { requests } = agentComputers(
+    [liveAgent("one", "web")],
+    undefined,
+    () => {
+      return "HOST_UNSUPPORTED";
+    },
+  );
+  await openAgentSidebar();
+  await findFastControl("button", /Build Mac.*Retry/);
+  expect(requests).toStrictEqual([]);
+});
+
+test("the Agent sidebar waits for verification before subscribing to an active computer", async () => {
+  const { requests } = agentComputers([liveAgent("one", "web")]);
   context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
     return respond(403, {
       error: {
@@ -2535,12 +2651,7 @@ test("the Agent sidebar waits for verification before subscribing to an active c
       },
     });
   });
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
-  });
-  click(await findFastControl("button", "Agent"));
+  await openAgentSidebar();
   await findFastControl("button", /Build Mac.*Verify identity/);
   expect(requests).toStrictEqual([]);
 });

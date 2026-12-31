@@ -31,6 +31,7 @@ export const setupDesktopComputer$ = command(
   (
     { get, set },
     syncViewers$: Command<void, []>,
+    agentHostOnline$: Command<void, [string]>,
     openSettings$: Command<Promise<void>, [AbortSignal]>,
     signal: AbortSignal,
   ) => {
@@ -65,6 +66,14 @@ export const setupDesktopComputer$ = command(
         }
         set(native$, computer);
         set(syncViewers$);
+        if (
+          computer.connectionId &&
+          computer.status === "online" &&
+          (previous?.status !== "online" ||
+            previous.connectionId !== computer.connectionId)
+        ) {
+          set(agentHostOnline$, computer.connectionId);
+        }
         if (previous && previous.connectionId !== computer.connectionId) {
           set(invalidateRemoteDeviceDirectory$);
         }

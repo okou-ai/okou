@@ -76,6 +76,18 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
+  agentReady: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/agent-ready",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
   v3Access: {
     method: "POST",
     path: "/api/computer-use/hosts/:hostId/v3-access",

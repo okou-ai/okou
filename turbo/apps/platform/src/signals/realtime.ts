@@ -138,6 +138,7 @@ export type RealtimeInvalidationCommands = readonly [
 type RealtimeLoopAction =
   | {
       readonly kind: "command";
+      readonly reconcile?: boolean;
       readonly command$: Command<Promise<boolean> | boolean, [AbortSignal]>;
     }
   | {
@@ -154,6 +155,7 @@ interface RealtimeLoopArgs {
 }
 
 interface SetAblyLoopArgs {
+  readonly reconcile?: boolean;
   readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly loopCommand$: Command<Promise<boolean> | boolean, [AbortSignal]>;
@@ -252,7 +254,7 @@ const runWithChannel$ = command(
         topic,
         callback,
         run: async () => {
-          if (action.kind === "invalidate" && action.reconcile) {
+          if (action.reconcile) {
             channel.watchRecovery?.(pokeLoop, signal);
             pokeLoop();
           }
@@ -1112,7 +1114,7 @@ const realtimeSession$ = command(
 const internalSetAblyLoop$ = command(
   async (
     { set },
-    { scope, topic, loopCommand$, options }: SetAblyLoopArgs,
+    { scope, topic, loopCommand$, options, reconcile }: SetAblyLoopArgs,
     signal: AbortSignal,
   ) => {
     const { channels, owner } = await set(realtimeSession$, signal);
@@ -1122,7 +1124,7 @@ const internalSetAblyLoop$ = command(
       {
         channel: channels[scope],
         topic,
-        action: { kind: "command", command$: loopCommand$ },
+        action: { kind: "command", command$: loopCommand$, reconcile },
         options,
       },
       AbortSignal.any([signal, owner]),

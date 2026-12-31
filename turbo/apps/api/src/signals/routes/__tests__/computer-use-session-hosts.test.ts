@@ -506,6 +506,48 @@ describe("Native Computer Use session authentication", () => {
     expect(updated.body.hostId).toBe(host.hostId);
   });
 
+  it("wakes only the owner's Agent list for the current endpoint with live sessions", async () => {
+    const owner = createBddApi(context).user();
+    signInDesktop(owner);
+    const runtime = runtimeBody();
+    const {
+      body: { hostId, endpointId },
+    } = await accept(
+      deviceHost().register({ headers: sessionHeaders, body: runtime }),
+      [200],
+    );
+    const announce = (endpoint: string) => {
+      return sessionHosts().agentReady({
+        headers: sessionHeaders,
+        params: { hostId },
+        body: { endpointId: endpoint },
+      });
+    };
+    const notices = () => {
+      return publishedChannelMessages(
+        context.mocks,
+        `localAgentHostOnline:${hostId}`,
+      );
+    };
+    await accept(announce(endpointId), [200]);
+    await accept(
+      deviceHost().state({
+        headers: sessionHeaders,
+        body: { ...runtime, hostId, endpointId, hasLocalAgentSession: true },
+      }),
+      [200],
+    );
+    await accept(announce("a".repeat(64)), [409]);
+    expect(notices()).toStrictEqual([]);
+    await accept(announce(endpointId), [200]);
+    expect(notices()).toStrictEqual([
+      {
+        channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+        payload: null,
+      },
+    ]);
+  });
+
   it("computer-use-session-hosts-009 rejects another user, organization, session, and replaced connection", async () => {
     const bdd = createBddApi(context);
     const admin = bdd.user({ orgRole: "org:admin" });

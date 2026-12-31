@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
   agentChannel,
@@ -10,7 +11,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
 import { folderBasename } from "./projects/project-path.ts";
-import { setAblyInvalidationLoop$ } from "./realtime.ts";
+import { setAblyInvalidationLoop$, setAblyLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
 import { navigatePanel$ } from "./route.ts";
@@ -25,7 +26,12 @@ type AgentSummary = {
 type Host = {
   id: string;
   name: string;
-  reading: readonly AgentSummary[] | "subscribing" | "disconnected" | "verify";
+  reading:
+    | readonly AgentSummary[]
+    | "subscribing"
+    | "offline"
+    | "disconnected"
+    | "verify";
 };
 type HostRow = AgentSummary & {
   host: string;
@@ -58,7 +64,34 @@ function createComputer(id: string, name: string) {
         return { ...previous, reading };
       });
     }),
+    checkPresence$: command(
+      async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+        const { reading } = get(host$);
+        if (reading !== "offline" && reading !== "subscribing") {
+          return false;
+        }
+        // Validate the current endpoint, including an event missed before
+        // subscription or during a realtime reconnect.
+        const response = await accept(
+          get(apiClient$)(computerUseHostsContract).get({
+            params: { hostId: id },
+            fetchOptions: { signal },
+          }),
+          [200, 404, 503],
+          signal,
+          { showErrorToast: false },
+        );
+        signal.throwIfAborted();
+        if (response.status === 200 && response.body.status === "online") {
+          set(agentHostOnline$, id);
+        }
+        return false;
+      },
+    ),
+    ready$: state(false),
+    watching$: state(false),
     reset$: resetSignal(),
+    resetPresence$: resetSignal(),
   };
 }
 type Computer = ReturnType<typeof createComputer>;
@@ -245,12 +278,46 @@ export function catalogHosts(device: RemoteDirectoryDevice) {
     });
 }
 
+export const agentHostOnline$ = command(({ get, set }, id: string) => {
+  const computer = get(computers$).get(id);
+  if (!computer || get(directory$)?.owner !== get(authenticatedSessionKey$)) {
+    return;
+  }
+  const { reading } = get(computer.host$);
+  if (reading === "offline") {
+    set(startComputer$, computer);
+  } else if (reading === "subscribing") {
+    // The offline response may still be in flight when presence arrives.
+    set(computer.ready$, true);
+  }
+});
+
+const watchAgentPresence$ = command(({ get, set }, computer: Computer) => {
+  const directory = get(directory$);
+  if (!directory || get(computer.watching$)) {
+    return;
+  }
+  set(computer.watching$, true);
+  const signal = set(computer.resetPresence$, directory.signal);
+  set(
+    setAblyLoop$,
+    {
+      scope: "member",
+      topic: `localAgentHostOnline:${computer.id}`,
+      reconcile: true,
+      loopCommand$: computer.checkPresence$,
+    },
+    signal,
+  );
+});
+
 // One list subscription per active computer, sharing the regular Control
 // connection with the panel. Only the panel ever requests an attachment.
 const readComputer$ = command(
-  async ({ set }, computer: Computer, signal: AbortSignal) => {
+  async ({ get, set }, computer: Computer, signal: AbortSignal) => {
     set(computer.publish$, "subscribing");
-    let failure: "disconnected" | "verify" = "disconnected";
+    set(computer.ready$, false);
+    let failure: "disconnected" | "verify" | "offline" = "disconnected";
     using _subscription = {
       [Symbol.dispose]() {
         if (!signal.aborted) {
@@ -270,6 +337,17 @@ const readComputer$ = command(
         response.body.error.code === "REVERIFICATION_REQUIRED"
       ) {
         failure = "verify";
+      } else if (
+        response.status === 409 &&
+        response.body.error.code === "HOST_OFFLINE"
+      ) {
+        failure = "offline";
+        signal.throwIfAborted();
+        if (get(computer.ready$)) {
+          set(startComputer$, computer);
+        } else {
+          set(watchAgentPresence$, computer);
+        }
       }
       return;
     }
@@ -384,6 +462,7 @@ const syncAgentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     if (previous) {
       set(previous.reset$);
+      set(previous.resetPresence$);
       next.delete(id);
     }
     if (name !== null) {
@@ -400,6 +479,7 @@ const clearComputers$ = command(({ get, set }) => {
   set(refreshSignal$);
   for (const computer of get(computers$).values()) {
     set(computer.reset$);
+    set(computer.resetPresence$);
   }
   set(computers$, new Map());
   set(cursor$, undefined);
