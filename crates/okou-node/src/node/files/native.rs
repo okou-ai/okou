@@ -1458,6 +1458,8 @@ mod tests {
         )
         .unwrap();
         upload("~/other/team", b"*note\n").await;
+        // A later, unrelated PUT must not hide the change to the active rules.
+        upload("~/next/sidecar", b"").await;
         assert_eq!(search("~/b").await, serde_json::json!([]));
     }
 

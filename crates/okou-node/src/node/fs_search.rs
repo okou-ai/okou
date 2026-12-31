@@ -90,6 +90,9 @@ struct Cache {
     entries: HashMap<PathBuf, Entry>,
     max_cached: usize,
     sequence: u64,
+    // Retained native snapshots share this scan boundary until their first reuse.
+    #[cfg(not(target_os = "android"))]
+    pending_upload: Option<u64>,
 }
 
 impl Cache {
@@ -97,6 +100,10 @@ impl Cache {
     // publish into a newly admitted root.
     fn invalidate(&mut self) {
         self.entries.clear();
+        #[cfg(not(target_os = "android"))]
+        {
+            self.pending_upload = None;
+        }
     }
 
     fn lookup(

@@ -8,7 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use walkdir::WalkDir;
 
 pub struct WorkspaceFileIndex {
@@ -38,12 +38,13 @@ impl WorkspaceFileIndex {
     }
 
     pub(crate) fn invalidate_upload(&self, path: &Path, parent: (u64, u64)) {
-        // Direct writes need no Git lookup. Only resolve dependencies if
+        // Direct writes need no path lookup. Only resolve the parent if
         // another workspace could keep its index.
         {
             let mut cache = self.cache.blocking_lock();
             cache.entries.retain(|root, _| !path.starts_with(root));
             if cache.entries.is_empty() {
+                cache.pending_upload = None;
                 return;
             }
         }
@@ -54,23 +55,20 @@ impl WorkspaceFileIndex {
         {
             return self.invalidate();
         }
-        // Resolve the global input once for all workspaces, outside the index lock.
-        let (Some(destination), Some(global)) = (
-            path.parent().and_then(|dir| dir.canonicalize().ok()),
-            GlobalExcludes::current(),
-        ) else {
+        let Some(destination) = path.parent().and_then(|dir| dir.canonicalize().ok()) else {
             return self.invalidate();
         };
         let mut cache = self.cache.blocking_lock();
         // Fence overlapping cold scans even for retained roots.
-        let next = cache.sequence + 1;
+        cache.sequence += 1;
+        let upload = cache.sequence;
         cache.entries.retain(|_, entry| {
             // A refresh may have discovered new dependencies. Discard its
             // expired snapshot too, or repeated uploads can keep it alive.
             if entry.refreshing {
                 return false;
             }
-            entry.min_scan = next;
+            entry.min_scan = upload;
             entry
                 .snapshot
                 .as_ref()
@@ -82,9 +80,30 @@ impl WorkspaceFileIndex {
                     !destination.starts_with(&directory.target)
                         && !directory.target.starts_with(&destination)
                         && !scope.directories.contains(&parent)
-                        && scope.global == global
                 })
         });
+        cache.pending_upload = (!cache.entries.is_empty()).then_some(upload);
+    }
+
+    async fn checked_cache(
+        &self,
+        root: &Path,
+        directory: &WorkspaceDirectory,
+    ) -> io::Result<MutexGuard<'_, Cache>> {
+        let mut cache = self.cache.lock().await;
+        // Resolving core.excludesFile reads the Git configuration files. Coalesce
+        // a burst of uploads and only pay that cost before reusing a snapshot.
+        if let Some(upload) = cache.pending_upload
+            && cache.entries.get(root).is_some_and(|entry| {
+                entry.min_scan == upload && entry.directory.as_ref() == Some(directory)
+            })
+        {
+            drop(cache);
+            let global = tokio::task::spawn_blocking(GlobalExcludes::current).await?;
+            cache = self.cache.lock().await;
+            cache.check_global(root, upload, global);
+        }
+        Ok(cache)
     }
 
     pub async fn search(
@@ -103,7 +122,7 @@ impl WorkspaceFileIndex {
             });
         };
         let limit = limit.clamp(1, 100);
-        let lookup = self.cache.lock().await.lookup(
+        let lookup = self.checked_cache(root, &directory).await?.lookup(
             root,
             Some(&directory),
             Instant::now(),
@@ -140,6 +159,31 @@ impl WorkspaceFileIndex {
             .await
             .publish(root, scan_id, snapshot.clone());
         snapshot
+    }
+}
+
+impl Cache {
+    fn check_global(&mut self, root: &Path, upload: u64, global: Option<GlobalExcludes>) {
+        let Some(pending) = self.pending_upload else {
+            return;
+        };
+        if pending != upload {
+            // A PUT overtook this read. Rescan just the requested workspace
+            // and leave the newer check pending for other retained roots.
+            self.entries
+                .retain(|path, entry| path != root || entry.min_scan != pending);
+            return;
+        }
+        self.pending_upload = None;
+        // Cold scans admitted after the upload already read their own rules.
+        self.entries.retain(|_, entry| {
+            entry.min_scan != upload
+                || entry
+                    .snapshot
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.scope.as_ref())
+                    .is_some_and(|scope| Some(&scope.global) == global.as_ref())
+        });
     }
 }
 
@@ -479,6 +523,42 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_late_global_check_cannot_clear_a_newer_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let [a, b] = ["a", "b"].map(|name| dir.path().join(name));
+        for root in [&a, &b] {
+            std::fs::create_dir(root).unwrap();
+            index.search(root, "note", 10).await.unwrap();
+        }
+        commit_upload(&index, other.path(), "one", "").await;
+        let first = index.cache.lock().await.pending_upload.unwrap();
+        let rules = GlobalExcludes::current();
+
+        // Pause A's check after reading Git config. A second PUT arrives
+        // before this search can use its result.
+        commit_upload(&index, other.path(), "two", "").await;
+        index.cache.lock().await.check_global(&a, first, rules);
+        for root in [&a, &b] {
+            std::fs::write(root.join("note"), "").unwrap();
+        }
+        let note = [item("note", "file")];
+        assert_eq!(index.search(&a, "note", 10).await.unwrap().items, note);
+
+        // The second check cannot verify B. Its failure must not evict
+        // the fresh scan of A, which read its own rules after both PUTs.
+        let mut cache = index.cache.lock().await;
+        let second = cache.pending_upload.unwrap();
+        cache.check_global(&b, second, None);
+        drop(cache);
+        std::fs::write(a.join("other-note"), "").unwrap();
+        for root in [&a, &b] {
+            assert_eq!(index.search(root, "note", 10).await.unwrap().items, note);
+        }
     }
 
     #[tokio::test]
