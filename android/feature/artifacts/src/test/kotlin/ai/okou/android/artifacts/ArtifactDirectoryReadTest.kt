@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.requireRequest
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -22,12 +21,13 @@ class ArtifactDirectoryReadTest {
     fun coldListsAndMentionsWaitForOneSyncAndNeverSendALegacyCursor() = runTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts
-            service.prepareDirectory()
             val list =
                 async(start = CoroutineStart.UNDISPATCHED) { service.page(ArtifactQuery(), null) }
             val mentions =
                 async(start = CoroutineStart.UNDISPATCHED) {
-                    service.mentionCandidates("photo") { mapOf(TEST_CHAT_PERSONAL to "Personal") }
+                    service.mentionCandidates("photo") {
+                        ArtifactMentionContext(mapOf(TEST_CHAT_PERSONAL to "Personal"))
+                    }
                 }
             assertFalse(list.isCompleted)
             assertFalse(mentions.isCompleted)
@@ -46,7 +46,9 @@ class ArtifactDirectoryReadTest {
             service.refreshDirectory("me", "org")
             assertEquals("Photo", list.await().items.single().title)
             assertEquals("Personal", mentions.await().single().sourceChatTitle)
-            assertTrue(service.mentionCandidates("photo") { emptyMap() }.isEmpty())
+            assertTrue(
+                service.mentionCandidates("photo") { ArtifactMentionContext(emptyMap()) }.isEmpty(),
+            )
             val stale = runCatching { service.page(ArtifactQuery(), "old-server-cursor") }
             assertTrue(stale.exceptionOrNull() is ApiFailure.IncompatibleResponse)
             assertEquals(1, api.server.requestCount)
@@ -57,7 +59,6 @@ class ArtifactDirectoryReadTest {
     fun coldFailureDoesNotChangeTheSelectedSource() = runTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts
-            service.prepareDirectory()
             val offline = IOException("Offline")
             service.directoryFailed(offline)
             assertEquals(
@@ -66,19 +67,19 @@ class ArtifactDirectoryReadTest {
             )
             assertEquals(
                 offline,
-                runCatching { service.mentionCandidates("") { emptyMap() } }.exceptionOrNull(),
+                runCatching { service.mentionCandidates("") { ArtifactMentionContext(emptyMap()) } }
+                    .exceptionOrNull(),
             )
             assertEquals(0, api.server.requestCount)
-            service.installDirectory(null)
             // A pending startup draft must never switch to the authenticated network lookup.
             assertTrue(
-                service.mentionCandidates("photo", localOnly = true) { emptyMap() }.isEmpty(),
+                service
+                    .mentionCandidates("photo", localOnly = true) {
+                        ArtifactMentionContext(emptyMap())
+                    }
+                    .isEmpty(),
             )
-            assertTrue(service.page(ArtifactQuery(), null).items.isEmpty())
-            assertEquals(
-                "/api/artifacts/catalog",
-                api.server.requireRequest().requestUrl?.encodedPath,
-            )
+            assertEquals(0, api.server.requestCount)
         }
     }
 }

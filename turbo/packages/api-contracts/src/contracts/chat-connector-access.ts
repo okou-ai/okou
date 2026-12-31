@@ -80,6 +80,8 @@ const memberConnectorOverviewEntrySchema = object({
   label: string(),
   icon: publicConnectorCatalogIconSchema.nullable(),
   hasPermissions: boolean(),
+  // Only opted-in directory clients need to distinguish managed custom cards.
+  integrationManaged: boolean().optional(),
   accounts: array(memberConnectorOverviewAccountSchema),
 }).strict();
 

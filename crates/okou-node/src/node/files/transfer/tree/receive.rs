@@ -1748,6 +1748,7 @@ impl Prepared {
         stats: &mut Stats,
         stack_dirs: &[Arc<DeferredDir>],
         decoder: &mut block::Decoder,
+        sig_compressor: &mut Option<zstd::bulk::Compressor<'static>>,
     ) -> Result<(), TransferError> {
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
@@ -1845,7 +1846,7 @@ impl Prepared {
                     .map_err(TransferError::from)
                 })
                 .await?;
-                delta::write_signature_frame(io, &raw_sig).await?;
+                delta::write_signature_frame(io, &raw_sig, sig_compressor).await?;
                 let (mut stage, deferred_parent, deferred_target) =
                     stage_single_file(&file, fits_single, open_dirs).await?;
                 let (payload, basis) =
@@ -1898,7 +1899,7 @@ impl Prepared {
                     .map_err(TransferError::from)
                 })
                 .await?;
-                delta::write_signature_frame(io, &raw_sigs).await?;
+                delta::write_signature_frame(io, &raw_sigs, sig_compressor).await?;
 
                 let raw_len = io.read_u32().await? as usize;
                 let wire_len = io.read_u32().await? as usize;
@@ -1909,24 +1910,28 @@ impl Prepared {
                 {
                     return Err(Error::BadRequest("Invalid packed reuse batch length").into());
                 }
-                let mut wire = vec![0u8; wire_len];
-                io.read_exact(&mut wire).await?;
+                decoder
+                    .read_wire(io, wire_len, delta::MAX_PACKED_REUSE_RAW)
+                    .await?;
                 stats.payload_bytes += wire_len as u64;
 
-                let files = native::run_change(move |cancelled| {
-                    let decoded = if wire_len == raw_len {
-                        wire
+                let mut scratch = std::mem::take(decoder);
+                let (files, scratch) = native::run_change(move |cancelled| {
+                    let decoded_buf;
+                    let mut cursor = if wire_len == raw_len {
+                        scratch.wire_slice(wire_len).ok_or_else(|| {
+                            io::Error::other("Wire transfer block buffer unavailable")
+                        })?
                     } else {
-                        let bytes = zstd::bulk::decompress(&wire, raw_len)?;
-                        if bytes.len() != raw_len {
+                        decoded_buf = scratch.decompress_wire(wire_len, raw_len)?;
+                        if decoded_buf.len() != raw_len {
                             return Err(Error::BadRequest("Incorrect packed reuse batch length"));
                         }
-                        bytes
+                        decoded_buf.as_slice()
                     };
-                    let mut cursor = decoded.as_slice();
                     let mut sigs_iter = sigs.into_iter();
-                    let mut files = Vec::with_capacity(batch.len());
-                    for file in batch {
+                    let mut batch_buf = Vec::with_capacity(size as usize);
+                    for file in &batch {
                         native::check_active(cancelled)?;
                         if file.reuse {
                             let sig = sigs_iter
@@ -1939,7 +1944,7 @@ impl Prepared {
                             let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
                                 .try_into()
                                 .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
-                            let (rebuilt, basis) = delta::apply_buffered(
+                            let basis = delta::apply_buffered_into(
                                 ops,
                                 &sig,
                                 || {
@@ -1952,22 +1957,31 @@ impl Prepared {
                                 },
                                 file.size,
                                 &expected_digest,
+                                &mut batch_buf,
                             )?;
                             if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
                                 verify_version(old, &basis.metadata()?)?;
                             }
-                            files.push((file, Bytes::from(rebuilt)));
                         } else {
                             let raw = delta::take_bytes(&mut cursor, file.size as usize)?;
-                            files.push((file, Bytes::copy_from_slice(raw)));
+                            batch_buf.extend_from_slice(raw);
                         }
                     }
                     if !cursor.is_empty() {
                         return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
                     }
-                    Ok(files)
+                    let mut data = Bytes::from(batch_buf);
+                    let files = batch
+                        .into_iter()
+                        .map(|file| {
+                            let bytes = data.split_to(file.size as usize);
+                            (file, bytes)
+                        })
+                        .collect();
+                    Ok((files, scratch))
                 })
                 .await?;
+                *decoder = scratch;
                 Pending::Buffered(files)
             } else if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES)
             {
@@ -2230,15 +2244,18 @@ impl Pending {
             // Group Linux files for writeback across new, overwritten, and mixed waves.
             // Charge the whole group against the open-file budget, even while some of
             // its syncs are still pending.
+            #[cfg(target_os = "macos")]
+            const MACOS_PUBLISH_WORKERS: usize = 8;
+
             let group_size = if cfg!(target_os = "linux") {
                 WRITEBACK_GROUP.min(publications)
             } else {
                 1
             };
-            let workers = files
-                .len()
-                .div_ceil(group_size)
-                .min(publications / group_size);
+            let max_workers = publications / group_size;
+            #[cfg(target_os = "macos")]
+            let max_workers = max_workers.min(MACOS_PUBLISH_WORKERS);
+            let workers = files.len().div_ceil(group_size).min(max_workers);
             // Stop assigning work on the first failure and settle active groups.
             let queue = Arc::new(Mutex::new(VecDeque::from(files)));
             let jobs = (0..workers).map(|_| {
@@ -2416,6 +2433,7 @@ async fn receive(
     };
     let mut stats = Stats::default();
     let mut decoder = block::Decoder::default();
+    let mut sig_compressor = None;
     let mut manifest_decoder = ManifestDecoder::new()?;
     loop {
         let mut total = 0;
@@ -2492,7 +2510,14 @@ async fn receive(
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
         prepared
-            .transfer(io, &ctx, &mut stats, &stack_dirs, &mut decoder)
+            .transfer(
+                io,
+                &ctx,
+                &mut stats,
+                &stack_dirs,
+                &mut decoder,
+                &mut sig_compressor,
+            )
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;

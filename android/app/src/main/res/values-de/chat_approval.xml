@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">Erneut versuchen.</string>
     <string name="chat_approval_changed">Optionen geändert. Bitte erneut prüfen.</string>
     <string name="chat_approval_queued">Aufgabe eingereiht</string>
+    <string name="chat_approval_details">Details</string>
+    <string name="chat_approval_more">Mehr anzeigen</string>
+    <string name="chat_approval_less">Weniger anzeigen</string>
 </resources>

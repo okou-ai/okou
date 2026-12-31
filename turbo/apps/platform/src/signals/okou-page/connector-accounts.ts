@@ -29,7 +29,7 @@ export const CONNECTOR_ACCOUNT_SEARCH_THRESHOLD = 6;
 
 export { connectorAccountTargetKey };
 
-/** Saved connector membership only; account facts are loaded for an open target. */
+/** Saved targets with a directory card. Account facts load for an open target. */
 export const connectedConnectorTargetKeys$ = computed(async (get) => {
   const [customIds, saved] = await Promise.all([
     get(savedCustomIds$),

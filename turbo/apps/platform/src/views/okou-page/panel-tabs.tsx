@@ -30,6 +30,7 @@ import {
   Paperclip,
   Pin,
   Terminal,
+  Route,
   X,
   Zap,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import type { PanelTab } from "../../signals/external/panel-tab-store.ts";
 
 const icons = {
   start: PanelRight,
+  skill: Route,
   chat: MessageSquare,
   sharedThread: MessageSquare,
   artifact: FileText,
@@ -141,7 +143,8 @@ function TabStrip({ tabs }: { readonly tabs: readonly PanelTab[] }) {
       }}
       className="shrink-0 border-b border-border bg-background px-2"
     >
-      <ScrollArea.Root className="overflow-clip">
+      {/* The Mac window's drag strip covers this row. Exclude the tabs. */}
+      <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
         <ScrollArea.Viewport
           focusable={false}
           className="data-has-overflow-x:overscroll-x-contain"

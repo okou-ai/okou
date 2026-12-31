@@ -42,7 +42,7 @@ test("a short Markdown label cannot conceal the full list of requested services"
   expect(
     screen.getByText("Check only Slack", { selector: "strong" }),
   ).toBeInTheDocument();
-  await user.click(card.getByText(/1 hour/i));
+  await user.click(card.getByText("Review"));
   const review = within(await screen.findByRole("dialog"));
   for (const name of view.dialog.details) {
     expect(review.getByText(name)).toBeInTheDocument();

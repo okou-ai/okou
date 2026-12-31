@@ -78,10 +78,9 @@ export const setupRouter = (
   signal.addEventListener("abort", stopTabWrites, { once: true });
   // Bind the chat list once per app shell so its onRef commands stay stable
   // across page changes and retain the root that owns their follow-ups.
-  const navigate$ = createChatListNavigation(signal);
   store.set(installChatListBindings$, {
-    navigate$,
-    keyboardRoot$: createChatKeyboardScrollRoot(navigate$, signal),
+    navigate$: createChatListNavigation(signal),
+    keyboardRoot$: createChatKeyboardScrollRoot(signal),
     layoutRef$: createSidebarChatThreadLayoutRef(signal),
     items: createSidebarChatThreadItemSignalsRegistry(signal),
     recentItems: createSidebarChatThreadItemSignalsRegistry(signal),

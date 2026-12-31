@@ -35,6 +35,7 @@ interface RemoteDevicesApi {
     suspend fun `syncRemoteDevices`(
         @Header("Authorization") token: String,
         @Query("since") `querySince`: Long? = null,
+        @Query("live") `queryLive`: String? = null,
     ): Response<RemoteDeviceSyncPage>
 
     @GET("/api/remote-devices/directory")

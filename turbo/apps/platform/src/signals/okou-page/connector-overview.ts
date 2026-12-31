@@ -46,13 +46,19 @@ export const customOverview$ = computed(async (get) => {
 });
 export const savedCustomIds$ = computed(async (get) => {
   if (get(usingConnectorDirectory$)) {
-    return (await get(customOverview$)).flatMap(({ target }) => {
-      return target.kind === "custom" ? [target.customConnectorId] : [];
-    });
+    return (await get(customOverview$)).flatMap(
+      ({ target, integrationManaged }) => {
+        return target.kind === "custom" && !integrationManaged
+          ? [target.customConnectorId]
+          : [];
+      },
+    );
   }
-  return (await get(userConnectedConnectors$)).customConnectors.map((item) => {
-    return item.id;
-  });
+  return (await get(userConnectedConnectors$)).customConnectors.flatMap(
+    (item) => {
+      return item.integrationManaged ? [] : [item.id];
+    },
+  );
 });
 export const savedBuiltinSlugs$ = computed(async (get) => {
   const localAccounts = await get(localConnectorAccounts$);

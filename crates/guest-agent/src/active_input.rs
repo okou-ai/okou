@@ -2,13 +2,18 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use api_contracts::generated::routes::runs::current::inner_voice;
+use futures_util::future::{Fuse, FutureExt};
 use guest_contracts::active_input::{
     ACTIVE_INPUT_CLOSED_DIAGNOSTIC, ActiveInputDecodeError, decode_active_input,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, MissedTickBehavior};
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use crate::error::AgentError;
@@ -17,6 +22,7 @@ use crate::steered_inputs::SteeredInputDeclarations;
 
 const ACTIVE_INPUT_QUEUE_CAPACITY: usize = 8;
 const ACTIVE_INPUT_EVENT_ID_CAPACITY: usize = 1_024;
+const SUBSCRIPTION_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Source identity is independent of delivery. Only a tracked whisper has
 /// a Chat event to acknowledge, but neither kind is a user message.
@@ -306,6 +312,7 @@ pub struct ActiveInputWriter {
     controller: ActiveInputController,
     rx: mpsc::Receiver<ActiveInputFrame>,
     close_rx: watch::Receiver<bool>,
+    subscription_reminder: Fuse<AbortOnDropHandle<String>>,
 }
 
 /// Paired active-input state for one guest-agent run.
@@ -467,6 +474,7 @@ impl ActiveInputRuntime {
             controller: controller.clone(),
             rx,
             close_rx,
+            subscription_reminder: Fuse::terminated(),
         };
         Self { controller, writer }
     }
@@ -928,6 +936,23 @@ impl ActiveInputWriter {
         self.controller.clone()
     }
 
+    // Keep the cache read independent of the heartbeat's provider refresh grant.
+    // A single task returns at most one reminder and dies with the CLI writer.
+    pub(crate) fn watch_subscription_usage(&mut self, http: HttpClient) {
+        let period = SUBSCRIPTION_CHECK_INTERVAL;
+        let mut ticks = tokio::time::interval_at(Instant::now() + period, period);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        self.subscription_reminder = AbortOnDropHandle::new(tokio::spawn(async move {
+            loop {
+                ticks.tick().await;
+                if let Some(prompt) = http.clone().whisper(inner_voice::SUBSCRIPTION_USAGE).await {
+                    return prompt;
+                }
+            }
+        }))
+        .fuse();
+    }
+
     pub(crate) fn whisper_frame(&self, text: String) -> Option<ActiveInputFrame> {
         let mut state = self
             .controller
@@ -977,6 +1002,13 @@ impl ActiveInputWriter {
                     }
                 }
                 frame = self.rx.recv() => return frame,
+                // Give real follow-ups priority. Only a live turn can receive a
+                // reminder, never a terminal drain through try_next_frame.
+                Ok(prompt) = &mut self.subscription_reminder => {
+                    if let Some(frame) = self.whisper_frame(prompt) {
+                        return Some(frame);
+                    }
+                }
             }
         }
     }

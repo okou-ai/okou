@@ -1500,6 +1500,102 @@ internal class ChatListPinModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun movesUseCurrentVisibleNeighborsButKeepHiddenAndArchivedRanks() {
+        val hidden = seqId(90)
+        val events =
+            pinnedEvents(outsideFirst, outsideSecond, outsideThird, hidden) { "a$it" }
+                .toMutableList()
+        events += mutedEvent(25, true, thread = outsideSecond)
+        events += archiveEvent(26, thread = outsideThird)
+        events += chatEventWire(seqId(27), 27, hidden, "sort_touched", ",\"hidden\":true")
+        events += projectMemberEvent(28, projectPinned)
+        events += pinEvent(seqId(29), 29, projectPinned, "pinned", "a2V")
+        refreshedModelTest({
+            eventsRead = { page(events) }
+            projectSnapshotRead = { singleProjectSnapshot() }
+            statusRead = {
+                val unread = listOf(outsideFirst, outsideSecond, outsideThird)
+                Indicators(emptyMap(), unread.associateWith { CHAT_DATE })
+            }
+            pinReorderWrite = { id, rank, eventId ->
+                events += pinEvent(eventId, 30, id, pinOrder = rank)
+            }
+        }) { _, model ->
+            assertTrue(Action.MovePinDown in model.state.actionsFor(outsideFirst))
+            model.selectFilter(Filter.Muted)
+            assertFalse(model.performRowAction(outsideFirst, Action.MovePinDown))
+            assertFalse(model.performRowAction(outsideSecond, Action.MovePinUp))
+
+            model.selectFilter(Filter.Unread)
+            assertEquals(listOf(outsideFirst, outsideThird), model.state.groupThreadIds())
+            runRowAction(model, Action.MovePinDown, outsideFirst)
+            assertEquals(listOf(outsideThird, outsideFirst), model.state.groupThreadIds())
+            // Between the archived a2 and hidden a3. The other project's a2V is independent.
+            assertEquals("a2V", model.state.confirmedThread(outsideFirst).pinOrder)
+            assertFalse(model.performRowAction(outsideFirst, Action.MovePinDown))
+            model.state.assertRowIdle()
+        }
+    }
+
+    @Test
+    fun aNewProjectUnreadCutoffInvalidatesThePinMenuSelection() {
+        refreshedModelTest({
+            listRead = { page(projectMemberEvent(17)) }
+            projectSnapshotRead = { singleProjectSnapshot() }
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT) }
+        }) { service, model ->
+            model.selectFilter(Filter.Unread)
+            assertTrue(Action.Pin in model.state.actionsFor(CHAT_IN_PROJECT, CHAT_PROJECT))
+            service.projectEventsRead = {
+                projectEvents(projectEvent(name = "Research", lastArchivedAt = CHAT_DATE))
+            }
+            refreshMetadata(model)
+            assertTrue(model.state.groupThreadIds().isEmpty())
+            assertFalse(model.performRowAction(CHAT_IN_PROJECT, Action.Pin))
+            model.state.assertRowIdle()
+        }
+    }
+
+    @Test
+    fun archivedProjectPinsUseTheirOwnRanksAndCanMoveInMuted() {
+        val unknown = seqId(90)
+        val events =
+            mutableListOf(
+                chatEventWire(),
+                pinEvent(seqId(18), 18, kind = "pinned", pinOrder = "Zy"),
+                projectMemberEvent(19, projectPinned),
+                pinEvent(seqId(20), 20, projectPinned, "pinned", "a0"),
+                projectMemberEvent(21, projectUnpinned),
+                mutedEvent(22, true, thread = projectPinned),
+                mutedEvent(23, true, thread = projectUnpinned),
+                projectMemberEvent(24, unknown, projectId = seqId(91)),
+            )
+        refreshedModelTest({
+            eventsRead = { page(events) }
+            projectSnapshotRead = {
+                ProjectSnapshotVariant1(listOf(projectItem().copy(archived = true)), null, 0)
+            }
+            pinWrite = { id, rank, eventId -> events += pinEvent(eventId, 25, id, "pinned", rank) }
+            pinReorderWrite = { id, rank, eventId ->
+                events += pinEvent(eventId, 26, id, pinOrder = rank)
+            }
+        }) { _, model ->
+            assertFalse(model.performRowAction(unknown, Action.Pin))
+            assertFalse(model.performRowAction(projectUnpinned, Action.Pin))
+            model.selectFilter(Filter.Archived)
+            runRowAction(model, Action.Pin, projectUnpinned)
+            assertEquals("Zz", model.state.confirmedThread(projectUnpinned).pinOrder)
+            assertFalse(model.performRowAction(projectUnpinned, Action.Pin))
+
+            model.selectFilter(Filter.Muted)
+            assertEquals(listOf(projectUnpinned, projectPinned), model.state.groupThreadIds())
+            runRowAction(model, Action.MovePinUp, projectPinned)
+            assertEquals(listOf(projectPinned, projectUnpinned), model.state.groupThreadIds())
+            model.state.assertRowIdle()
+        }
+    }
+
+    @Test
     fun aPartialPinMoveRestoresItsUnknownRankAndAppliesTheLateEvent() {
         val moved = outsideFirst
         val submitted = CHAT_PERSONAL

@@ -47,7 +47,7 @@ function accountOwner(owner: MemberOverviewOwner) {
       );
 }
 
-function connectorEntries(connected: ConnectedConnectors) {
+function connectorEntries(connected: ConnectedConnectors, directory: boolean) {
   return [
     ...connected.builtinConnectors.map((connector) => {
       return {
@@ -61,6 +61,9 @@ function connectorEntries(connected: ConnectedConnectors) {
       return {
         target: { kind: "custom" as const, customConnectorId: connector.id },
         label: connector.displayName,
+        ...(directory
+          ? { integrationManaged: connector.integrationManaged }
+          : {}),
         icon: null,
         hasPermissions: false,
       };
@@ -106,11 +109,13 @@ export function memberConnectorOverview(
       group.push({ ...row, authMethod: method.data });
       accounts.set(key, group);
     }
-    return connectorEntries(connected).map((entry) => {
-      return {
-        ...entry,
-        accounts: accounts.get(connectorAccountTargetKey(entry.target)) ?? [],
-      };
-    });
+    return connectorEntries(connected, owner.directorySlugs !== undefined).map(
+      (entry) => {
+        return {
+          ...entry,
+          accounts: accounts.get(connectorAccountTargetKey(entry.target)) ?? [],
+        };
+      },
+    );
   });
 }

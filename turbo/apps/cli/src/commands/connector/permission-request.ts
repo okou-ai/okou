@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { Command, Option } from "commander";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -122,10 +124,12 @@ async function outputPermissionRequestMessage(
   label: string,
   permission: string,
   callbackPrompt: string | undefined,
+  approval?: ApprovalPresentation,
 ): Promise<void> {
   const url = await permissionActionUrl(
     [{ connectorSlug, permission }],
     callbackPrompt,
+    approval,
   );
   printSensitivePermissionGuidance(connectorSlug, permission);
   console.log(
@@ -178,6 +182,7 @@ export const permissionRequestCommand = addAwsDiagnosticOptions(
     "Request 1–20 builtin HTTP permissions from a strict JSON array",
   )
   .addOption(callbackPromptOption)
+  .addOption(approvalOption("connector.permission"))
   .addHelpText(
     "after",
     `
@@ -226,6 +231,7 @@ Browser input requests and Computer Use access have separate approval flows.
           awsTarget?: string;
           awsQueryParam?: string[];
           awsHeaderPresent?: string[];
+          approval?: ApprovalPresentation;
           callbackPrompt?: string;
         },
         command: Command,
@@ -254,6 +260,7 @@ Browser input requests and Computer Use access have separate approval flows.
           const batch = await resolvePermissionRequestBatch({
             batchFile: opts.batchFile,
             callbackPrompt: opts.callbackPrompt,
+            approval: opts.approval,
           });
           for (const summary of batch.summaries) console.log(summary);
           if (batch.hasAws) printAwsPermissionDiagnosticGuidance();
@@ -332,6 +339,7 @@ Browser input requests and Computer Use access have separate approval flows.
           result.label,
           opts.permission,
           opts.callbackPrompt,
+          opts.approval,
         );
       },
     ),

@@ -1,8 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,6 +14,76 @@ import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
+    @Test
+    fun offPageArrivalUpdatesSelectAllAndPreservesSelectionAndPositionAcrossDetail() =
+        withKeyboardInput {
+            val first = outlookDraft("First")
+            val sent = outlookDraft("Already sent").copy(status = MailDraftStatus.SENT)
+            val tail =
+                (3..22).associate { n ->
+                    "00000000-0000-4000-8000-${n.toString().padStart(12, '0')}" to
+                        if (n == 21) outlookDraft("Queued").copy(status = MailDraftStatus.QUEUED)
+                        else outlookDraft("Draft $n")
+                }
+            val last = tail.keys.last()
+            lateinit var release: CompletableDeferred<Unit>
+            withMailFixture(
+                draft = first,
+                moreDrafts = tail,
+                keyboard = true,
+                configure = { fixture ->
+                    fixture.includeUnavailable = false
+                    fixture.setSecondDraft(sent)
+                    release = fixture.gate()
+                    fixture.reviewStreamHandler = {
+                        flow {
+                            emit(MailReviewItem(firstMailId, first.toReviewDraft()))
+                            emit(MailReviewItem(secondMailId, sent.toReviewDraft()))
+                            release.await()
+                            emit(MailReviewItem(last, tail.getValue(last).toReviewDraft()))
+                        }
+                    }
+                },
+            ) { fixture ->
+                openBatch()
+                waitNode(batchRow("Already sent"))
+                panelText("Page 1 of 2").assertExists()
+                val selectAll = hasTestTag("mail-review-select-all")
+                node(selectAll).assertIsOff().performClick()
+                node(selectAll).assertIsOn()
+                panelText("Send 1").assertIsEnabled()
+
+                release.complete(Unit)
+                waitNode(
+                    selectAll and
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.ToggleableState,
+                            ToggleableState.Indeterminate,
+                        ),
+                )
+                node(selectAll).performClick()
+                panelText("Send 2").assertIsEnabled()
+                panelText("Next").performClick()
+                compose.onNodeWithTag("mail-review-batch-checkbox-$last").assertIsOn()
+                panelText("Sent 1").performClick()
+                node(batchRow("Already sent")).assertExists()
+                node(selectAll).assertDoesNotExist()
+                panelText("Drafts 20").performClick()
+                node(selectAll).assertIsOn()
+                onIdle { assertFalse(last in fixture.reads) }
+
+                val row = node(batchRow("Draft 22"))
+                row.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+                val before = row.assertIsFocused().getUnclippedBoundsInRoot().top
+                row.performClick()
+                waitText(REVIEW_BODY)
+                clickBack()
+                waitNode(batchRow("Draft 22") and isFocused())
+                assertEquals(before, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+                panelText("Send 2").assertIsEnabled()
+            }
+        }
+
     @Test
     fun unconfirmedBatchRowKeepsOutcomeUnknownAcrossFailedReviewRefresh() =
         withMailFixture(

@@ -230,6 +230,7 @@ function Sidebar({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
+          data-workspace-sidebar-drawer=""
           side="left"
           className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
           style={{ width }}
@@ -480,6 +481,8 @@ export function PageFrame(props: FrameProps) {
           "md:my-2 md:mr-2",
           unified ? "md:ml-2" : "md:rounded-2xl md:border md:border-border",
         ],
+        // Every pane's header lines up with the 48px title bar.
+        titlebar && "[--panel-header-height:3rem]",
         // A 32px toggle, 4px gap and 64px create menu stay outside the clipped list.
         // Offset the drag region itself so Electron doesn't swallow their clicks.
         titlebar &&

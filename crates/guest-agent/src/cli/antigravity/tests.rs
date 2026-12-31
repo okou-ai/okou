@@ -1397,6 +1397,15 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
         },
         PromptErrorCase {
             chunks: &[
+                "Partial answer.\n⚠ The response was blocked by ",
+                "content safety filters.\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::SafetyPolicyRefusal),
+            expected_message: "Antigravity's model provider blocked the response under its safety policy",
+        },
+        PromptErrorCase {
+            chunks: &[
                 "\n⚠ ",
                 "Error 529, Message: Overloaded (private-provider-detail), Status: OVERLOADED, Details: []\n",
             ],
@@ -1610,6 +1619,10 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "This is a quoted notice.",
         ],
         &["Summary:\n⚠ Verification Required", " for this transfer.\n"],
+        &[
+            "Example:\n⚠ The response was blocked by content safety filters.\n",
+            "This is a quoted notice.",
+        ],
     ];
     for chunks in cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");

@@ -104,8 +104,10 @@
         "collapseProject": "プロジェクトを折りたたむ",
         "expandProject": "プロジェクトを展開",
         "newChat": "新しいチャット",
+        "nextSidebarItem": "サイドバーの次の項目を選択",
         "nextThread": "次のスレッド",
         "openFirstThread": "最初のスレッドを開く",
+        "previousSidebarItem": "サイドバーの前の項目を選択",
         "previousThread": "前のスレッド",
         "renameChat": "チャットの名前を変更する",
         "scrollBottom": "一番下までスクロール",
@@ -113,6 +115,8 @@
         "sendMessage": "メッセージを送信する",
         "setIcon": "アイコンの設定 (Ctrl+Shift+1-9)",
         "showShortcuts": "ショートカットを表示する",
+        "switchToNextPanel": "次のパネル",
+        "switchToPreviousPanel": "前のパネル",
         "togglePanel": "右パネルの表示切り替え",
         "togglePanelPin": "パネルのピン留め／解除",
         "togglePin": "チャットをピン留め／解除する",
@@ -1643,7 +1647,7 @@
       },
       "capabilities": "Okou でできること",
       "create": {
-        "challengeTemplates": "コンテスト用テンプレート",
+        "campaign": "キャンペーン",
         "description": "アイデアを形にして、そのまま共有できます。",
         "documentFormats": "文書 · PDF · スプレッドシート",
         "title": "作成"

@@ -12,7 +12,7 @@ const {
 function installApplicationMenu(
   win,
   origin,
-  { ready, settings, refresh, updates, quit },
+  { ready, settings, canRetry, retry, updates, quit },
 ) {
   const contents = win.webContents;
   let subscribed = false;
@@ -24,6 +24,9 @@ function installApplicationMenu(
     ready() &&
     win.isFocused() &&
     internal(contents.getURL(), origin);
+  const recovery = () => !win.isDestroyed() && win.isFocused() && canRetry();
+  const canRefresh = () =>
+    (active() || recovery()) && BrowserWindow.getAllWindows().length === 1;
   const chatItem = (id, action) => ({
     ...action,
     id,
@@ -93,6 +96,7 @@ function installApplicationMenu(
           click() {
             const focused = BrowserWindow.getFocusedWindow();
             if (focused !== win) focused?.close();
+            else if (recovery()) win.close();
             else if (active()) performClose(chatCloseAction(contents, origin));
           },
         },
@@ -118,7 +122,16 @@ function installApplicationMenu(
       label: "View",
       submenu: [
         pageItem("toggleChatList", "Show Chat List"),
-        chatItem("refresh", refresh),
+        {
+          id: "refresh",
+          label: "Refresh Okou",
+          accelerator: "Command+R",
+          click() {
+            if (!canRefresh()) return;
+            if (recovery()) retry();
+            else contents.reload();
+          },
+        },
         separator,
         { role: "resetZoom" },
         { role: "zoomIn" },
@@ -149,9 +162,8 @@ function installApplicationMenu(
     const full = focused?.isFullScreen();
     item("settings").enabled = chat;
     item("updates").enabled = chat && canUpdate;
-    item("refresh").enabled =
-      chat && BrowserWindow.getAllWindows().length === 1;
-    item("close").enabled = focused === win ? chat : !!focused;
+    item("refresh").enabled = canRefresh();
+    item("close").enabled = focused === win ? chat || recovery() : !!focused;
     item("close").label =
       chat && chatCloseAction(contents, origin) === "home"
         ? "Return Home"
@@ -193,6 +205,7 @@ function installApplicationMenu(
     observeWindow(popup);
     update();
   });
+  contents.on("did-navigate", update);
   contents.on("did-navigate-in-page", update);
   contents.on("did-start-navigation", (event) => {
     if (event.isMainFrame && !event.isSameDocument) {

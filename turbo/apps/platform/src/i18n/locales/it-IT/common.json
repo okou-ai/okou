@@ -105,8 +105,10 @@
         "collapseProject": "Comprimi progetto",
         "expandProject": "Espandi progetto",
         "newChat": "Nuova chat",
+        "nextSidebarItem": "Seleziona la voce successiva nella barra laterale",
         "nextThread": "Thread successivo",
         "openFirstThread": "Apri il primo thread",
+        "previousSidebarItem": "Seleziona la voce precedente nella barra laterale",
         "previousThread": "Thread precedente",
         "renameChat": "Rinomina la chat",
         "scrollBottom": "Scorri fino in fondo",
@@ -114,6 +116,8 @@
         "sendMessage": "Invia messaggio",
         "setIcon": "Imposta icona (Ctrl+Maiusc+1-9)",
         "showShortcuts": "Mostra scorciatoie",
+        "switchToNextPanel": "Pannello successivo",
+        "switchToPreviousPanel": "Pannello precedente",
         "togglePanel": "Mostra o nascondi il pannello destro",
         "togglePanelPin": "Fissa / sblocca pannello",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
@@ -1656,7 +1660,7 @@
       },
       "capabilities": "Cosa può fare Okou?",
       "create": {
-        "challengeTemplates": "Modelli per concorsi",
+        "campaign": "Campagna",
         "description": "Dai forma alle tue idee e condividile.",
         "documentFormats": "Documento · PDF · Foglio di calcolo",
         "title": "Crea"

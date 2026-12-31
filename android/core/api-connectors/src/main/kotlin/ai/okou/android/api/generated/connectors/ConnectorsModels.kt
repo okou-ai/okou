@@ -1444,6 +1444,7 @@ data class ConnectorOverviewItem(
     val `label`: String,
     val `icon`: ConnectorOverviewItemIcon?,
     val `hasPermissions`: Boolean,
+    val `integrationManaged`: Boolean? = null,
     val `accounts`: List<ConnectorOverviewItemAccountsItem>,
 )
 

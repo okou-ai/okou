@@ -1,5 +1,4 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { initSentry } from "../../../lib/sentry.ts";
 import { now } from "../../../lib/time.ts";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
@@ -83,9 +82,6 @@ test("A website without an artifact ID stays in the dialog and leaves the URL al
 });
 
 test("Closing an unavailable file opened by ID returns to the Library without loading a transcript", async () => {
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   mockMessageArtifactDetails(context, () => {
     return [];
   });
@@ -131,9 +127,7 @@ test("a reference over Artifacts resolves the private document independently of 
   context.mocks.http.get(file.url.split("?")[0], () => {
     return HttpResponse.text("Station ready");
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
+
   const params = new URLSearchParams({
     pnl_type: "attachment",
     pnl_threadId: ATTACHMENT_THREAD_ID,

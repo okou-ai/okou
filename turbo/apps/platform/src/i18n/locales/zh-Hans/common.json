@@ -104,8 +104,10 @@
         "collapseProject": "收起项目",
         "expandProject": "展开项目",
         "newChat": "新建聊天",
+        "nextSidebarItem": "选中侧栏下一项",
         "nextThread": "下一个对话",
         "openFirstThread": "打开第一个对话",
+        "previousSidebarItem": "选中侧栏上一项",
         "previousThread": "上一个对话",
         "renameChat": "重命名聊天",
         "scrollBottom": "滚动到底部",
@@ -113,6 +115,8 @@
         "sendMessage": "发送消息",
         "setIcon": "设置图标（Ctrl+Shift+1-9）",
         "showShortcuts": "显示快捷键",
+        "switchToNextPanel": "下一个面板",
+        "switchToPreviousPanel": "上一个面板",
         "togglePanel": "展开或折叠右侧面板",
         "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",
@@ -1643,7 +1647,7 @@
       },
       "capabilities": "Okou 能做什么",
       "create": {
-        "challengeTemplates": "比赛模板",
+        "campaign": "营销活动",
         "description": "把想法变成可分享的作品",
         "documentFormats": "文档 · PDF · 表格",
         "title": "创作"

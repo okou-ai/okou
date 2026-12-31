@@ -1,12 +1,10 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
+import type { Project } from "@okouai/api-contracts/validators/projects";
 import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
+import { artifactMentionRanking$ } from "../external/feature-switch.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/client/artifact-mention-candidates";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
 import { projects$ } from "../projects/projects.ts";
-import { command, computed, state, type Computed } from "ccstate";
-import { debounceCommand } from "../utils.ts";
+import { computed, type Computed } from "ccstate";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   SUGGESTIONS_PER_SOURCE,
@@ -30,89 +28,58 @@ function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
   }
 }
 
-export function createArtifactSuggestions() {
-  const keyword$ = state<string | null>(null);
-  const settledKeyword$ = state<string | null>(null);
-  const settle$ = debounceCommand(
-    command(({ get, set }, keyword: string, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      if (get(keyword$) === keyword) {
-        set(settledKeyword$, keyword);
-      }
-    }),
-    180,
-  );
-  const onRangeChange$ = command(
-    async (
-      { get, set },
-      range: ChatThreadSuggestionRange | null,
-      signal: AbortSignal,
-    ) => {
-      const keyword = range?.query.trim() ?? null;
-      if (get(keyword$) === keyword) {
-        return;
-      }
-      set(keyword$, keyword);
-      set(settledKeyword$, null);
-      if (keyword !== null) {
-        await set(settle$, keyword, signal);
-      }
-    },
-  );
-
-  const rows$ = computed(
-    async (get): Promise<ComposerChatThreadSuggestion[] | null> => {
-      const keyword = get(keyword$);
-      if (keyword === null || keyword.length > 500) {
+export function createArtifactSuggestions(
+  range$: Computed<ChatThreadSuggestionRange | null>,
+  activeProject$: Computed<Project | null>,
+  threadId: string | undefined,
+) {
+  // Keep the order stable across keystrokes within the same chat and project.
+  const candidates$ = computed(async (get) => {
+    const local = await get(localArtifacts$);
+    const ranked = get(artifactMentionRanking$);
+    const projectId = ranked ? get(activeProject$)?.id : undefined;
+    const candidates = local.flatMap(({ artifact }) => {
+      const { id, title, sourceChatThread, category, updatedAt } = artifact;
+      if (!sourceChatThread || artifact.kind === "shared-thread") {
         return [];
       }
-      const local = await get(localArtifacts$);
-      if (local) {
-        const term = keyword.trim().toLowerCase();
-        return local
-          .flatMap(({ artifact }) => {
-            if (
-              !artifact.sourceChatThread ||
-              artifact.kind === "shared-thread" ||
-              !artifact.title.toLowerCase().includes(term)
-            ) {
-              return [];
-            }
-            return [
-              {
-                kind: "artifact" as const,
-                id: artifact.id,
-                title: artifact.title,
-                sourceChatThread: artifact.sourceChatThread,
-              },
-            ];
-          })
-          .sort((a, b) => {
-            return (
-              Number(b.title.toLowerCase().startsWith(term)) -
-              Number(a.title.toLowerCase().startsWith(term))
-            );
-          })
-          .slice(0, SUGGESTIONS_PER_SOURCE);
+      if (
+        ranked &&
+        category !== "presentation" &&
+        category !== "website" &&
+        category !== "document" &&
+        category !== "spreadsheet"
+      ) {
+        return [];
       }
-      // Hide older rows immediately while the new keyword settles.
-      if (get(settledKeyword$) !== keyword) {
-        return null;
-      }
-      const client = get(apiClient$)(artifactMentionCandidatesContract);
-      const { body } = await accept(
-        client.search({
-          query: { keyword },
-          fetchOptions: { cache: "no-store" },
-        }),
-        [200],
-      );
-      return body.artifacts.map((artifact) => {
-        return { kind: "artifact", ...artifact };
+      const scope =
+        sourceChatThread.id === threadId
+          ? 0
+          : projectId && artifact.chatReference?.projectId === projectId
+            ? 1
+            : 2;
+      return [{ id, title, sourceChatThread, scope, updatedAt }];
+    });
+    if (ranked) {
+      candidates.sort((a, b) => {
+        return a.scope - b.scope || b.updatedAt.localeCompare(a.updatedAt);
       });
-    },
-  );
-  return { onRangeChange$, rows$ };
+    }
+    return candidates;
+  });
+
+  return computed(async (get): Promise<ComposerChatThreadSuggestion[]> => {
+    const keyword = get(range$)?.query.trim() ?? null;
+    if (keyword === null || keyword.length > 500) {
+      return [];
+    }
+    const candidates = await get(candidates$);
+    return rankMentionMatches(candidates, keyword, SUGGESTIONS_PER_SOURCE).map(
+      ({ id, title, sourceChatThread }) => {
+        return { kind: "artifact", id, title, sourceChatThread };
+      },
+    );
+  });
 }
 
 // Device discovery runs independently of chat and artifact suggestions.

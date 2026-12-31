@@ -104,8 +104,10 @@
         "collapseProject": "收合專案",
         "expandProject": "展開專案",
         "newChat": "新建聊天",
+        "nextSidebarItem": "選取側邊欄的下一項",
         "nextThread": "下一個對話",
         "openFirstThread": "開啟第一個對話",
+        "previousSidebarItem": "選取側邊欄的上一項",
         "previousThread": "上一個對話",
         "renameChat": "重新命名聊天",
         "scrollBottom": "滾動到底部",
@@ -113,6 +115,8 @@
         "sendMessage": "傳送訊息",
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
+        "switchToNextPanel": "下一個面板",
+        "switchToPreviousPanel": "上一個面板",
         "togglePanel": "展開或收合右側面板",
         "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置頂 / 取消置頂聊天",
@@ -1643,7 +1647,7 @@
       },
       "capabilities": "Okou 能做什麼",
       "create": {
-        "challengeTemplates": "競賽範本",
+        "campaign": "行銷活動",
         "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"

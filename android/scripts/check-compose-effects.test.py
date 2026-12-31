@@ -145,7 +145,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         for module, file, name in (
             ("app", "connectors/ConnectorIcon.kt", "LegacyIcon"),
             ("feature/connectors", "connectors/ConnectorIcon.kt", "Icon"),
-            ("feature/connectors", "connectors/CustomConnectorIcon.kt", "CustomIcon"),
             ("app", "artifacts/ArtifactImageViewer.kt", "LegacyImage"),
             ("app", "artifacts/ArtifactVideoViewer.kt", "LegacyVideo"),
             ("core/media", "artifacts/ArtifactImageViewer.kt", "ImageViewer"),

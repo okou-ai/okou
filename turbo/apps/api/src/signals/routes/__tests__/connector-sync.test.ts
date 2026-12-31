@@ -209,6 +209,7 @@ test("a local directory gets catalog labels and only live custom identities, inc
   expect(custom).toMatchObject([
     {
       target: { kind: "custom", customConnectorId: definition.id },
+      integrationManaged: false,
       accounts: [expect.objectContaining({ connectionId: expect.any(String) })],
     },
   ]);
@@ -216,8 +217,10 @@ test("a local directory gets catalog labels and only live custom identities, inc
     { target, label: "GitLab", accounts: [] },
     ...custom,
   ]);
-  await expect(overview()).resolves.toMatchObject([
+  const installed = await overview();
+  expect(installed).toMatchObject([
     { target, accounts: [{ connectionId: account.id }] },
-    ...custom,
+    { target: custom[0]?.target, accounts: custom[0]?.accounts },
   ]);
+  expect(installed[1]).not.toHaveProperty("integrationManaged");
 });

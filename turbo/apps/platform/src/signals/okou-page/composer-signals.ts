@@ -1,4 +1,3 @@
-import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import {
   createArtifactSuggestions,
   createComputerSuggestions,
@@ -145,7 +144,7 @@ type ComposerSuggestionSignals = Pick<
 > & {
   /** A token can own a session before its asynchronous rows are available. */
   readonly sessionActive$: Computed<boolean>;
-  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>["rows$"];
+  readonly artifacts$: ReturnType<typeof createArtifactSuggestions>;
   readonly computers$: ReturnType<typeof createComputerSuggestions>;
   readonly attachSessionKeyDown$: Command<
     (() => void) | undefined,
@@ -404,30 +403,11 @@ function composerWorkflowSignals(
   };
 }
 
-function createComposerMentionSources(localProject$: Computed<Project | null>) {
-  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
-  const artifacts = createArtifactSuggestions();
-  const onMentionQueryChange$ = command(
-    async (
-      { set },
-      range: ChatThreadSuggestionRange | null,
-      signal: AbortSignal,
-    ) => {
-      await Promise.all([
-        set(artifacts.onRangeChange$, range, signal),
-        set(workspaceFiles.onRangeChange$, range, signal),
-      ]);
-    },
-  );
-  return { workspaceFiles, artifacts, onMentionQueryChange$ };
-}
-
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
-  {
-    workspaceFiles,
-    artifacts,
-  }: ReturnType<typeof createComposerMentionSources>,
+  workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
+  activeProject$: Computed<Project | null>,
+  threadId: string | undefined,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
@@ -475,7 +455,11 @@ function composerSuggestionSignals(
     activeChatThreadSuggestionRange$: composer.activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
     computers$,
-    artifacts$: artifacts.rows$,
+    artifacts$: createArtifactSuggestions(
+      composer.activeChatThreadSuggestionRange$,
+      activeProject$,
+      threadId,
+    ),
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
     previewSuggestionIndex$: composer.previewSuggestionIndex$,
@@ -615,12 +599,12 @@ export function createComposerSignals(
     const project = get(activeProject$);
     return project?.connectionId && project.path ? project : null;
   });
-  const mentions = createComposerMentionSources(localProject$);
+  const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const workflowComposer = createWorkflowComposerSignals(
     draft,
     {
       autoFocus: true,
-      onMentionQueryChange$: mentions.onMentionQueryChange$,
+      onMentionQueryChange$: workspaceFiles.onRangeChange$,
       ...(options.forwardComposer
         ? { feedbackPlaceholder: forwardFeedbackPlaceholder }
         : {}),
@@ -690,7 +674,12 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(workflowComposer, mentions),
+    suggestion: composerSuggestionSignals(
+      workflowComposer,
+      workspaceFiles,
+      activeProject$,
+      options.threadId,
+    ),
     draft: draftSignals,
     model: {
       ...ui.model,
@@ -1146,10 +1135,11 @@ function createComposerSubmissionSignals(
         return;
       }
       // An empty recording must never send the text already in the editor.
-      const clipId = await set(voice.run$, "finish-voice", viewSignal);
-      if (!clipId) {
+      const result = await set(voice.run$, "finish-voice", viewSignal);
+      if (result?.status !== "delivered") {
         return;
       }
+      const { clipId } = result;
       // The recording must leave the tray before the normal composer can send.
       const [action, modelAvailable] = await Promise.all([
         get(primaryAction.primaryAction$),

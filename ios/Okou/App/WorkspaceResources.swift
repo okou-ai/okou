@@ -88,13 +88,11 @@ final class WorkspaceResources {
       client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       sleep: sleep,
       savedDirectory: SavedComputerDirectory(
-        sync: sync, features: featureSnapshot, switches: features.value, graph: store,
-        lifecycleTasks: lifecycleTasks))
+        sync: sync, features: featureSnapshot, switches: features.value, graph: store))
     self.userModels = userModels
     self.features = features
     artifactDirectory = WorkspaceArtifactDirectory(
-      store: store, sync: sync, features: featureSnapshot, featureSwitches: features.value,
-      lifecycleTasks: lifecycleTasks)
+      store: store, sync: sync, lifecycleTasks: lifecycleTasks)
     let feed = ForYouFeed(client: client)
     feedSummary = WorkspaceRead(
       "For you summary", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -225,7 +223,6 @@ final class RemoteDeviceResources {
   var didRequireUpgrade: (@MainActor (Error) -> Void)? {
     didSet { read.didRequireUpgrade = didRequireUpgrade }
   }
-  private let savedDirectory: SavedComputerDirectory?
   let savedComputers: Computed<[SavedComputer]>
   let viewer = ComputerViewer()
   private(set) lazy var computers = makeComputers()
@@ -248,7 +245,6 @@ final class RemoteDeviceResources {
     sleep: @escaping @Sendable (Duration) async throws -> Void,
     savedDirectory: SavedComputerDirectory? = nil
   ) {
-    self.savedDirectory = savedDirectory
     savedComputers = Computed { get in
       guard let savedDirectory else { return [] }
       return try get(savedDirectory.value)
@@ -264,7 +260,11 @@ final class RemoteDeviceResources {
     self.service = service
     let read = WorkspaceRead(
       "remote devices", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
-      read: service.list)
+      read: {
+        if let devices = try await savedDirectory?.list() { return devices }
+        try Task.checkCancellation()
+        return try await service.list()
+      })
     self.read = read
     let directory = read.value
     self.directory = directory
@@ -300,7 +300,6 @@ final class RemoteDeviceResources {
     checks = LifecycleTasks()
     accessAtReadStart = try graph.get(accesses).values.max() ?? 0
     try graph.set(read.reload)
-    savedDirectory?.refresh()
   }
 
   func reload() async {
@@ -453,7 +452,6 @@ final class RemoteDeviceResources {
   func close() {
     closed = true
     viewer.close()
-    savedDirectory?.close()
     lifecycleTasks.track(checks.close())
     read.close()
   }

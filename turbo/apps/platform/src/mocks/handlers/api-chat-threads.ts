@@ -1,3 +1,4 @@
+import { artifactSnapshot } from "../artifact-snapshot.ts";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
@@ -5,8 +6,7 @@ import { artifactReferencesContract } from "@okouai/api-contracts/contracts/arti
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { chatRelationsContract } from "@okouai/api-contracts/contracts/chat-relations";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import {
   chatSearchContract,
@@ -124,13 +124,8 @@ export const chatThreadHandlers = [
     });
   }),
 
-  mockApi(artifactMentionCandidatesContract.search, ({ respond }) => {
-    return respond(200, { artifacts: [] });
-  }),
-
-  // Canonical directory list, including thread-scoped resource panels.
-  mockApi(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [], nextCursor: null });
+  mockApi(artifactSyncContract.read, ({ respond }) => {
+    return respond(200, artifactSnapshot([]));
   }),
 
   mockApi(artifactFavoritesContract.status, ({ query, respond }) => {
