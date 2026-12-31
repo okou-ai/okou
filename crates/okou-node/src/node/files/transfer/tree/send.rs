@@ -1171,6 +1171,29 @@ async fn offer(mut writer: impl AsyncWrite + Unpin, walk: Walk) -> Result<Window
     })
 }
 
+fn verify_window_dir(
+    dir: &WindowDir,
+    dir_idx: usize,
+    current: &Stat,
+    expected_ver: Option<FileVersion>,
+    extra_dir_versions: &[(u32, FileVersion)],
+) -> files::Result<()> {
+    if FileType::from_raw_mode(current.st_mode) != FileType::Directory {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    if let Some(ver) = expected_ver {
+        verify_version(ver, current)?;
+        for &(extra_idx, extra_ver) in extra_dir_versions {
+            if extra_idx as usize == dir_idx {
+                verify_version(extra_ver, current)?;
+            }
+        }
+    } else if native::stat_id(current) != (dir.dev, dir.ino) {
+        return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
+    }
+    Ok(())
+}
+
 fn verify_commit_items(
     dirs: &[WindowDir],
     leaves: &LeafArena,
@@ -1244,18 +1267,7 @@ fn verify_commit_items(
         let expected_ver = dir_versions.get(dir_idx).copied().flatten();
         if child_indices.len() >= VERIFY_DIRFD_THRESHOLD {
             let (dir_fd, current) = open_verify_dir(&dir.path)?;
-            if let Some(ver) = expected_ver {
-                verify_version(ver, &current)?;
-                for &(extra_idx, extra_ver) in &extra_dir_versions {
-                    if extra_idx as usize == dir_idx {
-                        verify_version(extra_ver, &current)?;
-                    }
-                }
-            } else if FileType::from_raw_mode(current.st_mode) != FileType::Directory
-                || native::stat_id(&current) != (dir.dev, dir.ino)
-            {
-                return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-            }
+            verify_window_dir(dir, dir_idx, &current, expected_ver, &extra_dir_versions)?;
             for &check_idx in child_indices {
                 let Some(&(_, leaf, version)) = child_checks.get(check_idx as usize) else {
                     return Err(Error::Internal("Invalid child verification index".into()));
@@ -1268,21 +1280,9 @@ fn verify_commit_items(
                 }
             }
         } else {
-            if let Some(ver) = expected_ver {
+            if expected_ver.is_some() || !child_indices.is_empty() {
                 let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
-                verify_version(ver, &current)?;
-                for &(extra_idx, extra_ver) in &extra_dir_versions {
-                    if extra_idx as usize == dir_idx {
-                        verify_version(extra_ver, &current)?;
-                    }
-                }
-            } else if !child_indices.is_empty() {
-                let current = statat(CWD, dir.path.as_path(), AtFlags::SYMLINK_NOFOLLOW)?;
-                if FileType::from_raw_mode(current.st_mode) != FileType::Directory
-                    || native::stat_id(&current) != (dir.dev, dir.ino)
-                {
-                    return Err(Error::PreconditionFailed(Conflict::VersionMismatch));
-                }
+                verify_window_dir(dir, dir_idx, &current, expected_ver, &extra_dir_versions)?;
             }
             for &check_idx in child_indices {
                 let Some(&(_, leaf, version)) = child_checks.get(check_idx as usize) else {
@@ -1538,4 +1538,46 @@ pub(super) async fn tree(
         .await?;
     }
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_window_dir_rejects_non_directory_even_with_matching_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sub = tmp.path().join("sub");
+        let link = tmp.path().join("link");
+        fs::create_dir(&sub).unwrap();
+        std::os::unix::fs::symlink(&sub, &link).unwrap();
+
+        let dir_stat = statat(CWD, &sub, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (dir_dev, dir_ino) = native::stat_id(&dir_stat);
+        let dir = WindowDir {
+            path: Arc::new(sub),
+            dev: dir_dev,
+            ino: dir_ino,
+        };
+        let dir_ver = FileVersion::from(&dir_stat);
+        assert!(verify_window_dir(&dir, 0, &dir_stat, Some(dir_ver), &[]).is_ok());
+        assert!(verify_window_dir(&dir, 0, &dir_stat, None, &[]).is_ok());
+
+        let link_stat = statat(CWD, &link, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let (link_dev, link_ino) = native::stat_id(&link_stat);
+        let recycled_dir = WindowDir {
+            path: Arc::new(link),
+            dev: link_dev,
+            ino: link_ino,
+        };
+        let link_ver = FileVersion::from(&link_stat);
+        assert!(matches!(
+            verify_window_dir(&recycled_dir, 0, &link_stat, Some(link_ver), &[]),
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+        assert!(matches!(
+            verify_window_dir(&recycled_dir, 0, &link_stat, None, &[]),
+            Err(Error::PreconditionFailed(Conflict::VersionMismatch))
+        ));
+    }
 }
