@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { replayArtifactPage } from "@okouai/core/artifact-replay";
 import type { ArtifactSyncPage } from "@okouai/api-contracts/contracts/artifact-sync";
-import { artifactCache } from "../../external/artifact-idb.ts";
+import { openArtifactCache } from "../../external/artifact-idb.ts";
 import { localArtifactPage } from "../owned-artifacts.ts";
 
 describe("personal artifact directory", () => {
@@ -37,16 +37,16 @@ describe("personal artifact directory", () => {
     };
     const page = localArtifactPage(first.upserts, query);
     expect(
-      page.artifacts.map((row) => {
-        return row.id;
+      page.rows.map((row) => {
+        return row.artifact.id;
       }),
     ).toStrictEqual(["two"]);
     expect(
       localArtifactPage(first.upserts, {
         ...query,
         cursor: page.nextCursor!,
-      }).artifacts.map((row) => {
-        return row.id;
+      }).rows.map((row) => {
+        return row.artifact.id;
       }),
     ).toStrictEqual(["one"]);
   });
@@ -72,9 +72,9 @@ describe("personal artifact directory", () => {
   });
   it("persists rows and cursor together, isolates scopes and rejects stale writers", async () => {
     const signal = AbortSignal.any([]);
-    const firstTab = artifactCache(scope, signal);
-    const second = artifactCache(scope, signal);
-    const other = artifactCache({ ...scope, orgId: "other" }, signal);
+    const firstTab = await openArtifactCache(scope, signal);
+    const second = await openArtifactCache(scope, signal);
+    const other = await openArtifactCache({ ...scope, orgId: "other" }, signal);
     const current = replayArtifactPage(scope, undefined, first);
     await firstTab.save(undefined, current);
     const restored = await second.read();
@@ -94,7 +94,7 @@ describe("personal artifact directory", () => {
     );
     await second.retire();
     await expect(firstTab.read()).resolves.toBeUndefined();
-    await firstTab.close();
-    await other.close();
+    firstTab.close();
+    other.close();
   });
 });

@@ -7,27 +7,24 @@ interface CatalogDatabase extends DBSchema {
   metadata: { key: string; value: number };
 }
 
-export function artifactCache(
+export async function openArtifactCache(
   scope: { userId: string; orgId: string },
   signal: AbortSignal,
 ) {
   const name = "okou-artifacts-" + JSON.stringify([scope.userId, scope.orgId]);
-  const database = openDB<CatalogDatabase>(name, 1, {
+  const db = await openDB<CatalogDatabase>(name, 1, {
     upgrade(db) {
       db.createObjectStore("artifacts", { keyPath: "artifact.id" });
       db.createObjectStore("metadata");
     },
   });
-  async function open() {
-    const db = await database;
-    if (signal.aborted) {
-      db.close();
-    }
+  if (signal.aborted) {
+    db.close();
     signal.throwIfAborted();
-    return db;
   }
   async function read(): Promise<ArtifactDirectory | undefined> {
-    const tx = (await open()).transaction(["metadata", "artifacts"]);
+    signal.throwIfAborted();
+    const tx = db.transaction(["metadata", "artifacts"]);
     const [throughSeq, rows] = await Promise.all([
       tx.objectStore("metadata").get("seq"),
       tx.objectStore("artifacts").getAll(),
@@ -41,10 +38,8 @@ export function artifactCache(
     previous: ArtifactDirectory | undefined,
     next: ArtifactDirectory,
   ) {
-    const tx = (await open()).transaction(
-      ["metadata", "artifacts"],
-      "readwrite",
-    );
+    signal.throwIfAborted();
+    const tx = db.transaction(["metadata", "artifacts"], "readwrite");
     const meta = tx.objectStore("metadata");
     const rows = tx.objectStore("artifacts");
     const seq = await meta.get("seq");
@@ -78,7 +73,6 @@ export function artifactCache(
     return next;
   }
   async function retire() {
-    const db = await database;
     const tx = db.transaction(["metadata", "artifacts"], "readwrite");
     await Promise.all([
       tx.objectStore("metadata").clear(),
@@ -91,8 +85,8 @@ export function artifactCache(
     read,
     save,
     retire,
-    async close() {
-      (await database).close();
+    close() {
+      db.close();
     },
   };
 }

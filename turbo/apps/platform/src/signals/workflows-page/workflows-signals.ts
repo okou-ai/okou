@@ -9,6 +9,7 @@ import {
   newGmailTrigger,
   authorizeGmail$,
   gmailEnableTarget$,
+  closeGmailEnable$,
   selectGmailEnable$,
   type GmailSelection,
 } from "./gmail-trigger.ts";
@@ -21,6 +22,7 @@ import {
   workflowAutomationsContract,
 } from "@okouai/api-contracts/client/workflows";
 import type {
+  GmailTriggerQuery,
   GoogleCalendarAutomationEventConfig,
   GithubPullRequestAction,
   WorkflowDetailResponse,
@@ -459,7 +461,7 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 });
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
-  set(selectGmailEnable$, null);
+  set(closeGmailEnable$, "detail");
   set(internalWorkflowDemoteConfirmOpen$, false);
   set(internalWorkflowAutomationPickerOpen$, false);
   set(internalWorkflowAutomationPickerCategory$, "schedule");
@@ -1041,17 +1043,42 @@ export const saveWorkflowAutomation$ = command(
   },
 );
 
-export const setWorkflowAutomationEnabled$ = command(
+interface AutomationChange {
+  automationId: string;
+  enabled: boolean;
+  selection?: GmailSelection;
+}
+
+const changing$ = state<ReadonlySet<string>>(new Set());
+export const changingAutomations$ = computed((get) => {
+  return get(changing$);
+});
+
+const writeAutomation$ = command(
   async (
-    { get, set },
-    input: {
-      automationId: string;
-      enabled: boolean;
-      selection?: GmailSelection;
-    },
+    { get },
+    input: AutomationChange,
+    query: GmailTriggerQuery | undefined,
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const request = input.enabled
+      ? client.enable({
+          params: { id: input.automationId },
+          query,
+          fetchOptions: { signal },
+        })
+      : client.disable({
+          params: { id: input.automationId },
+          fetchOptions: { signal },
+        });
+    return await accept(request, [200, 402], signal);
+  },
+);
+
+// The same automation can be visible in the directory and detail at once.
+export const setWorkflowAutomationEnabled$ = command(
+  async ({ get, set }, input: AutomationChange, signal: AbortSignal) => {
     const target = input.selection ? get(gmailEnableTarget$) : null;
     if (input.selection && target?.automationId !== input.automationId) {
       return;
@@ -1063,17 +1090,24 @@ export const setWorkflowAutomationEnabled$ = command(
     if (query === null || (target && get(gmailEnableTarget$) !== target)) {
       return;
     }
-    const request = input.enabled
-      ? client.enable({
-          params: { id: input.automationId },
-          query,
-          fetchOptions: { signal },
-        })
-      : client.disable({
-          params: { id: input.automationId },
-          fetchOptions: { signal },
+    // Authorizing a mailbox can outlive a dismissed confirmation. Only
+    // lock other surfaces once the current confirmation starts the write.
+    const id = input.automationId;
+    if (get(changing$).has(id)) {
+      return;
+    }
+    set(changing$, (ids) => {
+      return new Set(ids).add(id);
+    });
+    const result = await set(writeAutomation$, input, query, signal).finally(
+      () => {
+        set(changing$, (ids) => {
+          const remaining = new Set(ids);
+          remaining.delete(id);
+          return remaining;
         });
-    const result = await accept(request, [200, 402]);
+      },
+    );
     signal.throwIfAborted();
     if (result.status === 402) {
       if (result.body.error.code === "TEAM_REQUIRED") {

@@ -1,6 +1,5 @@
 import { openDB, type DBSchema } from "idb";
 import { observeClientOperation } from "../../lib/client-telemetry.ts";
-import { now } from "../../lib/time.ts";
 import type { PanelType } from "../panel-routes.ts";
 import { runIndexedDbTransaction } from "./indexeddb-client.ts";
 
@@ -79,6 +78,7 @@ export async function writePanelTab(
   { userId, orgId }: Owner,
   id: string,
   tab: PanelTab | null,
+  time: number,
 ) {
   using store = await openTabStore();
   await runIndexedDbTransaction(
@@ -98,7 +98,6 @@ export async function writePanelTab(
       }
       const previous = await track(tx.store.get(key));
       const opened = previous?.opened ?? tab.opened;
-      const time = now();
       await track(
         tx.store.put({
           ...tab,

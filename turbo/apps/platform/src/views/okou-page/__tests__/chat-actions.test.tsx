@@ -85,6 +85,35 @@ test("a duration selection changes only the label and the primary button submits
   });
   await card.findByText(/Task queued/);
 });
+test("a retry from another copy of the approval replaces the failure on both cards", async () => {
+  const view = request();
+  context.mocks.api(chatActionsContract.get, ({ respond }) => {
+    return respond(200, view);
+  });
+  let unavailable = true;
+  context.mocks.api(chatActionsContract.decide, ({ respond }) => {
+    if (unavailable) {
+      return respond(500, {
+        error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
+      });
+    }
+    return respond(200, {
+      ...view,
+      status: "approved",
+      dialog: { ...view.dialog, actions: [] },
+    });
+  });
+  await chat("[Review](" + url + ")\n\nReview again\n\n[Review](" + url + ")");
+  const cards = await screen.findAllByTestId("chat-action-card");
+  expect(cards).toHaveLength(2);
+  await userEvent.click(await within(cards[0]).findByText("Allow for 1 hour"));
+  await within(cards[0]).findByText("Could not submit. Try again.");
+  unavailable = false;
+  await userEvent.click(within(cards[1]).getByText("Allow for 1 hour"));
+  await within(cards[1]).findByText("Approved");
+  expect(within(cards[0]).getByText("Approved")).toBeInTheDocument();
+});
+
 test("a single-duration batch requires opening details on the standalone page", async () => {
   const user = userEvent.setup();
   const view = request();

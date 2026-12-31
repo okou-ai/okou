@@ -1,7 +1,7 @@
 import { useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   googleCalendarRecoveryTarget$,
   cancelGoogleCalendarRecovery$,
@@ -42,7 +42,7 @@ export function useBuiltinConnectorConnectHandlers() {
   const [noAuth, connectNoAuth] = useLoadableSet(
     connectBuiltinConnectorNoAuthAndContinue$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
 
   const accountConnectHandlers = (
     connector: PlatformConnectorCatalogStatusItem,

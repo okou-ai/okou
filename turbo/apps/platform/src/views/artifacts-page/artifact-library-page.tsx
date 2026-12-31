@@ -1202,7 +1202,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            retry();
+            detach(retry(), Reason.DomCallback);
           }}
         >
           {t(($) => {

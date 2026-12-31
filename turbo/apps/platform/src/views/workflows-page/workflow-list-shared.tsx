@@ -1,7 +1,7 @@
 import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { prepareWorkflowDetail$ } from "../../signals/workflows-page/workflow-detail-actions.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
+import { closeGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
 import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
 import { Avatar } from "@base-ui/react/avatar";
@@ -201,7 +201,9 @@ export function VisibilityIcon({
 /** The connector pill's list of automations, shown when the pill is clicked. */
 function ConnectorPopoverList({
   entries,
+  surface,
 }: {
+  readonly surface: string;
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
   const ruleLabelFormat = useAutomationRuleLabelFormat();
@@ -284,9 +286,13 @@ function ConnectorPopoverList({
               automation={entry.automation}
               title={title}
               canManage={entry.workflow.canManage}
+              surface={surface}
               compact
             />
-            <GmailEnableCard automationId={entry.automation.id} />
+            <GmailEnableCard
+              automationId={entry.automation.id}
+              surface={surface}
+            />
           </div>
         );
       })}
@@ -299,7 +305,7 @@ export function ConnectorCell({
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
-  const chooseGmail = useSet(selectGmailEnable$);
+  const closeGmail = useSet(closeGmailEnable$);
   if (entries.length === 0) {
     return (
       <span className={connectorPillClassName({ muted: true })}>
@@ -312,6 +318,7 @@ export function ConnectorCell({
   }
 
   const [lead] = entries;
+  const surface = lead.workflow.id;
   const actionRequiredEntry = entries.find(isActionRequiredEntry);
   const remaining = entries.length - 2;
   const dotClassName = actionRequiredEntry
@@ -323,7 +330,7 @@ export function ConnectorCell({
     <Popover
       onOpenChange={(open) => {
         if (!open) {
-          chooseGmail(null);
+          closeGmail(surface);
         }
       }}
     >
@@ -372,7 +379,7 @@ export function ConnectorCell({
         align="end"
         className="w-max min-w-[16rem] max-w-[min(28rem,var(--available-width))] p-1"
       >
-        <ConnectorPopoverList entries={entries} />
+        <ConnectorPopoverList entries={entries} surface={surface} />
       </PopoverContent>
     </Popover>
   );

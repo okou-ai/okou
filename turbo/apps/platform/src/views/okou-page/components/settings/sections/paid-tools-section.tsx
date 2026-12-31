@@ -38,27 +38,22 @@ type ToolSettings = PaidToolSettings | DataFamilySettings;
 
 function useToolToggle(tool: ToolSettings) {
   const enabled = useLastLoadable(tool.enabled$);
-  // One tracker per direction. The save that is running names the position the
-  // member chose, so the switch shows it before the stored state confirms it.
-  const [turningOn, turnOn] = useLoadableSet(tool.update$);
-  const [turningOff, turnOff] = useLoadableSet(tool.update$);
+  const update = useSet(tool.update$);
+  const target = useGet(tool.target$);
+  const operation = useLoadable(tool.operation$);
   const signal = useGet(settingsActionSignal$);
   const stored = enabled.state === "hasData" && enabled.data;
-  const saving =
-    turningOn.state === "loading" || turningOff.state === "loading";
+  const saving = operation.state === "loading";
   return {
     stored,
-    checked: saving ? turningOn.state === "loading" : stored,
+    checked: saving && target !== undefined ? target : stored,
     disabled: enabled.state !== "hasData" || !signal || signal.aborted,
     saving,
     // A failed choice stops mattering once the tool reaches that position.
-    failed: (stored ? turningOff : turningOn).state === "hasError",
+    failed: operation.state === "hasError" && target !== stored,
     toggle: (checked: boolean) => {
       if (signal) {
-        detach(
-          checked ? turnOn(true, signal) : turnOff(false, signal),
-          Reason.DomCallback,
-        );
+        detach(update(checked, signal), Reason.DomCallback);
       }
     },
   };

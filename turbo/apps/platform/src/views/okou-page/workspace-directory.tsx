@@ -333,7 +333,7 @@ function DeviceRows() {
   const filter = useGet(directoryFilter$);
   const { t } = useTranslation();
   const list = useLastLoadable(computerCatalog$);
-  const updates = useLastResolved(computerUpdates$);
+  const updateList = useLastLoadable(computerUpdates$);
   const term = useGet(directorySearch$).trim().toLocaleLowerCase();
   if (list.state !== "hasData") {
     const fallback =
@@ -356,6 +356,14 @@ function DeviceRows() {
       </DirectoryScroll>
     );
   }
+  if (filter === "updates" && updateList.state !== "hasData") {
+    return updateList.state === "hasError" ? (
+      <DirectoryUnavailable />
+    ) : (
+      <DirectorySkeleton variant="devices" />
+    );
+  }
+  const updates = updateList.state === "hasData" ? updateList.data : undefined;
   const devices = list.data.filter((item) => {
     if (
       (filter === "mine" && item.sharedWithMe) ||

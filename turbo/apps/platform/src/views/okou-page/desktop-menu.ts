@@ -1,4 +1,4 @@
-import { showDesktopSharing$ } from "../../signals/artifact-preview-sessions.ts";
+import { previewAndShareDesktopFile$ } from "../../signals/artifact-preview-sessions.ts";
 import { useSet } from "ccstate-react";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { MouseEvent } from "react";
@@ -62,14 +62,14 @@ interface FileTarget {
   label?: string;
   image?: boolean;
   threadId?: string;
-  preview?: () => unknown;
+  preview?: (mode?: "sidebar") => unknown;
   shareAvailable?: boolean;
 }
 
 export function useDesktopFileMenu() {
   const signal = useViewSignal();
   const download = useSet(downloadAttachment$);
-  const share = useSet(showDesktopSharing$);
+  const share = useSet(previewAndShareDesktopFile$);
   const quote = useSet(quoteMedia$);
   const canQuote = useChatMediaQuoteEnabled();
   return (event: MouseEvent, target: FileTarget) => {
@@ -90,16 +90,20 @@ export function useDesktopFileMenu() {
         : undefined;
     const shareFile =
       target.shareAvailable !== false && isShareableArtifactReference(url)
-        ? async () => {
-            await preview?.();
-            signal.throwIfAborted();
-            share(url, signal);
+        ? () => {
+            return share(url, preview, signal);
           }
         : undefined;
     desktopMenu(
       event,
       [
-        { preview },
+        {
+          preview: preview
+            ? () => {
+                return preview("sidebar");
+              }
+            : undefined,
+        },
         image
           ? {
               copyImage: transfer,

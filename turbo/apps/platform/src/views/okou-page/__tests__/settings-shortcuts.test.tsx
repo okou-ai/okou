@@ -1,3 +1,6 @@
+import type { ShortcutOverrides } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { expect, test } from "vitest";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
@@ -11,7 +14,11 @@ import {
 
 const context = testContext();
 
-async function openShortcuts(standalone: boolean, agent: string) {
+async function openShortcuts(
+  standalone: boolean,
+  agent: string,
+  windows: ShortcutOverrides = { newChat: "mod+j" },
+) {
   context.mocks.browser.userAgent(agent);
   context.mocks.browser.matchMedia((query) => {
     return (
@@ -22,7 +29,7 @@ async function openShortcuts(standalone: boolean, agent: string) {
   context.mocks.data.userPreferences({
     locale: "en-US",
     timezone: "UTC",
-    shortcuts: { windows: { newChat: "mod+j" }, linux: { newChat: null } },
+    shortcuts: { windows, linux: { newChat: null } },
   });
   await setupPage({ context, path: "/?settings=shortcuts" });
   const settings = await screen.findByRole("dialog");
@@ -136,6 +143,56 @@ test("installed Windows finds and resets only its modified shortcuts", async () 
     );
   });
   expect(getAction("button", "Reset all", settings)).toBeDisabled();
+});
+
+test("a pending shortcut reset still protects the profile after reopening Keyboard", async () => {
+  const settings = await openShortcuts(
+    true,
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    { newChat: "mod+j", toggleChatList: "mod+y" },
+  );
+  const view = within(settings);
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const profiles: ShortcutOverrides[] = [];
+  context.mocks.api(
+    userPreferencesContract.update,
+    async ({ body, respond }) => {
+      const overrides = body.shortcuts?.overrides ?? {};
+      profiles.push(overrides);
+      if (profiles.length === 1) {
+        started.resolve();
+        await release.promise;
+      }
+      return respond(200, {
+        ...defaultPreferences(),
+        shortcuts: { windows: overrides },
+      });
+    },
+  );
+  click(view.getByLabelText(/Reset New chat/));
+  await started.promise;
+  click(getAction("button", "Chat", settings));
+  await view.findByRole("heading", { name: "Chat" });
+  click(
+    getAction("button", "Keyboard", view.getByRole("group", { name: "App" })),
+  );
+  await view.findByRole("heading", { name: "Keyboard" });
+  expect(view.getByLabelText(/Reset Toggle sidebar/)).toBeDisabled();
+  release.resolve();
+  await waitFor(() => {
+    expect(view.getByText("New chat").closest("button")).toHaveTextContent(
+      "CtrlN",
+    );
+    expect(view.getByText("Toggle sidebar").closest("button")).toBeEnabled();
+  });
+  click(view.getByLabelText(/Reset Toggle sidebar/));
+  await waitFor(() => {
+    expect(
+      view.getByText("Toggle sidebar").closest("button"),
+    ).toHaveTextContent("CtrlB");
+  });
+  expect(profiles).toStrictEqual([{ toggleChatList: "mod+y" }, {}]);
 });
 
 test("Linux can remove a shortcut and restore it individually", async () => {

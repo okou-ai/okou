@@ -27,6 +27,7 @@ import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar
 import { brandName$ } from "../../signals/branding.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import {
+  reloadWorkflows$,
   allVisibleWorkflows$,
   allWorkflowAutomationEntries$,
   setWorkflowFilter$,
@@ -50,7 +51,6 @@ import { SIDEBAR_INSET_CLASS } from "../okou-page/sidebar-surface.ts";
 import { workflowTitle } from "./workflow-shared.tsx";
 import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
-import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
 import {
   type WorkflowAutomationEntryMap,
   workflowAutomationEntryMap,
@@ -623,11 +623,32 @@ function WorkflowList() {
   const searchQuery = useGet(workflowSearchQuery$);
   const searching = searchQuery.trim().length > 0;
 
+  const retry = useSet(reloadWorkflows$);
   const workflowsLoadable = useLastLoadable(allVisibleWorkflows$);
   const automationEntriesLoadable = useLastLoadable(
     allWorkflowAutomationEntries$,
   );
   const importSkills = useImportSkills();
+  if (
+    workflowsLoadable.state === "hasError" ||
+    automationEntriesLoadable.state === "hasError"
+  ) {
+    return (
+      <div
+        role="alert"
+        className="flex items-center justify-between gap-3 px-3 py-6 text-sm text-muted-foreground"
+      >
+        {t(($) => {
+          return $.appShell.sidebar.workspace.unavailable;
+        })}
+        <Button variant="outline" size="sm" onClick={retry}>
+          {t(($) => {
+            return $.chat.workspace.retry;
+          })}
+        </Button>
+      </div>
+    );
+  }
   const loading =
     workflowsLoadable.state === "loading" ||
     automationEntriesLoadable.state === "loading";
@@ -789,8 +810,6 @@ export function WorkflowDirectoryPage({
           </div>
         </PageScrollArea>
       </main>
-
-      <WorkflowWebhookUpgradeDialog />
     </div>
   );
 }

@@ -21,7 +21,7 @@ import {
   within,
 } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import {
   click,
@@ -815,6 +815,35 @@ test("The library uses no catalog requests on cold start, search, filtering or r
   await findArtifactAction(replacement.title);
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
   expect(requests).toHaveLength(0);
+});
+
+test("Try again restores the local artifact list and live changes after storage recovers", async () => {
+  const open = indexedDB.open.bind(indexedDB);
+  let unavailable = true;
+  vi.spyOn(indexedDB, "open").mockImplementation((name, version) => {
+    if (unavailable && name.startsWith("okou-artifacts-")) {
+      throw new DOMException("Storage unavailable", "InvalidStateError");
+    }
+    return open(name, version);
+  });
+  const recovered = artifact({
+    id: FIRST_ID,
+    title: "Recovered local notes.txt",
+  });
+  const files = [recovered];
+  serveArtifactDirectory(context, files);
+  await setupLibraryPage();
+  const alert = await screen.findByRole("alert");
+  unavailable = false;
+  click(getButtonByName("Try again", alert));
+  await expect(
+    findArtifactAction(recovered.title),
+  ).resolves.toBeInTheDocument();
+
+  const added = artifact({ id: SECOND_ID, title: "Added after retry.txt" });
+  files.push(added);
+  context.mocks.ably.trigger("artifact:changed", { artifactId: added.id });
+  await expect(findArtifactAction(added.title)).resolves.toBeInTheDocument();
 });
 
 test("Try again recovers a failed first personal sync without a reconnect", async () => {

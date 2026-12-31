@@ -21,8 +21,12 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function WorkflowWebhookUpgradeDialog() {
-  const { t } = useTranslation();
   const open = useGet(workflowWebhookUpgradeDialogOpen$);
+  return open ? <UpgradeDialog /> : null;
+}
+
+function UpgradeDialog() {
+  const { t } = useTranslation();
   const setOpen = useSet(setWorkflowWebhookUpgradeDialogOpen$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const upgradeForWebhooks = useSet(upgradeForWorkflowWebhooks$);
@@ -37,7 +41,7 @@ export function WorkflowWebhookUpgradeDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open onOpenChange={setOpen}>
       <DialogContent smMaxWidth="md">
         <DialogHeader>
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700">

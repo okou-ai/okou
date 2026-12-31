@@ -6,7 +6,7 @@ import { formatRelativeTimestamp } from "../../i18n/format.ts";
 import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 import { Button, FullscreenPanel, PanelBody, Skeleton } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { panelSearchParams$ } from "../../signals/route.ts";
 import { computerCatalog$ } from "../../signals/remote-device-directory.ts";
@@ -63,7 +63,7 @@ function SharedThreadDetail() {
 function DeviceDetail() {
   const { t } = useTranslation();
   const id = useGet(panelSearchParams$).get("pnl_deviceId");
-  const devices = useLoadable(computerCatalog$);
+  const devices = useLastLoadable(computerCatalog$);
   const device =
     devices.state === "hasData"
       ? devices.data.find((item) => {
@@ -82,7 +82,11 @@ function DeviceDetail() {
   return (
     <>
       <h2 className="text-xl font-semibold">{device.displayName}</h2>
-      <WorkspaceDeviceControls device={device} connection={connection} />
+      <WorkspaceDeviceControls
+        key={device.id}
+        device={device}
+        connection={connection}
+      />
       {connection && host?.status === "online" ? (
         <Button
           variant="outline"

@@ -1,5 +1,9 @@
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import { localArtifacts$, localArtifactPage } from "./owned-artifacts.ts";
+import {
+  localArtifactRows$,
+  artifactWithSource$,
+  localArtifactPage,
+} from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -73,6 +77,7 @@ export interface ArtifactCatalogPage {
 }
 
 interface CatalogEntry {
+  readonly threadId?: string | null;
   readonly id: string;
   readonly artifact: ArtifactSummary | null;
   readonly favoritedAt?: string;
@@ -232,8 +237,13 @@ async function readCatalogPage(
   }
   const body = localArtifactPage(local, query);
   return {
-    artifacts: body.artifacts.map((artifact) => {
-      return { id: artifact.id, artifact, hasFavoriteStatus: favoritesEnabled };
+    artifacts: body.rows.map(({ artifact, threadId }) => {
+      return {
+        id: artifact.id,
+        artifact,
+        threadId,
+        hasFavoriteStatus: favoritesEnabled,
+      };
     }),
     nextCursor: body.nextCursor,
   };
@@ -267,7 +277,7 @@ function createCatalogPaging(
       return null;
     }
     const local =
-      request.collection === "favorites" ? [] : await get(localArtifacts$);
+      request.collection === "favorites" ? [] : await get(localArtifactRows$);
     return { ...request, local };
   });
   const appended$ = state<{
@@ -282,7 +292,7 @@ function createCatalogPaging(
       : { artifacts: [], nextCursor: null };
   });
   const firstBatch = createCatalogBatch(firstPage$);
-  const list$ = computed(async (get) => {
+  const pages$ = computed(async (get) => {
     const appended = get(appended$);
     return appended && appended.query === (await get(query$))
       ? appended.list
@@ -291,7 +301,7 @@ function createCatalogPaging(
   const loadMore$ = command(async ({ get, set }, parent: AbortSignal) => {
     const signal = set(resetPaging$, parent);
     const current = get(query$);
-    const [query, list] = await Promise.all([current, get(list$)]);
+    const [query, list] = await Promise.all([current, get(pages$)]);
     signal.throwIfAborted();
     if (!query || !list.nextCursor || get(query$) !== current) {
       return;
@@ -319,6 +329,20 @@ function createCatalogPaging(
   const clearPages$ = command(({ set }) => {
     set(resetPaging$);
     set(appended$, null);
+  });
+  const list$ = computed(async (get) => {
+    const pages = await get(pages$);
+    return {
+      ...pages,
+      artifacts: pages.artifacts.map((row) => {
+        return row.threadId && row.artifact
+          ? {
+              ...row,
+              artifact: get(artifactWithSource$)(row.artifact, row.threadId),
+            }
+          : row;
+      }),
+    };
   });
   return { firstPage$, list$, loadMore$, clearPages$ };
 }
