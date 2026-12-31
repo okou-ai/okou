@@ -176,7 +176,9 @@ data class HistoryTranscript(
 ) {
     // Only the display owner prepares rows. Recovery and failure queries also project history.
     internal val savedConversation by lazy {
-        if (liveRunIds.isEmpty() && pendingInputIds.isEmpty()) SavedConversation(this) else null
+        if (entryDisplayVariant != 0 && liveRunIds.isEmpty() && pendingInputIds.isEmpty())
+            SavedConversation(this)
+        else null
     }
 
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {

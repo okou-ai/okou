@@ -677,6 +677,8 @@ internal constructor(
                                 cursor,
                             )
                         checkpoint.validate()
+                        android.os.Trace.beginSection("entry:decoded")
+                        android.os.Trace.endSection()
                         CachedHistory(checkpoint, stored.confirmedAt, revision)
                     }
                 }
