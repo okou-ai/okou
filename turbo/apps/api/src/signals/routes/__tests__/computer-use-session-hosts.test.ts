@@ -2712,7 +2712,6 @@ describe("Native Computer Use session authentication", () => {
         batch = await startBatchRun("team");
       });
       it("requires fresh review when the Team limit narrows after a chat request", async () => {
-        mockEnv("CHAT_ACTIONS_ENABLED", "true");
         mockEnv("ENV", "development");
         const { owner, oauthHeaders, headers, threadId } = batch;
         context.mocks.ably.presenceGet.mockResolvedValue({

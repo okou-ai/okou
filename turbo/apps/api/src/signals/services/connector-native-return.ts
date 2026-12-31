@@ -32,9 +32,6 @@ export const connectorStartUrl$ = command(
     if (binding?.mode !== "confirmation") {
       return providerUrl;
     }
-    if (env("CHAT_ACTIONS_ENABLED") !== "true") {
-      throw new Error("Connector approval unavailable");
-    }
     const runId = get(authorizationRunId$);
     const dialog = {
       title: "Review connector authorization",

@@ -150,9 +150,6 @@ function linkMutationResponse(
 const linkDraftBody$ = bodyResultOf(mailContract.linkDraft);
 const linkDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (env("CHAT_ACTIONS_ENABLED") !== "true") {
-    return conflict("Email review unavailable");
-  }
   const bodyResult = await get(linkDraftBody$);
   signal.throwIfAborted();
   if (!bodyResult.ok) {
@@ -226,9 +223,6 @@ const mailRateLimitedResponse$ = command(
 const createBatchBody$ = bodyResultOf(mailContract.createBatch);
 const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (env("CHAT_ACTIONS_ENABLED") !== "true") {
-    return conflict("Email review unavailable");
-  }
   const bodyResult = await get(createBatchBody$);
   signal.throwIfAborted();
   if (!bodyResult.ok) {
