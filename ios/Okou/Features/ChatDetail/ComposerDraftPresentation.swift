@@ -28,7 +28,12 @@ struct ComposerDraftPresentation: Equatable {
   let canEditVoice: Bool
 
   var text: String { draft.document.text }
-  var voiceClipIDs: [String] { draft.document.voiceClipIDs }
+  /// The recording tray already shows the newly appended clip during upload cleanup.
+  var voiceClipIDs: [String] {
+    let clips = draft.document.voiceClipIDs
+    guard case .uploaded(let fileID) = audioUpload, clips.last == fileID else { return clips }
+    return Array(clips.dropLast())
+  }
   var error: String? { status.localError ?? status.syncError }
   var hasLocalFailure: Bool { status.localError != nil }
   var canRetryLocalSave: Bool { !status.localReadFailed }

@@ -611,7 +611,7 @@ extension ChatComposerContent {
           Button("Sync draft") { Task { await draftState.synchronize() } }
         }
       }
-      if !current.voiceClipIDs.isEmpty && !current.containsOnlyFinishingRecording {
+      if !current.voiceClipIDs.isEmpty {
         ComposerVoiceDraftChip(
           fileIDs: current.voiceClipIDs,
           playback: draftState.voicePlayback,

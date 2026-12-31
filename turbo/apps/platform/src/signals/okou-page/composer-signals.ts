@@ -232,7 +232,10 @@ interface ComposerSubmissionSignals extends ReturnType<
     Promise<boolean>,
     [ComposerPrimaryAction, string | undefined, AbortSignal]
   >;
-  readonly sendRecording$: Command<Promise<void>, [AbortSignal, AbortSignal]>;
+  readonly prepareRecording$: Command<
+    Promise<ComposerSubmissionAction | undefined>,
+    [AbortSignal]
+  >;
   readonly activatePrimaryAction$: Command<
     Promise<boolean>,
     [ComposerPrimaryAction, AbortSignal]
@@ -1134,8 +1137,8 @@ function createComposerSubmissionSignals(
     },
   );
 
-  const sendRecording$ = command(
-    async ({ get, set }, viewSignal: AbortSignal, rootSignal: AbortSignal) => {
+  const prepareRecording$ = command(
+    async ({ get, set }, viewSignal: AbortSignal) => {
       const owner = get(owner$);
       if (!owner) {
         return;
@@ -1160,13 +1163,12 @@ function createComposerSubmissionSignals(
       ) {
         return;
       }
-      // Sending a new chat navigates away from its composer.
-      await set(activatePrimaryAction$, action, rootSignal);
+      return action;
     },
   );
 
   return {
-    sendRecording$,
+    prepareRecording$,
     currentInvocation$,
     ...primaryAction,
     submitCurrentInput$,

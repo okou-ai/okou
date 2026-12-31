@@ -13,6 +13,7 @@
     <string name="voice_release_draft">Suelta para guardar el borrador</string>
     <string name="voice_release_send">Suelta para enviar</string>
     <string name="voice_save_draft">Guardar borrador</string>
+    <string name="voice_send_failed">No se pudo enviar el mensaje de voz.</string>
     <string name="voice_send_recording">Enviar grabación</string>
     <string name="voice_time_left">Queda %1$s</string>
     <string name="voice_time_recorded">Grabado %1$s</string>

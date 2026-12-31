@@ -133,19 +133,18 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         return updated
     }
 
-    fun restore(
-        original: EditableComposerDraft,
+    fun rejectFirstInput(
+        toRestore: EditableComposerDraft?,
         current: EditableComposerDraft,
     ): EditableComposerDraft {
         submission = null
-        return original
-            .appendFollowUp(current)
-            .copy(
-                dirty = true,
-                revision = current.revision + 1,
-                sync = current.sync,
-                resetAfterSend = current.resetAfterSend,
-            )
+        val next = toRestore?.appendFollowUp(current) ?: current
+        return next.copy(
+            dirty = true,
+            revision = current.revision + 1,
+            sync = current.sync,
+            resetAfterSend = current.resetAfterSend,
+        )
     }
 
     fun settle(

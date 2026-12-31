@@ -493,6 +493,8 @@ extension WorkspaceStore {
         didFail: { [weak self] in self?.handle($0) }),
       transition: transition)
     newChatSubmission = submission
+    // The optimistic message owns the recording and any accompanying text or files.
+    if submission.message.hasVoice { sourceComposer.clear() }
     defer {
       if newChatSubmission?.message.id == submission.message.id { newChatSubmission = nil }
       submission.close()
@@ -508,10 +510,12 @@ extension WorkspaceStore {
     else { return }
     let submittedDraft = wasAwaitingComposer ? newComposer : sourceComposer
     submittedDraft.beginDraftSubmission()
-    sourceComposer.move(to: conversation.composer)
-    if wasAwaitingComposer && newComposer !== sourceComposer {
-      newComposer.clear()
-      newComposer.requestSync()
+    if !submission.message.hasVoice {
+      sourceComposer.move(to: conversation.composer)
+      if wasAwaitingComposer && newComposer !== sourceComposer {
+        newComposer.clear()
+        newComposer.requestSync()
+      }
     }
     sourceComposer.requestSync()
     await conversation.send(

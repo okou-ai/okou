@@ -293,7 +293,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         clipStarted.await()
         completeAndRun(if (fileFirst) file else clip)
         assertTrue(service.requests.isEmpty())
-        assertEquals(VoiceTray.Sending, voice.tray())
+        val tray = voice.tray() as VoiceTray.Sending
+        assertTrue(model.attachments().visibleVoiceClips(tray).isEmpty())
 
         finish(service, model, if (fileFirst) clip else file)
         assertFalse(voice.busy)
@@ -439,6 +440,27 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             assertTrue(model.entry(home).text.isEmpty())
             assertTrue(model.attachments(home).isEmpty())
         }
+
+    @Test
+    fun aRejectedFirstRecordingLeavesOnlyTheFollowUpDraft() = check { service, _, create ->
+        service.enableAttachments()
+        val model = openModel(create, home)
+        val rejected = service.holdFirstInput { throw httpError(400, "BAD_REQUEST") }
+        val voice =
+            voiceInput(model, home, record = waveRecord(VoiceAction.Send)) {
+                model.send(home)
+                true
+            }
+        startVoice(voice)
+        model.uiState.first { it.entry(home).pending != null }
+        assertNull(voice.tray())
+        assertTrue(model.attachments(home).isEmpty())
+        model.edit(home, "Next question")
+        completeAndRun(rejected)
+        assertNull(model.entry(home).pending)
+        assertEquals("Next question", model.entry(home).text)
+        assertTrue(model.attachments(home).isEmpty())
+    }
 
     @Test
     fun aRejectedFirstMessageKeepsTheRecordingWithTheRestoredDraft() = check { service, _, create ->

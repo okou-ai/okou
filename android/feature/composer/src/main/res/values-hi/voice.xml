@@ -13,6 +13,7 @@
     <string name="voice_release_draft">ड्राफ़्ट सहेजने के लिए छोड़ें</string>
     <string name="voice_release_send">भेजने के लिए छोड़ें</string>
     <string name="voice_save_draft">ड्राफ़्ट सहेजें</string>
+    <string name="voice_send_failed">वॉइस मैसेज नहीं भेजा जा सका।</string>
     <string name="voice_send_recording">रिकॉर्डिंग भेजें</string>
     <string name="voice_time_left">%1$s बाकी</string>
     <string name="voice_time_recorded">%1$s रिकॉर्ड हुआ</string>

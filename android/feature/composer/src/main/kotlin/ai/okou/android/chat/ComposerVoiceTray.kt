@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
@@ -34,7 +33,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -52,7 +50,7 @@ sealed interface VoiceTray {
         val limitSeconds: Int = MaxVoiceSeconds,
     ) : VoiceTray
 
-    data object Sending : VoiceTray
+    data class Sending(val waveform: VoiceWaveform, val clipKey: String) : VoiceTray
 }
 
 @Composable
@@ -176,15 +174,15 @@ fun ComposerVoiceTray(
                     )
                 }
             }
-        } else {
-            OkouCircularProgressIndicator(
-                Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
-                color = okou.tokens.mutedForeground,
-                strokeWidth = OkouSpace.two,
+        } else if (tray is VoiceTray.Sending) {
+            RecordingWaveform(
+                tray.waveform,
+                Modifier.weight(1f).height(OkouControl.waveformHeight),
+                live = false,
             )
             Text(
                 stringResource(R.string.voice_uploading),
-                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
                 color = okou.tokens.mutedForeground,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,

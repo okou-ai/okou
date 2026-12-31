@@ -80,6 +80,40 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertEqual(try service.sentMessages().count, 1)
   }
 
+  func testPendingFirstVoiceMessageReleasesTheDraftEvenWhenDeliveryFails() async throws {
+    let gate = DraftRequest(expectation(description: "Awaiting voice delivery"))
+    let service = AttachmentFlowFixture(failSend: true, sending: { await gate.intercept() })
+    let app = await open(service)
+    defer { gate.release() }
+    app.newComposer.text = "Listen to this"
+    let clip = VoiceComposerFixture.voiceClipID
+    app.newComposer.insertVoiceClip(clip, recordingID: UUID())
+    let task = Task { await app.sendNewChat() }
+    await fulfillment(of: [gate.sent], timeout: 3)
+    XCTAssertEqual(app.newChatSubmission?.message.document?.voiceClipIDs, [clip])
+    XCTAssertFalse(app.newComposer.hasContent)
+    app.newComposer.text = "Next question"
+    gate.release()
+    await task.value
+    XCTAssertTrue(app.newComposer.document.voiceClipIDs.isEmpty)
+    XCTAssertEqual(app.newComposer.text, "Next question")
+    XCTAssertNil(app.selectedThreadID)
+  }
+
+  func testProjectVoiceMessageUsesTheSubmittedClipAfterTheComposerClears() async throws {
+    let service = AttachmentFlowFixture()
+    let app = await open(service)
+    app.startNewChat(projectID: storeThreadID)
+    let clip = VoiceComposerFixture.voiceClipID
+    app.newComposer.insertVoiceClip(clip, recordingID: UUID())
+    await app.sendNewChat()
+    let document = try XCTUnwrap(
+      service.state.value.withLock { $0.accepted.first?.message.userMessage })
+    let voice = try XCTUnwrap(document.parts.first { $0["type"] == .string("voice") })
+    XCTAssertEqual(voice["clips"], .array([.object(["fileId": .string(clip)])]))
+    XCTAssertFalse(app.newComposer.hasContent)
+  }
+
   func testAConfirmedFirstPostSurvivesTheAppClosingBeforeTheAcknowledgement() async throws {
     let service = AttachmentFlowFixture(failSend: true, acceptBeforeFailure: true)
     let disk = CacheTestDirectory(owner: self)

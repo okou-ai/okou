@@ -435,7 +435,6 @@ fun ChatComposerField(
     val entry = state.entry
     val mentions = state.mentions
     val attachments = remember(state.attachments) { state.attachments.filterNot { it.voice } }
-    val clips = remember(state.attachments) { state.attachments.filter { it.voice } }
     val draftKey = state.draftKey
     val stagedFailures =
         remember(state.attachments) {
@@ -830,6 +829,10 @@ fun ChatComposerField(
             activeEditor = activeController,
             send = { send(null) },
         )
+    // The tray already represents the outgoing clip until the draft is submitted.
+    val sending = voice?.input?.sending
+    val clips =
+        remember(state.attachments, sending) { state.attachments.visibleVoiceClips(sending) }
     val voiceBusy = voice?.input?.busy == true
     SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false

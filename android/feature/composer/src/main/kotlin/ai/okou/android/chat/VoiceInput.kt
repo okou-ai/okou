@@ -118,13 +118,13 @@ internal class VoiceInput(
     var capture by mutableStateOf<VoiceCapture?>(null)
         private set
 
-    var sending by mutableStateOf(false)
+    var sending by mutableStateOf<VoiceTray.Sending?>(null)
         private set
 
     var error by mutableIntStateOf(0)
     var savedAtLimit by mutableStateOf<String?>(null)
     val busy
-        get() = capture != null || sending
+        get() = capture != null || sending != null
 
     private var pending: Job? = null
 
@@ -208,7 +208,7 @@ internal class VoiceInput(
                     VoiceEnd.Interrupted -> error = R.string.voice_partial_saved
                     VoiceEnd.Released ->
                         if (action == VoiceAction.Send && input != null) {
-                            sendAfterUpload(key, input, content)
+                            sendAfterUpload(key, session.waveform, input, content)
                         }
                 }
             } finally {
@@ -260,6 +260,7 @@ internal class VoiceInput(
 
     private fun sendAfterUpload(
         key: String,
+        waveform: VoiceWaveform,
         input: VoiceEditorSnapshot,
         content: VoiceDraftContent,
     ) {
@@ -273,7 +274,7 @@ internal class VoiceInput(
         fun unchanged(): Boolean =
             snapshot()?.let { it.copy(edit = it.edit.copy(selection = input.edit.selection)) } ==
                 input
-        sending = true
+        sending = VoiceTray.Sending(waveform, key)
         pending =
             model.viewModelScope.launch {
                 try {
@@ -284,12 +285,12 @@ internal class VoiceInput(
                             .firstOrNull { state ->
                                 state.attachments(target).all { it.reference != null }
                             } ?: return@launch
-                    sending = false
+                    sending = null
                     if (unchanged() && state.canSend(target)) {
                         val _ = send()
                     }
                 } finally {
-                    sending = false
+                    sending = null
                 }
             }
     }

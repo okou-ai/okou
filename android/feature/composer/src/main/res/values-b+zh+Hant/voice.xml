@@ -13,6 +13,7 @@
     <string name="voice_release_draft">放開儲存為語音草稿</string>
     <string name="voice_release_send">放開傳送語音</string>
     <string name="voice_save_draft">存為草稿</string>
+    <string name="voice_send_failed">未能傳送語音訊息。</string>
     <string name="voice_send_recording">傳送錄音</string>
     <string name="voice_time_left">剩餘 %1$s</string>
     <string name="voice_time_recorded">已錄 %1$s</string>

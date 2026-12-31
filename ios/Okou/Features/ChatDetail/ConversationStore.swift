@@ -308,7 +308,7 @@ final class ConversationStore {
     initialMessage: PendingMessage? = nil, sourceDraft: ComposerDraftStore? = nil,
     willSend: (@MainActor (String) -> Void)? = nil
   ) async {
-    guard composer.hasContent, composer.canSend, attachmentDraft.isReady,
+    guard initialMessage != nil || composer.hasContent, composer.canSend, attachmentDraft.isReady,
       !isSending, !isRecoveringFailure, !closed, !needsUpgrade, !Task.isCancelled
     else { return }
     guard initialMessage != nil || modelSelection?.canSend != false else { return }
