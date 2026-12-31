@@ -2309,6 +2309,73 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   await within(panel()).findByText("Ship the build");
 });
 
+test("Keyboard edits update panel navigation and shortcut help without reloading", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  await openWorkspace(threadPath + "?sb_type=devices&settings=shortcuts");
+  const settings = await screen.findByRole("dialog");
+  const view = within(settings);
+  const previous = await view.findByText("Previous panel");
+  expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
+  expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
+    "⌘⇧]",
+  );
+
+  click(previous);
+  const recorder = await screen.findByRole("textbox", {
+    name: "Press a new shortcut",
+  });
+  const left = { key: "{", metaKey: true, shiftKey: true };
+  const right = { key: "}", metaKey: true, shiftKey: true };
+  fireEvent.keyDown(recorder, right);
+  await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+    "Next panel",
+  );
+  await expect(button("Save")).resolves.toBeDisabled();
+  const user = userEvent.setup({ delay: null });
+  await user.keyboard("{Meta>}j{/Meta}");
+  click(await button("Save"));
+  await view.findByLabelText(/Reset Previous panel/);
+  click(view.getByText("Next panel"));
+  fireEvent.keyDown(
+    await screen.findByRole("textbox", { name: "Press a new shortcut" }),
+    left,
+  );
+  click(await button("Save"));
+  click(await view.findByLabelText(/Reset Next panel/));
+  await waitFor(() => {
+    expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
+      "⌘⇧]",
+    );
+  });
+  click(view.getByText("Next panel"));
+  click(await button("Remove shortcut"));
+  await view.findByLabelText(/Reset Next panel/);
+  click(await findFastControl("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeVisible();
+  });
+
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Toggle right panel"));
+  await button("Panel tabs");
+  expect(fireEvent.keyDown(document, left)).toBeTruthy();
+  expect(fireEvent.keyDown(document, right)).toBeTruthy();
+  await user.keyboard("{Meta>}j{/Meta}");
+  await waitFor(() => {
+    expect(panel()).toBeVisible();
+  });
+  fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
+  const help = within(
+    await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
+  );
+  expect(help.getByText("Previous panel").parentElement).toHaveTextContent(
+    "⌘j",
+  );
+  expect(help.queryByText("Next panel")).toBeNull();
+});
+
 test("Ctrl-Shift-] restores a single folded panel only after shortcut help closes", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));

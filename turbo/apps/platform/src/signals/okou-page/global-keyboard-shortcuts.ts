@@ -112,14 +112,14 @@ export const setupChatListShortcut$ = command(
             search?.select();
           },
         },
-        "mod+shift+[": {
+        switchToPreviousPanel: {
           allowInEditableTarget: true,
           shouldHandle: canSwitchPanel,
           run: () => {
             return set(switchPanelTab$, "prev", signal);
           },
         },
-        "mod+shift+]": {
+        switchToNextPanel: {
           allowInEditableTarget: true,
           shouldHandle: canSwitchPanel,
           run: () => {

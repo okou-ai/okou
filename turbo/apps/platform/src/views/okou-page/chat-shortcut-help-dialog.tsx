@@ -79,8 +79,8 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "togglePanelPin",
     labelId: "togglePanelPin",
   },
-  { key: "mod+shift+[", labelId: "switchToPreviousPanel" },
-  { key: "mod+shift+]", labelId: "switchToNextPanel" },
+  { key: "switchToPreviousPanel", labelId: "switchToPreviousPanel" },
+  { key: "switchToNextPanel", labelId: "switchToNextPanel" },
   {
     key: "newChat",
     labelId: "newChat",
