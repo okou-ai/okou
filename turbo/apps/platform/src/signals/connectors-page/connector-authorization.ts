@@ -107,7 +107,8 @@ export const confirmConnectorAuthorization$ = command(
           details.pending.account,
           signal,
         );
-        return connectionId ? ("connected" as const) : ("expired" as const);
+        // The member can cancel the native sheet and try again.
+        return connectionId ? ("connected" as const) : undefined;
       }
       if (!pendingWindow) {
         window.location.assign(body.authorizationUrl);

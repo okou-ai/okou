@@ -141,7 +141,7 @@ export function ConnectActionGroup({
   return (
     <div className="flex w-full flex-col gap-3">
       {primary}
-      <div className="flex justify-center">{secondary}</div>
+      {secondary && <div className="flex justify-center">{secondary}</div>}
     </div>
   );
 }

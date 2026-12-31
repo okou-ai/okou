@@ -14,7 +14,6 @@ import {
   paletteColorTheme$,
   shellDocumentAttributesRef$,
 } from "../../signals/theme.ts";
-import { isAbortError } from "../../signals/utils.ts";
 
 export function StandaloneLayout({ children }: { children: ReactNode }) {
   const paletteColorTheme = useGet(paletteColorTheme$);
@@ -68,23 +67,5 @@ export function ConnectorReturnLink({
         return $.connectors.actions.returnToOkou;
       })}
     </Link>
-  );
-}
-
-/** A cancelled attempt is the user's choice, not a failure of the action. */
-export function DirectedActionError({
-  loadable,
-}: {
-  readonly loadable:
-    | { readonly state: "idle" | "loading" | "hasData" }
-    | { readonly state: "hasError"; readonly error: unknown };
-}) {
-  if (loadable.state !== "hasError" || isAbortError(loadable.error)) {
-    return null;
-  }
-  return (
-    <p role="alert" className="text-sm text-destructive">
-      {String(loadable.error)}
-    </p>
   );
 }

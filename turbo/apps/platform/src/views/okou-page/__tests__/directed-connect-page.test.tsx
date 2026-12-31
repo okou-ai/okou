@@ -33,6 +33,7 @@ import {
   mockOAuthCompletions,
   mockSavedConnectorAccounts,
   getConnectorAction,
+  queryConnectorAction,
   publicStatusItem,
 } from "./connector-page-test-helpers.ts";
 const context = testContext();
@@ -655,6 +656,7 @@ test("Reopening a completed connection lets the member return to the original co
     ),
   });
   await setupPage({ context, path, host: "app.okou.ai" });
+  await screen.findByRole("heading", { name: "Connection request completed" });
   const link = await screen.findByText("Return to Okou", { selector: "a" });
   link.focus();
   await userEvent.keyboard("{Enter}");
@@ -747,4 +749,100 @@ test("An unavailable saved token method cannot switch to the remaining OAuth met
       selector: "button",
     }),
   ).toBeNull();
+});
+
+test.each([
+  ["expired", "Connection request expired"],
+  ["cancelled", "Connection request cancelled"],
+] as const)(
+  "Reopening a connection marked %s preserves the source chat and details without reusing the authorization",
+  async (status, title) => {
+    const path = mockReview(
+      context,
+      {
+        actionType: "connector.connect",
+        arguments: { connectorSlug: "google-sheets" },
+      },
+      reviewId,
+      { threadId: RUN_THREAD_ID, status },
+    );
+    await setupPage({ context, path });
+    await screen.findByRole("heading", { name: title });
+    expect(screen.getByText("Google Sheets")).toBeInTheDocument();
+    expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    expect(
+      queryConnectorAction("link", "Reconnect")?.getAttribute("href"),
+    ).toBe(
+      status === "expired" ? "/connectors?keywords=google-sheets" : undefined,
+    );
+    click(getConnectorAction("button", "Details"));
+    const dialog = await screen.findByRole("dialog");
+    const details = within(dialog);
+    expect(details.getByText("Check details")).toBeInTheDocument();
+    expect(queryConnectorAction("button", "Connect", dialog)).toBeNull();
+  },
+);
+
+test("A completed authorization returns to the trusted chat without starting another attempt", async () => {
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    reviewId,
+    { threadId: RUN_THREAD_ID, status: "completed", continued: true },
+  );
+  await setupPage({ context, path });
+  await screen.findByRole("heading", { name: "Connection request completed" });
+  expect(screen.getByText(/Task queued/u)).toBeInTheDocument();
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
+  expect(queryConnectorAction("button", "Connect")).toBeNull();
+});
+
+test("An unavailable authorization can return to its verified conversation", async () => {
+  const path = mockReview(
+    context,
+    {
+      actionType: "connector.authorize",
+      arguments: { attemptId: crypto.randomUUID() },
+    },
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+    return respond(200, { results: [] });
+  });
+  await setupPage({ context, path });
+  await screen.findByText(/This link may have expired/u);
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    RUN_PATH,
+  );
+  expect(getConnectorAction("button", "Switch account")).toBeEnabled();
+});
+
+test("An amended action URL cannot set the return destination", async () => {
+  const path = mockReview(
+    context,
+    { actionType: "connector.connect", arguments: { connectorSlug: "github" } },
+    reviewId,
+    { threadId: RUN_THREAD_ID },
+  );
+  await setupPage({ context, path: path + "?threadId=" + RUN_THREAD_ID });
+  await screen.findByRole("heading", { name: "Invalid link" });
+  expect(getConnectorAction("link", "Return to Okou")).toHaveAttribute(
+    "href",
+    "/",
+  );
+  expect(getConnectorAction("link", "Browse workflows")).toHaveAttribute(
+    "href",
+    "/workflows",
+  );
 });

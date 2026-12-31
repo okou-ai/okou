@@ -12,7 +12,10 @@ import { command, computed } from "ccstate";
 import { createElement, type ReactNode } from "react";
 import { isChatActionLocation } from "../integration-continuation.ts";
 import { ApprovalCard } from "../../views/okou-page/approval-card.tsx";
-import { NotFoundPage } from "../../views/not-found-page.tsx";
+import {
+  ConnectorRequestPage,
+  InvalidActionPage,
+} from "../../views/okou-page/connector-request-page.tsx";
 import { MailDraftPage } from "../../views/mail-draft/mail-draft-page.tsx";
 import { MailDraftBatchPage } from "../../views/mail-draft/mail-draft-batch-page.tsx";
 import { BankingActionCard } from "../../views/okou-page/banking-action-card.tsx";
@@ -40,7 +43,7 @@ export const setupActionPage$ = command(
         hash: get(hash$),
       })
     ) {
-      set(updatePage$, createElement(NotFoundPage), "standalone");
+      set(updatePage$, createElement(InvalidActionPage), "standalone");
       await set(hideAppSkeleton$, signal);
       return;
     }
@@ -63,6 +66,7 @@ export const setupActionPage$ = command(
       await set(
         setupConnectorAuthorizationPage$,
         request.arguments.attemptId,
+        view.threadId,
         signal,
       );
       return;
@@ -74,6 +78,18 @@ export const setupActionPage$ = command(
         signal,
       );
       await set(setupDirectedConnectPage$, signal);
+      return;
+    }
+    if (
+      view.request.actionType === "connector.connect" ||
+      view.request.actionType === "connector.authorize"
+    ) {
+      set(
+        updatePage$,
+        createElement(ConnectorRequestPage, { view }),
+        "standalone",
+      );
+      await set(hideAppSkeleton$, signal);
       return;
     }
     if (request && view.threadId) {

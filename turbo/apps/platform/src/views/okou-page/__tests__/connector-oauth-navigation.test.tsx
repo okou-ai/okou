@@ -1,4 +1,9 @@
-import { mockAuthorization } from "./chat-action-fixture.ts";
+import { RUN_THREAD_ID, RUN_PATH } from "./chat-capability-test-helpers.ts";
+import {
+  mockAuthorization,
+  mockReview,
+  reviewId,
+} from "./chat-action-fixture.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -269,6 +274,10 @@ test("switching to the original workspace reloads the same return without exposi
       organization: { activeOrg: acme, memberships },
     },
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   click(await findButton("Switch workspace"));
   click(within(await screen.findByRole("menu")).getByText(design.name));
   await waitFor(() => {
@@ -322,6 +331,10 @@ test("an invalid managed Feishu callback cannot reuse another pending return in 
   });
   expect(requests).toStrictEqual([attemptId]);
   await screen.findByText(/Invalid connector callback URL/u);
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
 });
 
 test("after switching accounts the preview still requires an explicit click for the reserved account and method", async () => {
@@ -396,6 +409,10 @@ test("connector-callbacks-007 a completed Mercury connection identifies its bank
     path: "/connectors/mercury/callback/success?username=cargo-finance",
   });
   await screen.findByRole("heading", { name: "Mercury connected" });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -499,13 +516,19 @@ test("connector-callbacks-008 a denied Notion callback replaces the provider que
     host: "app.okou.ai",
     path: "/connectors/notion/callback?error=access_denied&state=notion-reply",
   });
-  await screen.findByRole("heading", { name: "Couldn’t connect NOTION" });
+  await screen.findByRole("heading", { name: "Couldn’t connect Notion" });
   await expect(findButton("Close window")).resolves.toBeInTheDocument();
   expect(
-    screen.getByText(
-      /Connector authorization cancelled.*Close this window and try again/u,
-    ),
+    screen.getByText("Connector authorization cancelled"),
   ).toBeInTheDocument();
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+    "href",
+    "/connectors?keywords=notion",
+  );
   const result = new URL(window.location.href);
   expect(result.pathname).toBe("/connectors/notion/callback/error");
   expect(result.searchParams.has("error")).toBeFalsy();
@@ -659,7 +682,7 @@ test.each([
     expect(
       screen.getByRole("heading", {
         name:
-          status === "error" ? "Couldn’t connect STRAVA" : "STRAVA connected",
+          status === "error" ? "Couldn’t connect Strava" : "Strava connected",
       }),
     ).toBeInTheDocument();
     await waitFor(() => {
@@ -792,6 +815,10 @@ test("connector-redirect-pages-001 identifies Mercury and its partner banks to s
     auth: null,
     path: "/connectors/mercury/redirecting?label=Mercury",
   });
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
   const disclosure = await screen.findByRole("region", {
     name: "Mercury banking disclosure",
   });
@@ -851,3 +878,74 @@ test("Delegated reconnect names the exact account and reviews changed scopes bef
   await findEnabledButton("Reconnect");
   expect(navigation.calls).toStrictEqual([]);
 });
+
+test.each([
+  ["expired", "Connection session expired. Start again to retry."],
+  ["failed", "Failed to open authorization window"],
+] as const)(
+  "A %s desktop confirmation returns to its source chat after a cancelled attempt",
+  async (result, message) => {
+    const open = vi
+      .fn<(id: string, url: string) => Promise<string | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(result);
+    desktop(undefined, undefined, {
+      open,
+      cancel: vi.fn<(id: string) => void>(),
+    });
+    context.mocks.api(connectorAccountsContract.inspect, ({ respond }) => {
+      return respond(200, {
+        results: [],
+        pendingAuthorization: {
+          connector: "Google Sheets",
+          target: { kind: "builtin", connectorSlug: "google-sheets" },
+          authMethod: "oauth",
+          family: "builtin",
+          account: { intent: "add" },
+          source: "cli",
+          scopes: ["spreadsheets"],
+        },
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ respond }) => {
+        return respond(200, {
+          authorizationUrl: "https://example.test/approval",
+          oauthAttemptId: attemptId,
+        });
+      },
+    );
+    await setupPage({
+      context,
+      path: mockReview(
+        context,
+        { actionType: "connector.authorize", arguments: { attemptId } },
+        reviewId,
+        { threadId: RUN_THREAD_ID },
+      ),
+    });
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    click(await findEnabledButton("Connect"));
+    await waitFor(() => {
+      expect(open).toHaveBeenCalledOnce();
+    });
+    click(await findEnabledButton("Connect"));
+    await screen.findByRole("heading", {
+      name: "Couldn’t connect Google Sheets",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    await expect(findNamedLink("Reconnect")).resolves.toHaveAttribute(
+      "href",
+      "/connectors?keywords=google-sheets",
+    );
+    await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+      "href",
+      RUN_PATH,
+    );
+    expect(open).toHaveBeenCalledTimes(2);
+  },
+);

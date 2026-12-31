@@ -46,8 +46,8 @@ test("an OAuth callback identifies the connected custom connector and retains it
   await screen.findByRole("heading", { name: "Acme API connected" });
   const icon = screen.getByRole("img", { name: "Acme API" });
   expect(icon).toHaveAttribute("src", iconDataUrl);
-  expect(icon).toHaveAttribute("width", "20");
-  expect(icon).toHaveAttribute("height", "20");
+  expect(icon).toHaveAttribute("width", "38");
+  expect(icon).toHaveAttribute("height", "38");
   const result = new URL(location.href);
   expect(result.pathname).toBe("/connectors/custom/callback/success");
   expect(result.searchParams.get("customConnectorId")).toBe(connector.id);

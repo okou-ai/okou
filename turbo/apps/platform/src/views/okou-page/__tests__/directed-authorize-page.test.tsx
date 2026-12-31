@@ -203,13 +203,22 @@ test("Connect and authorize an agent through OpenID", async () => {
 
   // Steam returns from OpenID and the API saves the member's account.
   const connectionId = "e0000000-0000-4000-a000-000000000d04";
-  server.accounts.push(connectedAccount("steam", connectionId, "openid"));
+  const account = connectedAccount("steam", connectionId, "openid");
+  server.accounts.push(account);
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(200, account);
+    },
+  );
   completions.set(attempt.id, connectionId);
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "steam" });
 
   await expect(
     screen.findByText("Steam connected"),
   ).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
