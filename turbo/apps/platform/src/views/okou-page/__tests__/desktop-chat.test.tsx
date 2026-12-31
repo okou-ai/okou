@@ -1,3 +1,5 @@
+import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
+import { defaultPreferences } from "../../../mocks/handlers/api-user-preferences.ts";
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { mockAuthorization, mockReview } from "./chat-action-fixture.ts";
 import {
@@ -1343,10 +1345,19 @@ test("Mac file sharing opens the existing private access picker without creating
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, { shares: [], invitations: [] });
   });
+  const previewChoices: string[] = [];
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
+    if (body.imagePreviewMode) {
+      previewChoices.push(body.imagePreviewMode);
+    }
+    return respond(200, defaultPreferences());
+  });
   await setupPage({
     context,
     host: "app.okou.ai",
     path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
   });
   fireEvent.contextMenu(await findNamedLink("chart"));
   expect(show).toHaveBeenCalledWith(
@@ -1356,6 +1367,7 @@ test("Mac file sharing opens the existing private access picker without creating
   await expect(
     screen.findByRole("combobox", { name: "Who can access" }),
   ).resolves.toHaveTextContent("Invited people");
+  expect(previewChoices).toStrictEqual([]);
 });
 
 test("Mac Copy Message uses the same structured payload as the composer", async () => {

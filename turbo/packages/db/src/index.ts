@@ -119,7 +119,6 @@ import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
-import * as desktopShellAuthorizationSchema from "./schema/desktop-shell-authorization";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
 import * as userDisabledPaidToolsSchema from "./schema/user-disabled-paid-tools";
@@ -160,7 +159,6 @@ import * as googleFormsEventSchema from "./schema/google-forms-event";
 import * as googleWorkspaceEventSchema from "./schema/google-workspace-event";
 import * as connectorCatalogSchema from "./runtime/connector-catalog";
 import * as mailDraftSchema from "./schema/mail-draft";
-import * as browserAuthorizationRequestSchema from "./schema/browser-authorization-request";
 import * as browserUserActionRequestSchema from "./schema/browser-user-action-request";
 import * as browserScreenshotDeletionSchema from "./schema/browser-screenshot-deletion";
 import * as browserOwnerSchema from "./schema/browser-owner";
@@ -288,7 +286,6 @@ export const schema = {
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
   ...workspaceSchema,
-  ...desktopShellAuthorizationSchema,
   ...computerUseHostRuntime,
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
@@ -331,7 +328,6 @@ export const schema = {
   ...googleWorkspaceEventSchema,
   ...connectorCatalogSchema,
   ...mailDraftSchema,
-  ...browserAuthorizationRequestSchema,
   ...browserUserActionRequestSchema,
   ...browserScreenshotDeletionSchema,
   ...browserOwnerSchema,

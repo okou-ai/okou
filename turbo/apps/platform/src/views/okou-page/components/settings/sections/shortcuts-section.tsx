@@ -26,8 +26,7 @@ import {
   SegmentControl,
   SegmentControlItem,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
+import { useGet, useLoadableState, useSet } from "ccstate-react";
 import { ListFilter, RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -37,6 +36,7 @@ import {
 import {
   editShortcuts$,
   saveShortcut$,
+  shortcutSave$,
   shortcutEditor$,
 } from "../../../../../signals/okou-page/settings/shortcut-editor.ts";
 import {
@@ -64,6 +64,12 @@ function useActionLabels(): Record<KeyboardAction, string> {
     }),
     toggleWorkspacePanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.togglePanel;
+    }),
+    switchToPreviousTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToPreviousTab;
+    }),
+    switchToNextTab: t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.switchToNextTab;
     }),
     switchToPreviousPanel: t(($) => {
       return $.appShell.shortcutHelp.shortcuts.switchToPreviousPanel;
@@ -157,8 +163,8 @@ function ResetAllDialog() {
   const { t } = useTranslation();
   const edit = useSet(editShortcuts$);
   const signal = useGet(pageSignal$);
-  const [status, save] = useLoadableSet(saveShortcut$);
-  const saving = status.state === "loading";
+  const save = useSet(saveShortcut$);
+  const saving = useLoadableState(shortcutSave$) === "loading";
   const close = () => {
     if (!saving) {
       edit({ dialog: null });
@@ -278,8 +284,8 @@ function ShortcutDialog({ platform }: { readonly platform: ShortcutPlatform }) {
   const overrides = useGet(shortcutOverrides$);
   const shortcuts = useGet(shortcuts$);
   const signal = useGet(pageSignal$);
-  const [status, save] = useLoadableSet(saveShortcut$);
-  const saving = status.state === "loading";
+  const save = useSet(saveShortcut$);
+  const saving = useLoadableState(shortcutSave$) === "loading";
   if (!dialog) {
     return null;
   }
@@ -484,7 +490,11 @@ function ShortcutRow({
               },
               {
                 action: label,
-                binding: getShortcutLabel(original),
+                binding: original
+                  ? getShortcutLabel(original)
+                  : t(($) => {
+                      return $.settings.shortcuts.unassigned;
+                    }),
               },
             )}
             onClick={reset}
@@ -509,6 +519,8 @@ function useShortcutGroups() {
         "searchWorkspace",
         "toggleChatList",
         "toggleWorkspacePanel",
+        "switchToPreviousTab",
+        "switchToNextTab",
         "switchToPreviousPanel",
         "switchToNextPanel",
         "showShortcuts",
@@ -587,8 +599,8 @@ export function ShortcutsSection() {
   const edit = useSet(editShortcuts$);
   const overrides = useGet(shortcutOverrides$);
   const signal = useGet(pageSignal$);
-  const [status, save] = useLoadableSet(saveShortcut$);
-  const saving = status.state === "loading";
+  const save = useSet(saveShortcut$);
+  const saving = useLoadableState(shortcutSave$) === "loading";
   const count = Object.keys(overrides).length;
   const labels = useActionLabels();
   const search = t(($) => {

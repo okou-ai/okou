@@ -15,7 +15,7 @@ import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
 import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import type { UserArtifactPage } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
-  artifactCache,
+  openArtifactCache,
   type FavoriteCheckpoint,
 } from "../external/artifact-idb.ts";
 import { waitAblyInvalidationLoopUntil$ } from "../realtime.ts";
@@ -31,7 +31,7 @@ interface Owner {
   id: symbol;
   key: string;
   scope: { userId: string; orgId: string };
-  cache: ReturnType<typeof artifactCache>;
+  cache: Awaited<ReturnType<typeof openArtifactCache>>;
   signal: AbortSignal;
   directory?: ArtifactDirectory;
   favorites?: FavoriteCheckpoint;
@@ -39,6 +39,7 @@ interface Owner {
 const current$ = state<Owner | null>(null);
 const resetDirectory$ = resetSignal();
 const opening$ = state<{
+  key: string | null;
   member: Promise<boolean>;
   parent: AbortSignal;
   read: Promise<void>;
@@ -167,19 +168,15 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
     return;
   }
   const scope = { userId: clerk.user.id, orgId: clerk.organization.id };
-  const cache = artifactCache(scope, signal);
-  // Retrying retires this lifetime even if the first transaction never installed an owner.
-  let installed = false;
-  signal.addEventListener(
-    "abort",
-    onDomEventFn(async () => {
-      // On logout retire() owns the handle until its clearing transaction completes.
-      if (!installed || get(current$)?.cache === cache) {
-        await cache.close();
+  const cache = await openArtifactCache(scope, signal);
+  // Release the database if initialization fails before the owner takes over.
+  using _opening = {
+    [Symbol.dispose]() {
+      if (get(current$)?.cache !== cache) {
+        cache.close();
       }
-    }),
-    { once: true },
-  );
+    },
+  };
   const [stored, favorites] = await Promise.all([
     cache.read(),
     cache.readFavorites(),
@@ -188,7 +185,15 @@ const openDirectory$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (key !== get(authenticatedSessionKey$)) {
     return;
   }
-  installed = true;
+  signal.addEventListener(
+    "abort",
+    onDomEventFn(() => {
+      if (get(current$)?.cache === cache) {
+        cache.close();
+      }
+    }),
+    { once: true },
+  );
   set(current$, {
     // A reopened directory must not join a trailing refresh from its previous lifetime.
     id: Symbol(),
@@ -213,7 +218,12 @@ export const runArtifactDirectory$ = command(
     set(current$, null);
     set(initialRead$, null);
     const opening = set(openDirectory$, signal);
-    set(opening$, { member, parent, read: opening });
+    set(opening$, {
+      key: get(authenticatedSessionKey$),
+      member,
+      parent,
+      read: opening,
+    });
     await opening;
     signal.throwIfAborted();
     if (!get(activeDirectoryId$)) {
@@ -240,7 +250,11 @@ export const retryDirectory$ = command(({ get, set }) => {
     return;
   }
   const opening = get(opening$);
-  if (opening && !opening.parent.aborted) {
+  if (
+    opening &&
+    opening.key === get(authenticatedSessionKey$) &&
+    !opening.parent.aborted
+  ) {
     detach(
       set(runArtifactDirectory$, opening.member, opening.parent),
       Reason.Daemon,
@@ -264,7 +278,7 @@ export const localFavorites$ = computed(async (get) => {
 const directory$ = computed((get) => {
   return get(activeDirectoryId$) ? get(current$)?.directory : undefined;
 });
-export const localArtifacts$ = computed(async (get) => {
+export const localArtifactRows$ = computed(async (get) => {
   if (!get(directory$)) {
     await get(opening$)?.read;
     await get(initialRead$);
@@ -273,31 +287,44 @@ export const localArtifacts$ = computed(async (get) => {
   if (!directory) {
     return [];
   }
+  return [...directory.rows].sort((a, b) => {
+    return (
+      b.artifact.createdAt.localeCompare(a.artifact.createdAt) ||
+      b.artifact.id.localeCompare(a.artifact.id)
+    );
+  });
+});
+
+// Chat changes affect labels and mention ranking, never cursor membership.
+export const artifactWithSource$ = computed((get) => {
   const threads = new Map(
     get(canonicalProjectChatThreads$).map((thread) => {
       return [thread.id, thread];
     }),
   );
-  return directory.rows
-    .map(({ artifact, threadId }) => {
-      const source = threadId ? threads.get(threadId) : undefined;
-      const summary: ArtifactSummary = source
-        ? {
-            ...artifact,
-            sourceChatThread: { id: source.id, title: source.title ?? "" },
-            ...(artifact.kind === "shared-thread"
-              ? {}
-              : { chatReference: { projectId: source.projectId ?? null } }),
-          }
-        : artifact;
-      return { artifact: summary, threadId };
-    })
-    .sort((a, b) => {
-      return (
-        b.artifact.createdAt.localeCompare(a.artifact.createdAt) ||
-        b.artifact.id.localeCompare(a.artifact.id)
-      );
-    });
+  return (
+    artifact: ArtifactSummary,
+    threadId: string | null,
+  ): ArtifactSummary => {
+    const source = threadId ? threads.get(threadId) : undefined;
+    return source
+      ? {
+          ...artifact,
+          sourceChatThread: { id: source.id, title: source.title ?? "" },
+          ...(artifact.kind === "shared-thread"
+            ? {}
+            : { chatReference: { projectId: source.projectId ?? null } }),
+        }
+      : artifact;
+  };
+});
+
+export const localArtifacts$ = computed(async (get) => {
+  const rows = await get(localArtifactRows$);
+  const withSource = get(artifactWithSource$);
+  return rows.map(({ artifact, threadId }) => {
+    return { artifact: withSource(artifact, threadId), threadId };
+  });
 });
 
 export function localArtifactPage(
@@ -319,9 +346,7 @@ export function localArtifactPage(
   const offset = Number(query.cursor ?? 0);
   const end = offset + Number(query.limit ?? 60);
   return {
-    artifacts: matches.slice(offset, end).map((row) => {
-      return row.artifact;
-    }),
+    rows: matches.slice(offset, end),
     nextCursor: end < matches.length ? String(end) : null,
   };
 }

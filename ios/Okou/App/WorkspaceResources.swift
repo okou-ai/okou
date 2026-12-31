@@ -432,23 +432,6 @@ final class RemoteDeviceResources {
     }
   }
 
-  func approve(
-    _ action: ChatRemoteDeviceApprovalAction, duration: ChatRemoteDevices.Policy
-  ) async throws {
-    guard !closed else { throw CancellationError() }
-    let devices = try await graph.get(directory).value
-    guard let device = devices.first(where: { $0.id == action.deviceID }) else {
-      throw CancellationError()
-    }
-    if action.batch != nil {
-      try await service.approveBatch(action, duration: duration, devices: devices)
-    } else {
-      try await service.approve(action, on: device, duration: duration)
-    }
-    try Task.checkCancellation()
-    refresh()
-  }
-
   func close() {
     closed = true
     viewer.close()

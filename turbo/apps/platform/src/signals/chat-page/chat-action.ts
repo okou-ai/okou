@@ -135,8 +135,6 @@ function createMailReview(
     } else {
       const draft = set(drafts.register$, {
         mailDraftId: args.draftId,
-        originalUrl: descriptor.originalUrl,
-        href: descriptor.originalUrl,
       });
       set(drafts.subscribe$, signal);
       set(mail$, { draft });
@@ -174,6 +172,7 @@ function guardDecision(
 ) {
   // Exclude competing choices across separate occurrences of this action.
   const saving$ = state(false);
+  const operation$ = state<Promise<void> | null>(null);
   const submit$ = command(
     async (
       { get, set },
@@ -185,15 +184,17 @@ function guardDecision(
         return;
       }
       set(saving$, true);
-      await set(send$, decision, surface, signal).finally(() => {
+      const result = set(send$, decision, surface, signal);
+      set(operation$, result);
+      await result.finally(() => {
         set(saving$, false);
       });
     },
   );
   return {
     submit$,
-    saving$: computed((get) => {
-      return get(saving$);
+    operation$: computed((get) => {
+      return get(operation$);
     }),
   };
 }

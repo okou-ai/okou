@@ -133,52 +133,6 @@ export const remoteDevicesContract: ClientDescriptor<
       503: true,
     },
   },
-  accessRequest: {
-    method: "GET",
-    path: "/api/remote-devices/approval-requests/:actionId",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  decideAccess: {
-    method: "POST",
-    path: "/api/remote-devices/approval-requests/:actionId",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
-  requestBatch: {
-    method: "POST",
-    path: "/api/run/remote-devices/approval-requests",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  approveBatch: {
-    method: "POST",
-    path: "/api/remote-devices/batch-approval",
-    statuses: {
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
   setServiceAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/service-access",
@@ -194,17 +148,6 @@ export const remoteDevicesContract: ClientDescriptor<
   setAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/access",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
-  approveConnection: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-connection-approval",
     statuses: {
       200: true,
       400: true,

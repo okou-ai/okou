@@ -72,45 +72,40 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/browser/authorization-requests/:requestToken","pathParams":1},
-    {"method":"POST","path":"/api/browser/authorization-requests/:requestToken/apply","pathParams":1,"body":2},
-    {"method":"GET","path":"/api/browser/user-actions/:requestToken","pathParams":5},
-    {"method":"POST","path":"/api/browser/user-actions/:requestToken/apply","pathParams":5,"body":29},
-    {"method":"POST","path":"/api/browser/user-actions/:requestToken/cancel","pathParams":5,"body":30},
-    {"method":"POST","path":"/api/browser/user-actions/:requestToken/preflight","pathParams":5,"body":30}
+    {"method":"GET","path":"/api/browser/user-actions/:requestToken","pathParams":2},
+    {"method":"POST","path":"/api/browser/user-actions/:requestToken/apply","pathParams":2,"body":26},
+    {"method":"POST","path":"/api/browser/user-actions/:requestToken/cancel","pathParams":2,"body":27},
+    {"method":"POST","path":"/api/browser/user-actions/:requestToken/preflight","pathParams":2,"body":27}
   ],
   "rules": [
-    {"minLength":1,"types":["string"]},
-    {"properties":{"requestToken":0},"required":["requestToken"],"types":["object"]},
-    {"properties":{},"types":["object"]},
     {"never":true},
     {"maxLength":512,"minLength":1,"types":["string"]},
-    {"additionalProperties":3,"properties":{"requestToken":4},"required":["requestToken"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"requestToken":1},"required":["requestToken"],"types":["object"]},
     {"maxLength":64,"minLength":1,"trim":true,"types":["string"]},
     {"maxLength":4096,"types":["string"]},
-    {"additionalProperties":3,"properties":{"key":6,"value":7},"required":["key","value"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"value":4},"required":["key","value"],"types":["object"]},
     {"maxLength":128,"minLength":1,"types":["string"]},
     {"maxLength":128,"types":["string"]},
-    {"additionalProperties":3,"properties":{"key":6,"observedValue":9,"observedMin":10,"observedMax":10,"observedStep":10,"value":9},"required":["key","observedValue","value"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"observedValue":6,"observedMin":7,"observedMax":7,"observedStep":7,"value":6},"required":["key","observedValue","value"],"types":["object"]},
     {"pattern":"^#[0-9a-f]{6}$","types":["string"]},
-    {"additionalProperties":3,"properties":{"key":6,"observedColor":12,"value":12},"required":["key","observedColor","value"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"observedColor":9,"value":9},"required":["key","observedColor","value"],"types":["object"]},
     {"maximum":31,"minimum":0,"types":["integer"]},
-    {"items":14,"maxItems":32,"types":["array"]},
+    {"items":11,"maxItems":32,"types":["array"]},
     {"pattern":"^[0-9a-f]{64}$","types":["string"]},
-    {"additionalProperties":3,"properties":{"key":6,"optionIndexes":15,"optionSetFingerprint":16},"required":["key","optionIndexes","optionSetFingerprint"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"optionIndexes":12,"optionSetFingerprint":13},"required":["key","optionIndexes","optionSetFingerprint"],"types":["object"]},
     {"types":["boolean"]},
-    {"additionalProperties":3,"properties":{"key":6,"checked":18,"observedChecked":18},"required":["key","checked","observedChecked"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"checked":15,"observedChecked":15},"required":["key","checked","observedChecked"],"types":["object"]},
     {"maximum":15,"minimum":-1,"types":["integer"]},
-    {"additionalProperties":3,"properties":{"key":6,"memberIndex":20,"observedSelectedIndex":20,"groupFingerprint":16},"required":["key","memberIndex","observedSelectedIndex","groupFingerprint"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"key":3,"memberIndex":17,"observedSelectedIndex":17,"groupFingerprint":13},"required":["key","memberIndex","observedSelectedIndex","groupFingerprint"],"types":["object"]},
     {"literals":["keep","replace","clear"],"types":["string"]},
     {"maximum":10485760,"minimum":0,"types":["integer"]},
-    {"additionalProperties":3,"properties":{"name":9,"type":10,"size":23},"required":["name","type","size"],"types":["object"]},
-    {"items":24,"maxItems":3,"types":["array"]},
-    {"additionalProperties":3,"properties":{"key":6,"observedFingerprint":16,"operation":22,"files":25},"required":["key","observedFingerprint","operation","files"],"types":["object"]},
-    {"anyOf":[8,11,13,17,19,21,26]},
-    {"items":27,"maxItems":8,"types":["array"]},
-    {"additionalProperties":3,"properties":{"values":28},"required":["values"],"types":["object"]},
-    {"additionalProperties":3,"properties":{},"types":["object"]}
+    {"additionalProperties":0,"properties":{"name":6,"type":7,"size":20},"required":["name","type","size"],"types":["object"]},
+    {"items":21,"maxItems":3,"types":["array"]},
+    {"additionalProperties":0,"properties":{"key":3,"observedFingerprint":13,"operation":19,"files":22},"required":["key","observedFingerprint","operation","files"],"types":["object"]},
+    {"anyOf":[5,8,10,14,16,18,23]},
+    {"items":24,"maxItems":8,"types":["array"]},
+    {"additionalProperties":0,"properties":{"values":25},"required":["values"],"types":["object"]},
+    {"additionalProperties":0,"properties":{},"types":["object"]}
   ]
 },
 {
@@ -467,18 +462,15 @@
     {"method":"POST","path":"/api/chat-threads/:threadId/browser/open","pathParams":148,"query":151,"body":155},
     {"method":"GET","path":"/api/chat-threads/:threadId/connector-access","pathParams":148,"query":134},
     {"method":"PUT","path":"/api/chat-threads/:threadId/connector-access/:connectionId","pathParams":156,"body":158},
-    {"method":"POST","path":"/api/chat-threads/:threadId/connector-account-approval","pathParams":148,"body":135},
     {"method":"PUT","path":"/api/chat-threads/:threadId/connector-current","pathParams":148,"body":159},
     {"method":"GET","path":"/api/chat-threads/:threadId/event-rows","pathParams":148,"query":164},
     {"method":"GET","path":"/api/chat-threads/:threadId/event-snapshot","pathParams":148},
     {"method":"GET","path":"/api/chat-threads/:threadId/inputs/:eventId/status","pathParams":165},
-    {"method":"POST","path":"/api/chat-threads/:threadId/member-connector-account-approval","pathParams":148,"body":135},
     {"method":"GET","path":"/api/chat-threads/:threadId/remote-access","pathParams":166},
     {"method":"DELETE","path":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","pathParams":167},
     {"method":"PUT","path":"/api/chat-threads/:threadId/remote-access/:protocol/:connectionId","pathParams":167,"body":168},
-    {"method":"POST","path":"/api/chat-threads/:threadId/remote-connection-approval","pathParams":148,"body":169},
-    {"method":"POST","path":"/api/chat-threads/:threadId/shared-threads/visibility","pathParams":148,"body":172},
-    {"method":"GET","path":"/api/chat-threads/events","query":173},
+    {"method":"POST","path":"/api/chat-threads/:threadId/shared-threads/visibility","pathParams":148,"body":171},
+    {"method":"GET","path":"/api/chat-threads/events","query":172},
     {"method":"GET","path":"/api/chat-threads/snapshot"}
   ],
   "rules": [
@@ -651,40 +643,26 @@
     {"additionalProperties":0,"properties":{"threadId":1},"required":["threadId"],"types":["object"]},
     {"additionalProperties":0,"properties":{"threadId":1,"protocol":4,"connectionId":1},"required":["threadId","protocol","connectionId"],"types":["object"]},
     {"additionalProperties":0,"properties":{"enabled":5},"required":["enabled"],"types":["object"]},
-    {"properties":{"deviceId":1},"required":["deviceId"],"types":["object"]},
     {"items":1,"minItems":1,"types":["array"]},
     {"literals":["private","organization","public"],"types":["string"]},
-    {"properties":{"eventIds":170,"id":1,"audience":171},"required":["eventIds","audience"],"types":["object"]},
+    {"properties":{"eventIds":169,"id":1,"audience":170},"required":["eventIds","audience"],"types":["object"]},
     {"properties":{"sinceSeqId":21},"types":["object"]}
   ]
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/computer-use/authorization-requests/:requestToken","pathParams":1},
-    {"method":"POST","path":"/api/computer-use/authorization-requests/:requestToken/apply","pathParams":1,"body":3},
-    {"method":"GET","path":"/api/computer-use/hosts/:hostId","pathParams":4},
-    {"method":"GET","path":"/api/computer-use/shell/authorizations/:id","pathParams":5},
-    {"method":"POST","path":"/api/computer-use/shell/authorizations/:id/approve","pathParams":5,"body":7},
-    {"method":"POST","path":"/api/computer-use/shell/authorizations/:id/deny","pathParams":5,"body":7},
-    {"method":"POST","path":"/api/computer-use/shell/authorizations/:id/revoke","pathParams":5,"body":7}
+    {"method":"GET","path":"/api/computer-use/hosts/:hostId","pathParams":1}
   ],
   "rules": [
-    {"minLength":1,"types":["string"]},
-    {"properties":{"requestToken":0},"required":["requestToken"],"types":["object"]},
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"properties":{"computerUseHostId":2},"required":["computerUseHostId"],"types":["object"]},
-    {"properties":{"hostId":2},"required":["hostId"],"types":["object"]},
-    {"properties":{"id":2},"required":["id"],"types":["object"]},
-    {"never":true},
-    {"additionalProperties":6,"properties":{},"types":["object"]}
+    {"properties":{"hostId":0},"required":["hostId"],"types":["object"]}
   ]
 },
 {
   "operations": [
     {"method":"GET","path":"/api/connector-account-access","query":2},
-    {"method":"POST","path":"/api/connector-account-access/:connectionId/approve","pathParams":4,"body":12},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/default-enabled","pathParams":4,"body":14},
-    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":4,"body":16},
+    {"method":"PUT","path":"/api/connector-account-access/:connectionId/default-enabled","pathParams":4,"body":12},
+    {"method":"PUT","path":"/api/connector-account-access/:connectionId/policy","pathParams":4,"body":14},
     {"method":"GET","path":"/api/connector-account-access/defaults","query":10},
     {"method":"GET","path":"/api/connector-account-access/policies","query":10}
   ],
@@ -700,12 +678,10 @@
     {"literals":["custom"],"types":["string"]},
     {"additionalProperties":0,"properties":{"kind":8,"customConnectorId":3},"required":["kind","customConnectorId"],"types":["object"]},
     {"oneOf":[7,9]},
-    {"literals":["1h","24h","7d","always"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"target":10,"expiresIn":11},"required":["target"],"types":["object"]},
     {"types":["boolean"]},
-    {"additionalProperties":0,"properties":{"target":10,"enabled":13},"required":["target","enabled"],"types":["object"]},
+    {"additionalProperties":0,"properties":{"target":10,"enabled":11},"required":["target","enabled"],"types":["object"]},
     {"literals":["deny","allow-always","allow-1h","allow-24h","allow-7d"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"target":10,"policy":15},"required":["target","policy"],"types":["object"]}
+    {"additionalProperties":0,"properties":{"target":10,"policy":13},"required":["target","policy"],"types":["object"]}
   ]
 },
 {
@@ -1171,32 +1147,6 @@
 },
 {
   "operations": [
-    {"method":"POST","path":"/api/mcp-connectors/tools/answer","body":16},
-    {"method":"GET","path":"/api/mcp-connectors/tools/form","query":17}
-  ],
-  "rules": [
-    {"never":true},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"maxLength":64,"minLength":1,"pattern":"^[a-z0-9][a-z0-9-]*$","types":["string"]},
-    {"pattern":"^[A-Za-z0-9_.-]{1,128}$","types":["string"]},
-    {"additionalProperties":0,"properties":{"slug":2,"toolName":3},"required":["slug","toolName"],"types":["object"]},
-    {"literals":["accept"],"types":["string"]},
-    {"types":["string"]},
-    {"types":["number"]},
-    {"types":["boolean"]},
-    {"items":6,"types":["array"]},
-    {"anyOf":[6,7,8,9]},
-    {"additionalProperties":10,"propertyNames":6,"types":["object"]},
-    {"additionalProperties":0,"properties":{"action":5,"content":11},"required":["action","content"],"types":["object"]},
-    {"literals":["decline","cancel"],"types":["string"]},
-    {"additionalProperties":0,"properties":{"action":13},"required":["action"],"types":["object"]},
-    {"oneOf":[12,14]},
-    {"additionalProperties":0,"properties":{"requestId":1,"threadId":1,"token":1,"grant":4,"answer":15},"required":["requestId","threadId","token","answer"],"types":["object"]},
-    {"additionalProperties":0,"properties":{"requestId":1,"threadId":1},"required":["requestId","threadId"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
     {"method":"GET","path":"/api/me/3rd-party-subscriptions","query":1},
     {"method":"DELETE","path":"/api/me/model-provider-accounts/:id","pathParams":3},
     {"method":"POST","path":"/api/me/model-provider-accounts/:id/activate","pathParams":3,"body":4},
@@ -1310,9 +1260,8 @@
     {"method":"PATCH","path":"/api/remote-devices/:deviceId","pathParams":1,"body":4},
     {"method":"PUT","path":"/api/remote-devices/:deviceId/access","pathParams":1,"body":19},
     {"method":"PUT","path":"/api/remote-devices/:deviceId/service-access","pathParams":1,"body":34},
-    {"method":"POST","path":"/api/remote-devices/batch-approval","body":37},
     {"method":"GET","path":"/api/remote-devices/directory"},
-    {"method":"GET","path":"/api/remote-devices/sync","query":40}
+    {"method":"GET","path":"/api/remote-devices/sync","query":37}
   ],
   "rules": [
     {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
@@ -1350,12 +1299,9 @@
     {"literals":["approve"],"types":["string"]},
     {"additionalProperties":2,"properties":{"service":22,"action":32,"expiresIn":24,"threadId":0},"required":["service","action","threadId"],"types":["object"]},
     {"oneOf":[27,29,31,33]},
-    {"maxLength":8192,"minLength":1,"types":["string"]},
-    {"maxLength":400,"minLength":1,"trim":true,"types":["string"]},
-    {"additionalProperties":2,"properties":{"actionId":0,"threadId":0,"items":35,"callbackPrompt":36,"expiresIn":24},"required":["actionId","threadId","items","callbackPrompt","expiresIn"],"types":["object"]},
     {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
     {"pattern":"^1$","types":["string"]},
-    {"properties":{"since":38,"live":39},"types":["object"]}
+    {"properties":{"since":35,"live":36},"types":["object"]}
   ]
 },
 {
@@ -1386,19 +1332,6 @@
     {"types":["null"]},
     {"anyOf":[0,3]},
     {"properties":{"audience":2,"expectedRevision":4},"required":["audience","expectedRevision"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
-    {"method":"GET","path":"/api/ssh/authorizations/:id","pathParams":1},
-    {"method":"POST","path":"/api/ssh/authorizations/:id/approve","pathParams":1,"body":3},
-    {"method":"POST","path":"/api/ssh/authorizations/:id/revoke","pathParams":1,"body":3}
-  ],
-  "rules": [
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"properties":{"id":0},"required":["id"],"types":["object"]},
-    {"never":true},
-    {"additionalProperties":2,"properties":{},"types":["object"]}
   ]
 },
 {
@@ -1478,16 +1411,10 @@
 },
 {
   "operations": [
-    {"method":"GET","path":"/api/vnc/authorizations/:id","pathParams":1},
-    {"method":"POST","path":"/api/vnc/authorizations/:id/approve","pathParams":1,"body":3},
-    {"method":"POST","path":"/api/vnc/authorizations/:id/revoke","pathParams":1,"body":3},
     {"method":"GET","path":"/api/vnc/connections"}
   ],
   "rules": [
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"properties":{"id":0},"required":["id"],"types":["object"]},
-    {"never":true},
-    {"additionalProperties":2,"properties":{},"types":["object"]}
+
   ]
 },
 {
@@ -1501,19 +1428,6 @@
     {"maxLength":262144,"minLength":1,"trim":true,"types":["string"]},
     {"items":1,"maxItems":128,"minItems":1,"types":["array"]},
     {"additionalProperties":0,"properties":{"segments":2},"required":["segments"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
-    {"method":"POST","path":"/api/wallet/connect/status","body":1},
-    {"method":"POST","path":"/api/wallet/spend/status","body":4}
-  ],
-  "rules": [
-    {"maxLength":128,"minLength":43,"types":["string"]},
-    {"properties":{"state":0},"required":["state"],"types":["object"]},
-    {"format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$","types":["string"]},
-    {"format":"uri","maxLength":8192,"types":["string"]},
-    {"properties":{"threadId":2,"approvalUrl":3},"required":["threadId","approvalUrl"],"types":["object"]}
   ]
 },
 {

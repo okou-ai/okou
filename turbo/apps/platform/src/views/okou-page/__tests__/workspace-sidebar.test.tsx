@@ -47,7 +47,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
-import { now } from "../../../lib/time.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import {
   click,
   fill,
@@ -78,7 +78,11 @@ import {
   deviceId as offlineConnectionId,
 } from "./remote-device-approval-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
-import { chatListThread } from "./chat-list-test-helpers.ts";
+import {
+  chatListThread,
+  chatListEvent,
+  installChatListStream,
+} from "./chat-list-test-helpers.ts";
 import { mockSidebarThreadStory } from "./sidebar-test-helpers.tsx";
 import sidebarStyles from "./project-row-fixture.css?inline";
 import {
@@ -86,6 +90,7 @@ import {
   customConnectorAccount,
   chooseConnectorAuthentication,
   mockSavedConnectorAccounts,
+  mockOAuthCompletions,
   mockCustomConnectorStory,
   mockPublicConnectorStatus,
   publicStatusItem,
@@ -2857,10 +2862,46 @@ test("Opening two artifacts keeps their own URLs, order and close actions", asyn
   expect(query().get("sb_type")).toBe("artifacts");
 });
 
-test("Command-Shift brackets follow the panel tabs and open the ends of the folded list", async () => {
+test("Command-Shift brackets switch the main tab while two panels stay open", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
   await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  await findFastControl("tab", "Review summary", panel());
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
+
+  fireEvent.keyDown(await findFastControl("tab", "Release.txt", panel()), {
+    key: "{",
+    metaKey: true,
+    shiftKey: true,
+  });
+  await waitFor(() => {
+    expect(location.pathname).toBe(threadPath);
+  });
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  expect(query().get("sb_type")).toBe("artifacts");
+  expect(queryFastControl("tab", "Release.txt", panel())).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("Saved panel shortcuts still cycle panels and open the ends of the folded list", async () => {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  desktop();
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  context.mocks.data.userPreferences({
+    locale: "en-US",
+    timezone: "UTC",
+    shortcuts: {
+      mac: { switchToPreviousPanel: "mod+shift+]", switchToNextPanel: "mod+j" },
+    },
+  });
+  await setupPage(page);
   click(await button("Review summary"));
   await within(panel()).findByRole("heading", { name: "Review summary" });
   click(await button("Device"));
@@ -2877,8 +2918,8 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
     findFastControl("tab", "Release.txt", panel()),
   ).resolves.toHaveAttribute("aria-selected", "true");
 
-  const previous = { key: "{", metaKey: true, shiftKey: true };
-  const next = { key: "}", metaKey: true, shiftKey: true };
+  const previous = { key: "}", metaKey: true, shiftKey: true };
+  const next = { key: "j", metaKey: true };
   const editor = await findComposerEditor();
   await fill(editor, "Keep this draft");
   editor.focus();
@@ -2913,17 +2954,18 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   await within(panel()).findByText("Ship the build");
 });
 
-test("Keyboard edits update panel navigation and shortcut help without reloading", async () => {
+test("Keyboard edits can move a tab shortcut to panels and update help immediately", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
   await openWorkspace(threadPath + "?sb_type=devices&settings=shortcuts");
   const settings = await screen.findByRole("dialog");
   const view = within(settings);
-  const previous = await view.findByText("Previous panel");
-  expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
-  expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
-    "⌘⇧]",
+  const previous = await view.findByText("Previous tab");
+  expect(view.getByText("Previous panel").closest("button")).toHaveTextContent(
+    "Unassigned",
   );
+  expect(previous.closest("button")).toHaveTextContent("⌘⇧[");
+  expect(view.getByText("Next tab").closest("button")).toHaveTextContent("⌘⇧]");
 
   click(previous);
   const recorder = await screen.findByRole("textbox", {
@@ -2933,54 +2975,51 @@ test("Keyboard edits update panel navigation and shortcut help without reloading
   const right = { key: "}", metaKey: true, shiftKey: true };
   fireEvent.keyDown(recorder, right);
   await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-    "Next panel",
+    "Next tab",
   );
   await expect(button("Save")).resolves.toBeDisabled();
   const user = userEvent.setup({ delay: null });
   await user.keyboard("{Meta>}j{/Meta}");
   click(await button("Save"));
-  await view.findByLabelText(/Reset Previous panel/);
+  await view.findByLabelText(/Reset Previous tab/);
   click(view.getByText("Next panel"));
   fireEvent.keyDown(
     await screen.findByRole("textbox", { name: "Press a new shortcut" }),
     left,
   );
   click(await button("Save"));
-  click(await view.findByLabelText(/Reset Next panel/));
+  click(await view.findByLabelText(/Reset Next panel to Unassigned/));
   await waitFor(() => {
     expect(view.getByText("Next panel").closest("button")).toHaveTextContent(
-      "⌘⇧]",
+      "Unassigned",
     );
   });
-  click(view.getByText("Next panel"));
+  click(view.getByText("Next tab"));
   click(await button("Remove shortcut"));
-  await view.findByLabelText(/Reset Next panel/);
+  await view.findByLabelText(/Reset Next tab/);
   click(await findFastControl("button", "Close", settings));
   await waitFor(() => {
     expect(settings).not.toBeVisible();
   });
 
-  click(await button("Spare Mac"));
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
-  click(await button("Toggle right panel"));
-  await button("Panel tabs");
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
   expect(fireEvent.keyDown(document, left)).toBeTruthy();
   expect(fireEvent.keyDown(document, right)).toBeTruthy();
   await user.keyboard("{Meta>}j{/Meta}");
   await waitFor(() => {
-    expect(panel()).toBeVisible();
+    expect(location.pathname).toBe(threadPath);
   });
   fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
   const help = within(
     await screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
   );
-  expect(help.getByText("Previous panel").parentElement).toHaveTextContent(
-    "⌘j",
-  );
+  expect(help.getByText("Previous tab").parentElement).toHaveTextContent("⌘j");
+  expect(help.queryByText("Next tab")).toBeNull();
   expect(help.queryByText("Next panel")).toBeNull();
 });
 
-test("Ctrl-Shift-] restores a single folded panel only after shortcut help closes", async () => {
+test("Ctrl-Shift-] leaves the folded panel alone and switches tabs after help closes", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
   const heading = await within(panel()).findByRole("heading", {
@@ -2989,14 +3028,16 @@ test("Ctrl-Shift-] restores a single folded panel only after shortcut help close
   click(await button("Toggle right panel"));
   await button("Panel tabs");
   expect(heading).not.toBeVisible();
+  click(await button("New tab"));
+  await findFastControl("tab", "Home");
   fireEvent.keyDown(document.body, { key: "?", shiftKey: true });
   const help = await screen.findByRole("dialog", {
     name: "Keyboard Shortcuts",
   });
   expect(
-    within(help).getByText("Previous panel").parentElement,
+    within(help).getByText("Previous tab").parentElement,
   ).toHaveTextContent("CtrlShift[");
-  expect(within(help).getByText("Next panel").parentElement).toHaveTextContent(
+  expect(within(help).getByText("Next tab").parentElement).toHaveTextContent(
     "CtrlShift]",
   );
   const next = { key: "]", ctrlKey: true, shiftKey: true };
@@ -3008,7 +3049,13 @@ test("Ctrl-Shift-] restores a single folded panel only after shortcut help close
   });
   fireEvent.keyDown(document.body, next);
   await waitFor(() => {
-    expect(heading).toBeVisible();
+    expect(location.pathname).toBe(threadPath);
+  });
+  expect(query().get("pnl_collapsed")).toBe("1");
+  expect(heading).not.toBeVisible();
+  fireEvent.keyDown(document.body, next);
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
   });
 });
 
@@ -3080,4 +3127,262 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
     expect(query().has("pnl_type")).toBeFalsy();
   });
   expect(query().get("sb_type")).toBe("artifacts");
+});
+
+test("a saved side chat is available only while another conversation is primary", async () => {
+  await openWorkspace(threadPath + "?pnl_type=chat&pnl_threadId=" + other.id);
+  await within(panel()).findByText("Pending review", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  click(await findFastControl("link", "Pending review"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/chats/" + other.id);
+  });
+  click(await button("Device"));
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Toggle right panel"));
+  click(await button("Panel tabs"));
+  const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
+  await findFastControl("button", "Spare Mac", menu);
+  expect(queryFastControl("button", "Pending review", menu)).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  click(await button("Okou"));
+  click(await findFastControl("link", "Launch checklist"));
+  await waitFor(() => {
+    expect(location.pathname).toBe(threadPath);
+  });
+  click(await button("Panel tabs"));
+  click(
+    await findFastControl(
+      "button",
+      "Pending review",
+      await screen.findByRole("dialog", { name: "Panel tabs" }),
+    ),
+  );
+  await within(panel()).findByText("Pending review", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+});
+
+test("closing two panel tabs in succession skips the just-removed neighbor", async () => {
+  // Simultaneous timestamps must preserve opening order, including after a close.
+  mockNow(now(), context.signal);
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Device"));
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await findFastControl("tab", "Spare Mac", panel()));
+  const closeFile = await button("Close Release.txt");
+  const closeDevice = await button("Close Spare Mac");
+  const strip = within(panel()).getByRole("tablist", { name: "Panel tabs" });
+  expect(
+    queryAllByRoleFast("tab", strip).map((item) => {
+      return item.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Review summary", "Spare Mac", "Release.txt"]);
+  click(closeFile);
+  click(closeDevice);
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  expect(query().get("pnl_type")).toBe("sharedThread");
+});
+
+test("an unrelated device update preserves a pending rename while details are open", async () => {
+  const backup = {
+    id: crypto.randomUUID(),
+    displayName: "Backup Mac",
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [],
+  };
+  await setupPage(
+    workspacePage(
+      threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
+      true,
+      [backup],
+    ),
+  );
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(
+    await findFastControl(
+      "button",
+      "More options for Spare Mac",
+      screen.getByRole("complementary"),
+    ),
+  );
+  click(await findFastControl("menuitem", "Rename"));
+  const dialog = await screen.findByRole("dialog", { name: "Rename device" });
+  await fill(within(dialog).getByRole("textbox"), "Working name");
+  await waitFor(() => {
+    return expect(
+      context.mocks.ably.hasSubscription("remoteDevicesChanged"),
+    ).toBeTruthy();
+  });
+  backup.displayName = "New build machine";
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await screen.findByText("New build machine");
+  expect(
+    within(screen.getByRole("dialog", { name: "Rename device" })).getByRole(
+      "textbox",
+    ),
+  ).toHaveValue("Working name");
+});
+
+test("the updates filter reports unavailable releases instead of an empty directory", async () => {
+  const page = workspacePage(threadPath + "?sb_type=devices&sb_filter=updates");
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(remoteDevicesContract.releases, async ({ respond }) => {
+    await release.promise;
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Unavailable" },
+    });
+  });
+  await setupPage(page);
+  const sidebar = within(screen.getByRole("complementary"));
+  await sidebar.findByPlaceholderText("Search devices");
+  expect(sidebar.queryByText("No results")).toBeNull();
+  release.resolve();
+  await sidebar.findByText("Unavailable");
+});
+
+test("renaming the first GitHub account refreshes the directory label without local sync", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const account = connectorAccountFixture(
+    { kind: "builtin", connectorSlug: "github" },
+    { id: connectionId, displayName: "Work", isDefault: true },
+  );
+  mockSavedConnectorAccounts(context, () => {
+    return [account];
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          target: account.target,
+          label: "GitHub",
+          icon: {
+            url: "https://example.com/icon.svg",
+            invertInDarkMode: false,
+          },
+          hasPermissions: false,
+          accounts: [
+            {
+              connectionId,
+              displayName: account.displayName,
+              authMethod: "oauth",
+              externalEmail: null,
+              externalId: null,
+              externalUsername: "alex-dev",
+              enabled: true,
+            },
+          ],
+        },
+      ]);
+    },
+  );
+  context.mocks.api(connectorAccountsContract.rename, ({ body, respond }) => {
+    account.displayName = body.displayName;
+    return respond(200, account);
+  });
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.ConnectorLocalSync]: false,
+    },
+  });
+  const row = await button("GitHub");
+  await within(row).findByText("Work");
+  click(row);
+  const group = await screen.findByRole("group", { name: "Work" });
+  click(await findFastControl("button", "Account actions", group));
+  click(await findFastControl("menuitem", "Rename"));
+  const field = await screen.findByRole("textbox", { name: "Account name" });
+  await fill(field, "Research");
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("group", { name: "Research" });
+  const manager = screen.getByRole("dialog", {
+    name: "Manage GitHub accounts",
+  });
+  fireEvent.keyDown(manager, { key: "Escape" });
+  await waitFor(() => {
+    expect(manager).not.toBeInTheDocument();
+  });
+  await waitFor(() => {
+    expect(queryFastControl("button", "GitHub")).toHaveTextContent("Research");
+  });
+});
+
+test("adding a connector account from the sidebar finishes after opening a new chat", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const old = connectorAccountFixture(
+    { kind: "builtin", connectorSlug: "notion" },
+    { isDefault: true },
+  );
+  const added = connectorAccountFixture(old.target, { isDefault: false });
+  const attempt = crypto.randomUUID();
+  const completed = mockOAuthCompletions(context);
+  mockSavedConnectorAccounts(context, () => {
+    return completed.has(attempt) ? [old, added] : [old];
+  });
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, added);
+  });
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  context.mocks.browser.open(popup);
+  const authorizationUrl = "https://notion.example.test/authorize";
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+  });
+  await setupPage(page);
+  click(await button("More options for Notion"));
+  click(await findFastControl("menuitem", "Add account"));
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(authorizationUrl);
+  });
+  click(await findFastControl("link", /^New chat/));
+  await waitFor(() => {
+    return expect(location.pathname).toBe("/");
+  });
+  completed.set(attempt, added.id);
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "notion" });
+  await expect(
+    screen.findByRole("dialog", { name: "Name your Notion account" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("chat metadata refresh keeps the second page of artifacts available", async () => {
+  const page = workspacePage(threadPath + "?sb_type=artifacts");
+  const stream = installChatListStream(context, {
+    caseId: 921,
+    snapshot: [first, next, other],
+  });
+  serveArtifactDirectory(
+    context,
+    acrossPages(
+      artifact({ title: "Newest.txt" }),
+      artifact({ id: share.id, title: "Earlier.txt" }),
+    ),
+  );
+  await setupPage(page);
+  click(await button("Load more"));
+  await button("Earlier.txt");
+  stream.setEvents([
+    chatListEvent(921, 2, "renamed", first.id, {
+      title: "Revised launch checklist",
+    }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+  await screen.findByText("Revised launch checklist", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await expect(button("Earlier.txt")).resolves.toBeInTheDocument();
 });

@@ -31,7 +31,7 @@ final class MailDraftMessageReview {
     let content = await markdown.content(for: source)
     let blocks = MessageActionBody.blocks(
       content, webURL: origin,
-      threadID: MailDraftBatchHTTPFixture.threadID, permissionMember: nil)
+      threadID: MailDraftBatchHTTPFixture.threadID)
     var opened: [MailDraftBatchStore] = []
     for block in blocks {
       switch block {
@@ -47,8 +47,6 @@ final class MailDraftMessageReview {
         let batch = try approvals.mailDraftBatch(action, batch: XCTUnwrap(stored))
         await batch.refresh()
         opened.append(batch)
-      case .mailDraft:
-        XCTFail("A batch link must not open a separate single-message review")
       default: break
       }
     }
@@ -67,7 +65,7 @@ extension MailDraftBatchHTTPFixture {
     let registry = ApprovalCardRegistry(
       thread: ChatThread(
         id: Self.threadID, title: "Mail review", createdAt: .now, updatedAt: .now, sortAt: .now),
-      commands: ChatCommands(client: client, sync: sync), sync: sync,
+      commands: ChatCommands(client: client, sync: sync),
       graph: makeTestWorkspaceGraph(),
       featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
       didFail: didFail, didContinue: {})

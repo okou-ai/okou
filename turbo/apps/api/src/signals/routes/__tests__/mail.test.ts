@@ -1311,10 +1311,10 @@ describe("mail draft batches", () => {
     const response = await requestReview(user, batchId);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/x-ndjson");
-    if (!(response.body instanceof Blob)) {
+    if (!(response.body instanceof ReadableStream)) {
       throw new Error("Expected a streamed response");
     }
-    return (await response.body.text())
+    return (await new Response(response.body).text())
       .trim()
       .split("\n")
       .map((line): unknown => {

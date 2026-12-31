@@ -1,187 +1,6 @@
-import CCState
-import CCStateSwiftUI
 import ChatData
 import SafariServices
 import SwiftUI
-
-struct ConnectorActionCard: View {
-  let action: ChatConnectorAction
-  let store: ConnectorActionStore
-  let loadsState: Bool
-  private let read: ConnectorActionRead
-
-  init(action: ChatConnectorAction, store: ConnectorActionStore, loadsState: Bool) {
-    self.action = action
-    self.store = store
-    self.loadsState = loadsState
-    read = store.resources.read(action)
-  }
-
-  var body: some View {
-    StoreProvider(read.store) {
-      ConnectorActionDemandCard(action: action, store: store, read: read, loadsState: loadsState)
-    }.id(ObjectIdentifier(read))
-  }
-}
-
-private struct ConnectorActionDemandCard: View {
-  let action: ChatConnectorAction
-  let store: ConnectorActionStore
-  let read: ConnectorActionRead
-  let loadsState: Bool
-  @LoadableValue private var requested: Loadable<Bool>
-
-  init(
-    action: ChatConnectorAction, store: ConnectorActionStore, read: ConnectorActionRead,
-    loadsState: Bool
-  ) {
-    self.action = action
-    self.store = store
-    self.read = read
-    self.loadsState = loadsState
-    _requested = LoadableValue(read.requested)
-  }
-
-  var body: some View {
-    Group {
-      if action.kind == .unavailable {
-        ConnectorActionCardContent(action: action, store: store, state: .unavailable)
-      } else if requested.data == true {
-        ConnectorActionResourceCard(action: action, store: store, read: read)
-      } else {
-        ConnectorActionCardContent(action: action, store: store, state: .loading)
-      }
-    }
-    .task(id: loadsState) { if loadsState { _ = await read.result() } }
-  }
-}
-
-private struct ConnectorActionResourceCard: View {
-  let action: ChatConnectorAction
-  let store: ConnectorActionStore
-  @LoadableValue private var status: Loadable<ChatConnectorStatus?>
-
-  init(action: ChatConnectorAction, store: ConnectorActionStore, read: ConnectorActionRead) {
-    self.action = action
-    self.store = store
-    _status = LoadableValue(task: read.value)
-  }
-
-  var body: some View {
-    ConnectorActionCardContent(action: action, store: store, state: state)
-  }
-
-  private var state: ConnectorActionCardContent.State {
-    switch status {
-    case .loading: return .loading
-    case .hasError: return .failed
-    case .hasData(let value):
-      return value.map(ConnectorActionCardContent.State.ready) ?? .unavailable
-    }
-  }
-}
-
-private struct ConnectorActionCardContent: View {
-  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
-  enum State {
-    case loading, unavailable, failed
-    case ready(ChatConnectorStatus)
-  }
-
-  let action: ChatConnectorAction
-  let store: ConnectorActionStore
-  let state: State
-  /// The authorization attempt and confirmed notices, kept in the workspace session's Store.
-  @ResolvedValue private var resolvedPresentation: ConnectorActionStore.Presentation?
-
-  init(action: ChatConnectorAction, store: ConnectorActionStore, state: State) {
-    self.action = action
-    self.store = store
-    self.state = state
-    _resolvedPresentation = ResolvedValue(store.presentationValue)
-  }
-
-  var body: some View {
-    Button {
-      let displayed: ChatConnectorStatus? =
-        if case .ready(let status) = state { status } else { nil }
-      requireAIDataSharing { store.activate(action, displayed: displayed) }
-    } label: {
-      ChatCardSummary(
-        title: title, icon: "link", subtitle: account, status: summaryStatus,
-        showsDisclosure: canActivate)
-    }
-    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
-    .disabled(!canActivate)
-    .accessibilityIdentifier("connector-action-card")
-  }
-
-  private var title: String {
-    switch state {
-    case .loading: return String(localized: "Connector")
-    case .unavailable: return String(localized: "Action unavailable")
-    case .failed: return String(localized: "Connection details unavailable")
-    case .ready(let status): return status.label
-    }
-  }
-
-  private var account: String? {
-    guard case .ready(let status) = state else { return nil }
-    return status.account?.label
-  }
-
-  private var summaryStatus: String? {
-    if case .ready(let status) = state, status.connected,
-      let notice = resolvedPresentation?.notices[action.id]
-    {
-      return notice.message
-    }
-    switch state {
-    case .loading: return String(localized: "Loading connector…")
-    case .unavailable:
-      return String(localized: "This action no longer matches an available connector in this chat.")
-    case .failed: return String(localized: "Review connection")
-    case .ready(let status): return button(status)
-    }
-  }
-
-  private var canActivate: Bool {
-    guard let resolvedPresentation, resolvedPresentation.active == nil else { return false }
-    switch state {
-    case .loading, .unavailable: return false
-    case .failed: return true
-    case .ready(let status): return !complete(status)
-    }
-  }
-
-  private func complete(_ status: ChatConnectorStatus) -> Bool {
-    guard status.connected else { return false }
-    let confirmed = resolvedPresentation?.notices[action.id]?.confirmed == true
-    switch action.kind {
-    case .reconnect: return confirmed
-    case .memberApproval: return status.memberAccessAllowed && confirmed
-    case .connect: return action.callbackPrompt == nil || confirmed
-    default: return true
-    }
-  }
-  private func button(_ status: ChatConnectorStatus) -> String {
-    if complete(status) { return String(localized: "Connected") }
-    if status.account?.scopeMismatch == true {
-      return String(localized: "Review permissions", table: "Connectors")
-    }
-    if let account = status.account, !account.ready { return String(localized: "Reconnect") }
-    switch action.kind {
-    case .memberApproval:
-      return status.memberAccessAllowed
-        ? String(localized: "Continue")
-        : String(localized: "Review permissions", table: "Connectors")
-    case .reconnect: return String(localized: "Reconnect")
-    case .connect where status.connected: return String(localized: "Continue")
-    default:
-      return status.account == nil ? String(localized: "Connect") : String(localized: "Reconnect")
-    }
-  }
-}
 
 struct ConnectorAuthorizationSheet: View {
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
@@ -207,23 +26,11 @@ struct ConnectorAuthorizationSheet: View {
             }
           }
         } footer: {
-          if flow.action.isMemberApproval {
-            if !flow.memberAccessAllowed {
-              Text("Allow across your chats.")
-                .okouSectionNote()
-            }
-          } else if case .reconnect = flow.action.kind {
-            Text("Reconnect this exact account to continue.").okouSectionNote()
-          } else if let description = flow.status.builtin?.description {
+          if let description = flow.status.builtin?.description {
             Text(description).okouSectionNote()
           } else {
             Text("Connect this account to make it available in your account settings.")
               .okouSectionNote()
-          }
-        }
-        if flow.action.isMemberApproval && !flow.memberAccessAllowed {
-          Section {
-            PermissionDurationPicker(selection: $flow.duration).disabled(flow.busy)
           }
         }
         if let changes = flow.scopeChanges {
@@ -238,55 +45,53 @@ struct ConnectorAuthorizationSheet: View {
             }
           }
         }
-        if flow.needsConnection {
-          if flow.status.builtin != nil, showsMethodDetails {
-            Section {
-              if flow.availableMethods.count > 1 {
-                Picker("Method", selection: $flow.methodID) {
-                  ForEach(flow.availableMethods) { method in
-                    Text(method.label).tag(method.id)
-                  }
+        if flow.status.builtin != nil, showsMethodDetails {
+          Section {
+            if flow.availableMethods.count > 1 {
+              Picker("Method", selection: $flow.methodID) {
+                ForEach(flow.availableMethods) { method in
+                  Text(method.label).tag(method.id)
                 }
-                .okouValuePicker().disabled(flow.busy || flow.waiting)
               }
-              if let description = flow.method?.description {
-                Text(description).font(.okou(.footnote))
-              }
-              ForEach(flow.method?.manualFields ?? []) { field in
-                credential(field.label, key: field.id, secret: field.inputType == "password")
-                  .disabled(flow.busy || flow.waiting)
-              }
-              ForEach(flow.method?.startOptions ?? []) { option in
-                Picker(
-                  option.label,
-                  selection: Binding(
-                    get: { flow.options[option.id] ?? option.defaultValue ?? "" },
-                    set: { flow.options[option.id] = $0 })
-                ) {
-                  ForEach(option.options, id: \.value) { Text($0.label).tag($0.value) }
-                }
-                .okouValuePicker()
+              .okouValuePicker().disabled(flow.busy || flow.waiting)
+            }
+            if let description = flow.method?.description {
+              Text(description).font(.okou(.footnote))
+            }
+            ForEach(flow.method?.manualFields ?? []) { field in
+              credential(field.label, key: field.id, secret: field.inputType == "password")
                 .disabled(flow.busy || flow.waiting)
-              }
-              if flow.status.builtin?.connectNotice == "google-security-warning" {
-                Text(
-                  "Google may show a security warning for this connection. Review the requested access before continuing."
-                )
-                .font(.okou(.footnote))
-              }
-            } header: {
-              Text(methodSectionTitle).okouSectionHeader()
             }
-          } else if let custom = flow.status.custom, !custom.usesBrowserAuthorization {
-            Section {
-              ForEach(custom.fields) { field in
-                credential(field.label, key: field.key, secret: field.kind == "secret")
-                  .disabled(flow.busy || flow.waiting)
-                if let description = field.description { Text(description).font(.okou(.footnote)) }
+            ForEach(flow.method?.startOptions ?? []) { option in
+              Picker(
+                option.label,
+                selection: Binding(
+                  get: { flow.options[option.id] ?? option.defaultValue ?? "" },
+                  set: { flow.options[option.id] = $0 })
+              ) {
+                ForEach(option.options, id: \.value) { Text($0.label).tag($0.value) }
               }
-            } header: {
-              Text("Connection details").okouSectionHeader()
+              .okouValuePicker()
+              .disabled(flow.busy || flow.waiting)
             }
+            if flow.status.builtin?.connectNotice == "google-security-warning" {
+              Text(
+                "Google may show a security warning for this connection. Review the requested access before continuing."
+              )
+              .font(.okou(.footnote))
+            }
+          } header: {
+            Text(methodSectionTitle).okouSectionHeader()
+          }
+        } else if let custom = flow.status.custom, !custom.usesBrowserAuthorization {
+          Section {
+            ForEach(custom.fields) { field in
+              credential(field.label, key: field.key, secret: field.kind == "secret")
+                .disabled(flow.busy || flow.waiting)
+              if let description = field.description { Text(description).font(.okou(.footnote)) }
+            }
+          } header: {
+            Text("Connection details").okouSectionHeader()
           }
         }
         if flow.waiting {
@@ -335,7 +140,7 @@ struct ConnectorAuthorizationSheet: View {
           .accessibilityIdentifier("connector-confirm")
         }
       }
-      .navigationTitle(flow.action.isMemberApproval ? Text("Account") : Text("Connect service"))
+      .navigationTitle(Text("Connect service"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         OkouCloseToolbarItem { store.cancel() }
@@ -359,16 +164,10 @@ struct ConnectorAuthorizationSheet: View {
   }
   private var confirmationTitle: LocalizedStringKey {
     if flow.busy {
-      if flow.operatedID != nil || flow.action.isMemberApproval { return "Continuing chat…" }
       return flow.isExternalCode ? "Submitting code…" : "Connecting…"
     }
-    if flow.operatedID != nil { return "Retry continuation" }
-    if flow.action.isMemberApproval {
-      return flow.memberAccessAllowed ? "Continue" : "Allow"
-    }
     if flow.isExternalCode { return "Submit code" }
-    if flow.needsConnection { return flow.status.account == nil ? "Connect" : "Reconnect" }
-    return "Confirm and continue"
+    return flow.status.account == nil ? "Connect" : "Reconnect"
   }
 
   @ViewBuilder private func credential(_ label: String, key: String, secret: Bool) -> some View {

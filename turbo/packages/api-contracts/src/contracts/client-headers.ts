@@ -7,6 +7,13 @@ export const CLIENT_FORCE_UPGRADE_STATUS = 426;
 // Request only. The initiating app can receive an external browser return
 // without moving its web proof cookie or selecting a mobile SDK callback.
 export const CONNECTOR_RETURN_HEADER = "X-Okou-Connector-Return";
+// Lowercase to match Fetch's normalized header names.
+export const CONNECTOR_PROXY_TARGET_HEADER = "x-okou-target-url";
+export const CONNECTOR_PROXY_FORWARD_PREFIX = "x-okou-forward-";
+
+// Response only. The proxy identifies replies from the provider or Okou.
+export const CONNECTOR_PROXY_RESPONSE_SOURCE_HEADER = "X-Okou-Response-Source";
+
 // Response only. The API rejected a session bearer before running the handler.
 export const SESSION_TOKEN_EXPIRED_HEADER = "X-Okou-Session-Token-Expired";
 
@@ -29,3 +36,12 @@ export const CLIENT_HEADER_NAMES = [
   CLIENT_SESSION_ID_HEADER,
   CLIENT_REQUEST_ID_HEADER,
 ] as const;
+
+// Fetch and CORS preflight both supply normalized, lowercase header names.
+export function isConnectorProxyForwardHeader(name: string): boolean {
+  if (!name.startsWith(CONNECTOR_PROXY_FORWARD_PREFIX)) {
+    return false;
+  }
+  const header = name.slice(CONNECTOR_PROXY_FORWARD_PREFIX.length);
+  return header !== "content-type" && /^[a-z][a-z0-9-]{0,127}$/u.test(header);
+}

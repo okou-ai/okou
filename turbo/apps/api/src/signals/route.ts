@@ -35,7 +35,6 @@ import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
 import { billingUsagePackCreditsRoutes } from "./routes/billing-usage-pack-credits";
 import { browserRoutes } from "./routes/browser";
-import { browserAuthorizationRoutes } from "./routes/browser-authorization";
 import { browserUserActionRoutes } from "./routes/browser-user-actions";
 import { buildInfoRoutes } from "./routes/build-info";
 import { builtInGenerationRoutes } from "./routes/built-in-generation";
@@ -51,10 +50,10 @@ import {
 import { cliAuthRoutes } from "./routes/cli-auth";
 import { computerUseRoutes } from "./routes/computer-use";
 import { nodeTunnelRoutes } from "./routes/node-tunnel";
-import { desktopShellAuthorizationRoutes } from "./routes/desktop-shell-authorization";
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
 import { runConnectorAccountRoutes } from "./routes/run-connector-accounts";
+import { retiredIosApprovalRoutes } from "./routes/retired-ios-approvals";
 import { chatActionsRoutes } from "./routes/chat-actions";
 import { remoteDevicesRoutes } from "./routes/remote-devices";
 import { workspacesRoutes } from "./routes/workspaces";
@@ -366,7 +365,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
   ...claudeCodeDeviceAuthRoutes,
-  ...desktopShellAuthorizationRoutes,
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
   ...codexDeviceAuthRoutes,
@@ -382,6 +380,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
   ...chatActionsRoutes,
+  ...retiredIosApprovalRoutes,
   ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
@@ -407,7 +406,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...mcpServerRoutes,
   ...runnerBrowserRoutes,
   ...browserRoutes,
-  ...browserAuthorizationRoutes,
   ...browserUserActionRoutes,
   ...modelCatalogRoutes,
   ...modelsV2Routes,

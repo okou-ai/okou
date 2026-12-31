@@ -4,7 +4,7 @@ import {
   serveArtifactDirectory,
 } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactCache } from "../../../signals/external/artifact-idb.ts";
+import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
@@ -104,14 +104,14 @@ test("A directory-only checkpoint stays readable while Favorites waits for its f
   });
   const userId = "test-user-123";
   const orgId = "org_default";
-  const cache = artifactCache({ userId, orgId }, context.signal);
+  const cache = await openArtifactCache({ userId, orgId }, context.signal);
   await cache.save(undefined, {
     userId,
     orgId,
     throughSeq: 1,
     rows: [{ artifact: plan, threadId: null }],
   });
-  await cache.close();
+  cache.close();
   context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
     expect(query.favoritesSince).toBe(-1);
     await reading.hold();

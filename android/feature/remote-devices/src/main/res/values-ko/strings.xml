@@ -1,23 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">원격 기기 접근</string>
-    <string name="chat_remote_approval_failed">접근을 허용할 수 없습니다.</string>
-    <string name="chat_remote_allowed">접근 허용됨</string>
-    <string name="chat_remote_mac_access_scope">모든 채팅에서 에이전트가 명령을 실행하고, 파일과 네트워크에 접근하고, 이 Mac을 제어하고, 리소스 사용량을 확인할 수 있습니다.</string>
-    <string name="chat_remote_approving">접근 허용 중…</string>
-    <string name="chat_remote_service_control">이 컴퓨터 제어</string>
-    <string name="chat_remote_service_exec">명령 실행</string>
-    <string name="chat_remote_service_fs">파일 액세스</string>
-    <string name="chat_remote_service_forward">연결 가능한 모든 TCP 포트 전달</string>
     <string name="chat_remote_service_desktop">원격 데스크톱</string>
-    <string name="chat_remote_service_resources">리소스</string>
-    <string name="chat_remote_fortnight">14 일</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="other">기기 %1$d대</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="other">권한 %1$d개</item>
-    </plurals>
     <string name="computers_filter">컴퓨터 필터</string>
     <string name="computers_scope_mine">내 컴퓨터</string>
     <string name="computers_connect">연결</string>
@@ -171,7 +154,4 @@
     <string name="computers_help_no_sessions">이 컴퓨터에서는 데스크톱과 터미널을 사용할 수 없습니다.</string>
     <string name="computer_viewer_desktop">데스크톱</string>
     <string name="computer_viewer_zoom">확대</string>
-    <string name="chat_remote_device">기기</string>
-    <string name="chat_remote_scope">접근 범위</string>
-    <string name="chat_remote_all_chats">모든 채팅에서 접근을 허용합니다.</string>
 </resources>

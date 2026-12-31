@@ -23,9 +23,6 @@ public actor ChatCommands {
   public nonisolated let artifacts: ChatArtifacts
   public nonisolated var remoteDevices: ChatRemoteDevices { ChatRemoteDevices(client: client) }
   public nonisolated let voiceInput: VoiceInputClient
-  public nonisolated let connectorAccess: ChatComposerAccess?
-  public nonisolated let permissions: ChatPermissions
-  public nonisolated let batchPermissions: ChatBatchPermissions
   let client: APIClient
   /// Approval cards such as mail drafts and Cloud Browser use this client directly.
   public nonisolated var approvalClient: APIClient { client }
@@ -35,12 +32,9 @@ public actor ChatCommands {
   private var writingReadState = false
   private var readStateWaiters: [CheckedContinuation<Void, Never>] = []
 
-  public init(client: APIClient, sync: ChatSync, connectorAccess: ChatComposerAccess? = nil) {
-    self.connectorAccess = connectorAccess
+  public init(client: APIClient, sync: ChatSync) {
     voiceInput = VoiceInputClient(client: client)
     artifacts = ChatArtifacts(client: client)
-    permissions = ChatPermissions(client: client, sync: sync)
-    batchPermissions = ChatBatchPermissions(client: client, sync: sync)
     self.client = client
     connectorActions = ChatConnectorService(client: client)
     self.sync = sync

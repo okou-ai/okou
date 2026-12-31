@@ -121,7 +121,9 @@
         "setIcon": "Asignar icono (Ctrl+Mayús+1-9)",
         "showShortcuts": "Mostrar atajos de teclado",
         "switchToNextPanel": "Panel siguiente",
+        "switchToNextTab": "Pestaña siguiente",
         "switchToPreviousPanel": "Panel anterior",
+        "switchToPreviousTab": "Pestaña anterior",
         "togglePanel": "Mostrar u ocultar el panel derecho",
         "togglePin": "Fijar / desfijar chat",
         "toggleSidebar": "Mostrar u ocultar la barra lateral"
@@ -846,7 +848,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Se han concedido los permisos, pero no se ha podido continuar la conversación.",
       "details": "Ver detalles de los permisos",
       "review": "Revisar permisos"
     }
@@ -1870,8 +1871,6 @@
       "cancelRequest": "Cancelar solicitud",
       "clear": "Borrar respuesta",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "He aprobado esta solicitud.",
-      "decisionDeclined": "He rechazado esta solicitud.",
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
       "gmail": {
@@ -1912,8 +1911,6 @@
         "trashEmail": "Mover un correo a la papelera"
       },
       "grantAnswered": "Solicitud respondida",
-      "grantDetailsUnavailable": "Los detalles de la solicitud no están disponibles",
-      "grantHistory": "Permiso de herramienta",
       "grantScope": "Se aplica a todas las acciones con este nombre en todas tus cuentas y chats de este espacio de trabajo.",
       "grantScopeSummary": "Todas tus cuentas y chats",
       "loadFailed": "No se pudo cargar esta solicitud.",
@@ -1922,9 +1919,6 @@
       "multi": "Puedes elegir varias",
       "nextQuestion": "Siguiente",
       "no": "No",
-      "notifyApproval": "Comunicar a Okou mi aprobación",
-      "notifyRefusal": "Comunicar a Okou mi rechazo",
-      "notifyRefusalFailed": "Se guardó el rechazo, pero no se pudo enviar al chat.",
       "openConversation": "Abrir conversación",
       "previous": "Atrás",
       "savedApprovalNote": "Caduca a los 90 días. Puedes revocarlo en Google en cualquier momento.",
@@ -2058,7 +2052,6 @@
     },
     "gmailAttachment": {
       "approve": "Permitir una vez y continuar",
-      "closed": "Esta solicitud está cerrada.",
       "connect": "Conecta Gmail para {{email}}. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas.",
       "failed": "No se pudo confirmar el envío de los adjuntos. Revisa este chat antes de volver a intentarlo.",
       "review": "Con este permiso, Okou puede descargar de Gmail solo estos adjuntos y una sola vez. Las copias privadas solo se podrán usar en la próxima ejecución de este chat, durante un máximo de 24 horas.",

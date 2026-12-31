@@ -10,8 +10,6 @@ final class ConnectorAuthorizationFlow: Identifiable {
   let action: ChatConnectorAction
   let status: ChatConnectorStatus
   let scopeChanges: ChatConnectorScopeChanges?
-  fileprivate(set) var memberAccessAllowed: Bool
-  var duration: ChatPermissionAction.Duration = .hour
   var methodID: String
   var values: [String: String] = [:]
   var options: [String: String] = [:]
@@ -55,7 +53,6 @@ final class ConnectorAuthorizationFlow: Identifiable {
   var operatedID: String?
   // Once recovery opens the form, keep it mounted through a retry.
   var presentsForm = true
-  var inlineAuthorization = false
   init(
     action: ChatConnectorAction, status: ChatConnectorStatus,
     scopeChanges: ChatConnectorScopeChanges? = nil
@@ -63,7 +60,6 @@ final class ConnectorAuthorizationFlow: Identifiable {
     self.scopeChanges = scopeChanges
     self.action = action
     self.status = status
-    memberAccessAllowed = status.memberAccessAllowed
     methodID =
       status.account?.authMethod ?? status.builtin?.authMethods.first { $0.grantKind != "managed" }?
       .id ?? ""
@@ -80,8 +76,7 @@ final class ConnectorAuthorizationFlow: Identifiable {
       && method?.grantKind == "auth-code"
   }
   var startsWithoutForm: Bool {
-    if case .connect = action.kind, status.connected { return true }
-    guard needsConnection, status.account?.scopeMismatch != true else { return false }
+    guard status.account?.scopeMismatch != true else { return false }
     if let custom = status.custom {
       return custom.usesBrowserAuthorization || (custom.authMode == "none" && custom.fields.isEmpty)
     }
@@ -92,20 +87,12 @@ final class ConnectorAuthorizationFlow: Identifiable {
   }
   var waiting: Bool { session != nil }
   var isExternalCode: Bool { method?.grantKind == "external-code" && waiting }
-  var needsConnection: Bool {
-    switch action.kind {
-    case .memberApproval, .unavailable: false
-    case .reconnect, .configuration: true
-    case .connect: !status.connected
-    }
-  }
   var canSubmit: Bool {
     if operatedID != nil { return !busy }
     guard !busy, !waiting else {
       return isExternalCode && !busy
         && !code.trimmingCharacters(in: .ecmaScriptWhitespace).isEmpty
     }
-    if !needsConnection { return !action.isMemberApproval || status.connected }
     if let method {
       return method.hasRequiredInputs(values: values, options: options)
     }
@@ -149,19 +136,15 @@ final class ConnectorActionStore {
   let graph: CCState.Store
   private let service: ChatConnectorService
   private let providerApplication: any ConnectorProviderApplication
-  private let commands: ChatCommands?
-  private let thread: ChatThread?
   private let didContinue: @MainActor () async -> Void
   private let didFail: @MainActor (Error) -> Void
   private var activeRead: ConnectorActionRead?
   private var task: Task<Void, Never>?
-  private var callbackIDs: [String: String] = [:]
   private var closed = false
   private let pollSleep: @Sendable (Duration) async throws -> Void
 
   init(
-    service: ChatConnectorService, graph: CCState.Store, commands: ChatCommands? = nil,
-    thread: ChatThread? = nil,
+    service: ChatConnectorService, graph: CCState.Store,
     didContinue: @escaping @MainActor () async -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     providerApplication: any ConnectorProviderApplication = SystemConnectorProviderApplication(),
@@ -175,8 +158,6 @@ final class ConnectorActionStore {
     self.graph = graph
     let presentationState = presentationState
     presentationValue = Computed { try $0(presentationState) }
-    self.commands = commands
-    self.thread = thread
     self.didContinue = didContinue
     self.didFail = didFail
     self.pollSleep = pollSleep
@@ -208,17 +189,11 @@ final class ConnectorActionStore {
           throw APIClientError.http(
             status: 409, message: "The connector account changed. Close this card and refresh.")
         }
-        // Repair is separate from member approval and carries no chat continuation.
-        let intent: ChatConnectorAction =
-          action.isMemberApproval && !status.connected
-          ? .configuration(
-            target: status.target, threadID: action.threadID, connectionID: status.account?.id)
-          : action
         let changes = try await service.scopeChanges(for: status)
         guard !closed, !Task.isCancelled else { return }
         // The attempt pins its shared read across cache eviction and native row recycling.
         activeRead = read
-        let flow = ConnectorAuthorizationFlow(action: intent, status: status, scopeChanges: changes)
+        let flow = ConnectorAuthorizationFlow(action: action, status: status, scopeChanges: changes)
         update {
           $0.notices[action.id] = nil
           $0.active = flow
@@ -266,19 +241,6 @@ final class ConnectorActionStore {
         throw APIClientError.http(
           status: 409, message: "The connector account changed. Close this card and refresh.")
       }
-      if case .memberApproval = flow.action.kind {
-        try await performMemberApproval(flow, status: current)
-        return
-      }
-      let reconnect: Bool
-      switch flow.action.kind {
-      case .reconnect, .configuration: reconnect = true
-      default: reconnect = false
-      }
-      if current.connected && !reconnect && flow.session == nil {
-        try await finish(flow)
-        return
-      }
       if flow.isExternalCode,
         let receipt = flow.session, let slug = current.target.connectorSlug
       {
@@ -303,28 +265,6 @@ final class ConnectorActionStore {
       didFail(error)
     }
   }
-  private func performMemberApproval(
-    _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus
-  ) async throws {
-    guard current.account?.ready == true else {
-      throw APIClientError.http(
-        status: 409, message: "The connector account changed. Close this card and refresh.")
-    }
-    let alreadySent = try await service.hasSubmittedContinuation(flow.action)
-    try check(flow)
-    if !alreadySent {
-      let grantConfirmed = !flow.memberAccessAllowed
-      flow.memberAccessAllowed = current.memberAccessAllowed
-      if !current.memberAccessAllowed {
-        guard grantConfirmed else { return }
-        try await service.approve(flow.action, status: current, duration: flow.duration)
-        try check(flow)
-        flow.memberAccessAllowed = true
-      }
-      try await continueChat(flow)
-    }
-    await complete(flow, notice: String(localized: "Continuation sent."))
-  }
   private func startAuthorization(
     _ flow: ConnectorAuthorizationFlow, status current: ChatConnectorStatus,
     allowNative: Bool = true
@@ -345,9 +285,6 @@ final class ConnectorActionStore {
     flow.code = ""
     flow.browserClosed = false
     flow.browserLeftApp = false
-    if flow.inlineAuthorization && (result.oauthAttemptId == nil || result.sessionId != nil) {
-      throw APIClientError.invalidResponse
-    }
     if let sessionID = result.sessionId {
       guard UUID(uuidString: sessionID) != nil, result.sessionToken != nil,
         let expires = result.expiresIn, expires > 0
@@ -413,8 +350,7 @@ final class ConnectorActionStore {
     guard !closed, active === flow else { throw CancellationError() }
   }
   private func startPolling(_ flow: ConnectorAuthorizationFlow) {
-    guard !flow.inlineAuthorization else { return }
-    // The attempt owns polling. Dismissal and workspace replacement revoke continuation.
+    // The attempt owns polling. Dismissal and workspace replacement cancel the attempt.
     task?.cancel()
     task = Task { [weak self, weak flow] in
       guard let self, let flow else { return }
@@ -506,7 +442,7 @@ final class ConnectorActionStore {
           status: 409, message: "Connector setup is incomplete. Refresh and try again.")
       }
     }
-    if !flow.inlineAuthorization { try await finish(flow) }
+    try await finish(flow)
   }
   private func finish(_ flow: ConnectorAuthorizationFlow) async throws {
     try check(flow)
@@ -517,46 +453,12 @@ final class ConnectorActionStore {
     }
     guard verified.connected else { throw APIClientError.invalidResponse }
     try check(flow)
-    if case .connect = flow.action.kind,
-      let id = flow.operatedID ?? flow.status.mutationConnectionID,
-      verified.mutationConnectionID?.lowercased() != id.lowercased()
-    {
-      throw APIClientError.http(
-        status: 409, message: "The default account changed. Refresh the card before continuing.")
-    }
     if let id = flow.operatedID, verified.custom?.managed != true {
       let account = try await service.account(id: id, target: verified.target)
       guard account.ready else { throw APIClientError.invalidResponse }
     }
     try check(flow)
-    try await continueChat(flow)
-    let notice =
-      flow.action.callbackPrompt == nil
-      ? String(localized: "Account connected.")
-      : String(localized: "Connected. Chat continued.")
-    await complete(flow, notice: notice)
-  }
-
-  private func continueChat(_ flow: ConnectorAuthorizationFlow) async throws {
-    guard let prompt = flow.action.callbackPrompt, let thread, let commands else { return }
-    if case .memberApproval(let target, let id, let requestID) = flow.action.kind {
-      let targetID = target.connectorSlug ?? target.customConnectorId ?? ""
-      let selector = "\(target.kind):\(targetID)"
-      let instruction =
-        "Before using the approved connector account, run "
-        + "okou connector account switch \(selector) --connection-id \(id). Then continue: \(prompt)"
-      _ = try await commands.send(
-        thread: thread, text: instruction, clientEventID: requestID,
-        chatThreadSortEventID: requestID)
-    } else {
-      let eventID = callbackIDs[flow.action.id] ?? UUID().uuidString
-      callbackIDs[flow.action.id] = eventID
-      _ = try await commands.send(
-        thread: thread, text: prompt, clientEventID: eventID)
-      try check(flow)
-      callbackIDs[flow.action.id] = nil
-    }
-    try check(flow)
+    await complete(flow, notice: String(localized: "Account connected."))
   }
 
   private func complete(_ flow: ConnectorAuthorizationFlow, notice: String) async {
@@ -596,7 +498,6 @@ final class ConnectorActionStore {
     closed = true
     cancel()
     resources.close()
-    callbackIDs = [:]
   }
 }
 
@@ -664,10 +565,6 @@ extension ConnectorActionStore {
 
   func browserOpenFailed(flow: ConnectorAuthorizationFlow, url: URL) {
     guard !closed, active === flow, flow.browserURL == url else { return }
-    if flow.inlineAuthorization {
-      browserDismissed()
-      return
-    }
     task?.cancel()
     task = nil
     flow.session = nil
@@ -697,49 +594,6 @@ extension ConnectorActionStore {
     guard next != presentation else { return }
     do { try graph.set(presentationState, next) } catch {
       preconditionFailure("Cannot publish the connector authorization: \(error)")
-    }
-  }
-}
-
-extension ConnectorActionStore {
-  /// The attachment card already presented the account and captured one explicit choice.
-  /// Use the standard configuration action (never the default account or a callback prompt).
-  func authorizeGmail(threadID: String, reconnectID: String?) async throws -> String? {
-    guard !closed, active == nil, thread?.id == threadID else { return nil }
-    let action = ChatConnectorAction.configuration(
-      target: .builtin("gmail"), threadID: threadID, connectionID: reconnectID)
-    guard let status = try await service.status(action),
-      status.mutationConnectionID?.lowercased() == reconnectID?.lowercased(),
-      status.account == nil || status.account?.authMethod == "oauth"
-    else { throw APIClientError.invalidResponse }
-    let changes = try await service.scopeChanges(for: status)
-    try Task.checkCancellation()
-    guard !closed, active == nil, thread?.id == threadID else { return nil }
-    let flow = ConnectorAuthorizationFlow(action: action, status: status, scopeChanges: changes)
-    guard flow.methodID == "oauth", flow.method?.grantKind == "auth-code", flow.canSubmit else {
-      throw APIClientError.incompatibleData
-    }
-    task?.cancel()
-    task = nil
-    flow.inlineAuthorization = true
-    flow.presentsForm = !flow.startsWithoutForm
-    update { $0.active = flow }
-    defer {
-      flow.clearProof()
-      if active === flow { update { $0.active = nil } }
-    }
-    // A notice or scope review uses the shared sheet's submit action.
-    if !flow.presentsForm { try await startAuthorization(flow, status: status) }
-    // This caller owns the only polling loop. Returning from the browser can wake the UI,
-    // but only an authenticated receipt for this attempt can complete authorization.
-    while true {
-      try await pollSleep(.seconds(flow.pollInterval))
-      if try await checkCompletion(flow) {
-        try check(flow)
-        guard flow.expiresAt.map({ $0 > Date() }) == true else { return nil }
-        return flow.operatedID
-      }
-      if flow.browserClosed && !flow.providerCallbackInFlight { return nil }
     }
   }
 }

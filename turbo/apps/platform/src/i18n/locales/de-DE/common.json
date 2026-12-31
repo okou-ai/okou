@@ -120,7 +120,9 @@
         "setIcon": "Symbol festlegen (Strg+Umschalt+1-9)",
         "showShortcuts": "Tastaturkürzel anzeigen",
         "switchToNextPanel": "Nächstes Panel",
+        "switchToNextTab": "Nächster Tab",
         "switchToPreviousPanel": "Vorheriges Panel",
+        "switchToPreviousTab": "Vorheriger Tab",
         "togglePanel": "Rechten Bereich ein- oder ausblenden",
         "togglePin": "Chat anheften / lösen",
         "toggleSidebar": "Seitenleiste umschalten"
@@ -841,7 +843,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "Die Berechtigungen wurden erlaubt, aber die Unterhaltung konnte nicht fortgesetzt werden.",
       "details": "Berechtigungsdetails anzeigen",
       "review": "Berechtigungen prüfen"
     }
@@ -1859,8 +1860,6 @@
       "cancelRequest": "Anfrage abbrechen",
       "clear": "Antwort löschen",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "Ich habe diese Anfrage genehmigt.",
-      "decisionDeclined": "Ich habe diese Anfrage abgelehnt.",
       "decline": "Ablehnen",
       "declineAnswer": "Antwort verweigern",
       "gmail": {
@@ -1901,8 +1900,6 @@
         "trashEmail": "E-Mail in den Papierkorb verschieben"
       },
       "grantAnswered": "Anfrage beantwortet",
-      "grantDetailsUnavailable": "Details zur Anfrage sind nicht verfügbar",
-      "grantHistory": "Tool-Berechtigung",
       "grantScope": "Dies gilt für alle gleichnamigen Aktionen in all deinen Konten und Chats in diesem Arbeitsbereich.",
       "grantScopeSummary": "Alle deine Konten und Chats",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
@@ -1911,9 +1908,6 @@
       "multi": "Mehrfachauswahl möglich",
       "nextQuestion": "Weiter",
       "no": "Nein",
-      "notifyApproval": "Okou meine Zustimmung mitteilen",
-      "notifyRefusal": "Okou meine Ablehnung mitteilen",
-      "notifyRefusalFailed": "Ablehnung gespeichert, aber nicht an den Chat gesendet.",
       "openConversation": "Unterhaltung öffnen",
       "previous": "Zurück",
       "savedApprovalNote": "Läuft nach 90 Tagen ab. Du kannst sie jederzeit in Google widerrufen.",
@@ -2044,7 +2038,6 @@
     },
     "gmailAttachment": {
       "approve": "Einmal erlauben und fortfahren",
-      "closed": "Diese Anfrage ist abgeschlossen.",
       "connect": "Verbinde das Gmail-Konto {{email}}. Das Konto bleibt verbunden. Die Dateien sind nur im nächsten Durchlauf verfügbar, höchstens 24 Stunden lang.",
       "failed": "Ob die Anhänge übermittelt wurden, ist unklar. Prüfe diesen Chat, bevor du es erneut versuchst.",
       "review": "Mit der einmaligen Freigabe darf Okou nur diese Anhänge aus Gmail herunterladen. Die privaten Kopien sind nur für den nächsten Durchlauf in diesem Chat verfügbar, höchstens 24 Stunden lang.",

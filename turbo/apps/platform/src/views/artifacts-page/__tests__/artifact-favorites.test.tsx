@@ -1,4 +1,4 @@
-import { artifactCache } from "../../../signals/external/artifact-idb.ts";
+import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import {
   artifactSnapshot,
@@ -187,7 +187,7 @@ test("A restart shows cached personal favorites before the first response and hi
   const other = artifact({ id: UNAVAILABLE_ID, title: "Not starred.txt" });
   const userId = "test-user-123";
   const orgId = "org_default";
-  const cache = artifactCache({ userId, orgId }, context.signal);
+  const cache = await openArtifactCache({ userId, orgId }, context.signal);
   await cache.save(undefined, {
     userId,
     orgId,
@@ -204,7 +204,7 @@ test("A restart shows cached personal favorites before the first response and hi
       [SHARED_ID, when],
     ]),
   });
-  await cache.close();
+  cache.close();
 
   const release = context.mocks.deferred<void>();
   const reads: string[] = [];

@@ -14,27 +14,24 @@ interface CatalogDatabase extends DBSchema {
   metadata: { key: string; value: number | FavoriteCheckpoint };
 }
 
-export function artifactCache(
+export async function openArtifactCache(
   scope: { userId: string; orgId: string },
   signal: AbortSignal,
 ) {
   const name = "okou-artifacts-" + JSON.stringify([scope.userId, scope.orgId]);
-  const database = openDB<CatalogDatabase>(name, 1, {
+  const db = await openDB<CatalogDatabase>(name, 1, {
     upgrade(db) {
       db.createObjectStore("artifacts", { keyPath: "artifact.id" });
       db.createObjectStore("metadata");
     },
   });
-  async function open() {
-    const db = await database;
-    if (signal.aborted) {
-      db.close();
-    }
+  if (signal.aborted) {
+    db.close();
     signal.throwIfAborted();
-    return db;
   }
   async function read(): Promise<ArtifactDirectory | undefined> {
-    const tx = (await open()).transaction(["metadata", "artifacts"]);
+    signal.throwIfAborted();
+    const tx = db.transaction(["metadata", "artifacts"]);
     const [throughSeq, rows] = await Promise.all([
       tx.objectStore("metadata").get("seq"),
       tx.objectStore("artifacts").getAll(),
@@ -48,10 +45,8 @@ export function artifactCache(
     previous: ArtifactDirectory | undefined,
     next: ArtifactDirectory,
   ) {
-    const tx = (await open()).transaction(
-      ["metadata", "artifacts"],
-      "readwrite",
-    );
+    signal.throwIfAborted();
+    const tx = db.transaction(["metadata", "artifacts"], "readwrite");
     // An abort can reject both the initial get and the transaction.
     const [saved] = await Promise.all([writeDirectory(), tx.done]);
     return saved;
@@ -90,7 +85,8 @@ export function artifactCache(
     }
   }
   async function readFavorites() {
-    const tx = (await open()).transaction("metadata");
+    signal.throwIfAborted();
+    const tx = db.transaction("metadata");
     const [saved] = await Promise.all([tx.store.get("favorites"), tx.done]);
     return typeof saved === "object" ? saved : undefined;
   }
@@ -98,7 +94,8 @@ export function artifactCache(
     previous: FavoriteCheckpoint | undefined,
     next: FavoriteCheckpoint,
   ) {
-    const tx = (await open()).transaction("metadata", "readwrite");
+    signal.throwIfAborted();
+    const tx = db.transaction("metadata", "readwrite");
     const [result] = await Promise.all([writeFavorites(), tx.done]);
     return result;
 
@@ -116,7 +113,6 @@ export function artifactCache(
     }
   }
   async function retire() {
-    const db = await database;
     const tx = db.transaction(["metadata", "artifacts"], "readwrite");
     await Promise.all([
       tx.objectStore("metadata").clear(),
@@ -131,8 +127,8 @@ export function artifactCache(
     readFavorites,
     saveFavorites,
     retire,
-    async close() {
-      (await database).close();
+    close() {
+      db.close();
     },
   };
 }

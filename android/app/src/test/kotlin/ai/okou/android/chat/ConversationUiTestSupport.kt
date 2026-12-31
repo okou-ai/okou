@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
-import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -65,9 +64,6 @@ internal abstract class ConversationLinkFixture {
     }
 
     protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
-
-    protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
-        assertEquals(url, ExternalBlock.RemoteDevice(url, request), action(url))
 
     protected fun assertUnavailable(url: String) =
         assertEquals(url, ActionBlock.Unavailable(url), action(url))

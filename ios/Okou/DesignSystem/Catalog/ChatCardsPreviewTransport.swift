@@ -65,13 +65,9 @@
       if segments == ["chat", "events"], request.httpMethod == "POST" {
         return #"{"threadId":"\#(Self.threadID)"}"#
       }
-      if let computer = computerAuthorizationResponseJSON(segments: segments, host: host) {
-        return computer
-      }
       if let existing = existingCardsResponseJSON(url: url, segments: segments, host: host) {
         return existing
       }
-      if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
       return accountAndArtifactResponseJSON(url: url, segments: segments, host: host)
     }
 
@@ -118,24 +114,6 @@
       return #"{"results":[\#(results.joined(separator: ","))]}"#
     }
 
-    private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
-      guard segments.count >= 3, segments[0] == "browser", segments[1] == "authorization-requests"
-      else { return nil }
-      let key = "browser-auth"
-      let status = Self.states.withLock { map -> String in
-        if request.httpMethod == "POST" {
-          map[host, default: [:]][key] = "approved"
-        }
-        return map[host]?[key] ?? "pending"
-      }
-      let completion = status == "approved" ? "\"2026-12-01T08:00:00Z\"" : "null"
-      return """
-        {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
-        "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
-        "cloudBrowserEnabled":\(status == "approved")}
-        """
-    }
-
     private func existingCardsResponseJSON(url: URL, segments: [String], host: String) -> String? {
       if segments == ["mail", "drafts", "send"], request.httpMethod == "POST" {
         return mailDraftBatchSendJSON(host: host)
@@ -154,33 +132,6 @@
       }
       if segments.count == 3, segments[0] == "mail", segments[1] == "batches" {
         return mailDraftBatchJSON(host: host)
-      }
-      if segments == ["connector-permissions"] {
-        let slug =
-          URLComponents(url: url, resolvingAgainstBaseURL: false)?
-          .queryItems?.first(where: { $0.name == "connectorSlug" })?.value ?? "github"
-        return """
-          {"target":{"kind":"builtin","connectorSlug":"\(slug)","customConnectorId":null},
-          "grants":[]}
-          """
-      }
-      if segments.count == 3, segments[0] == "connector-catalog", segments[2] == "permissions" {
-        return permissionMetadataJSON(slug: segments[1])
-      }
-      if segments == ["connector-catalog", "github"] {
-        return githubCatalogJSON()
-      }
-      if segments == ["connector-accounts", "connections"] {
-        return "{\"connections\":[],\"nextCursor\":null,\"defaultConnection\":null}"
-      }
-      if segments == ["remote-devices", "directory"] {
-        return """
-          {"devices":[{"id":"75000000-0000-4000-8000-000000000051",
-          "displayName":"Ethan’s MacBook Pro","accessAllowed":false,"accessExpiresAt":null,
-          "connections":[
-            {"id":"75000000-0000-4000-8000-000000000051","kind":"desktop","displayName":"MacBook Pro Desktop","lastSeenAt":"2026-12-01T08:00:00Z"}
-          ]}]}
-          """
       }
       if segments == ["chat-threads", Self.threadID, "metadata"] {
         return """
@@ -293,113 +244,9 @@
       return "{\"results\":[\(items.joined(separator: ","))]}"
     }
 
-    private func permissionMetadataJSON(slug: String) -> String {
-      if slug == "slack" {
-        return """
-          {"permissions":{"connectorSlug":"slack","label":"Slack",
-          "permissions":[{"name":"message:write","description":"Post messages and thread replies in authorized Slack channels."}],
-          "defaultPolicy":{"permissionDefault":"ask","permissionOverrides":null,"unknownPolicy":"ask"},
-          "categories":null}}
-          """
-      }
-      return """
-        {"permissions":{"connectorSlug":"github","label":"GitHub",
-        "permissions":[{"name":"pull_request:write","description":"Create and update pull requests in authorized repositories."}],
-        "defaultPolicy":{"permissionDefault":"ask","permissionOverrides":null,"unknownPolicy":"ask"},
-        "categories":null}}
-        """
-    }
-
-    private func githubCatalogJSON() -> String {
-      """
-      {"connector":{"slug":"github","label":"GitHub","category":"Development",
-      "permissionSummary":{"hasPermissions":false},
-      "icon":{"url":"https://static.vm0.io/platform/views/zero-page/components/settings/icons/github-4a739019d805.svg","invertInDarkMode":true},
-      "description":"Read repositories, create pull requests, and review CI checks.",
-      "authMethods":[
-        {"id":"oauth","label":"OAuth","description":"Sign in with your GitHub account.",
-        "grantKind":"oauth","manualFields":[],"startOptions":[]},
-        {"id":"pat","label":"Personal access token","description":"Connect with a fine-grained token.",
-        "grantKind":"manual",
-        "manualFields":[{"id":"token","label":"Personal access token","required":true,"placeholder":"github_pat_...","inputType":"password"}],
-        "startOptions":[]}
-      ],
-      "connectNotice":"Connect GitHub to let Okou inspect pull requests and CI runs."}}
-      """
-    }
-
-    private func remoteAccessResponseJSON(segments: [String], host: String) -> String? {
-      if segments.count >= 3, segments[0] == "browser", segments[1] == "user-actions" {
-        let token = segments[2]
-        let state = Self.states.withLock { map -> String in
-          if segments.last == "apply" { map[host, default: [:]][token] = "succeeded" }
-          if segments.last == "cancel" { map[host, default: [:]][token] = "cancelled" }
-          return map[host]?[token] ?? "pending"
-        }
-        return """
-          {"requestToken":"\(token)","state":"\(state)","completedAt":null,
-          "threadId":"\(Self.threadID)",
-          "callbackIds":{"success":{"clientEventId":"75000000-0000-4000-8000-000000000021","chatThreadSortEventId":"75000000-0000-4000-8000-000000000022"},
-          "cancellation":{"clientEventId":"75000000-0000-4000-8000-000000000023","chatThreadSortEventId":"75000000-0000-4000-8000-000000000024"}},
-          "callbackDelivered":\(state != "pending"),"kind":"input",
-          "title":"Sign in to Stripe Billing","reason":"Enter your billing credentials to download Q4 invoices.",
-          "siteOrigin":"https://billing.stripe.com",
-          "fields":[
-            {"key":"email","label":"Work email","description":"Account used for Okou billing","fieldKind":"username","required":true,"control":{"tagName":"INPUT","inputType":"email"}},
-            {"key":"password","label":"Password","fieldKind":"password","required":true,"control":{"tagName":"INPUT","inputType":"password"}}
-          ]}
-          """
-      }
-      if segments.count >= 3, segments[0] == "chat-threads", segments[2] == "browser" {
-        return """
-          {"browser":{"threadId":"\(Self.threadID)","name":"Release verification",
-          "status":"active","viewerUrl":"https://\(host)/browsers/\(Self.threadID)",
-          "liveUrl":"https://\(host)/browsers/\(Self.threadID)","screenshotUrl":null,
-          "timeoutMinutes":10,"idleExpiresAt":"2099-01-01T00:00:00Z",
-          "suspendedAt":null,"suspensionReason":null,
-          "createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:00Z"}}
-          """
-      }
-      return nil
-    }
-
     private func accountAndArtifactResponseJSON(url: URL, segments: [String], host: String)
       -> String
     {
-      if segments.first == "banking" {
-        let active = Self.states.withLock { map in
-          if request.httpMethod == "POST" && segments == ["banking", "workspace", "grant"] {
-            map[host, default: [:]]["banking"] = "active"
-          } else if segments == ["banking", "workspace", "grant", "revoke"] {
-            map[host]?["banking"] = nil
-          }
-          return map[host]?["banking"] == "active"
-        }
-        let grant =
-          active
-          ? """
-          {"status":"active","accountIds":["75000000-0000-4000-8000-000000000032"],
-          "purpose":"Inspect recent cloud invoices","expiresAt":null}
-          """
-          : "null"
-        return """
-          {"connection":{"id":"75000000-0000-4000-8000-000000000031","status":"active",
-          "accounts":[{"id":"75000000-0000-4000-8000-000000000032","name":"Operating Checking","institutionName":"Mercury","type":"checking","last4":"4821","repairRequired":false}],
-          "repairInstitutions":[]},"session":null,"grant":\(grant)}
-          """
-      }
-      if segments == ["wallet", "spend", "status"] { return "{\"status\":\"pending\"}" }
-      if segments.count >= 3, segments[0] == "me", segments[1] == "subscriptions" {
-        return """
-          {"id":"75000000-0000-4000-8000-000000000009","type":"codex-oauth-token",
-          "accountEmail":"ethan@okou.ai","planType":"pro","needsReconnect":false,
-          "subscriptionResetSupported":true,"subscriptionResetCredits":2,
-          "subscriptionUsage":{"fiveHour":{"remainingPercent":20,"resetAt":"2099-01-01T00:00:00Z"}}}
-          """
-      }
-      if segments == ["billing", "status"] {
-        return "{\"canBuyCredits\":true,\"credits\":420.5,\"tier\":\"pro\"}"
-      }
       if segments == ["artifacts", "by-url"] {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         if let link = query?.first(where: { $0.name == "url" })?.value,

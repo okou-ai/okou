@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import type { FormEvent } from "react";
-import type { ActiveCustomReconnectAction } from "../../../../signals/chat-page/connector-action-block.ts";
+import type { ActiveCustomReconnectAction } from "../../../../signals/connectors-page/directed-custom-reconnect.ts";
 
 import {
   isIntegrationManagedCustomConnector,
@@ -335,7 +335,7 @@ export function CustomReconnectDialog({
       accountOptions={{
         account: { intent: "reconnect", connectionId: action.account.id },
       }}
-      origin={{ kind: "chat-action" }}
+      origin={{ kind: "directed-custom-reconnect" }}
     />
   );
 }
