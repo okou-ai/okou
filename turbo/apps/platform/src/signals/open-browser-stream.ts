@@ -9,13 +9,13 @@ import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 export const openBrowserStream$ = command(
   async (
     { get, set },
-    connectionId: string,
+    deviceId: string,
     purpose: "terminal" | "desktop" | "agent" | "agentList",
     signal: AbortSignal,
   ) => {
     const operation = purpose === "agentList" ? "agent" : purpose;
     const identity = get(authenticatedSessionKey$);
-    const control = await set(tryAcquireControl$, connectionId, signal);
+    const control = await set(tryAcquireControl$, deviceId, signal);
     signal.throwIfAborted();
     if (control.kind === "error") {
       if (control.error instanceof ControlRefused) {
@@ -29,7 +29,7 @@ export const openBrowserStream$ = command(
     async function open() {
       const api = get(apiClient$)(nodeTunnelContract);
       const body = {
-        connectionId,
+        deviceId,
         operation,
         sessionId: session.welcome.sessionId,
       };
@@ -48,7 +48,7 @@ export const openBrowserStream$ = command(
         return response;
       }
       if (purpose !== "agentList") {
-        set(recordComputerAccess$, identity, connectionId);
+        set(recordComputerAccess$, identity, deviceId);
       }
       const grant = response.body;
       const target = operation === "desktop" ? "svc:screen" : "svc:terminal";

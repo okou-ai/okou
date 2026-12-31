@@ -10,10 +10,10 @@ import { detach, Reason } from "../../signals/utils.ts";
 
 export function ChromeProfilePicker({
   chip,
-  connectionId,
+  deviceId,
 }: {
   readonly chip: DeviceChip;
-  readonly connectionId: string;
+  readonly deviceId: string;
 }) {
   const { t } = useTranslation();
   const page = useViewSignal();
@@ -30,7 +30,7 @@ export function ChromeProfilePicker({
       <PopoverItem
         disabled={result.state === "loading"}
         onClick={() => {
-          detach(load(connectionId, page), Reason.DomCallback);
+          detach(load(deviceId, page), Reason.DomCallback);
         }}
       >
         <Globe />

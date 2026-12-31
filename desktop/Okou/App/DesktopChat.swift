@@ -22,7 +22,7 @@ final class DesktopChat {
   struct Computer: Encodable, Equatable {
     let name: String
     let version: String
-    let connectionId: String?
+    let deviceId: String?
     let status: String
     let permissionsReady: Bool
     let chromeAvailable: Bool

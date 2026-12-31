@@ -8,12 +8,10 @@ import { agentReferences$ } from "../../signals/okou-page/composer-chat-thread-s
 export function LocalAgentReference({
   part,
 }: {
-  readonly part: { readonly connectionId: string; readonly instanceId: string };
+  readonly part: { readonly deviceId: string; readonly name: string };
 }) {
   const { t } = useTranslation();
-  const agent = useGet(agentReferences$).get(
-    part.connectionId + "/" + part.instanceId,
-  );
+  const agent = useGet(agentReferences$).get(part.deviceId + "/" + part.name);
   return (
     <span
       className={inlineReferenceVariants({

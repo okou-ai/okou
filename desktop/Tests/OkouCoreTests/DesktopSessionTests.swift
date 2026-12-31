@@ -220,13 +220,14 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let id = UUID().uuidString
     func request(_ name: String, action: String = "agent") -> DesktopChatRequest? {
       DesktopChatRequest.parse(
-        #"{"action":"\#(action)","connectionId":"\#(id)","agentName":"\#(name)"}"#)
+        #"{"action":"\#(action)","deviceId":"\#(id)","agentName":"\#(name)"}"#)
     }
     XCTAssertEqual(request("my_repo-2")?.agentName, "my_repo-2")
     XCTAssertNil(request("t7"))
+    XCTAssertNil(request("t1b"))
     XCTAssertNil(request("a/b"))
     XCTAssertNil(request("one", action: "terminal"))
-    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"agent","connectionId":"\#(id)"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"agent","deviceId":"\#(id)"}"#))
   }
 
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
@@ -234,17 +235,17 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
     let id = UUID().uuidString
     let session = UUID().uuidString
-    let terminal = #"{"action":"terminal","connectionId":"\#(id)","sessionId":"\#(session)"}"#
+    let terminal = #"{"action":"terminal","deviceId":"\#(id)","sessionId":"\#(session)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(terminal)?.sessionId, session)
     XCTAssertNil(DesktopChatRequest.parse(terminal.replacingOccurrences(of: session, with: "invalid")))
     XCTAssertNil(DesktopChatRequest.parse(terminal.replacingOccurrences(of: "terminal", with: "desktop")))
     for action in ["desktop", "terminal"] {
       XCTAssertEqual(
-        DesktopChatRequest.parse(#"{"action":"\#(action)","connectionId":"\#(id)"}"#)?.connectionId, id)
+        DesktopChatRequest.parse(#"{"action":"\#(action)","deviceId":"\#(id)"}"#)?.deviceId, id)
       XCTAssertNil(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#))
     }
-    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","connectionId":"../file"}"#))
-    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","connectionId":"\#(id)"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","deviceId":"../file"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","deviceId":"\#(id)"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"grant"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
   }
@@ -264,7 +265,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
     XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
     XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: id, with: "Work")))
-    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "profileId", with: "connectionId")))
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "profileId", with: "deviceId")))
     for action in ["goOnline", "stopAllChrome", "revealChrome"] {
       XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
       XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))

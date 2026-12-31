@@ -39,8 +39,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
 
 const context = testContext();
-const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
-const DEVICE_ID = "22222222-2222-4222-8222-222222222222";
+const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
 const TIMESTAMP = "2026-12-10T05:00:00.000Z";
 const HOME = "/Users/ethan";
 const HOME_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -83,7 +82,7 @@ function installDesktopDevice(options?: {
           accessExpiresAt: expiresAt,
           connections: [
             {
-              id: CONNECTION_ID,
+              id: DEVICE_ID,
               kind,
               displayName: "Ethan's MacBook Pro",
               lastSeenAt: TIMESTAMP,
@@ -177,7 +176,7 @@ test("opens a new Project using an existing folder immediately and shows its ski
   const submitted = context.mocks.deferred<Project>();
   const existing = {
     ...project("Okou Repo"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/okou-app",
   };
   const dialog = await openComputerFolders([existing]);
@@ -205,7 +204,7 @@ test("opens a new Project using an existing folder immediately and shows its ski
     const created = {
       ...project(body.name),
       id: body.id,
-      connectionId: body.connectionId,
+      deviceId: body.deviceId,
       path: body.path,
     };
     submitted.resolve(created);
@@ -224,7 +223,7 @@ test("opens a new Project using an existing folder immediately and shows its ski
   const created = await submitted.promise;
   expect(created).toMatchObject({
     name: "okou-app",
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: existing.path,
   });
   expect(created.id).not.toBe(existing.id);
@@ -243,7 +242,7 @@ test("Skills distinguishes same-name Okou and folder commands in the slash menu"
   installDesktopDevice();
   const local = {
     ...project("Local repo"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/okou",
   };
   const name = "folder-recap";
@@ -302,7 +301,7 @@ test("reports an offline computer from the node tunnel", async () => {
 
 test("lists a computer's folders through the node tunnel and opens a subfolder", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   expect(queryFastControl("button", "Create project", dialog)).toBeNull();
@@ -332,7 +331,7 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
 
 test("opening a subfolder while editing the address selects the displayed folder", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
   await findFastControl("button", "dev", dialog);
   click(await findFastControl("button", "Enter path", dialog));
@@ -347,7 +346,7 @@ test("opening a subfolder while editing the address selects the displayed folder
 
 test("edits the folder path inline to jump directly to a directory and recovers from Escape", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
   await findFastControl("button", "dev", dialog);
 
@@ -383,7 +382,7 @@ test("edits the folder path inline to jump directly to a directory and recovers 
 
 test("shows the node's permission error for a folder it cannot read", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
   const dialog = await openComputerFolders();
 
   click(await findFastControl("button", "Private", dialog));
@@ -396,7 +395,7 @@ test("shows the node's permission error for a folder it cannot read", async () =
 test("keeps browsing folders after the node tunnel connection drops", async () => {
   installDesktopDevice();
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs: homeFolderFs,
   });
   const dialog = await openComputerFolders();
@@ -413,7 +412,7 @@ test("keeps browsing folders after the node tunnel connection drops", async () =
 test("keeps browsing folders when the dropped node tunnel session was due for a new ticket", async () => {
   installDesktopDevice();
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs: homeFolderFs,
     // Inside the client's renewal margin, so the next request asks for a new
     // ticket. The crash has already evicted the session, so it opens a new one.
@@ -433,7 +432,7 @@ test("keeps browsing folders when the dropped node tunnel session was due for a 
 test("a new folder request gets a fresh ticket after the previous session closes", async () => {
   installDesktopDevice();
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs: homeFolderFs,
   });
   const dialog = await openComputerFolders();
@@ -456,7 +455,7 @@ test("a missing folder can be opened by retrying the same path after it becomes 
   installDesktopDevice();
   let available = false;
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs: (request) => {
       return !available && request.query.get("path") === `${HOME}/dev`
         ? { status: 404, body: { error: { code: "not_found" } } }
@@ -484,7 +483,7 @@ test("IME preedit preserves the in-flight file search for an unchanged @ mention
   const results = context.mocks.deferred<void>();
   let filesMoved = false;
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs: async (request) => {
       if (
         request.path === "/v1/fs/search" &&
@@ -501,7 +500,7 @@ test("IME preedit preserves the in-flight file search for an unchanged @ mention
   });
   const localProject = {
     ...project("Okou"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: `${HOME}/dev/okou`,
   };
   const thread = chatListThread(902, "Review the docs", {
@@ -538,7 +537,7 @@ test("IME preedit preserves the in-flight file search for an unchanged @ mention
 test("a local folder opens the bound terminal and desktop and grants an hour of Mac access without changing the chat", async () => {
   const localProject = {
     ...project("Build"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/gfw",
   };
   const thread = chatListThread(902, "Build site", {
@@ -562,7 +561,7 @@ test("a local folder opens the bound terminal and desktop and grants an hour of 
           ],
           connections: [
             {
-              id: CONNECTION_ID,
+              id: DEVICE_ID,
               kind: "desktop",
               supportsRemoteDesktop: true,
               supportsTerminal: true,
@@ -630,7 +629,7 @@ test("searches a project by computer or path and clears it from the new chat", a
   installDesktopDevice();
   const local = {
     ...project("Build"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/site",
   };
   await projectEditor(context, [local, project("Cloud notes")]);
@@ -658,7 +657,7 @@ test("shows the existing chat's project beside its computer menu", async () => {
   installDesktopDevice();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/ethan/dev/site",
   };
   const thread = chatListThread(904, "Edit site", { projectId: local.id });
@@ -673,7 +672,7 @@ test("shows the existing chat's project beside its computer menu", async () => {
 
 test("starts a project with a device folder from the new chat picker", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
   await projectEditor(context, []);
   click(await findFastControl("button", "Project"));
   click(await findFastControl("button", "New Project"));
@@ -709,7 +708,7 @@ test.each(["ask", "deny"] as const)(
             ],
             connections: [
               {
-                id: CONNECTION_ID,
+                id: DEVICE_ID,
                 kind: "desktop",
                 displayName: "Build Mac",
                 lastSeenAt: TIMESTAMP,
@@ -719,7 +718,7 @@ test.each(["ask", "deny"] as const)(
         ],
       };
     });
-    mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+    mockTunnelNode(context, { nodeId: DEVICE_ID, fs: homeFolderFs });
     await projectEditor(context, [], { path: "chat" });
     click(await findFastControl("button", "Create Project"));
     const editor = await screen.findByRole("dialog", {
@@ -750,7 +749,7 @@ test.each(["project", "chat"])(
   async (entry) => {
     const local = {
       ...project("Build"),
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       path: "/Users/ethan/dev/site",
     };
     const thread = chatListThread(905, "Edit site", { projectId: local.id });
@@ -767,7 +766,7 @@ test.each(["project", "chat"])(
             accessExpiresAt: null,
             connections: [
               {
-                id: CONNECTION_ID,
+                id: DEVICE_ID,
                 kind: "desktop",
                 displayName: "Build Mac",
                 lastSeenAt: TIMESTAMP,
@@ -805,7 +804,7 @@ test("the project menu manages this user's permissions on the bound shared compu
   });
   const local = {
     ...project("Build"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: "/Users/dev/site",
   };
   context.mocks.api(
@@ -858,7 +857,7 @@ function findPatch(text: string) {
 }
 
 function projectPanel(id: string) {
-  return `?pnl_type=node&pnl_tool=project&pnl_connectionId=${CONNECTION_ID}&pnl_projectId=${id}`;
+  return `?pnl_type=node&pnl_tool=project&pnl_deviceId=${DEVICE_ID}&pnl_projectId=${id}`;
 }
 
 async function openGitReview(
@@ -869,11 +868,11 @@ async function openGitReview(
   installDesktopDevice();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/site",
   };
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path, query }) {
       if (path === "/v1/fs/git/status") {
         return status;
@@ -906,21 +905,21 @@ test("the project menu lists only folders on this computer and discards the prev
   installDesktopDevice();
   const site = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/site",
   };
   const docs = {
     ...project("Docs"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/docs",
   };
   const other = {
     ...project("Another laptop"),
-    connectionId: crypto.randomUUID(),
+    deviceId: crypto.randomUUID(),
     path: site.path,
   };
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path, query }) {
       if (path === "/v1/fs/git/status") {
         return {
@@ -973,7 +972,7 @@ test("a project link cannot open a different computer's folder", async () => {
   installDesktopDevice();
   const other = {
     ...project("Private"),
-    connectionId: crypto.randomUUID(),
+    deviceId: crypto.randomUUID(),
     path: HOME + "/private",
   };
   await projectEditor(context, [other], {
@@ -990,11 +989,11 @@ test.each(["Retry", "device notification", "both"])(
     installDesktopDevice();
     const local = {
       ...project("Website"),
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       path: HOME + "/dev/site",
     };
     mockTunnelNode(context, {
-      nodeId: CONNECTION_ID,
+      nodeId: DEVICE_ID,
       fs() {
         return {
           status: 200,
@@ -1049,11 +1048,11 @@ test("Git reports a bridge outage once and recovers on a host change", async () 
   const telemetry = context.mocks.sentry();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME,
   };
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs() {
       return { status: 200, body: { branch: "main", oid: null, files: [] } };
     },
@@ -1102,12 +1101,12 @@ test("Git recovers in place when the first connection fails and the host comes b
   installDesktopDevice();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/site",
   };
   let available = false;
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     controlAvailable() {
       return available;
     },
@@ -1251,12 +1250,12 @@ test("a Git link over the artifact library resolves the project binding without 
   installDesktopDevice();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/site",
   };
 
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path, query }) {
       if (path === "/v1/fs/git/status" && query.get("path") === local.path) {
         return {
@@ -1283,7 +1282,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   installDesktopDevice();
   const local = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/site",
   };
   const thread = chatListThread(905, "Change the page", {
@@ -1292,7 +1291,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   mockChatLifecycle(context, { threadId: thread.id });
   const fileResponse = context.mocks.deferred<void>();
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     async fs({ path, query }) {
       if (query.get("path") === local.path) {
         if (path === "/v1/fs/git/summary") {
@@ -1394,13 +1393,13 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
   const folders = Array.from({ length: 24 }, (_, index) => {
     return {
       ...project("Folder " + index),
-      connectionId: index < 3 ? CONNECTION_ID : null,
+      deviceId: index < 3 ? DEVICE_ID : null,
       path: index < 3 ? HOME + "/folder" + index : null,
       sortOrder: String(index).padStart(3, "0"),
     };
   });
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path, query }) {
       if (path === "/v1/fs/git/summary") {
         return {
@@ -1448,7 +1447,7 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   showProjectRows();
   const local = {
     ...project("Docs"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/docs",
   };
   const thread = chatListThread(906, "Edit docs", { projectId: local.id });
@@ -1457,7 +1456,7 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   const release = context.mocks.deferred<void>();
   const delivered = context.mocks.deferred<void>();
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     async fs({ path }) {
       const head = { branch: "dev", oid: null };
       if (path === "/v1/fs/git/summary") {
@@ -1516,7 +1515,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   showProjectRows();
   const local = {
     ...project("Search"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/search",
   };
   const thread = chatListThread(909, "Find matches", { projectId: local.id });
@@ -1524,7 +1523,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   let updated = false;
   const requests: string[] = [];
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     async fs({ path, query }) {
       requests.push(path);
       const files = [{ path: "index.ts", xy: ".M" }];
@@ -1624,18 +1623,18 @@ test("opening Git from Side Chat replaces it with its own Project while the main
   installDesktopDevice();
   const website = {
     ...project("Website"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/site",
   };
   const docs = {
     ...project("Docs"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/docs",
   };
   const main = chatListThread(920, "Review site", { projectId: website.id });
   const side = chatListThread(921, "Review notes", { projectId: docs.id });
   const node = mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path, query }) {
       const branch =
         query.get("path") === docs.path ? "docs-branch" : "site-branch";
@@ -1680,11 +1679,11 @@ test("renders failure state instead of hanging when Git status payload fails sch
   installDesktopDevice();
   const local = {
     ...project("BrokenRepo"),
-    connectionId: CONNECTION_ID,
+    deviceId: DEVICE_ID,
     path: HOME + "/dev/broken",
   };
   mockTunnelNode(context, {
-    nodeId: CONNECTION_ID,
+    nodeId: DEVICE_ID,
     fs({ path }) {
       if (path === "/v1/fs/git/status") {
         return { status: 200, body: { unexpected: true } };

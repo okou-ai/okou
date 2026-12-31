@@ -14,7 +14,7 @@ import { computerUseHosts } from "./computer-use-host";
 export const remoteServiceGrants = pgTable(
   "remote_service_grants",
   {
-    connectionId: uuid("connection_id")
+    deviceId: uuid("connection_id")
       .notNull()
       .references(
         () => {
@@ -30,7 +30,7 @@ export const remoteServiceGrants = pgTable(
   },
   (t) => {
     return [
-      primaryKey({ columns: [t.connectionId, t.service] }),
+      primaryKey({ columns: [t.deviceId, t.service] }),
       check(
         "remote_service_grants_service",
         sql`${t.service} IN ('exec','fs','forward','desktop','resources')`,
@@ -53,7 +53,7 @@ export const remoteServiceGrants = pgTable(
 // An absent required operation counts as ask. Expiry is evaluated against
 // the request clock by the API, never cached by the database.
 export const remoteComputerServices = pgView("remote_computer_services", {
-  connectionId: uuid("connection_id").notNull(),
+  deviceId: uuid("connection_id").notNull(),
   userId: text("user_id").notNull(),
   service: text("service").$type<"control" | "network">().notNull(),
   action: text("action").$type<"allow" | "deny" | "ask">().notNull(),

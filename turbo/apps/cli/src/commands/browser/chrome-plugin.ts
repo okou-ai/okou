@@ -41,8 +41,8 @@ async function runPlugin() {
     return {
       usage: [
         "Use okou browser profiles to select the exact computer and profile with Computer Control.",
-        'agent-browser plugin run okou capabilities.get --payload \'{"connectionId":"<device>","profileId":"<profile>"}\'',
-        'agent-browser plugin run okou history.search --payload \'{"connectionId":"<device>","profileId":"<profile>","args":{"query":"Design","limit":5}}\'',
+        'agent-browser plugin run okou capabilities.get --payload \'{"deviceId":"<device>","profileId":"<profile>"}\'',
+        'agent-browser plugin run okou history.search --payload \'{"deviceId":"<device>","profileId":"<profile>","args":{"query":"Design","limit":5}}\'',
         "Keep the same IDs. Pass operation fields in args and local file or out paths alongside args. Preview edits and verify results. Never replay uncertain writes.",
         "For page operations bind a tab with okou browser use and use agent-browser --session <returned session>.",
       ],

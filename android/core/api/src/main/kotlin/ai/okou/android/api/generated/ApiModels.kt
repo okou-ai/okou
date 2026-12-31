@@ -490,7 +490,7 @@ data class CreateProjectRequest(
     val `eventId`: String,
     val `name`: String,
     val `fromThreadId`: String? = null,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
 )
 
@@ -523,7 +523,7 @@ data class ProjectRecord(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
 )
 
@@ -2031,8 +2031,8 @@ enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9T
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItemVariant10NoteItem
 
@@ -2445,8 +2445,8 @@ enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type {
 
 @Serializable
 data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant17(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant17Type,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
@@ -2616,8 +2616,8 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
+                (value.containsKey("deviceId") &&
+                    value.containsKey("name") &&
                     (value["type"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("local_agent")
                     } == true) &&
@@ -3788,8 +3788,8 @@ enum class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItemVariant9Type,
 ) : SaveThreadDraftDraftUserMessagePartsItemVariant10NoteItem
 
@@ -4184,8 +4184,8 @@ enum class SaveThreadDraftDraftUserMessagePartsItemVariant17Type {
 
 @Serializable
 data class SaveThreadDraftDraftUserMessagePartsItemVariant17(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant17Type,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
@@ -4355,8 +4355,8 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
+                (value.containsKey("deviceId") &&
+                    value.containsKey("name") &&
                     (value["type"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("local_agent")
                     } == true) &&
@@ -4853,7 +4853,7 @@ data class AndroidUpdates(
 
 @Serializable
 data class CreateThreadRequestWorkspace(
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `path`: String,
 )
 
@@ -5878,8 +5878,8 @@ enum class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type 
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant9Type,
 ) : SendRequestVariant1UserMessagePartsItemVariant10NoteItem
 
@@ -6292,8 +6292,8 @@ enum class SendRequestVariant1UserMessagePartsItemVariant18Type {
 
 @Serializable
 data class SendRequestVariant1UserMessagePartsItemVariant18(
-    val `connectionId`: String,
-    val `instanceId`: String,
+    val `deviceId`: String,
+    val `name`: String,
     val `type`: SendRequestVariant1UserMessagePartsItemVariant18Type,
 ) : SendRequestVariant1UserMessagePartsItem
 
@@ -6469,8 +6469,8 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "remote_device")
                     }),
-                (value.containsKey("connectionId") &&
-                    value.containsKey("instanceId") &&
+                (value.containsKey("deviceId") &&
+                    value.containsKey("name") &&
                     (value["type"] as? JsonPrimitive)?.let {
                         it.isString && it.content in setOf("local_agent")
                     } == true) &&
@@ -6752,7 +6752,7 @@ data class SendRequestVariant4DestinationVariant3(
     val `kind`: SendRequestVariant4DestinationVariant3Kind,
     val `projectId`: String,
     val `name`: String,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
 ) : SendRequestVariant4Destination
 
@@ -7386,7 +7386,7 @@ enum class ChatEventsEventsItemVariant1ServiceTier {
 
 @Serializable
 data class ChatEventsEventsItemVariant1Workspace(
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `path`: String,
 )
 
@@ -7473,7 +7473,7 @@ enum class ChatEventsEventsItemVariant2ServiceTier {
 
 @Serializable
 data class ChatEventsEventsItemVariant2Workspace(
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `path`: String,
 )
 
@@ -7589,7 +7589,7 @@ data class ProjectSnapshotVariant1ProjectsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
 )
 
@@ -7656,7 +7656,7 @@ data class ProjectEventsEventsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
     val `createdAt`: String,
 )
@@ -7952,7 +7952,7 @@ enum class ChatArchiveChatThreadsItemServiceTier {
 
 @Serializable
 data class ChatArchiveChatThreadsItemWorkspace(
-    val `connectionId`: String,
+    val `deviceId`: String,
     val `path`: String,
 )
 
@@ -7994,7 +7994,7 @@ data class ProjectArchiveProjectsItem(
     val `sortOrder`: String? = null,
     val `archived`: Boolean? = null,
     val `lastArchivedAt`: String? = null,
-    val `connectionId`: String? = null,
+    val `deviceId`: String? = null,
     val `path`: String? = null,
 )
 

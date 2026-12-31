@@ -1,3 +1,4 @@
+import { currentDeviceSchemas, readDeviceTarget } from "./device-id";
 import { isChatRunReference } from "../contracts/chat-run-reference";
 import {
   externalMessageSourceKinds,
@@ -16,10 +17,12 @@ import {
   iso,
   literal,
   number,
+  preprocess,
   object,
   record,
   string,
   url,
+  union,
   uuid,
   enum as zEnum,
   unknown as zUnknown,
@@ -102,9 +105,15 @@ export const chatThreadWorkspacePathSchema = string()
   }, "Workspace path must not contain control characters");
 
 export const chatThreadWorkspaceSchema = object({
-  connectionId: uuid(),
+  deviceId: uuid(),
   path: chatThreadWorkspacePathSchema,
 }).strict();
+
+// Rehydrate older R2 snapshots and cached events, discarding the wire alias.
+export const storedWorkspace = preprocess(
+  readDeviceTarget,
+  object(chatThreadWorkspaceSchema.shape),
+);
 
 export const chatThreadSnapshotProjectionSchema = object({
   id: uuid(),
@@ -132,7 +141,7 @@ export const chatThreadSnapshotProjectionSchema = object({
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
   /** Optional only while retained R2 snapshots predate workspace metadata. */
-  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  workspace: storedWorkspace.nullable().optional(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -179,7 +188,7 @@ const ordinaryChatThreadEventSchema = object({
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
   /** On created and sort_touched, carries the thread's Desktop workspace binding. */
-  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  workspace: storedWorkspace.nullable().optional(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -369,16 +378,38 @@ export const remoteDeviceMentionSchema = object({
   nameSnapshot: remoteDeviceNameSchema,
 }).strict();
 
-// The encrypted catalog owns the label, folder, status and viewer permit.
-// An explicit mention identifies only the computer and immutable session.
+// An explicit mention shares the session name. Folder and status stay local.
 const localAgentTarget = object({
-  connectionId: uuid(),
-  instanceId: uuid(),
+  deviceId: uuid(),
+  name: string().regex(
+    /^(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_-]{0,31}$/u,
+  ),
 }).strict();
 
 export const localAgentMentionSchema = localAgentTarget.extend({
   type: literal("local_agent"),
 });
+
+// Older documents have no session name. Keep their label, never guess a target.
+const legacyAgent = object({
+  connectionId: uuid(),
+  instanceId: uuid(),
+}).strict();
+const agentReference = localAgentMentionSchema
+  .partial({ deviceId: true, name: true })
+  .extend(legacyAgent.partial().shape)
+  .pipe(
+    union([
+      localAgentMentionSchema,
+      legacyAgent
+        .extend({ type: literal("local_agent") })
+        .transform(() => {
+          return { type: "text" as const, text: "@Agent" };
+        })
+        .pipe(userMessageTextPartSchema),
+    ]),
+  );
+currentDeviceSchemas.set(agentReference, localAgentMentionSchema);
 
 export const projectMentionSchema = object({
   type: literal("project"),
@@ -420,7 +451,7 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   userMessageTextPartSchema,
   ...inlineReferences,
   remoteDeviceMentionSchema,
-  localAgentMentionSchema,
+  agentReference,
 ]);
 
 const feedbackRangeSchema = object({
@@ -545,7 +576,7 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   ...contextParts,
   remoteDeviceMentionSchema,
-  localAgentMentionSchema,
+  agentReference,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -559,7 +590,7 @@ export const userMessagePartSchema = discriminatedUnion("type", [
   userMessageModelPartSchema,
   ...contextParts,
   remoteDeviceMentionSchema,
-  localAgentMentionSchema,
+  agentReference,
 ]);
 
 function validContextCount(parts: readonly { type: string; runId?: string }[]) {
@@ -605,13 +636,15 @@ export const userMessageInputDocumentSchema = object({
 // Sends and stored documents retain the dedicated reference parts.
 const draftText = userMessageTextPartSchema
   .extend({
-    localAgent: localAgentTarget.optional(),
+    agentSession: localAgentTarget.optional(),
+    localAgent: legacyAgent.optional(),
     remoteDeviceId: uuid().optional(),
     chromeProfiles: selectedChromeProfiles,
   })
   .refine(
     (part) => {
-      if (part.localAgent) {
+      if (part.agentSession || part.localAgent) {
+        if (part.agentSession && part.localAgent) return false;
         return (
           !part.remoteDeviceId && !part.chromeProfiles && part.text === "@Agent"
         );
@@ -640,8 +673,10 @@ const draftDocument = userMessageInputDocumentSchema.extend({
 function restoreDraftReference(
   part: zInfer<typeof draftNote>,
 ): zInfer<typeof feedbackNotePartSchema> {
-  if (part.type === "text" && part.localAgent) {
-    return { type: "local_agent", ...part.localAgent };
+  if (part.type === "text" && part.localAgent)
+    return { type: "text", text: "@Agent" };
+  if (part.type === "text" && part.agentSession) {
+    return { type: "local_agent", ...part.agentSession };
   }
   if (part.type !== "text" || !part.remoteDeviceId) {
     return part;
@@ -678,9 +713,9 @@ function draftReference(
     return {
       type: "text",
       text: "@Agent",
-      localAgent: {
-        connectionId: part.connectionId,
-        instanceId: part.instanceId,
+      agentSession: {
+        deviceId: part.deviceId,
+        name: part.name,
       },
     };
   }

@@ -2779,7 +2779,7 @@ function suggestionNode(row: ComposerChatThreadSuggestion): JSONContent {
     case "local_agent": {
       return {
         type: LOCAL_AGENT_MENTION_NODE_NAME,
-        attrs: { connectionId: row.connectionId, instanceId: row.instanceId },
+        attrs: { deviceId: row.deviceId, name: row.name },
       };
     }
     case "remote_device": {

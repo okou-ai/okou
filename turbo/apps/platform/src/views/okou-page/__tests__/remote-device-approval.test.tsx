@@ -34,7 +34,6 @@ const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 test("opening an approved computer in Chat handles a lost grant and reconnects only on request", async () => {
-  const connectionId = "d0000000-0000-4000-8000-000000000001";
   mockDeviceDirectory(context, () => {
     return {
       devices: [
@@ -45,7 +44,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
           accessExpiresAt: null,
           connections: [
             {
-              id: connectionId,
+              id: deviceId,
               kind: "desktop",
               supportsRemoteDesktop: true,
               displayName: "Desktop",
@@ -58,7 +57,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   });
   const attempts: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond, body }) => {
-    attempts.push(body.connectionId);
+    attempts.push(body.deviceId);
     if (attempts.length === 3) {
       return respond(503, {
         error: { code: "IROH_RELAY_UNAVAILABLE", message: "Relay unavailable" },
@@ -87,7 +86,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   const popout = await findFastControl("link", "Open in a new window", panel);
   expect(popout).toHaveAttribute(
     "href",
-    `/connectors?scope=remote-control&desktop=${connectionId}`,
+    `/connectors?scope=remote-control&desktop=${deviceId}`,
   );
   click(await findFastControl("button", "Reconnect", panel));
   await expect(
@@ -101,7 +100,7 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
-  expect(attempts).toStrictEqual([connectionId, connectionId, connectionId]);
+  expect(attempts).toStrictEqual([deviceId, deviceId, deviceId]);
 });
 
 test.each([

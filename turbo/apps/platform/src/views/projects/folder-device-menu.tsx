@@ -41,7 +41,7 @@ interface Props {
   readonly signals: ComposerSignals["folderAccess"];
   readonly device: RemoteDirectoryDevice;
   readonly threadId: string | undefined;
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly path?: string;
   readonly projectId?: string;
   readonly inline?: boolean;
@@ -87,7 +87,7 @@ function DeviceMenuContent({
   signals,
   device,
   threadId,
-  connectionId,
+  deviceId,
   path,
   projectId,
   onRemove,
@@ -97,17 +97,17 @@ function DeviceMenuContent({
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
   const open = useSet(openThreadRemote$);
-  const target = { connectionId, projectId };
+  const target = { deviceId, projectId };
   const pane = useGet(signals.pane$);
 
   const time = useDeviceAccessTime();
 
   const paired = device.connections.find((c) => {
-    return c.id === connectionId;
+    return c.id === deviceId;
   });
   const host = useDeviceHost(paired);
   const offline = host?.status === "offline";
-  const computer = useLastResolved(computers$)?.get(connectionId);
+  const computer = useLastResolved(computers$)?.get(deviceId);
   const identity = computer && (
     <ComputerIdentity
       computer={computer}

@@ -898,19 +898,19 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
     return (
       <MacViewerPrompt
         action={terminalId ? "terminal" : "desktop"}
-        connectionId={target}
+        deviceId={target}
         onClose={close}
       />
     );
   }
   if (terminalId) {
-    return <StandaloneTerminal key={terminalId} connectionId={terminalId} />;
+    return <StandaloneTerminal key={terminalId} deviceId={terminalId} />;
   }
   if (agentId) {
-    return <StandaloneAgent key={agentId} connectionId={agentId} />;
+    return <StandaloneAgent key={agentId} deviceId={agentId} />;
   }
   if (desktopId) {
-    return <StandaloneDesktop key={desktopId} connectionId={desktopId} />;
+    return <StandaloneDesktop key={desktopId} deviceId={desktopId} />;
   }
   return (
     <>

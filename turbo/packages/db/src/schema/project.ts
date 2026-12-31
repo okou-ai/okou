@@ -25,7 +25,7 @@ export const projects = pgTable(
     archived: boolean("archived").default(false).notNull(),
     lastArchivedAt: timestamp("last_archived_at"),
     /** Immutable local Desktop host + folder binding set only at creation. */
-    connectionId: uuid("connection_id"),
+    deviceId: uuid("connection_id"),
     path: text("path"),
     /** Desktop-synced workspace skills (omitted from project event sourcing). */
     skills: jsonb("skills")
@@ -49,12 +49,12 @@ export const projects = pgTable(
       ),
       check(
         "projects_local_folder_pair_check",
-        sql`(${table.connectionId} IS NULL AND ${table.path} IS NULL) OR (${table.connectionId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
+        sql`(${table.deviceId} IS NULL AND ${table.path} IS NULL) OR (${table.deviceId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
       ),
       index("idx_projects_connection_active")
-        .on(table.connectionId)
+        .on(table.deviceId)
         .where(
-          sql`${table.connectionId} IS NOT NULL AND ${table.archived} = false`,
+          sql`${table.deviceId} IS NOT NULL AND ${table.archived} = false`,
         ),
     ];
   },

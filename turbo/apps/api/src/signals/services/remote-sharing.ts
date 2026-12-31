@@ -81,9 +81,9 @@ const validateRecipients$ = command(
     });
   },
 );
-function ownedShareable(owner: RemoteDeviceOwner, connectionId: string) {
+function ownedShareable(owner: RemoteDeviceOwner, deviceId: string) {
   return and(
-    eq(hosts.id, connectionId),
+    eq(hosts.id, deviceId),
     eq(hosts.userId, owner.userId),
     eq(hosts.orgId, owner.orgId),
     shareableHost(),
@@ -98,10 +98,10 @@ const saveAudience$ = command(
     restrictAudience: boolean,
     signal: AbortSignal,
   ) => {
-    const { connectionId, organization, members } = policy;
+    const { deviceId, organization, members } = policy;
     const db = set(writeDb$);
     const fields = {
-      id: shares.connectionId,
+      id: shares.deviceId,
       organization: shares.organization,
       members: shares.members,
     };
@@ -114,12 +114,12 @@ const saveAudience$ = command(
             .set({ organization, members })
             .where(
               and(
-                eq(shares.connectionId, connectionId),
+                eq(shares.deviceId, deviceId),
                 exists(
                   db
                     .select({ id: hosts.id })
                     .from(hosts)
-                    .where(ownedShareable(owner, connectionId)),
+                    .where(ownedShareable(owner, deviceId)),
                 ),
                 or(
                   eq(shares.organization, true),
@@ -135,7 +135,7 @@ const saveAudience$ = command(
             .select(
               db
                 .select({
-                  connectionId: hosts.id,
+                  deviceId: hosts.id,
                   organization: sql`${organization}::boolean`
                     .mapWith(shares.organization)
                     .as("organization"),
@@ -144,11 +144,11 @@ const saveAudience$ = command(
                     .as("members"),
                 })
                 .from(hosts)
-                .where(ownedShareable(owner, connectionId))
+                .where(ownedShareable(owner, deviceId))
                 .for("share"),
             )
             .onConflictDoUpdate({
-              target: shares.connectionId,
+              target: shares.deviceId,
               set: { organization, members },
             })
             .returning(fields),
@@ -158,16 +158,16 @@ const saveAudience$ = command(
     // a later invitation. The CTE reads the pre-update snapshot of shares.
     function outsideAudience(table: typeof grants | typeof versions) {
       return and(
-        inArray(table.connectionId, db.select({ id: saved.id }).from(saved)),
+        inArray(table.deviceId, db.select({ id: saved.id }).from(saved)),
         or(
           members.length ? notInArray(table.userId, members) : undefined,
           exists(
             db
-              .select({ id: shares.connectionId })
+              .select({ id: shares.deviceId })
               .from(shares)
               .where(
                 and(
-                  eq(shares.connectionId, table.connectionId),
+                  eq(shares.deviceId, table.deviceId),
                   eq(shares.organization, false),
                   sql`NOT (${table.userId} = ANY(${shares.members}))`,
                 ),
@@ -200,14 +200,14 @@ const saveAudience$ = command(
         // reordering them and withdrawing access are not new invitations.
         auditEventId: remoteConnectionAuditSql(
           "connection.node_shared",
-          sql`${shares.connectionId} IS NULL OR
+          sql`${shares.deviceId} IS NULL OR
            (NOT ${shares.organization} AND (${saved.organization} OR NOT (${arrayContained(saved.members, shares.members)})))
           `,
         ),
       })
       .from(saved)
       .innerJoin(hosts, eq(hosts.id, saved.id))
-      .leftJoin(shares, eq(shares.connectionId, saved.id));
+      .leftJoin(shares, eq(shares.deviceId, saved.id));
     signal.throwIfAborted();
     return result;
   },
@@ -217,7 +217,7 @@ export const shareConnection$ = command(
   async (
     { get, set },
     owner: RemoteDeviceOwner,
-    connectionId: string,
+    deviceId: string,
     {
       access,
       restrictAudience,
@@ -226,12 +226,12 @@ export const shareConnection$ = command(
   ) => {
     const [target] = await get(db$)
       .select({
-        connectionId: hosts.id,
+        deviceId: hosts.id,
         hostKind: hosts.hostKind,
         endpointId: registeredEndpointSql,
       })
       .from(hosts)
-      .where(ownedShareable(owner, connectionId));
+      .where(ownedShareable(owner, deviceId));
     signal.throwIfAborted();
     if (!target) {
       return "missing";
@@ -239,9 +239,7 @@ export const shareConnection$ = command(
     const members =
       access.scope === "members" ? [...new Set(access.userIds)] : [];
     if (access.scope === "private") {
-      await set(writeDb$)
-        .delete(shares)
-        .where(eq(shares.connectionId, connectionId));
+      await set(writeDb$).delete(shares).where(eq(shares.deviceId, deviceId));
     } else {
       if (
         members.length &&
@@ -254,7 +252,7 @@ export const shareConnection$ = command(
       const result = await set(
         saveAudience$,
         owner,
-        { connectionId, organization, members },
+        { deviceId, organization, members },
         restrictAudience,
         signal,
       );
@@ -284,14 +282,14 @@ export const removeMemberRemoteAccess$ = command(
       .where(and(eq(hosts.orgId, actor.orgId), eq(hosts.userId, actor.userId)));
     const affected = await db
       .select({
-        connectionId: hosts.id,
+        deviceId: hosts.id,
         userId: hosts.userId,
         orgId: hosts.orgId,
         hostKind: hosts.hostKind,
         endpointId: registeredEndpointSql,
       })
       .from(hosts)
-      .innerJoin(versions, eq(versions.connectionId, hosts.id))
+      .innerJoin(versions, eq(versions.deviceId, hosts.id))
       .where(
         and(
           eq(hosts.orgId, actor.orgId),
@@ -301,7 +299,7 @@ export const removeMemberRemoteAccess$ = command(
       .groupBy(hosts.id);
     signal.throwIfAborted();
     const selected = and(
-      inArray(shares.connectionId, organizationHosts),
+      inArray(shares.deviceId, organizationHosts),
       sql`${actor.userId}=ANY(${shares.members})`,
     );
     signal.throwIfAborted();
@@ -309,7 +307,7 @@ export const removeMemberRemoteAccess$ = command(
       .delete(shares)
       .where(
         or(
-          inArray(shares.connectionId, owned),
+          inArray(shares.deviceId, owned),
           and(selected, sql`cardinality(${shares.members})=1`),
         ),
       );
@@ -324,7 +322,7 @@ export const removeMemberRemoteAccess$ = command(
       .where(
         and(
           eq(grants.userId, actor.userId),
-          inArray(grants.connectionId, organizationHosts),
+          inArray(grants.deviceId, organizationHosts),
         ),
       );
     signal.throwIfAborted();
@@ -333,7 +331,7 @@ export const removeMemberRemoteAccess$ = command(
       .where(
         and(
           eq(versions.userId, actor.userId),
-          inArray(versions.connectionId, organizationHosts),
+          inArray(versions.deviceId, organizationHosts),
         ),
       );
     signal.throwIfAborted();

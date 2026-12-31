@@ -19,16 +19,16 @@ const recentAccess$ = state<{ session: string; ids: string[] } | null>(null);
 
 // Local grants outrank this snapshot without comparing client and server clocks.
 export const recordComputerAccess$ = command(
-  ({ get, set }, session: string | null, connectionId: string) => {
+  ({ get, set }, session: string | null, deviceId: string) => {
     if (!session || get(authenticatedSessionKey$) !== session) {
       return;
     }
     const recent = get(recentAccess$);
     const previous = recent?.session === session ? recent.ids : [];
     const ids = previous.filter((id) => {
-      return id !== connectionId;
+      return id !== deviceId;
     });
-    ids.push(connectionId);
+    ids.push(deviceId);
     set(recentAccess$, { session, ids });
   },
 );
@@ -161,15 +161,13 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
 
 export function terminalDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
-  connectionId: string,
+  deviceId: string,
 ) {
   const device = devices?.find((item) => {
-    return item.connections.some((c) => {
-      return c.id === connectionId;
-    });
+    return item.id === deviceId;
   });
   const connection = device?.connections.find((c) => {
-    return c.id === connectionId;
+    return c.id === deviceId;
   });
   const terminal = !!connection?.supportsTerminal;
   const agent = terminal && !!connection?.supportsAgent;

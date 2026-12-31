@@ -95,7 +95,7 @@ function AccessRow({
             signals={dialogAccess}
             threadId={undefined}
             device={device}
-            connectionId={connection.id}
+            deviceId={connection.id}
           >
             <span className="inline-flex h-7 items-center gap-1 rounded-lg border border-control-border px-2 text-xs text-foreground hover:bg-state-hover">
               {allowed && until

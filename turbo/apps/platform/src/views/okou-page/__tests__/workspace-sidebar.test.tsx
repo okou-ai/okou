@@ -76,7 +76,7 @@ import { workflowOptions } from "./workflow-composer-boundary.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import {
   createRemoteDeviceApprovalHelpers,
-  deviceId as offlineConnectionId,
+  deviceId as offlineDeviceId,
 } from "./remote-device-approval-test-helpers.ts";
 import { desktop, macComputer } from "./desktop-chat-test-helpers.ts";
 import {
@@ -208,7 +208,7 @@ function workspacePage(
           accessExpiresAt: null,
           connections: [
             {
-              id: connectionId,
+              id: deviceId,
               kind: "desktop",
               displayName: "Office",
               lastSeenAt: null,
@@ -814,7 +814,7 @@ test("Command Shift arrows select filtered devices immediately without taking se
   expect(query().has("pnl_type")).toBeFalsy();
   await user.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
   await waitFor(() => {
-    expect(query().get("pnl_connectionId")).toBe(connectionId);
+    expect(query().get("pnl_deviceId")).toBe(deviceId);
   });
   expect(search).toHaveFocus();
   await user.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
@@ -838,7 +838,7 @@ test("Switching from devices to artifacts redirects the shortcut and preserves t
   editor.focus();
   await user.keyboard(previousRow);
   await waitFor(() => {
-    expect(query().get("pnl_connectionId")).toBe(connectionId);
+    expect(query().get("pnl_deviceId")).toBe(deviceId);
   });
   expect(editor).toHaveFocus();
   click(await button("Artifact"));
@@ -932,7 +932,7 @@ test("A device shortcut reveals a collapsed sidebar and also works in its tempor
   search.focus();
   await userEvent.keyboard(previousRow);
   await waitFor(() => {
-    expect(query().get("pnl_connectionId")).toBe(connectionId);
+    expect(query().get("pnl_deviceId")).toBe(deviceId);
   });
   expect(query().has("sb_open")).toBeFalsy();
   expect(location.pathname).toBe(threadPath);
@@ -1256,7 +1256,7 @@ test("device updates keep the dialog open across presence changes and skip disco
   ]);
 });
 
-test("Devices open the paired dashboard by connection ID and leave an unpaired device read-only", async () => {
+test("Devices open the paired dashboard by device ID and leave an unpaired device read-only", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   await fill(await findComposerEditor(), "Review the release draft");
   click(await button("Spare Mac"));
@@ -1265,7 +1265,7 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
   ).resolves.toBeInTheDocument();
   expect(query().get("pnl_type")).toBe("node");
   click(await button("Build Mac"));
-  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_deviceId")).toBe(deviceId);
   expect(query().get("pnl_type")).toBe("node");
   click(await button("Spare Mac"));
   expect(query().get("pnl_type")).toBe("node");
@@ -1281,7 +1281,7 @@ function pairedDevice(
   kind: "desktop" | "standalone" = "desktop",
 ): RemoteDeviceWireItem {
   return {
-    id: crypto.randomUUID(),
+    id,
     displayName,
     accessAllowed: false,
     accessExpiresAt: null,
@@ -1342,7 +1342,7 @@ test("The device sidebar shows an unlock indicator only for active control and r
 test("Reopening a device after a file restores its project in the same tab", async () => {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
-      projects: [{ ...project("Docs"), connectionId, path: "/tmp/docs" }],
+      projects: [{ ...project("Docs"), deviceId, path: "/tmp/docs" }],
       latestEventId: null,
       latestSeqId: 0,
     });
@@ -1359,7 +1359,7 @@ test("Reopening a device after a file restores its project in the same tab", asy
   click(await button("Device"));
   click(await button("Build Mac"));
   await findFastControl("button", "Projects", panel());
-  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_deviceId")).toBe(deviceId);
   expect(query().get("pnl_tool")).toBe("project");
   const rail = await within(panel()).findByRole("tablist", {
     name: "Panel tabs",
@@ -1369,13 +1369,13 @@ test("Reopening a device after a file restores its project in the same tab", asy
 
 test("Searching from a dashboard switches computers without changing the chat or directory search", async () => {
   const user = userEvent.setup();
-  const otherConnection = crypto.randomUUID();
+  const studioId = crypto.randomUUID();
   const page = workspacePage(
     threadPath +
-      "?sb_type=devices&sb_search=Build&pnl_type=node&pnl_connectionId=" +
-      connectionId,
+      "?sb_type=devices&sb_search=Build&pnl_type=node&pnl_deviceId=" +
+      deviceId,
     true,
-    [pairedDevice("Studio Mac", otherConnection)],
+    [pairedDevice("Studio Mac", studioId)],
   );
   await setupPage(page);
   const title = await findFastControl("button", "Build Mac", panel());
@@ -1401,24 +1401,24 @@ test("Searching from a dashboard switches computers without changing the chat or
   await expect(
     findFastControl("button", "Studio Mac", panel()),
   ).resolves.toBeInTheDocument();
-  expect(query().get("pnl_connectionId")).toBe(otherConnection);
+  expect(query().get("pnl_deviceId")).toBe(studioId);
   expect(query().get("sb_search")).toBe("Build");
   expect(location.pathname).toBe(threadPath);
   click(await button("Build Mac"));
-  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_deviceId")).toBe(deviceId);
 });
 
 test("Returning from Projects clears its selection before switching devices and skips offline devices", async () => {
   const user = userEvent.setup();
   const page = workspacePage(
     threadPath +
-      "?pnl_type=node&pnl_tool=project&pnl_connectionId=" +
-      connectionId +
+      "?pnl_type=node&pnl_tool=project&pnl_deviceId=" +
+      deviceId +
       "&pnl_projectId=" +
       crypto.randomUUID(),
     true,
     [
-      pairedDevice("Office laptop", offlineConnectionId),
+      pairedDevice("Office laptop", offlineDeviceId),
       pairedDevice("Studio laptop", crypto.randomUUID()),
     ],
   );
@@ -1437,7 +1437,7 @@ test("Returning from Projects clears its selection before switching devices and 
     screen.findByRole("option", { name: /Office laptop/ }),
   ).resolves.toHaveAttribute("aria-disabled", "true");
   await user.keyboard("{Enter}");
-  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().get("pnl_deviceId")).toBe(deviceId);
   expect(query().has("pnl_projectId")).toBeFalsy();
   await user.keyboard("{Escape}");
   click(await findFastControl("button", "Build Mac", panel()));
@@ -2277,10 +2277,10 @@ test("The device toolbar opens the installer without replacing the active chat",
 
 test("The current Mac and an offline Mac without sharing support show an owner-only scope", async () => {
   const localId = crypto.randomUUID();
-  macComputer({ connectionId: localId, status: "online" });
+  macComputer({ deviceId: localId, status: "online" });
   const page = workspacePage(threadPath + "?sb_type=devices", true, [
     pairedDevice("Local Mac", localId),
-    pairedDevice("Office Mac", offlineConnectionId),
+    pairedDevice("Office Mac", offlineDeviceId),
   ]);
   const disconnect =
     createRemoteDeviceApprovalHelpers(context).mockResourceHost();
@@ -2307,7 +2307,7 @@ test("An offline node's menu opens sharing without switching devices", async () 
   const user = userEvent.setup();
   const page = workspacePage(threadPath + "?sb_type=devices", true, [
     {
-      ...pairedDevice("Build node", offlineConnectionId, "standalone"),
+      ...pairedDevice("Build node", offlineDeviceId, "standalone"),
       sharing: { scope: "organization" },
     },
   ]);

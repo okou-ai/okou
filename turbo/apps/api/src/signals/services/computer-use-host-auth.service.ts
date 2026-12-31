@@ -37,8 +37,8 @@ export function generateNodeHostCredential(): {
   return { credential, hash: hashNodeHostCredential(credential) };
 }
 
-export function nodeHostSessionId(connectionId: string): string {
-  return `${NODE_HOST_SESSION_PREFIX}${connectionId}`;
+export function nodeHostSessionId(deviceId: string): string {
+  return `${NODE_HOST_SESSION_PREFIX}${deviceId}`;
 }
 
 function isNodeHostSessionId(sessionId: string): boolean {
@@ -55,12 +55,12 @@ export interface ComputerUseSessionIdentity {
 }
 
 export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly endpointId: string;
 };
 
 export interface NodeHostIdentity extends ComputerUseSessionIdentity {
-  readonly boundConnectionId: string;
+  readonly boundDeviceId: string;
   readonly credentialHash: string;
 }
 
@@ -96,7 +96,7 @@ export const resolveNodeHostByCredential$ = command(
       userId: host.userId,
       orgId: host.orgId,
       sessionId: nodeHostSessionId(host.id),
-      boundConnectionId: host.id,
+      boundDeviceId: host.id,
       credentialHash,
     };
   },
@@ -120,7 +120,7 @@ export function computerUseHostAuthorityCondition(
 ) {
   return and(
     isNull(computerUseHosts.revokedAt),
-    eq(computerUseHosts.id, authority.connectionId),
+    eq(computerUseHosts.id, authority.deviceId),
     eq(computerUseHosts.userId, authority.userId),
     eq(computerUseHosts.orgId, authority.orgId),
     eq(computerUseHosts.sessionId, authority.sessionId),
@@ -208,7 +208,7 @@ export const checkPresenceAuthority$ = command(
     if (!sessions) {
       return (await set(resolveComputerUseHost$, authority, signal)) !== null;
     }
-    const validatedAt = sessions.get(authority.connectionId);
+    const validatedAt = sessions.get(authority.deviceId);
     if (validatedAt === undefined) {
       return false;
     }

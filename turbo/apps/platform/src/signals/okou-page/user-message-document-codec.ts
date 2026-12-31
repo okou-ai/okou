@@ -85,7 +85,7 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
     return `project:${part.projectId}`;
   }
   if (part.type === "local_agent") {
-    return `local_agent:${part.connectionId}:${part.instanceId}`;
+    return `local_agent:${part.deviceId}:${part.name}`;
   }
   if (part.type === "remote_device") {
     return `remote_device:${part.deviceId}`;
@@ -272,8 +272,8 @@ function inlineReferencePart(node: ProseMirrorNode): UserMessagePart | null {
   if (node.type.name === LOCAL_AGENT_MENTION_NODE_NAME) {
     const parsed = localAgentMentionSchema.safeParse({
       type: "local_agent",
-      connectionId: node.attrs.connectionId,
-      instanceId: node.attrs.instanceId,
+      deviceId: node.attrs.deviceId,
+      name: node.attrs.name,
     });
     return parsed.success ? parsed.data : null;
   }
@@ -1006,7 +1006,7 @@ function restoredInlineReference(
   if (part.type === "local_agent") {
     return {
       type: LOCAL_AGENT_MENTION_NODE_NAME,
-      attrs: { connectionId: part.connectionId, instanceId: part.instanceId },
+      attrs: { deviceId: part.deviceId, name: part.name },
     };
   }
   if (part.type === "remote_device") {

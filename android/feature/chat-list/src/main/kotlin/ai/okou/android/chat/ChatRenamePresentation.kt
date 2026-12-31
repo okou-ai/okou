@@ -147,15 +147,15 @@ class ProjectCreationEditor(
             browser != null ||
                 revoked ||
                 field.normalizedName != name ||
-                !current.matchesBinding(selection?.connectionId, selection?.path)
+                !current.matchesBinding(selection?.deviceId, selection?.path)
         )
             return
         if (current != null) {
             if (computers == null) return
-            if (computers.removed(current.connectionId)) {
+            if (computers.removed(current.deviceId)) {
                 revoked = true
                 // The panel can close before the directory change reaches composition.
-                onComputerAccessLost(current.connectionId)
+                onComputerAccessLost(current.deviceId)
                 return
             }
         }

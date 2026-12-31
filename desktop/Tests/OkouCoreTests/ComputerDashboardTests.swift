@@ -5,7 +5,7 @@ import XCTest
 @testable import ComputerDashboardUI
 @testable import OkouCore
 
-private let connectionId = "50000000-0000-0000-0000-000000000001"
+private let deviceId = "50000000-0000-0000-0000-000000000001"
 private let head = "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
 private let sample = """
   {"os":"macOS","host":"工作室","cores":8,"load":2.3,"cpuIdle":75.0,"memoryTotal":1024,\
@@ -44,7 +44,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
         }
       }
       let body = try? JSONDecoder().decode(JSONValue.self, from: data)
-      XCTAssertEqual(body?["connectionId"].string, connectionId)
+      XCTAssertEqual(body?["deviceId"].string, deviceId)
       if url.path == ApiRoutes.nodeV3AuthorizeStream.path {
         XCTAssertNil(url.query)
         XCTAssertEqual(body?["sessionId"].string, "40000000-0000-0000-0000-000000000002")
@@ -70,7 +70,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
       } else {
         status = 200
         json = """
-          {"service":"control","ticket":"monitor","target":{"nodeId":"\(connectionId)","endpointId":"local",\
+          {"service":"control","ticket":"monitor","target":{"nodeId":"\(deviceId)","endpointId":"local",\
           "relayUrls":[],"directAddrs":["127.0.0.1:1"],"relayRegions":{"relay.test":"apac"}}}
           """
       }
@@ -90,7 +90,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
 @MainActor
 final class ComputerDashboardTests: XCTestCase {
   private func computer(
-    _ name: String, id: String = connectionId, shared: Bool = false,
+    _ name: String, id: String = deviceId, shared: Bool = false,
     resources: Bool = true, desktop: Bool = false, terminal: Bool = false,
     agent: Bool = false, localHost: String? = nil
   ) throws -> RemoteComputer {
@@ -133,10 +133,10 @@ final class ComputerDashboardTests: XCTestCase {
     let shared = try computer("Shared Mac", id: UUID().uuidString, shared: true)
     let devices = [shared, studio, offline, unknown]
     let presence: [String: ComputerPresence] = [
-      connectionId: .init(id: connectionId, osVersion: "", status: .online, lastSeenAt: ""),
+      deviceId: .init(id: deviceId, osVersion: "", status: .online, lastSeenAt: ""),
       offline.connection.id: .init(
         id: offline.connection.id, osVersion: "", status: .offline, lastSeenAt: ""),
-      unknown.connection.id: .init(id: connectionId, osVersion: "", status: .offline, lastSeenAt: ""),
+      unknown.connection.id: .init(id: deviceId, osVersion: "", status: .offline, lastSeenAt: ""),
       shared.connection.id: .init(
         id: shared.connection.id, osVersion: "", status: .online, lastSeenAt: ""),
     ]
@@ -157,7 +157,7 @@ final class ComputerDashboardTests: XCTestCase {
   func testDesktopAccessIsIndependentOfResourceSupport() async throws {
     let legacy = try computer("Legacy", resources: false, desktop: true)
     let offer = try await client("viewer.test").offer(for: legacy)
-    XCTAssertEqual(offer.target.nodeId, connectionId)
+    XCTAssertEqual(offer.target.nodeId, deviceId)
     for device in [legacy, try computer("Shared", shared: true, resources: false)] {
       do {
         try await client("monitor.test").monitor(
@@ -192,7 +192,7 @@ final class ComputerDashboardTests: XCTestCase {
       let verified = client("verify.test") { prompted = true }
       let offer = try await verified.offer(for: device)
       XCTAssertTrue(prompted, device.name)
-      XCTAssertEqual(offer.target.nodeId, connectionId)
+      XCTAssertEqual(offer.target.nodeId, deviceId)
     }
   }
 
@@ -200,7 +200,7 @@ final class ComputerDashboardTests: XCTestCase {
     for device in [
       try computer("Build", resources: false, terminal: true),
       try computer("Shared", shared: true, resources: false, terminal: true),
-      try computer("This Mac", desktop: true, terminal: true, localHost: connectionId),
+      try computer("This Mac", desktop: true, terminal: true, localHost: deviceId),
     ] {
       var prompted = false
       let cancelled = client("verify.test") {
@@ -218,12 +218,12 @@ final class ComputerDashboardTests: XCTestCase {
       let verified = client("verify.test") { prompted = true }
       let offer = try await verified.offer(for: device, purpose: .terminal)
       XCTAssertTrue(prompted)
-      XCTAssertEqual(offer.target.nodeId, connectionId)
+      XCTAssertEqual(offer.target.nodeId, deviceId)
     }
   }
 
   func testThisMacRejectsDesktopEvenWhenTheHostAdvertisesScreenSharing() async throws {
-    let local = try computer("This Mac", desktop: true, terminal: true, localHost: connectionId)
+    let local = try computer("This Mac", desktop: true, terminal: true, localHost: deviceId)
     do {
       _ = try await client("viewer.test").offer(for: local, purpose: .desktop)
       XCTFail("This Mac cannot view its own desktop")
@@ -298,7 +298,7 @@ final class ComputerDashboardTests: XCTestCase {
   }
 
   func testAgentUsesNamedAttachmentAndNewViewerIDAfterScreenRestore() async throws {
-    let computer = try computer("This Mac", terminal: true, agent: true, localHost: connectionId)
+    let computer = try computer("This Mac", terminal: true, agent: true, localHost: deviceId)
     let client = try client("viewer.test", helper: makePeer(), onAccess: { _ in })
     var screens = [Data]()
     var output = Data()
@@ -329,7 +329,7 @@ final class ComputerDashboardTests: XCTestCase {
 
   func testThisMacCanSendInputAndReadOutputThroughItsOwnTerminal() async throws {
     try await assertInteractiveTerminal(
-      computer("This Mac", desktop: true, terminal: true, localHost: connectionId))
+      computer("This Mac", desktop: true, terminal: true, localHost: deviceId))
   }
 
   private func assertInteractiveTerminal(_ computer: RemoteComputer) async throws {
@@ -540,7 +540,7 @@ final class ComputerDashboardTests: XCTestCase {
         control.sendall(struct.pack(">I", 1))
         hello = read(control.makefile("rb"))
         assert json.loads(hello[4:])["ticket"] == "monitor"
-        control.sendall(frame(message(dict(type="welcome", version=3, nodeId="\#(connectionId)", endpointId="local",
+        control.sendall(frame(message(dict(type="welcome", version=3, nodeId="\#(deviceId)", endpointId="local",
             kind="desktop", streamGrants=True, screenFeatures=["clipboard"], services=["svc:control"], sessionId="40000000-0000-0000-0000-000000000002"))))
         channel, _ = listener.accept()
         channel.sendall(struct.pack(">I", 2))

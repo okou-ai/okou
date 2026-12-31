@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { projectSnapshotArchiveSchema } from "../projects";
 import {
   chatThreadEventSchema,
   userMessageDocumentSchema,
@@ -16,6 +17,37 @@ const event = {
 };
 
 describe("Project wire contracts", () => {
+  it("retains device folders when replaying an earlier snapshot and thread event", () => {
+    const deviceId = crypto.randomUUID();
+    const path = "~/code";
+    const snapshot = projectSnapshotArchiveSchema.parse({
+      projects: [
+        {
+          id: projectId,
+          name: "Launch",
+          createdAt: event.createdAt,
+          updatedAt: event.createdAt,
+          connectionId: deviceId,
+          path,
+        },
+      ],
+      latestSeqId: 4,
+      latestEventId: event.id,
+    });
+    expect(snapshot.projects[0]).toMatchObject({ deviceId, path });
+    expect(snapshot.projects[0]).not.toHaveProperty("connectionId");
+    const prior = { connectionId: deviceId, path };
+    for (const workspace of [
+      prior,
+      { ...prior, deviceId },
+      { deviceId, path },
+    ]) {
+      expect(
+        chatThreadEventSchema.parse({ ...event, workspace }).workspace,
+      ).toStrictEqual({ deviceId, path });
+    }
+  });
+
   it("reads canonical assignment and unassignment events", () => {
     expect(chatThreadEventSchema.parse(event)).toMatchObject({
       kind: "project_updated",

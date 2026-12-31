@@ -75,7 +75,7 @@ internal class ComposerSkillCatalog(
         val entry = active[project]
         if (entry != null && entry.readers > 0) return entry.state.value
         return cache.getFresh(project)
-            ?: if (project.connectionId != null && project.path != null) ComposerSkills.Loading
+            ?: if (project.deviceId != null && project.path != null) ComposerSkills.Loading
             else ComposerSkills.Checking
     }
 

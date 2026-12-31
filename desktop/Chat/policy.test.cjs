@@ -466,10 +466,10 @@ test("Agent pop-outs require a device and a public session name", () => {
   const id = "95460738-d1e0-443c-935b-47bdeedb4926";
   assert.deepEqual(computerRequest("agent", id, "my_repo-2"), {
     action: "agent",
-    connectionId: id,
+    deviceId: id,
     agentName: "my_repo-2",
   });
-  for (const name of [undefined, ["one"], "t7", "a".repeat(33), "x\n", "a/b"]) {
+  for (const name of [undefined, ["one"], "t7", "t1b", "a".repeat(33), "x\n", "a/b"]) {
     assert.equal(computerRequest("agent", id, name), null);
   }
   assert.equal(computerRequest("agent", "other", "one"), null);
@@ -479,7 +479,7 @@ test("Agent pop-outs require a device and a public session name", () => {
 test("computer requests accept panel names or a single typed viewer target", () => {
   const id = "95460738-d1e0-443c-935b-47bdeedb4926";
   for (const action of ["desktop", "terminal"]) {
-    assert.deepEqual(computerRequest(action, id), { action, connectionId: id });
+    assert.deepEqual(computerRequest(action, id), { action, deviceId: id });
     for (const invalid of [undefined, [id], {}, id + "\n", id + "/other", ""]) {
       assert.equal(computerRequest(action, invalid), null);
     }
@@ -553,16 +553,16 @@ test("only the settings channel accepts Chrome edits, stops and reconnects", () 
 const { installContextMenu } = require("./context-menu.cjs");
 
 test("only a terminal can target a specific shell on a specific computer", () => {
-  const connectionId = "40000000-0000-4000-8000-000000000001";
+  const deviceId = "40000000-0000-4000-8000-000000000001";
   const sessionId = "40000000-0000-4000-8000-000000000002";
-  assert.deepEqual(computerRequest("terminal", connectionId, sessionId), {
+  assert.deepEqual(computerRequest("terminal", deviceId, sessionId), {
     action: "terminal",
-    connectionId,
+    deviceId,
     sessionId,
   });
-  assert.equal(computerRequest("terminal", connectionId, "unknown"), null);
+  assert.equal(computerRequest("terminal", deviceId, "unknown"), null);
   assert.equal(computerRequest("terminal", undefined, sessionId), null);
-  assert.equal(computerRequest("desktop", connectionId, sessionId), null);
+  assert.equal(computerRequest("desktop", deviceId, sessionId), null);
   assert.equal(computerRequest("logs", undefined, sessionId), null);
 });
 

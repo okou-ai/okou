@@ -27,7 +27,7 @@ export const workspaceNameSchema = string().trim().min(1).max(200);
 
 export const workspaceSummarySchema = object({
   id: uuid(),
-  connectionId: uuid(),
+  deviceId: uuid(),
   path: chatThreadWorkspacePathSchema,
   name: workspaceNameSchema,
   skillsRevision: number().int().nonnegative(),

@@ -75,8 +75,8 @@ const currentPanel$ = computed((get) => {
   const tool = id === "node" ? get(nodePanel.tool$) : undefined;
   const project = tool === "project" ? get(nodePanel.project$) : undefined;
   const folder =
-    project && project.connectionId && project.path
-      ? { connectionId: project.connectionId, path: project.path }
+    project && project.deviceId && project.path
+      ? { deviceId: project.deviceId, path: project.path }
       : null;
   const threadId = params.get("pnl_threadId");
   return { id, tool, kind: get(panelRouter.type$), folder, threadId };
@@ -145,19 +145,13 @@ const releaseHiddenDesktop$ = command(({ get, set }) => {
   }
 });
 
-const agentSelection$ = computed((get) => {
-  return (
-    get(panelSearchParams$).get("pnl_agentRef") ??
-    get(panelSearchParams$).get("pnl_agentSession")
-  );
-});
 const panelSelection$ = computed((get) => {
   const panel = get(currentPanel$);
   if (panel?.folder) {
     return folderKey(panel.folder);
   }
   if (panel?.tool === "agent") {
-    return JSON.stringify(get(agentSelection$));
+    return JSON.stringify(get(panelSearchParams$).get("pnl_agentSession"));
   }
   if (panel?.id === "node") {
     return panel.tool ?? null;

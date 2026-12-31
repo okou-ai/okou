@@ -374,7 +374,7 @@ function Preparation() {
   return (
     <SessionForm
       panel={agentLauncher}
-      connectionId={target.id}
+      deviceId={target.id}
       pending={phase !== "empty"}
       failed={failed}
       onInstall={

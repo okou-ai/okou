@@ -197,14 +197,9 @@ const panelTitle$ = computed(async (get) => {
     return get(chatPanelTitle$);
   }
   if (type === "node") {
-    const id = params.get("pnl_connectionId");
+    const id = params.get("pnl_deviceId");
     return (await get(remoteDeviceDirectory$)).find((device) => {
-      return (
-        device.id === params.get("pnl_deviceId") ||
-        device.connections.some((connection) => {
-          return connection.id === id;
-        })
-      );
+      return device.id === id;
     })?.displayName;
   }
   return undefined;
@@ -287,7 +282,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   const devices = new Map<string, PanelTab>();
   if (get(desktopWorkspaceMode$)) {
     for (const tab of await get(savedPanelTabs$)) {
-      const id = new URLSearchParams(tab.query).get("pnl_connectionId");
+      const id = new URLSearchParams(tab.query).get("pnl_deviceId");
       if (id && tab.icon === "node") {
         devices.set(id, tab);
       }

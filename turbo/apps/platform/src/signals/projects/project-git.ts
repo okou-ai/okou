@@ -69,12 +69,12 @@ export type GitStatus = Infer<typeof statusSchema>;
 export type GitStatusError =
   "offline" | "failed" | "unsupported" | "notRepository" | "tooLarge";
 export interface Folder {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly path: string;
 }
 
-export function folderKey(project: Pick<Project, "connectionId" | "path">) {
-  return JSON.stringify([project.connectionId, project.path]);
+export function folderKey(project: Pick<Project, "deviceId" | "path">) {
+  return JSON.stringify([project.deviceId, project.path]);
 }
 
 function parseGitStatus(
@@ -142,7 +142,7 @@ function createLocalPanelSignals(folder: Folder) {
     }
     const acquired = await set(
       tryAcquireDedicatedControl$,
-      folder.connectionId,
+      folder.deviceId,
       signal,
     );
     signal.throwIfAborted();
@@ -272,7 +272,7 @@ const readSummary$ = command(
     const query = new URLSearchParams({ path: row.folder.path });
     const result = await set(
       requestNodeFs$,
-      row.folder.connectionId,
+      row.folder.deviceId,
       "/v1/fs/git/summary?" + query.toString(),
       signal,
     );
@@ -320,9 +320,9 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
     const project = get(binding.workspace.projectsById$).get(projectId);
     const reader = get(panelSignals$);
     const key =
-      project?.connectionId &&
+      project?.deviceId &&
       project.path &&
-      project.connectionId === get(panelSearchParams$).get("pnl_connectionId")
+      project.deviceId === get(panelSearchParams$).get("pnl_deviceId")
         ? folderKey(project)
         : null;
     if (key !== (reader ? folderKey(reader.folder) : null)) {

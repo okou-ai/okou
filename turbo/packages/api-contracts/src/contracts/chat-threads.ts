@@ -1,3 +1,4 @@
+import { currentDeviceSchemas, deviceRequest } from "../validators/device-id";
 import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   chatThreadArtifactGoogleDriveRecoverySchema,
@@ -25,6 +26,7 @@ import {
   enum as zEnum,
   never as zNever,
   null as zNull,
+  type ZodType,
   type infer as zInfer,
 } from "zod";
 
@@ -60,6 +62,7 @@ import {
   chatThreadSnapshotProjectionSchema,
   chatThreadEventSchema,
   chatThreadWorkspaceSchema,
+  storedWorkspace,
   presentationGenerationTemplateRequestSchema,
   avatarGenerationOptionsSchema,
   videoGenerationTemplateRequestSchema,
@@ -370,6 +373,24 @@ const chatThreadDetailSchema = object({
   lastReadAt: string().nullable(),
 });
 
+// Installed readers require the old key in these two responses. Derive it
+// here only. Neither persistence nor a client selects a second device.
+const workspaceResponse: ZodType<ChatThreadWorkspace> = storedWorkspace
+  .transform(({ deviceId, path }) => {
+    return {
+      deviceId,
+      path,
+      connectionId: deviceId,
+    };
+  })
+  .pipe(chatThreadWorkspaceSchema.extend({ connectionId: uuid() }));
+currentDeviceSchemas.set(workspaceResponse, chatThreadWorkspaceSchema);
+const eventWorkspace = { workspace: workspaceResponse.nullable().optional() };
+const threadEventResponse = discriminatedUnion("kind", [
+  chatThreadEventSchema.options[0].extend(eventWorkspace),
+  chatThreadEventSchema.options[1].extend(eventWorkspace),
+]);
+
 const chatThreadMetadataSchema = object({
   id: string(),
   title: string().nullable(),
@@ -380,7 +401,7 @@ const chatThreadMetadataSchema = object({
   archived: boolean(),
   hidden: boolean().optional(),
   muted: boolean(),
-  workspace: chatThreadWorkspaceSchema.nullable(),
+  workspace: storedWorkspace.nullable(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable(),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -394,7 +415,7 @@ const chatThreadCreateBodySchema = object({
   projectId: uuid().optional(),
   clientThreadId: uuid().optional(),
   eventId: chatThreadEventIdSchema.optional(),
-  workspace: chatThreadWorkspaceSchema.optional(),
+  workspace: deviceRequest(chatThreadWorkspaceSchema).optional(),
   initialRemoteAccessOverrides: array(initialRemoteAccessOverrideSchema)
     .superRefine((overrides, ctx) => {
       const seen = new Set<string>();
@@ -506,7 +527,7 @@ export const chatThreadsContract = c.router({
     }),
     responses: {
       200: object({
-        events: array(chatThreadEventSchema),
+        events: array(threadEventResponse),
         hasMore: boolean(),
       }),
       401: apiErrorSchema,
@@ -1047,7 +1068,9 @@ export const chatThreadMetadataContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     responses: {
-      200: chatThreadMetadataSchema,
+      200: chatThreadMetadataSchema.extend({
+        workspace: workspaceResponse.nullable(),
+      }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
@@ -1205,7 +1228,7 @@ export const chatThreadWorkspaceContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
-      workspace: chatThreadWorkspaceSchema.nullable(),
+      workspace: deviceRequest(chatThreadWorkspaceSchema).nullable(),
       eventId: chatThreadEventIdSchema.optional(),
     }).strict(),
     responses: {

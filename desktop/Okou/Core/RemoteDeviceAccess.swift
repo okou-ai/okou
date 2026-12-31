@@ -102,12 +102,12 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
 
   public static func from(
     directory: RemoteDeviceDirectory,
-    connectionId: String
+    deviceId: String
   ) -> RemoteDeviceAccessState? {
     guard
       let device = directory.devices.first(where: { item in
         item.connections.contains {
-          $0.isComputer && $0.id == connectionId
+          $0.isComputer && $0.id == deviceId
         }
       })
     else { return nil }

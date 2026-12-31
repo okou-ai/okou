@@ -68,7 +68,6 @@ export function auditEventPayloadSql(args: {
   readonly customConnectorId?: string | null | SQLWrapper;
   readonly accountId?: string | SQLWrapper;
   readonly deviceId?: string | null | SQLWrapper;
-  readonly connectionId?: string | SQLWrapper;
   readonly connectionKind?: AuditEvent["connectionKind"] | SQLWrapper;
   readonly threadId?: string | null | SQLWrapper;
   readonly runId?: string | null | SQLWrapper;
@@ -93,7 +92,9 @@ export function auditEventPayloadSql(args: {
     custom_connector_id: args.customConnectorId,
     account_id: args.accountId,
     device_id: args.deviceId,
-    connection_id: args.connectionId,
+    // Preserve the old audit index for installed clients.
+    connection_id:
+      args.connectionKind !== undefined ? args.deviceId : undefined,
     connection_kind: args.connectionKind,
     thread_id: args.threadId,
     run_id: runId,
@@ -206,7 +207,6 @@ export function remoteConnectionAuditSql(
     type: "remote_device",
     action,
     deviceId: computerUseHosts.id,
-    connectionId: computerUseHosts.id,
     connectionKind: computerUseHosts.hostKind,
     details: auditDetailsSql({
       displayName: computerUseHosts.displayName,

@@ -210,7 +210,7 @@
           {"devices":[{"id":"\(Self.deviceID)","displayName":"Preview Mac",
           "software":{"product":"desktop","version":"preview"},
           "sharedWithMe":true,"supportsTunnelV3":true,"serviceSessions":true,"supportsResources":true,
-          "connections":[{"id":"19300000-0000-4000-8000-000000000002","kind":"desktop",
+          "connections":[{"id":"19300000-0000-4000-8000-000000000001","kind":"desktop",
           "displayName":"Preview Mac","supportsRemoteDesktop":true,"supportsTerminal":true}],
           "services":[{"service":"exec","action":"ask"},{"service":"forward","action":"\(network)"}]}]}
           """
@@ -222,7 +222,7 @@
         body = ""
       } else if method == "GET", list,
         let index = Self.indices.first(where: {
-          path == "/api/computer-use/hosts/\(connectionID($0))"
+          path == "/api/computer-use/hosts/\(previewDeviceID($0))"
         })
       {
         deliverHost(index, response: response)
@@ -252,8 +252,8 @@
       return #"{"devices":[\#(devices)]}"#
     }
 
-    private func connectionID(_ index: Int) -> String {
-      String(format: "19400000-0000-4000-8000-%012d", index)
+    private func previewDeviceID(_ index: Int) -> String {
+      String(format: "19300000-0000-4000-8000-%012d", index)
     }
 
     private func deliverHost(_ index: Int, response: HTTPURLResponse) {
@@ -283,12 +283,11 @@
       case 12: access = #""lastAccessedAt":"2026-07-01T12:00:00.000Z","#
       default: access = ""
       }
-      let suffix = String(format: "%012d", index)
       return """
-        {"id":"19300000-0000-4000-8000-\(suffix)","displayName":"\(name)",
+        {"id":"\(previewDeviceID(index))","displayName":"\(name)",
         \(access)"software":{"product":"\(index == 4 ? "node" : "desktop")","version":"preview"},
         "supportsTunnelV3":true,"serviceSessions":true,
-        "connections":[{"id":"\(connectionID(index))","kind":"desktop",
+        "connections":[{"id":"\(previewDeviceID(index))","kind":"desktop",
         "displayName":"\(name)","supportsRemoteDesktop":\(index != 4),"supportsTerminal":true}]}
         """
     }

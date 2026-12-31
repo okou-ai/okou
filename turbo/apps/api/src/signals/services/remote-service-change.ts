@@ -38,7 +38,7 @@ import {
 import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
 import { computerGrantAllowed } from "./computer-access-limit";
 
-// Installed iOS sends a connection ID with no service. This target is
+// Installed iOS sends a device ID with no service. This target is
 // internal to approval and cannot be selected through service settings.
 export type ServiceChange =
   | RemoteServiceChange
@@ -123,7 +123,6 @@ function servicePolicyChange(
     type: "remote_device",
     action: "device.access_changed",
     deviceId,
-    connectionId: deviceId,
     connectionKind: sql`saved.host_kind`,
     threadId,
     details: auditDetailsSql({
@@ -141,7 +140,7 @@ function servicePolicyChange(
   const mayApprove =
     batch || control
       ? sql`NOT EXISTS (
-      SELECT 1 FROM ${grants} WHERE ${grants.connectionId}=${hosts.id}
+      SELECT 1 FROM ${grants} WHERE ${grants.deviceId}=${hosts.id}
         AND ${grants.service} IN (VALUES ${selected})
         AND (${eq(grants.action, "deny")} OR
           (${change.service === "mac"} AND ${eq(grants.action, "allow")} AND
@@ -156,7 +155,7 @@ function servicePolicyChange(
           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
         )
         FROM ${grants}
-        WHERE ${grants.connectionId}=owned.id AND ${grants.service} IN (VALUES ${selected})),
+        WHERE ${grants.deviceId}=owned.id AND ${grants.service} IN (VALUES ${selected})),
       owned.access_allowed AND
         (owned.access_expires_at IS NULL OR owned.access_expires_at > ${cutoff}),
       false)`;
@@ -185,7 +184,7 @@ function servicePolicyChange(
       control && approval
         ? sql`NOT EXISTS (
       SELECT 1 FROM ${memberGrants}
-      WHERE ${memberGrants.connectionId}=${hosts.id} AND ${eq(memberGrants.userId, owner.userId)}
+      WHERE ${memberGrants.deviceId}=${hosts.id} AND ${eq(memberGrants.userId, owner.userId)}
         AND ${memberGrants.service} IN (VALUES ${selected}) AND ${eq(memberGrants.action, "deny")}
     )`
         : sql`true`,

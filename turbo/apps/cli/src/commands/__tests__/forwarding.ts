@@ -51,7 +51,7 @@ export function pipe(id: string, localPort: number, remotePort?: number) {
     String(localPort),
     "--reason",
     "Preview service",
-    "--connection-id",
+    "--device-id",
     id,
     ...(remotePort === undefined ? [] : ["--remote-port", String(remotePort)]),
   ];

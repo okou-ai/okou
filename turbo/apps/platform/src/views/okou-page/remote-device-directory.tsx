@@ -1063,18 +1063,13 @@ function DeleteDeviceButton({
 
 function useViewerLink(deviceId: string) {
   const open = useSet(openDirectoryViewer$);
-  return (
-    type: "terminal" | "desktop",
-    connectionId: string,
-    keywords?: string,
-  ) => {
+  return (type: "terminal" | "desktop", keywords?: string) => {
     const searchParams = new URLSearchParams({
       ...directoryParams,
       ...(keywords ? { keywords } : {}),
       pnl_type: "node",
       pnl_tool: type,
       pnl_deviceId: deviceId,
-      pnl_connectionId: connectionId,
     });
     return {
       options: { searchParams },
@@ -1103,7 +1098,7 @@ function useDeviceLinks(device: RemoteDirectoryDevice, time: number) {
     getNodeCapabilities(device, desktop, time, mac).desktop && (
       <Link
         pathname="/computers"
-        {...viewerLink("desktop", desktop.id)}
+        {...viewerLink("desktop")}
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         {t(($) => {
@@ -1115,7 +1110,7 @@ function useDeviceLinks(device: RemoteDirectoryDevice, time: number) {
     getNodeCapabilities(device, terminal, time, mac).terminal && (
       <Link
         pathname="/computers"
-        {...viewerLink("terminal", terminal.id)}
+        {...viewerLink("terminal")}
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         {t(($) => {
@@ -1236,18 +1231,18 @@ export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
   return useNodeHost(paired?.id);
 }
 
-function useNodeHost(connectionId?: string) {
+function useNodeHost(deviceId?: string) {
   const computers = useLastLoadable(computers$);
   const computer =
-    connectionId && computers.state === "hasData"
-      ? computers.data.get(connectionId)
+    deviceId && computers.state === "hasData"
+      ? computers.data.get(deviceId)
       : undefined;
   const host = useLastLoadable(computer?.host$ ?? noComputerHost$);
   return host.state === "hasData" ? (host.data ?? undefined) : undefined;
 }
 
-function useNodeSignal(connectionId: string | undefined, name: string) {
-  const host = useNodeHost(connectionId);
+function useNodeSignal(deviceId: string | undefined, name: string) {
+  const host = useNodeHost(deviceId);
   const online = host ? host.status === "online" : null;
   return {
     title: useComputerTitle(name, online),
@@ -1256,13 +1251,13 @@ function useNodeSignal(connectionId: string | undefined, name: string) {
 }
 
 export function ProjectComputer({
-  connectionId,
+  deviceId,
   title,
 }: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly title: string;
 }) {
-  const badge = useNodeSignal(connectionId, title);
+  const badge = useNodeSignal(deviceId, title);
   return (
     <span title={badge.title} className="grid size-5 shrink-0">
       <Laptop
@@ -1502,7 +1497,6 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
   if (paired) {
     params.set("pnl_type", "node");
     params.set("pnl_deviceId", device.id);
-    params.set("pnl_connectionId", paired.id);
   }
 
   function renderName(name: ReactNode, title: string) {
@@ -1522,7 +1516,7 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
       <Link
         pathname="/computers"
         options={{ searchParams: params }}
-        aria-current={paired.id === selected?.connectionId ? "true" : undefined}
+        aria-current={paired.id === selected?.deviceId ? "true" : undefined}
         aria-label={title}
         className="flex min-w-0 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
       >
@@ -1598,7 +1592,7 @@ function ComputerRowActions({
                           render={
                             <Link
                               pathname="/computers"
-                              {...viewerLink(tab, paired.id, keywords)}
+                              {...viewerLink(tab, keywords)}
                               aria-label={label}
                               className={buttonVariants({
                                 variant: "quiet",

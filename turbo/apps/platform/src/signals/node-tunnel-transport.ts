@@ -111,19 +111,18 @@ export class ControlRefused extends NodeTunnelError {
 async function acquireControlV3(params: {
   readonly chromeProfiles?: boolean;
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly started: number;
   readonly owner: AbortSignal;
   readonly existing: NodeTunnelSession | undefined;
   readonly pureBrowserDialer: PureBrowserIrohDialer;
 }): Promise<NodeTunnelSession> {
-  const { api, connectionId, started, owner, existing, pureBrowserDialer } =
-    params;
+  const { api, deviceId, started, owner, existing, pureBrowserDialer } = params;
   using loopback = existing ? undefined : await probeLoopback(owner);
   const v3Response = await accept(
     api.connectV3({
       body: {
-        connectionId,
+        deviceId,
         ...(loopback ? { bridge: loopback.proof } : {}),
         services: params.chromeProfiles
           ? ["svc:chrome-profiles"]
@@ -174,7 +173,7 @@ async function acquireControlV3(params: {
 // Profile discovery needs an agent Control grant even for the signed-in owner.
 // Keep its short-lived ticket out of the regular owner session pool.
 export const listChromeProfiles$ = command(
-  async ({ get }, connectionId: string, signal: AbortSignal) => {
+  async ({ get }, deviceId: string, signal: AbortSignal) => {
     const switches = await get(featureSwitches$);
     signal.throwIfAborted();
     if (!switches[FeatureSwitchKey.OkouChromeExtension]) {
@@ -182,7 +181,7 @@ export const listChromeProfiles$ = command(
     }
     const session = await acquireControlV3({
       api: get(apiClient$)(nodeTunnelContract),
-      connectionId,
+      deviceId,
       started: monotonicNow(),
       owner: signal,
       existing: undefined,
@@ -209,7 +208,7 @@ export const listChromeProfiles$ = command(
 );
 
 function createControlAcquisition(dedicated: boolean) {
-  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
+  return command(async ({ get }, deviceId: string, signal: AbortSignal) => {
     const started = monotonicNow();
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
@@ -217,12 +216,12 @@ function createControlAcquisition(dedicated: boolean) {
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const lease = await pool.acquire(
-      connectionId,
+      deviceId,
       signal,
       async (owner, existing) => {
         return await acquireControlV3({
           api,
-          connectionId,
+          deviceId,
           started,
           owner,
           existing,
@@ -235,7 +234,7 @@ function createControlAcquisition(dedicated: boolean) {
   });
 }
 function createControlAttempt(dedicated: boolean) {
-  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
+  return command(async ({ get }, deviceId: string, signal: AbortSignal) => {
     const started = monotonicNow();
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
@@ -243,12 +242,12 @@ function createControlAttempt(dedicated: boolean) {
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const result = await pool.tryAcquire(
-      connectionId,
+      deviceId,
       signal,
       async (owner, existing) => {
         return await acquireControlV3({
           api,
-          connectionId,
+          deviceId,
           started,
           owner,
           existing,
@@ -268,14 +267,14 @@ export const tryAcquireDedicatedControl$ = createControlAttempt(true);
 export const requestNodeFs$ = command(
   async (
     { set },
-    connectionId: string,
+    deviceId: string,
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
     // The folder picker consumes a typed outcome even for plain dial errors
     // (not just NodeTunnelError) and truncated or invalid JSON responses.
     const [control] = await Promise.allSettled([
-      set(acquireControl$, connectionId, signal),
+      set(acquireControl$, deviceId, signal),
     ]);
     signal.throwIfAborted();
     if (control.status === "rejected") {
@@ -369,14 +368,14 @@ function parsedOutcome<T>(
 export const browseNodeDirectories$ = command(
   async (
     { set },
-    connectionId: string,
+    deviceId: string,
     path: string | null,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<WorkspaceDirectoryListing>> => {
     const query = path ? `?path=${encodeURIComponent(path)}` : "";
     const outcome = await set(
       requestNodeFs$,
-      connectionId,
+      deviceId,
       `/v1/fs/list${query}`,
       signal,
     );
@@ -392,7 +391,7 @@ export const searchNodeWorkspaceFiles$ = command(
   async (
     { set },
     params: {
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly workspacePath: string;
       readonly query: string;
       readonly limit: number;
@@ -406,7 +405,7 @@ export const searchNodeWorkspaceFiles$ = command(
     });
     const outcome = await set(
       requestNodeFs$,
-      params.connectionId,
+      params.deviceId,
       `/v1/fs/search?${searchParams.toString()}`,
       signal,
     );

@@ -303,8 +303,7 @@ export const openThreadMailDraft$ = command(
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = {
   type: NodeTool;
-  deviceId?: string;
-  connectionId: string;
+  deviceId: string;
   projectId?: string;
 };
 
@@ -331,7 +330,6 @@ export const openThreadRemote$ = command(
         type: "node",
         tool: target.type === "dashboard" ? undefined : target.type,
         deviceId: target.deviceId,
-        connectionId: target.connectionId,
         projectId: target.projectId,
         threadId,
       }),
@@ -346,10 +344,10 @@ export const openProjectGit$ = command(({ get, set }, projectId: string) => {
   const project = get(projects$).find((item) => {
     return item.id === projectId;
   });
-  if (project?.connectionId && project.path) {
+  if (project?.deviceId && project.path) {
     set(openThreadRemote$, undefined, {
       type: "project",
-      connectionId: project.connectionId,
+      deviceId: project.deviceId,
       projectId,
     });
   }

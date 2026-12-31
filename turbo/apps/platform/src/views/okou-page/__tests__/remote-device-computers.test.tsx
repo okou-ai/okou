@@ -659,7 +659,7 @@ test("devices only request resource tickets when selected, including when the en
   mockResourceHost();
   const tickets: string[] = [];
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    tickets.push(body.connectionId);
+    tickets.push(body.deviceId);
     return respond(404, {
       error: { code: "NOT_FOUND", message: "Connection not found" },
     });
@@ -795,7 +795,7 @@ test("opening Terminal from Computers targets the selected computer without leav
   mockResourceDirectory();
   mockResourceHost();
   context.mocks.api(nodeTunnelContract.connectV3, ({ body, respond }) => {
-    return body.connectionId === deviceId
+    return body.deviceId === deviceId
       ? respond(403, {
           error: { code: "REMOTE_DEVICE_ACCESS_REQUIRED", message: "Denied" },
         })

@@ -157,7 +157,7 @@ public struct ComputerClient: Sendable {
     let offer = try await request(
       ApiRoute(method: route.method, path: route.path + "?service=control"),
       body: .object([
-        "connectionId": .string(id),
+        "deviceId": .string(id),
         "services": .array([.string(service)]),
       ]), refresh: refresh, as: ComputerOffer.self)
     guard offer.service == .control, !offer.ticket.isEmpty, offer.target.nodeId == id,
@@ -172,7 +172,7 @@ public struct ComputerClient: Sendable {
     try await request(
       ApiRoutes.nodeV3AuthorizeStream,
       body: .object([
-        "connectionId": .string(host), "sessionId": .string(session.uuidString.lowercased()),
+        "deviceId": .string(host), "sessionId": .string(session.uuidString.lowercased()),
         "operation": .string(operation.rawValue),
       ]), as: ComputerStreamGrant.self)
   }

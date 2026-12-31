@@ -1,3 +1,4 @@
+import { LegacyDeviceOption } from "../../lib/remote/device-option";
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { approvalOption } from "../../lib/approval";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
@@ -483,8 +484,9 @@ const useCommand = new Command()
   .description(
     "Create, reuse, or resume this thread's browser, attach it to agent-browser, and extend its lease",
   )
+  .addOption(new LegacyDeviceOption())
   .option(
-    "--connection-id <id>",
+    "--device-id <id>",
     "Use Chrome on this specific Mac with Computer Control",
   )
   .option("--profile-id <id>", "Explicit Chrome profile from browser profiles")
@@ -504,7 +506,7 @@ const useCommand = new Command()
   - Default to Cloud Browser unless the user targets a Mac or hands off a tab.
   - ${MAC_COMPUTER_USE_GUIDANCE}
   - When no method is specified for Mac Chrome, prefer the extension. If only GUI control is available before any page action, use it only with foreground permission on the same verified target. Honor background-only requests. Ask if unclear.
-  - For the extension, use browser profiles --connection-id <id> --json, then --connection-id and --profile-id together.
+  - For the extension, use browser profiles --device-id <id> --json, then --device-id and --profile-id together.
   - For multiple profiles, attach each independently and use its returned agentBrowserSession. Never use an alias alone to verify an account. To operate an existing tab, choose a unique target with browser tabs or ask the user to pick it in the extension.
   - For extension-bound tabs, use agent-browser --session <returned session> for page operations, including screenshot. Start with snapshot -i and verify effects. Leave private input to the user. Release the session on takeover or completion.
   - Stop on cancellation, takeover or loss of access. Never replay an uncertain write with any tool. Keep secrets out of commands.
@@ -527,7 +529,7 @@ Cloud Browser only
   .action(
     withErrorHandler(async (options: ChromeOptions) => {
       if (
-        options.connectionId !== undefined ||
+        options.deviceId !== undefined ||
         options.profileId !== undefined ||
         options.tab !== undefined ||
         options.title !== undefined ||

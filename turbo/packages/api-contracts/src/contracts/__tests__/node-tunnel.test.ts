@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   irohHostTransportSchema,
+  nodeTunnelContract,
   threadNodeRegistrationSchema,
   threadNodeConnectSchema,
   threadNodeBrowserConnectSchema,
@@ -26,6 +27,26 @@ describe("iroh relay registration", () => {
       irohHostTransportSchema.safeParse({
         ...transport,
         relayUrls: [...relayUrls, "https://extra.relay.example.com"],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("Interactive device requests", () => {
+  it("normalizes a previous device field and rejects missing or ambiguous targets", () => {
+    const request = nodeTunnelContract.authorizeStream.body;
+    const deviceId = crypto.randomUUID();
+    const fields = { operation: "agent", sessionId: crypto.randomUUID() };
+    expect(request.parse({ ...fields, connectionId: deviceId })).toStrictEqual({
+      ...fields,
+      deviceId,
+    });
+    expect(request.safeParse(fields).success).toBe(false);
+    expect(
+      request.safeParse({
+        ...fields,
+        connectionId: crypto.randomUUID(),
+        deviceId,
       }).success,
     ).toBe(false);
   });
@@ -119,7 +140,7 @@ describe("Thread node requests", () => {
       ).toBe(false);
     }
     for (const extra of [
-      { connectionId: threadId },
+      { deviceId: threadId },
       { runId: threadId },
       { services: ["tcp"] },
     ]) {

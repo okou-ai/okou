@@ -51,7 +51,6 @@ export function panelPath(params: URLSearchParams) {
       type,
       pathParams: {
         deviceId: params.get("pnl_deviceId"),
-        connectionId: params.get("pnl_connectionId"),
       },
     };
   }

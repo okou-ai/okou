@@ -118,7 +118,7 @@ export function MacAccessMenu({
             return (
               (connection.kind === "desktop" ||
                 connection.kind === "standalone") &&
-              connection.id === mac.connectionId
+              connection.id === mac.deviceId
             );
           });
         })

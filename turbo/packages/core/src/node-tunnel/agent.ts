@@ -4,7 +4,6 @@ import {
   object,
   optional,
   string,
-  uuid,
   enum as zEnum,
   type infer as Infer,
 } from "zod/mini";
@@ -14,7 +13,6 @@ import type { NodeTunnelStream } from "./session";
 
 export const localAgent = zEnum(["codex", "claude", "antigravity"]);
 const session = object({
-  instanceId: optional(uuid()),
   name: string(),
   agent: localAgent,
   cwd: string(),
@@ -35,7 +33,7 @@ export type AgentCatalog = Infer<typeof catalog>;
 export type AgentAction =
   | { type: "install"; agent: Infer<typeof localAgent> }
   | { type: "list" }
-  | { type: "attach"; name: string; instanceId?: string }
+  | { type: "attach"; name: string }
   | {
       type: "start";
       agent: Infer<typeof localAgent>;

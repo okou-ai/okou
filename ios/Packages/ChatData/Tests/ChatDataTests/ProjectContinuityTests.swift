@@ -19,13 +19,26 @@ private func projectEvent(_ seq: Int, _ action: String, id: String = fixtureRun,
 
 @MainActor
 final class ProjectContinuityTests: XCTestCase {
+  func testPreviousProjectSnapshotRetainsTheFolderAfterUpgrade() throws {
+    let archive = """
+      {"id":"art","name":"Art","createdAt":0,"updatedAt":0,"connectionId":"\(newThread)","path":"/art"}
+      """
+    let project = try JSONDecoder().decode(ChatProject.self, from: Data(archive.utf8))
+    XCTAssertEqual(project.deviceId, UUID(uuidString: newThread))
+    XCTAssertEqual(project.path, "/art")
+    let encoded = try JSONEncoder().encode(project)
+    let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+    XCTAssertNotNil(fields["deviceId"])
+    XCTAssertNil(fields["connectionId"])
+  }
+
   func testRenamingABoundFolderCannotSilentlySwitchTheRemoteDirectory() async throws {
     let files = CacheTestDirectory(owner: self)
     let trace = RequestEvidence()
     let api = trace.server { req in
       if req.url?.path != projectsPath { return try baseline(req) }
       let create = projectEvent(
-        4, "created", fields: "\"name\":\"Art\",\"connectionId\":\"\(newThread)\",\"path\":\"/art\""
+        4, "created", fields: "\"name\":\"Art\",\"deviceId\":\"\(newThread)\",\"path\":\"/art\""
       )
       let rename = projectEvent(8, "renamed", fields: #""name":"Design","path":"/forged""#)
       return try listEventsResponse(
@@ -35,7 +48,7 @@ final class ProjectContinuityTests: XCTestCase {
     XCTAssertEqual(first.first?.name, "Art")
     let next = try await files.open(api).projectList()
     XCTAssertEqual(next.map(\.name), ["Design"])
-    XCTAssertEqual(next.first?.connectionId, UUID(uuidString: newThread))
+    XCTAssertEqual(next.first?.deviceId, UUID(uuidString: newThread))
     XCTAssertEqual(next.first?.path, "/art")
     XCTAssertEqual(trace.all.compactMap { chatQueryValue("sinceSeqId", in: $0) }, ["0", "4"])
   }
@@ -88,7 +101,7 @@ final class ProjectContinuityTests: XCTestCase {
     let project = try await ChatProjects(client: api.client).create(
       name: "Field notes", eventID: key, fromThreadID: fixtureThread)
     let fields = try trace.single().fields()
-    XCTAssertNil(fields["connectionId"])
+    XCTAssertNil(fields["deviceId"])
     XCTAssertNil(fields["path"])
     XCTAssertEqual(fields["fromThreadId"]?.string, fixtureThread)
     XCTAssertEqual(fields["id"]?.string, project.id)
@@ -101,21 +114,21 @@ final class ProjectContinuityTests: XCTestCase {
     let host = UUID()
     let connection = host.uuidString.lowercased()
     let path = "/Users/you/资料 + Test"
-    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: path))
+    let folder = try XCTUnwrap(ChatProjectFolder(deviceID: host, path: path))
     let api = trace.server { req in
       try req.require("POST", "/api/projects")
       return try .init(json: [
         "id": key, "name": "Notes", "createdAt": fixtureDate, "updatedAt": fixtureDate,
-        "connectionId": connection, "path": path
+        "deviceId": connection, "path": path
       ])
     }
     let created = try await ChatProjects(client: api.client).create(
       name: "Notes", eventID: key, fromThreadID: fixtureThread, folder: folder)
     let fields = try trace.single().fields()
     XCTAssertEqual(fields["fromThreadId"]?.string, fixtureThread)
-    XCTAssertEqual(fields["connectionId"]?.string, connection)
+    XCTAssertEqual(fields["deviceId"]?.string, connection)
     XCTAssertEqual(fields["path"]?.string, path)
-    XCTAssertEqual(created.connectionId, host)
+    XCTAssertEqual(created.deviceId, host)
     XCTAssertEqual(created.path, path)
   }
 

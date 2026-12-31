@@ -69,7 +69,7 @@ describe("chat thread workspace routes and prompt injection", () => {
         body: {
           model: null,
           workspace: {
-            connectionId: host.hostId,
+            deviceId: host.hostId,
             path: "~/Downloads/V60_Smooth90_ClearOpening",
           },
         },
@@ -82,7 +82,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       [200],
     );
     expect(initialRead.body.workspace).toStrictEqual({
-      connectionId: host.hostId,
+      deviceId: host.hostId,
       path: "~/Downloads/V60_Smooth90_ClearOpening",
     });
 
@@ -92,6 +92,7 @@ describe("chat thread workspace routes and prompt injection", () => {
     );
     expect(initialMeta.body.workspace).toStrictEqual({
       connectionId: host.hostId,
+      deviceId: host.hostId,
       path: "~/Downloads/V60_Smooth90_ClearOpening",
     });
 
@@ -105,7 +106,7 @@ describe("chat thread workspace routes and prompt injection", () => {
         params: { id: second.body.id },
         body: {
           workspace: {
-            connectionId: host.hostId,
+            deviceId: host.hostId,
             path: "~/code/okou",
           },
         },
@@ -113,7 +114,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       [200],
     );
     expect(updated.body.workspace).toStrictEqual({
-      connectionId: host.hostId,
+      deviceId: host.hostId,
       path: "~/code/okou",
     });
 
@@ -123,14 +124,15 @@ describe("chat thread workspace routes and prompt injection", () => {
     );
     expect(secondMeta.body.workspace).toStrictEqual({
       connectionId: host.hostId,
+      deviceId: host.hostId,
       path: "~/code/okou",
     });
 
     const recent = await accept(workspaceApi.recent({ headers }), [200]);
     expect(recent.body.workspaces).toStrictEqual([
-      { connectionId: host.hostId, path: "~/code/okou" },
+      { deviceId: host.hostId, path: "~/code/okou" },
       {
-        connectionId: host.hostId,
+        deviceId: host.hostId,
         path: "~/Downloads/V60_Smooth90_ClearOpening",
       },
     ]);
@@ -172,7 +174,11 @@ describe("chat thread workspace routes and prompt injection", () => {
       { kind: "created", workspace: null },
       {
         kind: "sort_touched",
-        workspace: { connectionId: host.hostId, path: "~/code/okou" },
+        workspace: {
+          deviceId: host.hostId,
+          connectionId: host.hostId,
+          path: "~/code/okou",
+        },
       },
       { kind: "sort_touched", workspace: null },
     ]);
@@ -192,7 +198,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       body: {
         model: null,
         workspace: {
-          connectionId: otherHost.hostId,
+          deviceId: otherHost.hostId,
           path: "~/Projects/secret",
         },
       },
@@ -208,7 +214,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       params: { id: thread.body.id },
       body: {
         workspace: {
-          connectionId: otherHost.hostId,
+          deviceId: otherHost.hostId,
           path: "~/Projects/secret",
         },
       },
@@ -281,7 +287,7 @@ describe("chat thread workspace routes and prompt injection", () => {
             id: projectId,
             eventId: projectId,
             name: "V60",
-            connectionId: host.hostId,
+            deviceId: host.hostId,
             path: "~/Downloads/V60_Smooth90_ClearOpening",
           },
         }),
@@ -332,7 +338,7 @@ describe("chat thread workspace routes and prompt injection", () => {
           id: projectId,
           eventId: projectId,
           name: "Local Folder Project",
-          connectionId: host.hostId,
+          deviceId: host.hostId,
           path: "~/workspace/okou",
         },
       }),
@@ -372,7 +378,7 @@ describe("chat thread workspace routes and prompt injection", () => {
       }),
     ).toMatchObject({
       id: projectId,
-      connectionId: host.hostId,
+      deviceId: host.hostId,
       path: "~/workspace/okou",
     });
   });

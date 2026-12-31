@@ -404,7 +404,7 @@ function projectInlineReference(
   }
   if (part.type === "local_agent") {
     return {
-      prompt: `[Local Agent connectionId=${part.connectionId} instanceId=${part.instanceId}]`,
+      prompt: `[Local Agent deviceId=${part.deviceId} name=${part.name}]`,
       displayText: "@Agent",
     };
   }

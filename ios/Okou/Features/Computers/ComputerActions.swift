@@ -39,7 +39,6 @@ struct ComputerRequest: Identifiable {
   var expired = false
   var activeID: UUID? { expired ? nil : id }
   let deviceID: UUID
-  let connectionID: UUID
   let mode: ChatComputer.Mode
   var watching = false
 }
@@ -91,7 +90,7 @@ struct ComputerPresentation: ViewModifier {
   private func open(_ choice: ComputerRequest) async {
     do {
       let computer = try await resources.readyComputer(
-        id: choice.deviceID, connectionID: choice.connectionID, mode: choice.mode)
+        id: choice.deviceID, mode: choice.mode)
       try Task.checkCancellation()
       guard request?.activeID == choice.id, .now < choice.deadline, scenePhase == .active else {
         return
@@ -167,9 +166,9 @@ struct ComputerActions: View {
   private func action(_ mode: ChatComputer.Mode, watching: Bool = false) -> some View {
     let desktop = mode == .desktop && !watching
     return Button {
-      guard let connection = computer.connection else { return }
+      guard computer.connection != nil else { return }
       request = ComputerRequest(
-        deviceID: computer.id, connectionID: connection.id, mode: mode, watching: watching)
+        deviceID: computer.id, mode: mode, watching: watching)
     } label: {
       HStack(spacing: OkouSpace.six) {
         if !offersViewOnly || typeSize.isAccessibilitySize {

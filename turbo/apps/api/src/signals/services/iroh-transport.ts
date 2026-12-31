@@ -64,7 +64,7 @@ export interface IrohRelaySession {
 export interface ResolveIrohRelaySessionParams {
   readonly userId: string;
   readonly orgId: string;
-  readonly connectionId?: string;
+  readonly deviceId?: string;
   readonly targetRelayUrls?: readonly string[];
 }
 
@@ -170,14 +170,14 @@ export function signIrohRelayToken(
 // Relay v1 requires two nonempty labels. Only the server uses the actual
 // organization to select relay scopes for a standalone connection.
 function relayIdentity({
-  connectionId,
+  deviceId,
   userId,
   orgId,
 }: ResolveIrohRelaySessionParams) {
-  if (connectionId === undefined) {
+  if (deviceId === undefined) {
     return { userId, orgId };
   }
-  const label = `connection:${connectionId}`;
+  const label = `connection:${deviceId}`;
   return { userId: label, orgId: label };
 }
 

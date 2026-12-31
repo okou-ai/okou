@@ -148,7 +148,7 @@ const sharedDevices$ = command(
       .leftJoin(
         remoteMemberGrants,
         and(
-          eq(remoteMemberGrants.connectionId, computerUseHosts.id),
+          eq(remoteMemberGrants.deviceId, computerUseHosts.id),
           eq(remoteMemberGrants.userId, owner.userId),
         ),
       )
@@ -434,13 +434,13 @@ export const readRemoteDeviceDirectory$ = command(
       .from(remoteShares)
       .innerJoin(
         computerUseHosts,
-        eq(computerUseHosts.id, remoteShares.connectionId),
+        eq(computerUseHosts.id, remoteShares.deviceId),
       )
       .where(and(ownedConnection(owner), agentGuard));
     signal.throwIfAborted();
     const audiences = new Map(
       ownedShares.map(({ share }) => {
-        return [share.connectionId, share];
+        return [share.deviceId, share];
       }),
     );
     const grants = await db
@@ -448,7 +448,7 @@ export const readRemoteDeviceDirectory$ = command(
       .from(remoteServiceGrants)
       .innerJoin(
         computerUseHosts,
-        eq(computerUseHosts.id, remoteServiceGrants.connectionId),
+        eq(computerUseHosts.id, remoteServiceGrants.deviceId),
       )
       .where(and(ownedConnection(owner), agentGuard));
     signal.throwIfAborted();
@@ -457,9 +457,9 @@ export const readRemoteDeviceDirectory$ = command(
       (typeof remoteServiceGrants.$inferSelect)[]
     >();
     for (const { grant } of grants) {
-      const entries = byHost.get(grant.connectionId) ?? [];
+      const entries = byHost.get(grant.deviceId) ?? [];
       entries.push(grant);
-      byHost.set(grant.connectionId, entries);
+      byHost.set(grant.deviceId, entries);
     }
     const includeStatus = inspect !== undefined;
     const rows = await db

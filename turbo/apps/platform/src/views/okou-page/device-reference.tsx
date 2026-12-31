@@ -83,13 +83,11 @@ export function DeviceReference({
     <FolderDeviceMenu
       inline
       device={device}
-      connectionId={connection.id}
+      deviceId={connection.id}
       signals={access}
       threadId={threadId}
       chromeProfiles={
-        picker && (
-          <ChromeProfilePicker chip={picker} connectionId={connection.id} />
-        )
+        picker && <ChromeProfilePicker chip={picker} deviceId={connection.id} />
       }
       onRemove={onRemove}
     >

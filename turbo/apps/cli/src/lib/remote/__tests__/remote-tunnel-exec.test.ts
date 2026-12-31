@@ -33,7 +33,7 @@ import { runDesktopRemoteExec } from "../exec-client";
 import { openCliTunnel, type CliTunnel } from "../tunnel";
 
 const cli = testContext();
-const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
+const DEVICE_ID = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const encoder = new TextEncoder();
 
@@ -311,22 +311,22 @@ describe("okou remote exec over the node tunnel", () => {
     );
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec", "svc:fs", "svc:meta", "svc:resources"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     const network = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "network",
       services: ["tcp"],
     });
-    const forward = await serveRemoteDaemon(CONNECTION_ID, network, "network");
+    const forward = await serveRemoteDaemon(DEVICE_ID, network, "network");
     try {
       expect(forward.socketPath).not.toBe(daemon.socketPath);
       const snapshot = () => {
-        return requestDaemon(CONNECTION_ID, {
+        return requestDaemon(DEVICE_ID, {
           type: "resources",
           reason: "Inspect CPU",
         });
@@ -334,7 +334,7 @@ describe("okou remote exec over the node tunnel", () => {
       const [first, result] = await Promise.all([
         snapshot(),
         runDesktopRemoteExec({
-          connectionId: CONNECTION_ID,
+          deviceId: DEVICE_ID,
           service: "control",
           command: "check",
           reason: "Verify shared connection",
@@ -356,12 +356,12 @@ describe("okou remote exec over the node tunnel", () => {
   it("runs the command through the Control service and keeps exec output, pid, and exit code", async () => {
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
     expect(tunnel.session.welcome.nodeId).toBe(NODE_ID);
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
 
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -379,7 +379,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
 
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "printf 'alpha\\n'; exit 3",
       cwd: "/tmp",
       reason: "Check exit codes",
@@ -438,11 +438,11 @@ describe("okou remote exec over the node tunnel", () => {
     );
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
 
     await vi.waitFor(
       () => {
@@ -460,7 +460,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "true",
       reason: "Check the renewed ticket",
       socketPath: daemon.socketPath,
@@ -473,11 +473,11 @@ describe("okou remote exec over the node tunnel", () => {
   it("stops the daemon when the node closes the session, so the next command opens a new tunnel", async () => {
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    const first = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    const first = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     daemon = first;
     await expect(pingDaemon(first.socketPath)).resolves.toBe(true);
 
@@ -494,11 +494,11 @@ describe("okou remote exec over the node tunnel", () => {
     // command.
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "control");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "control");
     vi.spyOn(process.stdout, "write").mockImplementation(() => {
       return true;
     });
@@ -507,7 +507,7 @@ describe("okou remote exec over the node tunnel", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const outcome = await runDesktopRemoteExec({
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       command: "true",
       reason: "Run after the node restarted",
       socketPath: daemon.socketPath,
@@ -521,20 +521,20 @@ describe("okou remote exec over the node tunnel", () => {
    * serves the connection, and returns what the failing command printed.
    */
   async function runFailingExecCommand(...options: string[]) {
-    const connectionId = desktop(cli);
+    const deviceId = desktop(cli);
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId,
+      deviceId,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(connectionId, tunnel, "control");
+    daemon = await serveRemoteDaemon(deviceId, tunnel, "control");
 
     return cli.runCli([
       "remote",
       "exec",
-      "--connection-id",
-      connectionId,
+      "--device-id",
+      deviceId,
       "--reason",
       "Check exit codes",
       ...options,
@@ -640,11 +640,11 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "echo";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "from-sandbox");
 
@@ -669,7 +669,7 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "download";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
@@ -713,11 +713,11 @@ describe("okou remote exec over the node tunnel", () => {
     answer = "rejected";
     tunnel = await openCliTunnel({
       dialV3: node.dial,
-      connectionId: CONNECTION_ID,
+      deviceId: DEVICE_ID,
       service: "control",
       services: ["svc:exec"],
     });
-    daemon = await serveRemoteDaemon(CONNECTION_ID, tunnel, "rsync");
+    daemon = await serveRemoteDaemon(DEVICE_ID, tunnel, "rsync");
 
     const received = await runRsyncSession(daemon.socketPath, "");
 

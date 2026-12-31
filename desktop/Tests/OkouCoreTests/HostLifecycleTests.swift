@@ -1076,7 +1076,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     defer { session.invalidateAndCancel() }
 
     let deviceId = "00000000-0000-0000-0000-0000000000aa"
-    let connectionId = "00000000-0000-0000-0000-000000000001"
+    let deviceId = "00000000-0000-0000-0000-000000000001"
     let timedExpiry = Date().addingTimeInterval(3600).ISO8601Format()
     let saved = CompletionFlag()
     URLProtocolFixture.boundary.set { connection in
@@ -1100,7 +1100,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
               ])]),
               "connections": .array([
                 .object([
-                  "id": .string(connectionId),
+                  "id": .string(deviceId),
                   "kind": .string("desktop"),
                   "displayName": .string("lisa"),
                   "lastSeenAt": .null,
@@ -1282,7 +1282,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         NodeProcessManager.nodeTunnelV3Capability,
         "node.v3.presence.v1",
       ]))
-    // Tunnel clients compare `welcome.nodeId` with the registered connection ID.
+    // Tunnel clients compare `welcome.nodeId` with the registered device ID.
     let configuration = first.messages.last { $0["type"].string == "configure" }
     XCTAssertEqual(
       configuration?["hostId"].string, "00000000-0000-0000-0000-000000000001")

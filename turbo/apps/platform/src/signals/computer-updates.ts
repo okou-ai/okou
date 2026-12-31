@@ -86,14 +86,13 @@ export const computerUpdates$ = computed(async (get) => {
         latest,
         product: software.product,
         supportsRemoteUpdate: software.supportsRemoteUpdate,
-        connectionId: device.connections[0]?.id,
       },
     ];
   });
   // A failed presence read must not disable the other devices.
   const presence = await Promise.allSettled(
-    updates.map(({ connectionId }) => {
-      const computer = connectionId && computers.get(connectionId);
+    updates.map(({ deviceId }) => {
+      const computer = computers.get(deviceId);
       return computer ? get(computer.online$) : false;
     }),
   );

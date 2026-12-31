@@ -296,7 +296,7 @@ const createWithProject$ = command(
         {
           orgId: auth.orgId,
           userId: auth.userId,
-          connectionId: body.data.workspace.connectionId,
+          deviceId: body.data.workspace.deviceId,
           path: body.data.workspace.path,
         },
         signal,

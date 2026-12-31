@@ -37,12 +37,10 @@ function replayedSortOrderField(
 function replayedLocalFolderFields(
   event: ProjectEvent,
   existing: Project | undefined,
-): Partial<Pick<Project, "connectionId" | "path">> {
+): Partial<Pick<Project, "deviceId" | "path">> {
   const source = event.kind === "created" ? event : existing;
   return {
-    ...(source?.connectionId !== undefined
-      ? { connectionId: source.connectionId }
-      : {}),
+    ...(source?.deviceId !== undefined ? { deviceId: source.deviceId } : {}),
     ...(source?.path !== undefined ? { path: source.path } : {}),
   };
 }

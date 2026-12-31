@@ -5,8 +5,8 @@ import { LOCAL_AGENT_MENTION_NODE_NAME } from "./user-message-document-codec.ts"
 export interface LocalAgentChip {
   readonly key: number;
   readonly host: HTMLElement;
-  readonly connectionId: string;
-  readonly instanceId: string;
+  readonly deviceId: string;
+  readonly name: string;
 }
 
 export function createLocalAgentMentionNode(runtime: {
@@ -16,21 +16,21 @@ export function createLocalAgentMentionNode(runtime: {
   return createInlineMentionNode({
     name: LOCAL_AGENT_MENTION_NODE_NAME,
     addAttributes() {
-      return { connectionId: { default: "" }, instanceId: { default: "" } };
+      return { deviceId: { default: "" }, name: { default: "" } };
     },
     parseHTML() {
       return [
         {
           tag: "span[data-local-agent-mention]",
           getAttrs(element) {
-            const connectionId = element.dataset.connectionId;
-            const instanceId = element.dataset.localAgentMention;
+            const deviceId = element.dataset.deviceId;
+            const name = element.dataset.localAgentMention;
             return localAgentMentionSchema.safeParse({
               type: "local_agent",
-              connectionId,
-              instanceId,
+              deviceId,
+              name,
             }).success
-              ? { connectionId, instanceId }
+              ? { deviceId, name }
               : false;
           },
         },
@@ -40,8 +40,8 @@ export function createLocalAgentMentionNode(runtime: {
       return [
         "span",
         {
-          "data-local-agent-mention": node.attrs.instanceId,
-          "data-connection-id": node.attrs.connectionId,
+          "data-local-agent-mention": node.attrs.name,
+          "data-device-id": node.attrs.deviceId,
         },
         "@Agent",
       ];

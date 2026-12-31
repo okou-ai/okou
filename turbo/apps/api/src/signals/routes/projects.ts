@@ -1,3 +1,4 @@
+import { projectDeviceTransforms } from "@okouai/api-contracts/client-transforms/device-workspace";
 import { command, computed } from "ccstate";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
@@ -62,18 +63,18 @@ const publishProjectMutation$ = command(
     { set },
     owner: { readonly orgId: string; readonly userId: string },
     {
-      connectionId,
+      deviceId,
       affectsUnread,
     }: {
-      readonly connectionId?: string | null;
+      readonly deviceId?: string | null;
       readonly affectsUnread: boolean;
     },
     signal: AbortSignal,
   ) => {
-    if (connectionId) {
+    if (deviceId) {
       await set(
         notifyComputerUseHostWorkspacesChanged$,
-        { orgId: owner.orgId, userId: owner.userId, connectionId },
+        { orgId: owner.orgId, userId: owner.userId, deviceId },
         signal,
       );
       signal.throwIfAborted();
@@ -101,8 +102,10 @@ const read$ = computed(async (get) => {
   );
   return project ? { status: 200 as const, body: project } : unavailable;
 });
+const createProjectBody$ = bodyResultOf(projectsContract.create);
+
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(bodyResultOf(projectsContract.create));
+  const body = await get(createProjectBody$);
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
@@ -130,7 +133,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     publishProjectMutation$,
     owner,
     {
-      connectionId: project.connectionId,
+      deviceId: project.deviceId,
       affectsUnread: body.data.fromThreadId !== undefined,
     },
     signal,
@@ -165,7 +168,7 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     publishProjectMutation$,
     owner,
     {
-      connectionId: archiveChanged ? project.connectionId : null,
+      deviceId: archiveChanged ? project.deviceId : null,
       affectsUnread: archiveChanged,
     },
     signal,
@@ -223,7 +226,7 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
     publishProjectMutation$,
     owner,
     {
-      connectionId: existing?.connectionId,
+      deviceId: existing?.deviceId,
       affectsUnread: Boolean(existing?.archived || existing?.lastArchivedAt),
     },
     signal,
@@ -360,10 +363,12 @@ export const projectRoutes: readonly RouteEntry[] = [
   },
   {
     route: projectsContract.events,
+    responseTransforms: projectDeviceTransforms,
     handler: authRoute(projectReadAuth, events$),
   },
   {
     route: projectsContract.list,
+    responseTransforms: projectDeviceTransforms,
     handler: authRoute(projectReadAuth, list$),
   },
   {
@@ -380,10 +385,12 @@ export const projectRoutes: readonly RouteEntry[] = [
   },
   {
     route: projectsContract.create,
+    responseTransforms: projectDeviceTransforms,
     handler: authRoute(projectWriteAuth, create$),
   },
   {
     route: projectsContract.update,
+    responseTransforms: projectDeviceTransforms,
     handler: authRoute(projectWriteAuth, update$),
   },
   {

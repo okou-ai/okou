@@ -54,7 +54,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
   const snapshots = new EventEmitter();
   const saved = once(snapshots, "saved");
   let writes = 0;
-  const connectionId = randomUUID();
+  const deviceId = randomUUID();
   const nodeId = randomUUID();
   const ticketExp = Math.floor(Date.now() / 1000) + 300;
   fixture.use(
@@ -117,7 +117,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
     guest.node,
   );
   const tunnel = await openCliTunnel({
-    connectionId,
+    deviceId,
     service: "network",
     services: ["tcp"],
   });
@@ -125,7 +125,7 @@ it("replays a visited computer and live connectors without a task summary", asyn
   expect(writes).toBe(0);
   const panel = {
     connectors: ["axiom", "clerk"],
-    connections: [connectionId],
+    connections: [deviceId],
   };
   const viewer = guest.connect("T");
   expect((await viewer.next()).panel).toStrictEqual(panel);

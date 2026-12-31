@@ -314,7 +314,7 @@ struct Device<'a> {
 }
 
 struct DeviceGrant {
-    connection_id: String,
+    device_id: String,
     endpoint_id: String,
     channel: String,
 }
@@ -323,14 +323,14 @@ impl DeviceGrant {
     fn presence_config(&self, api: ApiClient) -> ably_subscriber::SubscribeConfig {
         // The standalone host can preserve HTTP failures and cancel in-flight
         // token requests directly with the subscription.
-        let connection_id = self.connection_id.clone();
+        let device_id = self.device_id.clone();
         let endpoint_id = self.endpoint_id.clone();
         ably_subscriber::SubscribeConfig::new(
             Box::new(move || {
                 let api = api.clone();
-                let connection_id = connection_id.clone();
+                let device_id = device_id.clone();
                 let endpoint_id = endpoint_id.clone();
-                Box::pin(async move { api.realtime_token(&connection_id, &endpoint_id).await })
+                Box::pin(async move { api.realtime_token(&device_id, &endpoint_id).await })
             }),
             self.channel.clone(),
         )
@@ -477,7 +477,7 @@ impl Device<'_> {
                     }
                     "v3-access" => match self
                         .api
-                        .v3_access(&grant.connection_id, &grant.endpoint_id)
+                        .v3_access(&grant.device_id, &grant.endpoint_id)
                         .await
                     {
                         Ok(response) => {
@@ -546,7 +546,7 @@ impl Host for Device<'_> {
             .register_host(&body)
             .await
             .map_err(Failure::from_host)?;
-        let connection_id = registration.connection_id;
+        let device_id = registration.device_id;
         if registration.endpoint_id != transport.endpoint_id {
             return Err(Failure::other(
                 "Registration does not match the local endpoint",
@@ -554,12 +554,12 @@ impl Host for Device<'_> {
         }
         let endpoint_id = registration.endpoint_id;
         self.node
-            .update_state(|state| state.node_id = Some(connection_id.clone()));
-        tracing::info!(%connection_id, endpoint = %transport.endpoint_id, host_name = %self.options.host_name, "okou-node registered");
+            .update_state(|state| state.node_id = Some(device_id.clone()));
+        tracing::info!(%device_id, endpoint = %transport.endpoint_id, host_name = %self.options.host_name, "okou-node registered");
         Ok(Registration {
             context: self.node.clone(),
             grant: DeviceGrant {
-                connection_id,
+                device_id,
                 endpoint_id,
                 channel: registration.v3_channel,
             },
@@ -579,7 +579,7 @@ impl Host for Device<'_> {
     ) -> Result<Relays, Failure> {
         let body = HostRuntimeBody {
             has_local_agent_session: state.2,
-            connection_id: grant.connection_id.clone(),
+            device_id: grant.device_id.clone(),
             installation_id: self.options.installation_id.clone(),
             endpoint_id: grant.endpoint_id.clone(),
             host_name: self.options.host_name.clone(),
@@ -661,7 +661,7 @@ impl Host for Device<'_> {
         tokio::time::sleep(EXEC_TERMINATION_GRACE).await;
         if let Err(err) = self
             .api
-            .stop_host(&grant.connection_id, &grant.endpoint_id)
+            .stop_host(&grant.device_id, &grant.endpoint_id)
             .await
         {
             recovery::record_withdrawal_error(failure.filter(|_| self.recovery.is_some()), err);
@@ -754,7 +754,7 @@ mod tests {
         )
         .unwrap();
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
@@ -863,7 +863,7 @@ mod tests {
             false,
         );
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: transport.endpoint_id.clone(),
             channel: "ch".into(),
         };
@@ -996,7 +996,7 @@ mod tests {
             recovery,
         };
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
@@ -1046,7 +1046,7 @@ mod tests {
                 recovery,
             };
             let grant = DeviceGrant {
-                connection_id: "host".into(),
+                device_id: "host".into(),
                 endpoint_id: "a".repeat(64),
                 channel: "ch".into(),
             };
@@ -1073,7 +1073,7 @@ mod tests {
         )
         .unwrap();
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
@@ -1131,7 +1131,7 @@ mod tests {
             recovery,
         };
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
@@ -1211,7 +1211,7 @@ mod tests {
             recovery,
         };
         let grant = DeviceGrant {
-            connection_id: "host".into(),
+            device_id: "host".into(),
             endpoint_id: "a".repeat(64),
             channel: "ch".into(),
         };
@@ -1307,7 +1307,7 @@ mod tests {
                 recovery,
             };
             let grant = DeviceGrant {
-                connection_id: "host".into(),
+                device_id: "host".into(),
                 endpoint_id: "a".repeat(64),
                 channel: "ch".into(),
             };

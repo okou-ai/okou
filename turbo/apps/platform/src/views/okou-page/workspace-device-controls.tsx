@@ -303,7 +303,7 @@ function Destination({ tool, terminal, desktop, agent, connection }: Props) {
           <>
             <DropdownMenuSeparator />
             <DesktopMenu
-              connectionId={connection.id}
+              deviceId={connection.id}
               signals={nodePanel.desktop}
               active={phase === "controlling"}
               onClose={disconnect}

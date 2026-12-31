@@ -151,7 +151,7 @@ pub struct HostRegisterBody {
 pub struct HostRuntimeBody {
     pub has_local_agent_session: bool,
     #[serde(rename = "hostId")]
-    pub connection_id: String,
+    pub device_id: String,
     pub installation_id: String,
     pub endpoint_id: String,
     pub host_name: String,
@@ -167,7 +167,7 @@ pub struct HostRuntimeBody {
 #[serde(rename_all = "camelCase")]
 pub struct HostEnrollResponse {
     #[serde(rename = "hostId")]
-    pub connection_id: String,
+    pub device_id: String,
     pub host_credential: String,
 }
 
@@ -176,7 +176,7 @@ pub struct HostEnrollResponse {
 pub struct HostRegisterResponse {
     pub v3_channel: String,
     #[serde(rename = "hostId")]
-    pub connection_id: String,
+    pub device_id: String,
     pub endpoint_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
@@ -202,7 +202,7 @@ struct AccessRequest<'a> {
 pub struct HostStateResponse {
     pub ok: bool,
     #[serde(rename = "hostId")]
-    pub connection_id: String,
+    pub device_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
@@ -507,13 +507,13 @@ impl ApiClient {
 
     pub(crate) async fn realtime_token(
         &self,
-        connection_id: &str,
+        device_id: &str,
         endpoint_id: &str,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
         self.tokens()?.check_enrollment()?;
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
         let body = HostRequest {
-            host_id: connection_id,
+            host_id: device_id,
             endpoint_id,
         };
         let response = self
@@ -528,11 +528,11 @@ impl ApiClient {
 
     pub(crate) async fn v3_access(
         &self,
-        connection_id: &str,
+        device_id: &str,
         endpoint_id: &str,
     ) -> Result<serde_json::Value, ApiError> {
         let url = format!(
-            "{}/api/computer-use/hosts/{connection_id}/v3-access",
+            "{}/api/computer-use/hosts/{device_id}/v3-access",
             self.base_url
         );
         let body = AccessRequest { endpoint_id };
@@ -540,10 +540,10 @@ impl ApiClient {
             .await
     }
 
-    pub async fn stop_host(&self, connection_id: &str, endpoint_id: &str) -> Result<(), ApiError> {
+    pub async fn stop_host(&self, device_id: &str, endpoint_id: &str) -> Result<(), ApiError> {
         let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
         let payload = HostRequest {
-            host_id: connection_id,
+            host_id: device_id,
             endpoint_id,
         };
         let (status, bytes) = self
@@ -555,9 +555,9 @@ impl ApiClient {
         Err(classify_error(status, &bytes))
     }
 
-    pub async fn revoke_host(&self, connection_id: &str) -> Result<(), ApiError> {
+    pub async fn revoke_host(&self, device_id: &str) -> Result<(), ApiError> {
         let url = format!(
-            "{}/api/computer-use/hosts/{connection_id}/revoke",
+            "{}/api/computer-use/hosts/{device_id}/revoke",
             self.base_url
         );
         let payload = serde_json::json!({});

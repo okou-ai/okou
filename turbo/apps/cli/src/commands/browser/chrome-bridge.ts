@@ -14,12 +14,12 @@ export async function runChromeBridge(
   key: string,
   options: { title?: string },
 ) {
-  const connectionId = uuid().parse(device);
+  const deviceId = uuid().parse(device);
   const profileId = uuid().parse(profile);
   const reference = tab === "new" ? undefined : uuid().parse(tab);
   const path = "/devtools/browser/" + uuid().parse(key);
   const tunnel = await openCliTunnel({
-    connectionId,
+    deviceId,
     service: "control",
     services: ["svc:chrome"],
   });

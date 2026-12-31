@@ -47,7 +47,7 @@ export function toWorkspaceSummary(
 ): WorkspaceSummary {
   return {
     id: row.id,
-    connectionId: row.connectionId,
+    deviceId: row.deviceId,
     path: row.path,
     name: row.name,
     skillsRevision: row.skillsRevision,
@@ -85,12 +85,12 @@ export function mergeWorkspaceSkills(
 }
 
 function activeOwnedHostWhere(params: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly orgId: string;
   readonly userId: string;
 }) {
   return and(
-    eq(computerUseHosts.id, params.connectionId),
+    eq(computerUseHosts.id, params.deviceId),
     eq(computerUseHosts.orgId, params.orgId),
     eq(computerUseHosts.userId, params.userId),
     isNull(computerUseHosts.revokedAt),
@@ -114,7 +114,7 @@ const publishHostWorkspacesChangedIfConnected$ = command(
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
-        connectionId: host.id,
+        deviceId: host.id,
         hostKind: host.hostKind,
         endpointId: host.endpointId,
       });
@@ -128,7 +128,7 @@ export const upsertWorkspace$ = command(
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly path: string;
       readonly name?: string;
     },
@@ -166,7 +166,7 @@ export const upsertWorkspace$ = command(
         and(
           eq(workspaces.orgId, params.orgId),
           eq(workspaces.userId, params.userId),
-          eq(workspaces.connectionId, params.connectionId),
+          eq(workspaces.deviceId, params.deviceId),
           eq(workspaces.path, params.path),
         ),
       )
@@ -178,7 +178,7 @@ export const upsertWorkspace$ = command(
       .values({
         orgId: params.orgId,
         userId: params.userId,
-        connectionId: params.connectionId,
+        deviceId: params.deviceId,
         path: params.path,
         name: resolvedName,
         lastUsedAt: now,
@@ -190,7 +190,7 @@ export const upsertWorkspace$ = command(
         target: [
           workspaces.orgId,
           workspaces.userId,
-          workspaces.connectionId,
+          workspaces.deviceId,
           workspaces.path,
         ],
         set: {
@@ -240,7 +240,7 @@ export const listActiveWorkspaces$ = command(
       .innerJoin(
         computerUseHosts,
         and(
-          eq(computerUseHosts.id, workspaces.connectionId),
+          eq(computerUseHosts.id, workspaces.deviceId),
           eq(computerUseHosts.orgId, workspaces.orgId),
           eq(computerUseHosts.userId, workspaces.userId),
           isNull(computerUseHosts.revokedAt),
@@ -313,7 +313,7 @@ export const updateWorkspace$ = command(
         .from(computerUseHosts)
         .where(
           and(
-            eq(computerUseHosts.id, updated.connectionId),
+            eq(computerUseHosts.id, updated.deviceId),
             isNull(computerUseHosts.revokedAt),
           ),
         )
@@ -338,7 +338,7 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
     params: {
       readonly orgId: string;
       readonly userId: string;
-      readonly connectionId: string;
+      readonly deviceId: string;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -388,7 +388,7 @@ export const getProjectSkills$ = command(
       .innerJoin(
         computerUseHosts,
         and(
-          eq(computerUseHosts.id, projects.connectionId),
+          eq(computerUseHosts.id, projects.deviceId),
           eq(computerUseHosts.orgId, projects.orgId),
           eq(computerUseHosts.userId, projects.userId),
           isNull(computerUseHosts.revokedAt),
@@ -399,7 +399,7 @@ export const getProjectSkills$ = command(
           eq(projects.id, params.projectId),
           eq(projects.orgId, params.orgId),
           eq(projects.userId, params.userId),
-          isNotNull(projects.connectionId),
+          isNotNull(projects.deviceId),
           isNotNull(projects.path),
         ),
       )
@@ -462,7 +462,7 @@ export const listHostWorkspaceTargets$ = command(
   async (
     { get },
     params: {
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly orgId: string;
       readonly userId: string;
     },
@@ -497,7 +497,7 @@ export const listHostWorkspaceTargets$ = command(
       .from(projects)
       .where(
         and(
-          eq(projects.connectionId, params.connectionId),
+          eq(projects.deviceId, params.deviceId),
           eq(projects.orgId, params.orgId),
           eq(projects.userId, params.userId),
           eq(projects.archived, false),
@@ -552,7 +552,7 @@ export const syncOwnedSkills$ = command(
       args.workspaceId !== undefined
         ? and(
             eq(projects.id, args.workspaceId),
-            eq(projects.connectionId, args.connectionId),
+            eq(projects.deviceId, args.deviceId),
             eq(projects.orgId, args.orgId),
             eq(projects.userId, args.userId),
           )

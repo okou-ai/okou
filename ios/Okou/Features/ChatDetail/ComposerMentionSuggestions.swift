@@ -31,14 +31,14 @@ struct ComposerMentionSource: Equatable, Sendable {
   }
 
   var skillProjectID: String? {
-    guard let project = activeProject, project.connectionId != nil, project.path != nil,
+    guard let project = activeProject, project.deviceId != nil, project.path != nil,
       threadID != nil || !project.isArchived
     else { return nil }
     return project.id
   }
 
   func request(for query: String) -> Request? {
-    guard let project = activeProject, project.connectionId != nil, project.path?.isEmpty == false
+    guard let project = activeProject, project.deviceId != nil, project.path?.isEmpty == false
     else { return nil }
     return .init(project: project, query: query)
   }

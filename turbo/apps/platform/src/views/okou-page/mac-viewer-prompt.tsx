@@ -10,12 +10,12 @@ import { getNodeCapabilities } from "./remote-node-actions.tsx";
 
 // A URL from another person must not start a shell. Require a user gesture.
 export function MacViewerPrompt({
-  connectionId,
+  deviceId,
   action,
   onConfirm,
   onClose,
 }: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly action: "desktop" | "terminal";
   readonly onConfirm?: () => void;
   readonly onClose: () => void;
@@ -27,11 +27,11 @@ export function MacViewerPrompt({
   const sessionId = useGet(standaloneTerminal.sessionId$);
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
-      return c.id === connectionId;
+      return c.id === deviceId;
     });
   });
   const connection = device?.connections.find((c) => {
-    return c.id === connectionId;
+    return c.id === deviceId;
   });
   const available =
     getNodeCapabilities(device, connection, useDeviceAccessTime(), mac)[
@@ -54,7 +54,7 @@ export function MacViewerPrompt({
             } else {
               open(
                 action,
-                connectionId,
+                deviceId,
                 action === "terminal" ? sessionId : undefined,
               );
             }

@@ -27,8 +27,7 @@ import { now } from "../lib/time.ts";
 import { onRef } from "./utils.ts";
 
 export interface RemotePanelTarget {
-  readonly deviceId?: string;
-  readonly connectionId?: string;
+  readonly deviceId: string;
   readonly type: NodeTool;
 }
 export const remotePanel$ = computed((get): RemotePanelTarget | null => {
@@ -38,17 +37,11 @@ export const remotePanel$ = computed((get): RemotePanelTarget | null => {
   }
   const tool = params.get("pnl_tool");
   const deviceId = uuid().safeParse(params.get("pnl_deviceId")).data;
-  const connectionId = uuid().safeParse(params.get("pnl_connectionId")).data;
-  if (
-    (!connectionId && !deviceId) ||
-    (params.has("pnl_connectionId") && !connectionId) ||
-    (params.has("pnl_deviceId") && !deviceId)
-  ) {
+  if (!deviceId) {
     return null;
   }
   return {
     deviceId,
-    connectionId,
     type: isNodeTool(tool) ? tool : "dashboard",
   };
 });
@@ -59,31 +52,14 @@ export const panelDevice$ = computed(async (get) => {
     return;
   }
   const devices = await get(remoteDeviceDirectory$);
-  const device = target.deviceId
-    ? devices.find((d) => {
-        return d.id === target.deviceId;
-      })
-    : target.connectionId
-      ? terminalDevice(devices, target.connectionId).device
-      : undefined;
+  const { device, connection } = terminalDevice(devices, target.deviceId);
   if (!device) {
-    return;
-  }
-  const connection = target.connectionId
-    ? device.connections.find((c) => {
-        return c.id === target.connectionId;
-      })
-    : device.connections.length === 1
-      ? device.connections[0]
-      : undefined;
-  if (target.connectionId && !connection) {
     return;
   }
   return { device, connection };
 });
 
 const owner$ = state<{
-  id: string;
   deviceId: string;
   signal: AbortSignal;
   terminal: boolean;
@@ -95,17 +71,11 @@ const owner$ = state<{
 const localProjects$ = computed((get) => {
   const owner = get(owner$);
   const target = get(remotePanel$);
-  if (
-    !owner ||
-    !target ||
-    (target.deviceId && target.deviceId !== owner.deviceId) ||
-    (target.connectionId && target.connectionId !== owner.id)
-  ) {
+  if (!owner || target?.deviceId !== owner.deviceId) {
     return [];
   }
-  const connectionId = owner.id;
   return get(projects$).filter((project) => {
-    return project.connectionId === connectionId && project.path;
+    return project.deviceId === owner.deviceId && project.path;
   });
 });
 const projectId$ = computed((get) => {
@@ -136,23 +106,20 @@ const cwd$ = computed((get) => {
   return get(project$)?.path ?? undefined;
 });
 
-const switchDevice$ = command(
-  ({ get, set }, deviceId: string, connectionId?: string) => {
-    if (!get(remotePanel$)) {
-      return;
-    }
-    const params = get(panelSearchParams$);
-    set(
-      updatePanelSearchParams$,
-      panelParams({
-        type: "node",
-        deviceId,
-        connectionId,
-        threadId: params.get("pnl_threadId") ?? undefined,
-      }),
-    );
-  },
-);
+const switchDevice$ = command(({ get, set }, deviceId: string) => {
+  if (!get(remotePanel$)) {
+    return;
+  }
+  const params = get(panelSearchParams$);
+  set(
+    updatePanelSearchParams$,
+    panelParams({
+      type: "node",
+      deviceId,
+      threadId: params.get("pnl_threadId") ?? undefined,
+    }),
+  );
+});
 
 const tool$ = computed((get) => {
   return get(remotePanel$)?.type;
@@ -172,7 +139,6 @@ const switchTool$ = command(
     const params = panelParams({
       type: "node",
       deviceId: target.deviceId,
-      connectionId: target.connectionId,
       threadId: current.get("pnl_threadId") ?? undefined,
       tool: next === "dashboard" ? undefined : next,
       sessionId: next === "terminal" ? selection : undefined,
@@ -214,7 +180,7 @@ const sync$ = command(({ get, set }, selectionChanged: boolean) => {
   if (!owner || owner.signal.aborted) {
     return;
   }
-  const { id, signal } = owner;
+  const { deviceId: id, signal } = owner;
   const tool = get(tool$);
   if (tool !== "dashboard") {
     set(first$, false);
@@ -250,7 +216,7 @@ const sync$ = command(({ get, set }, selectionChanged: boolean) => {
   }
 });
 const select$ = command(({ get, set }, next: NodeTool, selection?: string) => {
-  const id = get(owner$)?.id ?? get(remotePanel$)?.connectionId;
+  const id = get(remotePanel$)?.deviceId;
   if (
     !id ||
     ((next === "terminal" || next === "desktop") &&
@@ -300,7 +266,6 @@ const mount$ = onRef(
     }
     const { connection, device } = node;
     set(owner$, {
-      id: connection.id,
       deviceId: device.id,
       signal: scope,
       resources: !!device.supportsResources,
@@ -378,7 +343,6 @@ export const nodePanel = Object.freeze({
       get(tool$) !== "agent" ||
       !owner?.agent ||
       owner.signal.aborted ||
-      params.has("pnl_agentRef") ||
       !name ||
       !mac?.computersAvailable ||
       !mac.supportsAgentViewer ||
@@ -386,7 +350,7 @@ export const nodePanel = Object.freeze({
     ) {
       return false;
     }
-    computer.open("agent", owner.id, name);
+    computer.open("agent", owner.deviceId, name);
     return true;
   }),
   switchDevice$,
@@ -403,7 +367,7 @@ export const nodePanel = Object.freeze({
   project$,
   selectProject$,
   checkMacAccess$: command(({ get, set }) => {
-    const id = get(owner$)?.id;
+    const id = get(owner$)?.deviceId;
     if (!id) {
       return;
     }
@@ -420,13 +384,13 @@ export const nodePanel = Object.freeze({
     const owner = get(owner$);
     if (
       !owner?.terminal ||
-      !canOpenViewer(get(thisMac$), "terminal", owner.id)
+      !canOpenViewer(get(thisMac$), "terminal", owner.deviceId)
     ) {
       return;
     }
     set(terminalIntent$, true);
     set(switchTool$, "terminal");
-    set(terminal.create$, owner.id, owner.signal);
+    set(terminal.create$, owner.deviceId, owner.signal);
   }),
   terminalOpen$: computed((get) => {
     return get(terminalIntent$) || get(terminal.opened$);

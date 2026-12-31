@@ -7,20 +7,20 @@ export function remoteRootDir(): string {
   return join(tmpdir(), "okou-remote");
 }
 
-export function connectionDir(connectionId: string): string {
-  return join(remoteRootDir(), connectionId);
+export function deviceDir(deviceId: string): string {
+  return join(remoteRootDir(), deviceId);
 }
 
-export function daemonSocketPath(connectionId: string): string {
-  return join(connectionDir(connectionId), "d.sock");
+export function daemonSocketPath(deviceId: string): string {
+  return join(deviceDir(deviceId), "d.sock");
 }
 
-export function daemonLogPath(connectionId: string): string {
-  return join(connectionDir(connectionId), "daemon.log");
+export function daemonLogPath(deviceId: string): string {
+  return join(deviceDir(deviceId), "daemon.log");
 }
 
-export function daemonLockPath(connectionId: string): string {
-  return join(connectionDir(connectionId), "daemon.lock");
+export function daemonLockPath(deviceId: string): string {
+  return join(deviceDir(deviceId), "daemon.lock");
 }
 
 export interface JobFilePaths {
@@ -30,11 +30,8 @@ export interface JobFilePaths {
   readonly status: string;
 }
 
-export function jobFilePaths(
-  connectionId: string,
-  jobId: string,
-): JobFilePaths {
-  const dir = join(connectionDir(connectionId), jobId);
+export function jobFilePaths(deviceId: string, jobId: string): JobFilePaths {
+  const dir = join(deviceDir(deviceId), jobId);
   return {
     dir,
     stdout: join(dir, "stdout"),

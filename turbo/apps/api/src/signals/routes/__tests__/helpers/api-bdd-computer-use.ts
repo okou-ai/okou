@@ -166,7 +166,7 @@ export function createComputerUseBddApi(
   }
 
   return {
-    requestTunnel(auth: ComputerUseAuth, connectionId: string) {
+    requestTunnel(auth: ComputerUseAuth, deviceId: string) {
       return run(() => {
         return accept(
           setupApp({ context, routes: nodeTunnelRoutes })(
@@ -174,7 +174,7 @@ export function createComputerUseBddApi(
           ).connectV3({
             headers: authenticate(auth),
             query: { service: "control" },
-            body: { connectionId, services: ["svc:fs"] },
+            body: { deviceId, services: ["svc:fs"] },
           }),
           [403],
         );

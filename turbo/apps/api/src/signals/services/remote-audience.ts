@@ -17,7 +17,7 @@ export function recipientAccess(actor: RemoteDeviceOwner) {
     eq(hosts.orgId, actor.orgId),
     ne(hosts.userId, actor.userId),
     shareableHost(),
-    eq(shares.connectionId, hosts.id),
+    eq(shares.deviceId, hosts.id),
     or(
       eq(shares.organization, true),
       sql`${actor.userId} = ANY(${shares.members})`,
@@ -27,7 +27,7 @@ export function recipientAccess(actor: RemoteDeviceOwner) {
 export function sharedConnection(actor: RemoteDeviceOwner) {
   return exists(
     new QueryBuilder()
-      .select({ id: shares.connectionId })
+      .select({ id: shares.deviceId })
       .from(shares)
       .where(recipientAccess(actor)),
   );

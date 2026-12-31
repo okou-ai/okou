@@ -48,7 +48,7 @@ export function chatThreadColumns() {
       length: 20,
     }).$type<CodexServiceTier>(),
     /**
-     * Desktop connection (`connectionId`) and local folder path (`path`)
+     * Desktop connection (`deviceId`) and local folder path (`path`)
      * recording where this thread's work lives. Location only; grants no device
      * access authorization.
      */

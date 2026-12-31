@@ -55,10 +55,10 @@ export const confirmMacViewer$ = command(
   (
     { set },
     action: "terminal" | "desktop",
-    connectionId: string,
+    deviceId: string,
     sessionId?: string,
   ) => {
-    if (set(openMacViewer$, action, connectionId, sessionId)) {
+    if (set(openMacViewer$, action, deviceId, sessionId)) {
       set(closeRemotePanel$);
     }
   },
@@ -82,7 +82,7 @@ export const forgetComputerPrivacy$ = command(
 );
 
 interface CapturePreference {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
 }
@@ -149,8 +149,8 @@ function desktopMount(
           },
           { once: true },
         );
-        const connectionId = element.dataset.connectionId;
-        if (!connectionId) {
+        const deviceId = element.dataset.deviceId;
+        if (!deviceId) {
           return;
         }
         let failure: DesktopPhase = "denied";
@@ -167,7 +167,7 @@ function desktopMount(
           assertCurrent();
           const issued = await set(
             openBrowserStream$,
-            connectionId,
+            deviceId,
             "desktop",
             signal,
           );
@@ -184,24 +184,23 @@ function desktopMount(
           }
           const lifetime = set(resetSession$, signal);
           const saved = get(preference$);
-          const preference =
-            saved?.connectionId === connectionId ? saved : undefined;
+          const preference = saved?.deviceId === deviceId ? saved : undefined;
           await runDesktopClient(
             {
               ...issued.body,
               resetSurface() {
                 return set(resetSurface$, lifetime);
               },
-              savedPrivacy: get(privacyByComputer$).get(connectionId),
+              savedPrivacy: get(privacyByComputer$).get(deviceId),
               rememberPrivacy(style) {
                 if (lifetime.aborted) {
                   return;
                 }
                 const choices = new Map(get(privacyByComputer$));
                 if (style === "off") {
-                  choices.delete(connectionId);
+                  choices.delete(deviceId);
                 } else {
-                  choices.set(connectionId, style);
+                  choices.set(deviceId, style);
                 }
                 set(privacyByComputer$, choices);
               },
@@ -364,7 +363,7 @@ export function createDesktopSignals() {
       get(current$)?.selectPrivacy(style);
     }),
     selectResolution$: command(
-      ({ get, set }, connectionId: string, resolution: CaptureHeight) => {
+      ({ get, set }, deviceId: string, resolution: CaptureHeight) => {
         const client = get(current$);
         if (!client || get(resolution$) === resolution) {
           return;
@@ -374,7 +373,7 @@ export function createDesktopSignals() {
           return;
         }
         set(preference$, {
-          connectionId,
+          deviceId,
           resolution,
           watching: get(status$) === "watching",
         });
@@ -389,7 +388,7 @@ export function createDesktopSignals() {
     higherResolution$: computed((get) => {
       const preference = get(preference$);
       return preference && preference.resolution !== 1080
-        ? preference.connectionId
+        ? preference.deviceId
         : undefined;
     }),
     retry1080p$: command(({ get, set }) => {

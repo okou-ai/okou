@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   readStoredDraftMessage,
   restoreDraftMessage,
+  userMessageDocumentSchema,
 } from "../../validators/chat-threads";
 import {
   composerDraftRequestSchema,
@@ -56,8 +57,8 @@ describe("composer draft contract", () => {
 
   it("round trips exact local Agent references in a draft and its feedback", () => {
     const target = {
-      connectionId: crypto.randomUUID(),
-      instanceId: crypto.randomUUID(),
+      deviceId: crypto.randomUUID(),
+      name: "home-2",
     };
     const agent = { type: "local_agent", ...target };
     const message = {
@@ -68,12 +69,50 @@ describe("composer draft contract", () => {
       draftUserMessage: readStoredDraftMessage(message),
       draftAttachments: null,
     }).draftUserMessage;
-    const span = { type: "text", text: "@Agent", localAgent: target };
+    const span = { type: "text", text: "@Agent", agentSession: target };
     expect(draft?.parts).toStrictEqual([
       span,
       { type: "feedback", quote: "Review", note: [span] },
     ]);
     expect(restoreDraftMessage(draft)).toStrictEqual(message);
+  });
+
+  it("preserves unnamed legacy references as inert text", () => {
+    const old = {
+      type: "local_agent",
+      connectionId: crypto.randomUUID(),
+      instanceId: crypto.randomUUID(),
+    };
+    const span = { type: "text", text: "@Agent" };
+    const previous = {
+      connectionId: old.connectionId,
+      instanceId: old.instanceId,
+    };
+    const draft = composerDraftResponseSchema.parse({
+      draftUserMessage: {
+        version: 1,
+        parts: [{ ...span, localAgent: previous }],
+      },
+      draftAttachments: null,
+    });
+    expect(restoreDraftMessage(draft.draftUserMessage)?.parts).toStrictEqual([
+      span,
+    ]);
+    expect(
+      userMessageDocumentSchema.parse({ version: 1, parts: [old] }).parts,
+    ).toStrictEqual([span]);
+    expect(
+      userMessageDocumentSchema.safeParse({
+        version: 1,
+        parts: [{ ...old, deviceId: old.connectionId, name: "home-2" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      readStoredDraftMessage({
+        version: 1,
+        parts: [old, { type: "feedback", quote: "Build", note: [old] }],
+      })?.parts,
+    ).toStrictEqual([span, { type: "feedback", quote: "Build", note: [span] }]);
   });
 
   it("requires userMessage for non-empty composer drafts", () => {

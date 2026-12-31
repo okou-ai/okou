@@ -608,7 +608,7 @@ export function createComposerSignals(
   const activeProject$ = createActiveProjectSignal(options);
   const localProject$ = computed((get) => {
     const project = get(activeProject$);
-    return project?.connectionId && project.path ? project : null;
+    return project?.deviceId && project.path ? project : null;
   });
   const workspaceFiles = createComposerWorkspaceFileSuggestions(localProject$);
   const workflowComposer = createWorkflowComposerSignals(

@@ -70,8 +70,8 @@ const receive$ = command(
               const session = frame.sessions.find((s) => {
                 return s.name === name && s.state !== "ended";
               });
-              if (session?.instanceId) {
-                set(opened$, session.instanceId);
+              if (session) {
+                set(opened$, session.name);
                 return;
               }
               set(failed$, true);
@@ -94,8 +94,8 @@ const receive$ = command(
             break;
           }
           case "snapshot": {
-            // A start/resume produces a snapshot, then a fresh catalog with
-            // the immutable instance ID. A snapshot ID identifies only a viewer.
+            // A matching snapshot confirms this launch. A catalog update alone
+            // may describe a concurrent launch from a different client.
             confirmed = frame.name === get(pending$);
             break;
           }
@@ -123,14 +123,14 @@ const show$ = command(({ set }, intent: Intent | null) => {
   set(target$, null);
   set(intent$, intent);
 });
-const opened$ = command(({ get, set }, instanceId: string) => {
+const opened$ = command(({ get, set }, name: string) => {
   const target = get(target$);
   if (!target) {
     return;
   }
   set(show$, null);
   set(searchAgents$, "");
-  set(openCatalogSession$, { host: target.id, instanceId });
+  set(openCatalogSession$, { deviceId: target.id, name });
 });
 const action$ = command(({ get, set }, action: SessionAction) => {
   if (

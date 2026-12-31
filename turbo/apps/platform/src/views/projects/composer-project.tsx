@@ -11,11 +11,11 @@ export function folderBasename(rawPath: string): string {
 
 export function projectDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
-  connectionId: string | null | undefined,
+  deviceId: string | null | undefined,
 ) {
   return devices?.find((device) => {
     return device.connections.some((connection) => {
-      return connection.id === connectionId;
+      return connection.id === deviceId;
     });
   });
 }

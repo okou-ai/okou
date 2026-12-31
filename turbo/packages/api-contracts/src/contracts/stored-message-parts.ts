@@ -55,6 +55,22 @@ function keepStoredPart(
   );
 }
 
+// A legacy reference contains no name. Preserve the chip text without
+// guessing which live session it once identified.
+function readStoredReference(part: unknown): unknown {
+  if (
+    typeof part === "object" &&
+    part !== null &&
+    "type" in part &&
+    part.type === "local_agent" &&
+    "instanceId" in part &&
+    !("name" in part)
+  ) {
+    return { type: "text", text: "@Agent" };
+  }
+  return part;
+}
+
 // Use the rendered upload for sent images so crops and redactions stay intact.
 function readEventFile(part: unknown): unknown {
   if (
@@ -120,13 +136,17 @@ export function readStoredMessageParts(
           !("note" in part) ||
           !Array.isArray(part.note)
         ) {
-          return source === "event" ? readEventFile(part) : part;
+          return readStoredReference(
+            source === "event" ? readEventFile(part) : part,
+          );
         }
         return {
           ...part,
-          note: part.note.filter((note: unknown) => {
-            return keepStoredPart(note, notePartTypes);
-          }),
+          note: part.note
+            .filter((note: unknown) => {
+              return keepStoredPart(note, notePartTypes);
+            })
+            .map(readStoredReference),
         };
       }),
   };

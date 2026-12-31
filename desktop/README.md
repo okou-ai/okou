@@ -68,7 +68,7 @@ alongside other devices. When this Mac is online, you can open its
 **Terminal**. **Desktop** is available only for other computers.
 
 Only the verified main frame can request a native panel or a viewer by
-connection ID. Swift checks the current workspace, switches and inventory.
+device ID. Swift checks the current workspace, switches and inventory.
 **Reconnect** starts a connection attempt immediately. Stopping tasks in one
 or all Chrome profiles requires confirmation inside Settings.
 Electron requires a trusted activation of the matching control and profile.
@@ -282,9 +282,9 @@ changes are needed. Read `okou browser --help` for the interface on the
 installed Runner. Use an authorized run and select the exact device and profile.
 
 ```sh
-okou browser profiles --connection-id "$device" --json
+okou browser profiles --device-id "$device" --json
 agent-browser plugin run okou help
-profile=$(jq -nc --arg c "$device" --arg p "$profileId" '{connectionId:$c,profileId:$p}')
+profile=$(jq -nc --arg c "$device" --arg p "$profileId" '{deviceId:$c,profileId:$p}')
 agent-browser plugin run okou capabilities.get --payload "$profile"
 agent-browser plugin run okou history.search --payload "$(jq '.args={query:"Design",limit:5}' <<<"$profile")"
 agent-browser plugin run okou tabs.create --payload "$(jq '.args={ref:"<history ref>"}' <<<"$profile")"
@@ -300,7 +300,7 @@ agent-browser plugin run okou changes.list --payload "$profile"
   after a disconnect.
 - Reference IDs are local to this run and profile. They expire after ten
   minutes or on disconnect. Relist tabs after navigation.
-- Use `okou browser use` with the same `--connection-id` and `--profile-id`.
+- Use `okou browser use` with the same `--device-id` and `--profile-id`.
   Pass an explicit `--tab` or `--new-tab`. For both Cloud Browser and Mac Chrome, operate the
   page through `agent-browser --session "$session"` with the returned session
   name. Start with `snapshot -i` and use current references for `get text`,
@@ -462,7 +462,7 @@ Opt-in HTTP task metrics retain bounded
 DNS, connection, TLS, response timing, connection reuse/proxy flags, and protocol
 information. HTTP status and allowlisted headers survive a response-body failure
 when URLSession's task metrics retain them. Missing metrics remain unavailable.
-Raw URLs, connection IDs, host names, request/response bodies, credentials, cookies, and error
+Raw URLs, device IDs, host names, request/response bodies, credentials, cookies, and error
 descriptions are excluded. Events use an event-local context, not shared breadcrumbs.
 Retry, authentication, command execution, and cancellation behavior are unchanged.
 The SDK owns delivery and caching; a capture call does not prove ingestion.
@@ -660,7 +660,7 @@ Native Desktop uses the Clerk SDK's current session token for registration,
 presence authorization, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
-The connection ID and generation identify the registered connection. Requests still require authentication.
+The device ID and generation identify the registered connection. Requests still require authentication.
 
 SDK reads and HTTP share a bounded deadline. A rejected bearer gets one forced
 SDK refresh; an unavailable provider pauses execution without clearing Keychain.

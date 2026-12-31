@@ -46,7 +46,7 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
     directory.visible = true
     directory.mount(model)
     let view = ChatViewer(
-      model: model, directory: directory, connectionId: id, mode: mode, sessionId: sessionId,
+      model: model, directory: directory, deviceId: id, mode: mode, sessionId: sessionId,
       close: { [weak viewer] in viewer?.performClose(nil) })
     let host = NSHostingView(rootView: view)
     host.sizingOptions = []
@@ -91,7 +91,7 @@ final class ChatViewerWindow: NSObject, NSWindowDelegate {
 private struct ChatViewer: View {
   @ObservedObject var model: DesktopModel
   @ObservedObject var directory: ComputersModel
-  let connectionId: String
+  let deviceId: String
   let mode: ViewerSession.Mode
   let sessionId: String?
   let close: () -> Void
@@ -100,11 +100,11 @@ private struct ChatViewer: View {
   var body: some View {
     let inventory = directory.inventory
     // A directory fallback selection must never redirect a request to a different Mac.
-    let computer = inventory.computers.first { $0.connection.id == connectionId }
-    let reachable = computer?.reachable(inventory.presence[connectionId]) == true
+    let computer = inventory.computers.first { $0.connection.id == deviceId }
+    let reachable = computer?.reachable(inventory.presence[deviceId]) == true
     let supported = computer.map(mode.supported(by:))
     let available = reachable && supported == true
-      && (mode != .desktop || connectionId != model.localConnectionId)
+      && (mode != .desktop || deviceId != model.localDeviceId)
       && !inventory.loading && !inventory.failed && model.chatIdentity != nil && model.canShow(.computers)
     Group {
       if let session = directory.viewer {

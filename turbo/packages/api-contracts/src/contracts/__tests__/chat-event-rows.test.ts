@@ -398,7 +398,7 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
             {
               type: "source",
               kind: "discord",
-              connectionId: "00000000-0000-4000-8000-000000000016",
+              deviceId: "00000000-0000-4000-8000-000000000016",
               conversationContext: "Private channel history",
             },
           ],

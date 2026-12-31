@@ -42,14 +42,14 @@ final class ComputersModel: ObservableObject {
   func refresh() {
     revision = UUID()
     guard visible, let desktop, let client = desktop.computerClient else { return }
-    inventory.start(client, localHost: desktop.localConnectionId)
+    inventory.start(client, localHost: desktop.localDeviceId)
   }
 
   private func start() {
     guard visible, updates == nil, let desktop, let client = desktop.computerClient,
       let identity = desktop.lastSessionIdentity, let org = identity.organizationId
     else { return }
-    inventory.start(client, localHost: desktop.localConnectionId)
+    inventory.start(client, localHost: desktop.localDeviceId)
     updates = ComputerUpdates(
       user: identity.userId, org: org, client: client, inventory: inventory)
   }
@@ -161,7 +161,7 @@ struct ComputersView: View {
       directory.mount(model)
     }
     .onDisappear { directory.unmount() }
-    .onChange(of: model.runtime.connectionId) { refresh() }
+    .onChange(of: model.runtime.deviceId) { refresh() }
     .onChange(of: selected) { directory.checkConnection(selected) }
     .onChange(of: query) {
       collapsed.removeAll()

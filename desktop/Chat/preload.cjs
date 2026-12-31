@@ -276,14 +276,14 @@ if (
         ipcRenderer.send("chat:setting", request);
         return true;
       },
-      open: (action, connectionId, sessionId) => {
+      open: (action, deviceId, sessionId) => {
         // Only a real click can change a local preference without a native prompt.
         if (action === "keepAwake" || action === "allowSleep") {
           if (!settingsClick?.event.deref()?.eventPhase || settingsClick.action)
             return;
           settingsClick = undefined;
         }
-        ipcRenderer.send("chat:open", action, connectionId, sessionId);
+        ipcRenderer.send("chat:open", action, deviceId, sessionId);
       },
       subscribe: (onChange, onThread, onSettings) => {
         threadListeners.add(onThread);

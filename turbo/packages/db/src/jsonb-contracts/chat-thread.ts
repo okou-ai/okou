@@ -1,12 +1,15 @@
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
 import type { ChatThreadFollowup } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import type {
-  ChatThreadWorkspace,
   PersistedAttachment,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 
-export type ChatThreadWorkspaceColumn = ChatThreadWorkspace;
+// Both history and current thread rows use this persisted JSON shape.
+export interface ChatThreadWorkspaceColumn {
+  readonly connectionId: string;
+  readonly path: string;
+}
 export type ChatThreadDraftAttachments = PersistedAttachment[];
 
 export interface LastThreadRunFollowup {

@@ -56,7 +56,7 @@ const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   },
   "src/signals/node-tunnel-transport.ts": {
     // Map a refused control channel separately from a transport outage.
-    "Promise.allSettled([\n      set(acquireControl$, connectionId, signal),\n    ])": 1,
+    "Promise.allSettled([\n      set(acquireControl$, deviceId, signal),\n    ])": 1,
     // Translate disconnects and malformed replies before releasing the tunnel.
     "Promise.allSettled([\n      fetchNodeJson(session, path, signal),\n    ])": 1,
   },

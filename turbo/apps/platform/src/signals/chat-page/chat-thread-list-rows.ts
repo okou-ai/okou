@@ -112,7 +112,7 @@ function projectGroupRows({
     },
   ];
   if (expanded) {
-    if (project.connectionId && project.path) {
+    if (project.deviceId && project.path) {
       rows.push({
         kind: "project-git",
         key: `project-git:${projectId}`,
