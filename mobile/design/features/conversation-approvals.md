@@ -60,11 +60,12 @@ follow-up. Never send a replacement message from the card.
 | --- | --- | --- |
 | [Cloud Browser](#cloud-browser-authorization) | Access approved | Automatic |
 | [Remote access](#remote-device-access) | Approved, even if all devices were skipped | Automatic |
-| [Tool permission form](#tool-permission-forms) | Answer recorded, including a refusal | Automatic |
+| [Tool form](#tool-forms) | Answer recorded, including a refusal | Automatic |
 | [One-time Workspace operation](#one-time-workspace-operations) | Google confirms success | Automatic |
 | [Gmail watch or one-run files](#gmail-requests) | Watch or requested files verified | Automatic |
 | [Connector grants](#member-access-and-firewall-permissions) | Access approved | If requested |
 | [Add or reconnect an account](#connect-or-reconnect) | Matching connection verified | If requested |
+| [Channel setup](#connect-or-reconnect) | Channel connection verified for this member and workspace | If requested |
 | [Single mail draft](mail-review.md#conversation-card-and-link-routing) | Send confirmed | If requested |
 | [Drive batch](#drive-batch-uploads) | Every file uploaded successfully | If requested |
 | [Link purchase](#link-wallet) | Purchase approved | If automatic continuation is enabled |
@@ -144,6 +145,9 @@ Keep reconnection tied to the named account. A healthy default cannot
 satisfy either request. If the target changes, require a new decision.
 Returning from sign-in alone leaves the connection unconfirmed.
 
+For channel setup, opening settings leaves the request pending. Wait for
+confirmation of the channel connection even if setup finished in another tab.
+
 Keep [connector setup](connectors.md#authorization) and
 [mail reconnection](mail-review.md#send-discard-and-reconnect) in their own
 panels. Clear secret fields on dismissal and protected details on access loss.
@@ -188,6 +192,20 @@ show `Permissions allowed · Chat continued` and, in the sheet, `Permissions
 allowed · Your chat has continued.` Keep `Permissions allowed · Chat not
 continued` with any delivery error.
 
+### Tool forms
+
+Use `Review` to open the verified form on the web. Show the tool’s
+question, source and choices. Supplying input grants no tool access.
+
+For an Okou tool grant, identify the tool, connector, workspace scope and
+duration. Hide private arguments and account identifiers. Only an explicit
+grant can prompt identity verification. A service confirmation, such as a
+[Google permission choice](#google-permission-choices), leaves Okou tool
+permissions unchanged.
+
+For ordinary questions use the
+[chat controls](conversation-interactive-cards.md#chat-questions-and-form-controls).
+
 ## Personal banking access
 
 On Android website APK and debug builds show `Review read-only bank access`
@@ -231,7 +249,7 @@ only when the review offers it and the user confirms. If an upload is
 unconfirmed, stop and direct the user to `Check Drive`. Never upload that
 file again from the request.
 
-### Tool permission forms
+### Google permission choices
 
 Review the account, operation, recipients and policy warnings on the web.
 Keep the supplied choices and scope clear, including one-time or persistent
@@ -240,8 +258,6 @@ reading drafts from sending and selected recipients from all recipients.
 Preserve the subject, external sender warnings and any indication that a
 list is incomplete.
 
-For ordinary questions see
-[interactive forms](conversation-interactive-cards.md#mcp-form-elicitation-requests).
 For a decision while sending or discarding a reviewed draft, stay in
 [Mail review](mail-review.md#google-approval).
 
