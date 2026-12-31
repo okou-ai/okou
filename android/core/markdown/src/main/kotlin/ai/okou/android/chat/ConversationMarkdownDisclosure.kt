@@ -41,7 +41,7 @@ internal class MarkdownSummary(val label: SummaryLabel, val disclosure: Markdown
     }
 }
 
-private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
+internal val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
 private val HtmlInline.disclosureName: String?
     get() = disclosureTag.matchAt(literal, 0)?.value
 

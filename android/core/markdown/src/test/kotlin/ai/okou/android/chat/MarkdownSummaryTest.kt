@@ -6,6 +6,74 @@ import org.junit.Test
 
 class MarkdownSummaryTest {
     @Test
+    fun aWrappedTitleCannotBorrowEndTagsFromAFencedExample() {
+        val example = "</summary>\nVisible\n</details>"
+        val next = "<details><summary>Next</summary>Ready</details>"
+        for (fence in listOf("```", "~~~")) {
+            val source =
+                "<details><summary>Example\n  ${fence}html\n$example\n  $fence\n" +
+                    "After\n</details>\n$next"
+            val blocks = markdownBlocks(source, foldSections = true)
+            val buttons =
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().filter { it.disclosure != null }
+            assertEquals(source, "Next", buttons.single().text.text)
+            assertEquals(source, "$example\n", conversationMarkdownCode(source, "1")?.text)
+            assertTrue(source, blocks.markdownFindPassages().any { it.text == "After" })
+        }
+    }
+
+    @Test
+    fun escapedTagsAndInlineCodeExamplesCannotSupplyTitleMarkup() {
+        for (title in
+            listOf(
+                "Example \\<b>bold\\</b></summary>",
+                "<strong>Build</strong> \\</summary>",
+                "Example `<b>bold</b>`</summary>",
+                "Use ``a ` or </summary>`` here",
+                "Use `</summary>\nlabel` here",
+            )) {
+            val header = "<details><summary>$title"
+            val source = "$header\nVisible\n</details>"
+            val blocks = markdownBlocks(source, foldSections = true)
+            assertTrue(
+                source,
+                blocks.filterIsInstance<MarkdownBlock.Paragraph>().all { it.disclosure == null },
+            )
+            val visible = blocks.markdownFindPassages().joinToString("\n") { it.text }
+            assertTrue(source, visible.startsWith(header))
+            assertTrue(source, "Visible" in visible)
+        }
+    }
+
+    @Test
+    fun aCodeBlockAfterABlankLineCannotEndTheTitle() {
+        val source = "<details>\n<summary>Example\n\n    </summary>\nVisible\n</details>"
+        val blocks = markdownBlocks(source, foldSections = true)
+        assertTrue(blocks.filterIsInstance<MarkdownBlock.Paragraph>().all { it.disclosure == null })
+        assertEquals("</summary>\n", conversationMarkdownCode(source, "2")?.text)
+    }
+
+    @Test
+    fun codeInTheBodyAndLiteralSymbolsInTheTitleRemainIndependent() {
+        val source =
+            "<details><summary>\nRelease ~~~ candidate ```inline```\n</summary>\n" +
+                "```html\n</summary>\n```\n</details>"
+        val title = markdownBlocks(source, foldSections = true).first() as MarkdownBlock.Paragraph
+        assertEquals(MarkdownDisclosure(false, 1), title.disclosure)
+        assertEquals("Release ~~~ candidate ```inline```", title.text.text)
+        assertEquals("</summary>\n", conversationMarkdownCode(source, "1")?.text)
+    }
+
+    @Test
+    fun plainBackticksAndAnEscapedBackslashDoNotDisableAFormattedTitle() {
+        val source =
+            "<details><summary>`app.apk` <b>Ready</b> <code>Ctrl</code> + ` \\\\</summary>Body</details>"
+        val title = markdownBlocks(source, foldSections = true).first() as MarkdownBlock.Paragraph
+        assertEquals(MarkdownDisclosure(false, 1), title.disclosure)
+        assertEquals("`app.apk` Ready Ctrl + ` \\\\", title.text.text)
+    }
+
+    @Test
     fun summaryMatchesKeepTheirOffsetsAcrossStylesAndSourceLines() {
         val source =
             "<details>\r\n<summary>\r\n  <b><i>&copy 2026</i></b>\r\n" +
