@@ -28,5 +28,3 @@ export const presentationOutputSchema = discriminatedUnion("kind", [
     sourceEventId: uuid(),
   }),
 ]);
-
-export type PresentationOutput = zInfer<typeof presentationOutputSchema>;

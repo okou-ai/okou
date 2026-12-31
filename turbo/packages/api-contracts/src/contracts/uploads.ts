@@ -221,8 +221,6 @@ export const uploadsContract = c.router({
   },
 });
 
-export type UploadsContract = typeof uploadsContract;
-
 // Inferred types
 export type UploadPrepareResponse = zInfer<typeof prepareResultSchema>;
 export type UploadCompleteResponse = zInfer<typeof completeResponseSchema>;

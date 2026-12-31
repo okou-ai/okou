@@ -1,4 +1,4 @@
-import { boolean, object, string, type infer as zInfer } from "zod";
+import { boolean, object, string } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -9,8 +9,6 @@ export const orgLogoResponseSchema = object({
   logoUrl: string().nullable(),
   hasImage: boolean(),
 });
-
-export type OrgLogoResponse = zInfer<typeof orgLogoResponseSchema>;
 
 export const orgLogoContract = c.router({
   get: {
@@ -42,5 +40,3 @@ export const orgLogoContract = c.router({
     summary: "Upload current organization logo",
   },
 });
-
-export type OrgLogoContract = typeof orgLogoContract;

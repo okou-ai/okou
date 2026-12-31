@@ -29,15 +29,9 @@ export {
   officialWorkflowParameterValueSchema,
   officialWorkflowParameterBindingSchema,
 } from "./official-workflow-bindings";
-export type {
-  OfficialWorkflowParameterValue,
-  OfficialWorkflowParameterBinding,
-} from "./official-workflow-bindings";
+export type { OfficialWorkflowParameterBinding } from "./official-workflow-bindings";
 
 export const officialWorkflowLifecycleSchema = zEnum(["active", "retired"]);
-export type OfficialWorkflowLifecycle = zInfer<
-  typeof officialWorkflowLifecycleSchema
->;
 
 const officialWorkflowParameterBaseShape = {
   key: officialWorkflowParameterKeySchema,
@@ -149,9 +143,6 @@ export const officialWorkflowBlueprintDesiredStateSchema = discriminatedUnion(
     officialWorkflowEventDesiredStateSchema,
   ],
 );
-export type OfficialWorkflowBlueprintDesiredState = zInfer<
-  typeof officialWorkflowBlueprintDesiredStateSchema
->;
 
 const officialWorkflowBlueprintShape = {
   key: officialWorkflowBlueprintKeySchema,
@@ -170,9 +161,6 @@ export const officialWorkflowExecutableSchema = object({
   instruction: string().max(5 * 1024 * 1024),
   files: array(officialWorkflowFileSchema).max(500),
 }).strict();
-export type OfficialWorkflowExecutable = zInfer<
-  typeof officialWorkflowExecutableSchema
->;
 
 const fingerprintSchema = string().regex(/^[0-9a-f]{64}$/);
 
@@ -217,17 +205,11 @@ export const officialWorkflowDefinitionRevisionPayloadSchema =
     officialWorkflowDefinitionRevisionPayloadV2Schema,
     officialWorkflowDefinitionRevisionPayloadV3Schema,
   ]);
-export type OfficialWorkflowDefinitionRevisionPayload = zInfer<
-  typeof officialWorkflowDefinitionRevisionPayloadSchema
->;
 
 export const officialWorkflowAcceptedRevisionSchema = object({
   definition: officialWorkflowDefinitionRevisionPayloadSchema,
   contentBundle: contentBundleSchema,
 }).strict();
-export type OfficialWorkflowAcceptedRevision = zInfer<
-  typeof officialWorkflowAcceptedRevisionSchema
->;
 
 /** The last readable definition for a historical private installation. */
 export const officialWorkflowArchivedSnapshotSchema = object({

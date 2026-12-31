@@ -83,5 +83,3 @@ export const discordOauthContract = c.router({
       "Verify one-use Discord provider evidence without binding an Okou owner",
   },
 });
-
-export type DiscordOauthContract = typeof discordOauthContract;

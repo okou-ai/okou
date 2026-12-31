@@ -17,5 +17,3 @@ export const cronCleanupXResourceReadsContract = c.router({
     summary: "Delete X resource reads older than yesterday in UTC",
   },
 });
-export type CronCleanupXResourceReadsContract =
-  typeof cronCleanupXResourceReadsContract;

@@ -7,7 +7,6 @@ import {
   url,
   uuid,
   enum as zEnum,
-  type infer as zInfer,
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
@@ -97,7 +96,3 @@ export const antigravityDeviceAuthContract = c.router({
     summary: "Cancel Google AI (Antigravity) sign-in",
   },
 });
-
-export type AntigravityDeviceAuthMode = zInfer<
-  typeof antigravityDeviceAuthModeSchema
->;

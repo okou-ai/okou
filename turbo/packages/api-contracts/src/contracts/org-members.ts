@@ -66,9 +66,6 @@ export type OrgMembershipRequest = zInfer<typeof orgMembershipRequestSchema>;
 export const revokeInvitationRequestSchema = object({
   invitationId: string(),
 });
-export type RevokeInvitationRequest = zInfer<
-  typeof revokeInvitationRequestSchema
->;
 
 /**
  * Membership request action schema

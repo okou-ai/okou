@@ -22,9 +22,6 @@ export const officialWorkflowParameterValueSchema = union([
   number().int().safe(),
   boolean(),
 ]);
-export type OfficialWorkflowParameterValue = zInfer<
-  typeof officialWorkflowParameterValueSchema
->;
 
 export const officialWorkflowParameterBindingSchema = object({
   key: officialWorkflowParameterKeySchema,

@@ -1,4 +1,4 @@
-import { object, string, type infer as zInfer } from "zod";
+import { object, string } from "zod";
 
 import { initContract } from "./base";
 
@@ -37,8 +37,3 @@ export const teamsBrowserConnectContract = c.router({
     summary: "Browser Microsoft Teams connect flow",
   },
 });
-
-export type TeamsBrowserConnectContract = typeof teamsBrowserConnectContract;
-export type TeamsBrowserConnectQuery = zInfer<
-  typeof teamsBrowserConnectQuerySchema
->;

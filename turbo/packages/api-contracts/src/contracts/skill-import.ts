@@ -69,9 +69,6 @@ export const skillImportSessionRequestSchema = object({
   /** Group uploads for the same onboarding draft across credential renewals. */
   onboardingImportKey: uuid().optional(),
 });
-export type SkillImportSessionRequest = zInfer<
-  typeof skillImportSessionRequestSchema
->;
 
 export const skillImportSessionResponseSchema = object({
   sessionId: uuid(),
@@ -81,9 +78,6 @@ export const skillImportSessionResponseSchema = object({
   expiresAt: iso.datetime(),
   limits: skillImportLimitsSchema,
 });
-export type SkillImportSessionResponse = zInfer<
-  typeof skillImportSessionResponseSchema
->;
 
 /**
  * Raw skill name as found in the local SKILL.md frontmatter or directory name.
@@ -202,9 +196,6 @@ export const skillImportSkillsContract = c.router({
     summary: "Import one local skill as a private workflow",
   },
 });
-
-export type SkillImportSessionsContract = typeof skillImportSessionsContract;
-export type SkillImportSkillsContract = typeof skillImportSkillsContract;
 
 /**
  * Normalize a locally authored skill name into a workflow slug.

@@ -1,11 +1,4 @@
-import {
-  array,
-  boolean,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { array, boolean, object, string, uuid } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { computerUseHostSchema } from "./computer-use";
@@ -39,8 +32,6 @@ export const remotesOverviewSchema = object({
   sshHosts: array(remoteHostDefaultSchema),
   vncHosts: array(remoteHostDefaultSchema),
 });
-
-export type RemotesOverview = zInfer<typeof remotesOverviewSchema>;
 
 export const remotesContract = c.router({
   overview: {

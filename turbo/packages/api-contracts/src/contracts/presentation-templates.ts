@@ -194,28 +194,11 @@ export const presentationTemplatesContract = c.router({
   },
 });
 
-export type PresentationTemplatesContract =
-  typeof presentationTemplatesContract;
 export type PresentationTemplateSummary = zInfer<
   typeof presentationTemplateSummarySchema
 >;
 export type PresentationTemplateCatalogEntry = zInfer<
   typeof presentationTemplateCatalogEntrySchema
->;
-export type PresentationTemplateDetail = zInfer<
-  typeof presentationTemplateDetailSchema
->;
-export type PresentationTemplatePreviewAsset = zInfer<
-  typeof presentationTemplatePreviewAssetSchema
->;
-export type PresentationTemplatePreviewAssetId = zInfer<
-  typeof presentationTemplatePreviewAssetIdSchema
->;
-export type PresentationTemplateVisibility = zInfer<
-  typeof presentationTemplateVisibilitySchema
->;
-export type UpdatePresentationTemplateBody = zInfer<
-  typeof updatePresentationTemplateBodySchema
 >;
 export type PublishPresentationTemplateBody = zInfer<
   typeof publishPresentationTemplateBodySchema

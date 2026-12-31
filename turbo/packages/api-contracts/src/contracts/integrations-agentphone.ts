@@ -292,22 +292,14 @@ export const integrationsAgentPhoneContract = c.router({
   },
 });
 
-export type IntegrationsAgentPhoneContract =
-  typeof integrationsAgentPhoneContract;
 export type AgentPhoneConnectRequest = zInfer<
   typeof agentPhoneConnectBodySchema
 >;
 export type AgentPhoneConnectStatus = zInfer<
   typeof agentPhoneConnectStatusSchema
 >;
-export type AgentPhoneConnectResponse = zInfer<
-  typeof agentPhoneConnectResponseSchema
->;
 export type AgentPhoneLinkStatusResponse = zInfer<
   typeof agentPhoneLinkStatusResponseSchema
->;
-export type AgentPhoneStartLinkResponse = zInfer<
-  typeof agentPhoneStartLinkResponseSchema
 >;
 export type AgentPhoneLinkCodeResponse = zInfer<
   typeof agentPhoneLinkCodeResponseSchema
@@ -320,9 +312,6 @@ export type AgentPhoneGroupListQuery = zInfer<
 >;
 export type AgentPhoneGroupListResponse = zInfer<
   typeof agentPhoneGroupListResponseSchema
->;
-export type AgentPhoneGroupHistoryResponse = zInfer<
-  typeof agentPhoneGroupHistoryResponseSchema
 >;
 export type SendAgentPhoneGroupMessageBody = zInfer<
   typeof agentPhoneGroupMessageBodySchema

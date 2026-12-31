@@ -1,4 +1,4 @@
-import { array, object, string, type infer as zInfer } from "zod";
+import { array, object, string } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -28,6 +28,4 @@ export const slackChannelsContract = c.router({
   },
 });
 
-export type SlackChannelsContract = typeof slackChannelsContract;
-export type SlackChannel = zInfer<typeof slackChannelSchema>;
 export { slackChannelSchema };

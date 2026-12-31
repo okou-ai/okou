@@ -101,7 +101,6 @@ export const addArtifactShareBodySchema = union([
     role: artifactShareRoleSchema.optional(),
   }),
 ]);
-export type AddArtifactShareBody = zInfer<typeof addArtifactShareBodySchema>;
 
 const baseErrors = {
   400: apiErrorSchema,
@@ -147,7 +146,6 @@ const editableContentSchema = union([
     publicSlug: hostedSitePublicSlugSchema,
   }),
 ]);
-export type EditableArtifactContent = zInfer<typeof editableContentSchema>;
 
 /**
  * Unified visibility, recipient grants, and pending email invitations keyed by

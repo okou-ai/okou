@@ -59,8 +59,6 @@ export const onboardingUserProfileSchema = object({
   priorities: array(string().trim().min(1).max(180)).max(3),
 }).strict();
 
-export type OnboardingUserProfile = zInfer<typeof onboardingUserProfileSchema>;
-
 export const onboardingRecommendationSchema = object({
   kind: zEnum(["task", "workflow"]),
   title: string().trim().min(1).max(120),
@@ -222,8 +220,3 @@ export const onboardingRecommendationContract = c.router({
     summary: "Get a context-aware onboarding recommendation",
   },
 });
-
-export type OnboardingStatusContract = typeof onboardingStatusContract;
-export type OnboardingCompleteContract = typeof onboardingCompleteContract;
-export type OnboardingRecommendationContract =
-  typeof onboardingRecommendationContract;

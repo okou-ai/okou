@@ -44,5 +44,3 @@ export const authContract = c.router({
     summary: "Get current user information",
   },
 });
-
-export type AuthContract = typeof authContract;

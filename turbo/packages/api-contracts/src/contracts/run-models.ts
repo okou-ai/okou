@@ -19,4 +19,3 @@ export const runModelsMainContract = c.router({
     summary: "List Auto and the member's personal subscription models",
   },
 });
-export type RunModelsMainContract = typeof runModelsMainContract;

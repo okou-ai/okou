@@ -142,6 +142,3 @@ export const platformRealtimeTokenContract = c.router({
     summary: "Get Ably token for platform push notifications",
   },
 });
-
-export type PlatformRealtimeTokenContract =
-  typeof platformRealtimeTokenContract;

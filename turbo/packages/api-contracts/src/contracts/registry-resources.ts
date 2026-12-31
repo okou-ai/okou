@@ -53,6 +53,3 @@ export const registryResourceDownloadContract = c.router({
     summary: "Get a presigned URL for a private registry resource archive",
   },
 });
-
-export type RegistryResourceDownloadContract =
-  typeof registryResourceDownloadContract;

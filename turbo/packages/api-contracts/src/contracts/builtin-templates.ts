@@ -28,10 +28,6 @@ export const builtinDocumentTemplateCategorySchema = zEnum(
   BUILTIN_DOCUMENT_TEMPLATE_CATEGORIES,
 );
 
-export type BuiltinDocumentTemplateCategory = zInfer<
-  typeof builtinDocumentTemplateCategorySchema
->;
-
 export const builtinPresentationTemplateItemSchema = object({
   slug: string().min(1),
   title: string().min(1),
@@ -130,5 +126,3 @@ export const builtinTemplatesContract = c.router({
     summary: "Read the curated built-in generation template catalogs",
   },
 });
-
-export type BuiltinTemplatesContract = typeof builtinTemplatesContract;

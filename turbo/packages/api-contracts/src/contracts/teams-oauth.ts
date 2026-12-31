@@ -1,13 +1,10 @@
-import { object, string, enum as zEnum, type infer as zInfer } from "zod";
+import { object, string, enum as zEnum } from "zod";
 
 import { initContract } from "./base";
 
 import { teamsOauthCallbackContract } from "./teams-oauth-callback";
 
-export {
-  teamsOauthCallbackQuerySchema,
-  type TeamsOauthCallbackQuery,
-} from "./teams-oauth-callback";
+export { teamsOauthCallbackQuerySchema } from "./teams-oauth-callback";
 
 const c = initContract();
 
@@ -35,8 +32,3 @@ export const teamsOauthContract = c.router({
   },
   callback: teamsOauthCallbackContract.callback,
 });
-
-export type TeamsOauthContract = typeof teamsOauthContract;
-export type TeamsOauthConnectQuery = zInfer<
-  typeof teamsOauthConnectQuerySchema
->;

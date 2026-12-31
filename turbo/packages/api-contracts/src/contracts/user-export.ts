@@ -73,7 +73,6 @@ export const userExportContract = c.router({
   },
 });
 
-export type UserExportContract = typeof userExportContract;
 export type UserExportStatusResponse = zInfer<
   typeof userExportStatusResponseSchema
 >;

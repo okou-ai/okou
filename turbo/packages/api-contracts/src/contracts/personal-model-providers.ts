@@ -77,9 +77,6 @@ export const personalModelProvidersMainContract = c.router({
   },
 });
 
-export type PersonalModelProvidersMainContract =
-  typeof personalModelProvidersMainContract;
-
 /**
  * Personal model providers by type contract for /api/me/model-providers/:type
  *
@@ -121,9 +118,6 @@ export const personalModelProvidersByTypeContract = c.router({
     summary: "Reset a personal model provider subscription usage window",
   },
 });
-
-export type PersonalModelProvidersByTypeContract =
-  typeof personalModelProvidersByTypeContract;
 
 /** Read one owned subscription and its last observed usage. */
 export const personalSubscriptionsContract = c.router({
@@ -192,6 +186,3 @@ export const personalModelProviderAccountsByIdContract = c.router({
     summary: "Reset one personal subscription account usage window",
   },
 });
-
-export type PersonalModelProviderAccountsByIdContract =
-  typeof personalModelProviderAccountsByIdContract;

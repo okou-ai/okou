@@ -26,7 +26,6 @@ export const buildInfoContract = c.router({
   },
 });
 
-export type BuildInfoContract = typeof buildInfoContract;
 export type BuildInfoResponse = zInfer<typeof buildInfoResponseSchema>;
 export type BuildInfoRouteResponse = {
   readonly status: 200;

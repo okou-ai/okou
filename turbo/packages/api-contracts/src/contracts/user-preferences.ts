@@ -156,5 +156,3 @@ export const userPreferencesContract = c.router({
     summary: "Update user preferences",
   },
 });
-
-export type UserPreferencesContract = typeof userPreferencesContract;
