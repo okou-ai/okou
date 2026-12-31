@@ -11,6 +11,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.0.0](https://github.com/okou-ai/okou/compare/api-v3.145.0...api-v4.0.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** Clients must use upload_voice_chunk instead of prepare_voice_upload and complete_voice_upload. Use the returned fileId with send_chat_message.
+
+### Features
+
+* **api:** replace mcp voice uploads with opus chunks ([#61797](https://github.com/okou-ai/okou/issues/61797)) ([d9122cc](https://github.com/okou-ai/okou/commit/d9122ccfe3eb28b70f02fd39f0f6c7441d915134))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+    * @okouai/core bumped to 8.1079.1
+    * @okouai/db bumped to 3.66.6
+    * @okouai/pi-agent-runtime bumped to 1.59.124
+
 ## [3.145.0](https://github.com/okou-ai/okou/compare/api-v3.144.1...api-v3.145.0) (2026-12-31)
 
 

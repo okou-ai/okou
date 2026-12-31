@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1079.1](https://github.com/okou-ai/okou/compare/core-v8.1079.0...core-v8.1079.1) (2026-12-31)
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+
 ## [8.1079.0](https://github.com/okou-ai/okou/compare/core-v8.1078.1...core-v8.1079.0) (2026-12-31)
 
 
