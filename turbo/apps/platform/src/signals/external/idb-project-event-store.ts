@@ -1,3 +1,4 @@
+import { previousProjectFields } from "@okouai/api-contracts/validators/device-id";
 import type { IDBPDatabase } from "idb";
 import {
   projectSnapshotArchiveSchema,
@@ -19,5 +20,14 @@ export function createIdbProjectEventStores(
     orderIndex: PROJECT_EVENTS_ORDER_INDEX,
     snapshotSchema: projectSnapshotArchiveSchema,
     eventSchema: projectEventSchema,
+    storedEvent: (event) => {
+      return previousProjectFields(event);
+    },
+    storedSnapshot: (snapshot) => {
+      return {
+        ...snapshot,
+        projects: snapshot.projects.map(previousProjectFields),
+      };
+    },
   });
 }

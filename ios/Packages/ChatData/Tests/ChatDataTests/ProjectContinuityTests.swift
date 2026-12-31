@@ -37,8 +37,10 @@ final class ProjectContinuityTests: XCTestCase {
     let trace = RequestEvidence()
     let api = trace.server { req in
       if req.url?.path != projectsPath { return try baseline(req) }
+      let key =
+        req.value(forHTTPHeaderField: "X-Okou-Device-Fields") == "1" ? "deviceId" : "connectionId"
       let create = projectEvent(
-        4, "created", fields: "\"name\":\"Art\",\"deviceId\":\"\(newThread)\",\"path\":\"/art\""
+        4, "created", fields: "\"name\":\"Art\",\"\(key)\":\"\(newThread)\",\"path\":\"/art\""
       )
       let rename = projectEvent(8, "renamed", fields: #""name":"Design","path":"/forged""#)
       return try listEventsResponse(

@@ -92,7 +92,7 @@ export function auditEventPayloadSql(args: {
     custom_connector_id: args.customConnectorId,
     account_id: args.accountId,
     device_id: args.deviceId,
-    // Preserve the old audit index for installed clients.
+    // Retire this index field with the last reader of connection-based audits.
     connection_id:
       args.connectionKind !== undefined ? args.deviceId : undefined,
     connection_kind: args.connectionKind,

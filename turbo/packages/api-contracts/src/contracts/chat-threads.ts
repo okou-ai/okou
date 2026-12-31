@@ -374,7 +374,8 @@ const chatThreadDetailSchema = object({
 });
 
 // Installed readers require the old key in these two responses. Derive it
-// here only. Neither persistence nor a client selects a second device.
+// here only. Retire it after native floors and the submission pin exclude
+// clients that require connectionId (#56083).
 const workspaceResponse: ZodType<ChatThreadWorkspace> = storedWorkspace
   .transform(({ deviceId, path }) => {
     return {

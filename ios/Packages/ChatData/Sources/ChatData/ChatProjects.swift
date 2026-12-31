@@ -28,7 +28,8 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
     self.lastArchivedAt = lastArchivedAt
   }
 
-  // Existing project archives and local snapshots predate deviceId.
+  // Remove after old archive writers retire and cached project snapshots
+  // have been migrated or expired (#56083).
   private enum PreviousKeys: String, CodingKey { case deviceId = "connectionId" }
 
   public init(from decoder: Decoder) throws {
@@ -82,6 +83,7 @@ public struct ChatProjectFolder: Sendable, Equatable {
 
 /// Canonical Project operations share the authenticated workspace transport.
 public struct ChatProjects: Sendable {
+  static let deviceFields = ["X-Okou-Device-Fields": "1"]
   private let client: APIClient
 
   public init(client: APIClient) { self.client = client }
@@ -96,13 +98,15 @@ public struct ChatProjects: Sendable {
       body: JSONEncoder().encode(
         CreateProject(
           id: eventID, eventId: eventID, name: name, fromThreadId: fromThreadID,
-          deviceId: folder?.deviceID.uuidString.lowercased(), path: folder?.path)))
+          deviceId: folder?.deviceID.uuidString.lowercased(), path: folder?.path)),
+      headers: Self.deviceFields)
   }
 
   public func rename(_ id: String, name: String, eventID: String) async throws -> ChatProject {
     try await client.request(
       "/api/projects/\(id)", method: "PATCH",
-      body: JSONEncoder().encode(RenameProject(eventId: eventID, name: name)))
+      body: JSONEncoder().encode(RenameProject(eventId: eventID, name: name)),
+      headers: Self.deviceFields)
   }
 
   public func setArchived(
@@ -110,7 +114,8 @@ public struct ChatProjects: Sendable {
   ) async throws -> ChatProject {
     try await client.request(
       "/api/projects/\(id)", method: "PATCH",
-      body: JSONEncoder().encode(ArchiveProject(eventId: eventID, archived: archived)))
+      body: JSONEncoder().encode(ArchiveProject(eventId: eventID, archived: archived)),
+      headers: Self.deviceFields)
   }
 
   private struct ArchiveProject: Encodable {

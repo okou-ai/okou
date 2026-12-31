@@ -1,3 +1,4 @@
+import { previousThreadFields } from "@okouai/api-contracts/validators/device-id";
 import type { IDBPDatabase } from "idb";
 import { chatThreadEventSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { chatThreadEventQueryResultSchema } from "../chat-database/types.ts";
@@ -17,5 +18,14 @@ export function createStrictIdbChatThreadEventStores(
     orderIndex: CHAT_THREAD_EVENTS_ORDER_INDEX,
     snapshotSchema: chatThreadEventQueryResultSchema.shape.snapshot.unwrap(),
     eventSchema: chatThreadEventSchema,
+    storedEvent: (event) => {
+      return previousThreadFields(event);
+    },
+    storedSnapshot: (snapshot) => {
+      return {
+        ...snapshot,
+        chatThreads: snapshot.chatThreads.map(previousThreadFields),
+      };
+    },
   });
 }

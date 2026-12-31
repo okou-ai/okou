@@ -25,6 +25,8 @@ export const projectSchema = object({
   path: chatThreadWorkspacePathSchema.nullable().optional(),
 });
 export type Project = zInfer<typeof projectSchema>;
+// Drop the read adapters once old App writers have drained and both R2
+// archives and shared browser stores have migrated or expired.
 export const projectEventSchema = preprocess(
   readDeviceTarget,
   object({

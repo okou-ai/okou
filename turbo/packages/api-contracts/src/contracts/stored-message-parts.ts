@@ -56,7 +56,8 @@ function keepStoredPart(
 }
 
 // A legacy reference contains no name. Preserve the chip text without
-// guessing which live session it once identified.
+// guessing which live session it once identified. Remove after old writers
+// drain and retained messages and drafts are migrated or expire.
 function readStoredReference(part: unknown): unknown {
   if (
     typeof part === "object" &&

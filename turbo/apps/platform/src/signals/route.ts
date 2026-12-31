@@ -107,7 +107,8 @@ export function panelQuery(params: URLSearchParams) {
       return isPanelParam(key) && key !== "pnl_pinned";
     }),
   );
-  // Older device links and saved tabs may have either or both keys.
+  // Retire this conversion once saved tabs and links using the previous
+  // device key are migrated or expired.
   const legacy = panel.get("pnl_connectionId");
   if (panel.get("pnl_type") === "node" && legacy !== null) {
     const id = panel.get("pnl_deviceId");

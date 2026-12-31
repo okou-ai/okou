@@ -76,7 +76,7 @@ const agent$ = computed((get) => {
 // Non-interactive installs don't put the binary on PATH. Keep the device
 // authorization grant and the resulting host credential inside this CLI.
 const node = '"$HOME/.local/bin/okou-node"';
-// Normalize the label from older CLIs without swallowing a failed status command.
+// Drop the label translation once the Node floor excludes pre-deviceId CLIs.
 const status = `(details=$(${node} status --verbose) && printf '%s\\n' "$details" | sed -E 's/^(Host|Connection) ID:/Device ID:/')`;
 const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(mcpConnectContract.enroll));

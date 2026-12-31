@@ -45,7 +45,7 @@ export const setupDesktopComputer$ = command(
         if (signal.aborted) {
           return;
         }
-        // Installed Mac bridges may still publish the previous field.
+        // Retire once the Desktop floor excludes bridges that send connectionId.
         const computer =
           update.deviceId === undefined &&
           "connectionId" in update &&

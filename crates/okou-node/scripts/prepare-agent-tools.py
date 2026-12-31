@@ -13,7 +13,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-KANTUTANI = "bd76e920da77f8be6a97e88334e47f0a112ce2f2"
+KANTUTANI = "7781438f3be58584dc85289641a1be560c57cff0"
 CORE = "0.1.23"
 DIGESTS = {
     "linux-x86_64": "c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d",

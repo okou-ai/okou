@@ -25,6 +25,8 @@ interface MetadataEventStoreOptions<TSnapshot, TEvent> {
   readonly orderIndex: string;
   readonly snapshotSchema: { parse(value: unknown): TSnapshot };
   readonly eventSchema: { parse(value: unknown): TEvent };
+  readonly storedEvent: (event: TEvent) => MetadataEvent;
+  readonly storedSnapshot: (snapshot: TSnapshot) => MetadataSnapshot;
 }
 
 export function metadataEventCursor(
@@ -144,9 +146,10 @@ export function createIdbMetadataEventStores<
             ? [
                 trackRequest(store.clear()),
                 trackRequest(
-                  tx
-                    .objectStore(snapshotStore)
-                    .put({ ...snapshot, id: SNAPSHOT_ID }),
+                  tx.objectStore(snapshotStore).put({
+                    ...options.storedSnapshot(snapshot),
+                    id: SNAPSHOT_ID,
+                  }),
                 ),
               ]
             : [];
@@ -157,7 +160,7 @@ export function createIdbMetadataEventStores<
                 return event.seqId > snapshotSeqId;
               })
               .map((event) => {
-                return trackRequest(store.put(event));
+                return trackRequest(store.put(options.storedEvent(event)));
               }),
           ]);
         },

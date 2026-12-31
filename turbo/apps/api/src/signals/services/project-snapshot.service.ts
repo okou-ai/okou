@@ -45,7 +45,8 @@ export const publishProjectSnapshot$ = command(
     ) {
       return snapshot;
     }
-    // Existing native readers also download v1 archives directly from storage.
+    // Keep the v1 archive alias until enforced App and native floors exclude
+    // readers that download the old shape directly from storage (#56083).
     const bytes = Buffer.from(
       JSON.stringify({
         ...snapshot,

@@ -110,6 +110,7 @@ export const chatThreadWorkspaceSchema = object({
 }).strict();
 
 // Rehydrate older R2 snapshots and cached events, discarding the wire alias.
+// Remove after old writers retire and those records are rewritten or expire.
 export const storedWorkspace = preprocess(
   readDeviceTarget,
   object(chatThreadWorkspaceSchema.shape),
@@ -390,7 +391,8 @@ export const localAgentMentionSchema = localAgentTarget.extend({
   type: literal("local_agent"),
 });
 
-// Older documents have no session name. Keep their label, never guess a target.
+// Keep unnamed references inert until old writers retire and stored
+// messages and drafts have been rewritten or expired.
 const legacyAgent = object({
   connectionId: uuid(),
   instanceId: uuid(),

@@ -10,7 +10,7 @@ import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
@@ -55,6 +55,67 @@ const projectsApi = app(projectsContract);
 const remoteDevicesApi = app(remoteDevicesContract);
 
 describe("chat thread workspace routes and prompt injection", () => {
+  it("preserves folder bindings in both generations of the App event feeds", async () => {
+    const owner = member();
+    const { hostId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, { hostName: "Studio" });
+    signIn(owner);
+    const id = createProjectOperationId(now(), randomUUID());
+    const path = "~/workspace/site";
+    await accept(
+      projectsApi.create({
+        headers,
+        body: { id, eventId: id, name: "Site", deviceId: hostId, path },
+      }),
+      [201],
+    );
+    const created = await accept(
+      threadsApi.create({
+        headers,
+        body: { model: null, workspace: { deviceId: hostId, path } },
+      }),
+      [201],
+    );
+    // The current typed client reparses both shapes into deviceId. Inspect
+    // the actual JSON that the older strict workspace reader receives.
+    const request = setupRawAppRequest({
+      context,
+      routes: [...chatThreadRoutes, ...projectRoutes],
+    });
+    const previous = {
+      ...headers,
+      "X-Client-Type": "App",
+      "X-Client-Version": "1.16.0",
+    };
+    const legacy = { connectionId: hostId, path };
+    for (const clientHeaders of [
+      previous,
+      { ...previous, "X-Okou-Device-Fields": "1" },
+    ]) {
+      const threads = await accept(
+        request(chatThreadsContract.events.path, { headers: clientHeaders }),
+        [200],
+      );
+      const projects = await accept(
+        request(projectsContract.events.path, { headers: clientHeaders }),
+        [200],
+      );
+      const workspace =
+        clientHeaders === previous ? legacy : { ...legacy, deviceId: hostId };
+      expect(threads.body).toMatchObject({
+        events: expect.arrayContaining([
+          expect.objectContaining({ chatThreadId: created.body.id, workspace }),
+        ]),
+      });
+      const folder =
+        clientHeaders === previous ? legacy : { deviceId: hostId, path };
+      expect(projects.body).toMatchObject({
+        events: [{ projectId: id, ...folder }],
+      });
+    }
+  });
+
   it("sets, reads, updates, lists recent, and removes a thread workspace without granting device access", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();

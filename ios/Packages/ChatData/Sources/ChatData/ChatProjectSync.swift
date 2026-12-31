@@ -20,7 +20,8 @@ extension ChatSync {
       do {
         page = try await client.request(
           "/api/projects/events",
-          query: [URLQueryItem(name: "sinceSeqId", value: String(snapshot.latestSeqId))])
+          query: [URLQueryItem(name: "sinceSeqId", value: String(snapshot.latestSeqId))],
+          headers: ChatProjects.deviceFields)
         try Task.checkCancellation()
       } catch let error as APIClientError where error.statusCode == 410 {
         guard !fromServerSnapshot else {

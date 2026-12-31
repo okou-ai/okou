@@ -266,7 +266,8 @@ export function createAgentPanel(
     const { sessions } = get(catalog.view$);
     const requested = get(session$);
     // A legacy standalone bookmark has no name and must not pick the
-    // first live terminal on this computer.
+    // first live terminal on this computer. Keep the guard until unnamed
+    // bookmarks are retired or migrated.
     if (
       location === "standalone" &&
       !requested &&

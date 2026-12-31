@@ -36,20 +36,27 @@ it("keeps project file search bound to the same device on installed iOS readers"
     ],
   ] as const;
   for (const [{ method, path }, status, current, legacy] of cases) {
-    const select = (version: string) => {
+    const select = (version: string, headers?: Headers) => {
       return selectClientResponseTransforms({
         transforms: iosResponseTransforms,
         client: "iOS",
         version,
+        headers,
         method,
         path,
         status,
       });
     };
-    const output = select("0.155.3").reduce<unknown>((body, entry) => {
+    for (const version of ["0.155.3", "0.155.4", "0.156.0"]) {
+      const output = select(version).reduce<unknown>((body, entry) => {
+        return entry.transform(body);
+      }, current);
+      expect(output).toStrictEqual(legacy);
+    }
+    const ready = new Headers({ "X-Okou-Device-Fields": "1" });
+    const result = select("0.156.0", ready).reduce<unknown>((body, entry) => {
       return entry.transform(body);
     }, current);
-    expect(output).toStrictEqual(legacy);
-    expect(select("0.156.0")).toHaveLength(0);
+    expect(result).toStrictEqual(current);
   }
 });

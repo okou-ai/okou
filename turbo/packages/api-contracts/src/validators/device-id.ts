@@ -8,6 +8,25 @@ import {
   type core,
 } from "zod";
 
+// Keep the old feed and IndexedDB encoding while open tabs share the stores.
+// Remove with the App floor and the last installed iOS project reader (#56083).
+export function previousProjectFields<T extends { deviceId?: string | null }>({
+  deviceId,
+  ...rest
+}: T) {
+  return { ...rest, connectionId: deviceId };
+}
+
+export function previousThreadFields<
+  T extends { workspace?: { deviceId: string; path: string } | null },
+>(entry: T) {
+  if (!entry.workspace) {
+    return entry;
+  }
+  const { deviceId, path } = entry.workspace;
+  return { ...entry, workspace: { connectionId: deviceId, path } };
+}
+
 // Translate only at a device input boundary. Connector account IDs have
 // their own meaning. Leave a conflicting pair for strict validation to reject.
 export function readDeviceTarget(input: unknown): unknown {
@@ -28,7 +47,8 @@ export function readDeviceTarget(input: unknown): unknown {
 export const currentDeviceSchemas = new WeakMap<core.$ZodType, core.$ZodType>();
 
 // Installed clients may still send the old spelling. Only the canonical
-// schema determines the fields required by the handler.
+// schema determines the fields required by the handler. Retire with the App,
+// native and Node floors and after all captured CLI clients drain (#56083).
 export function deviceRequest<S extends ZodRawShape>(
   schema: ZodObject<S, core.$strict>,
 ) {

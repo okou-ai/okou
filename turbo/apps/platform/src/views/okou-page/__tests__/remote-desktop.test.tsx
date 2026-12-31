@@ -2151,6 +2151,7 @@ function liveAgent(name: string, folder: string, state = "working") {
 function agentComputers(
   first: ReturnType<typeof liveAgent>[],
   second?: ReturnType<typeof liveAgent>[],
+  respond: typeof replyToAgent = replyToAgent,
 ) {
   const id = crypto.randomUUID();
   const other = second ? crypto.randomUUID() : undefined;
@@ -2196,7 +2197,7 @@ function agentComputers(
             sessions: host === id ? first : second,
           });
         } else {
-          await replyToAgent(request, publish);
+          await respond(request, publish);
         }
       };
     },
@@ -2785,9 +2786,36 @@ test("Agent switches between filtered live sessions and retires only the device 
 });
 
 test("opening home-2 on the dashboard then in the sidebar keeps the same viewer", async () => {
-  const { id, requests } = agentComputers([
-    liveAgent("home-2", "project", "done"),
-  ]);
+  let active: string | undefined;
+  const { id } = agentComputers(
+    [liveAgent("home-2", "project", "done")],
+    undefined,
+    async (request, publish) => {
+      if (request.type === "attach") {
+        const id = crypto.randomUUID();
+        active ??= id;
+        await publish({
+          type: "snapshot",
+          id,
+          name: "home-2",
+          cols: 80,
+          rows: 24,
+        });
+        await publish({
+          type: "output",
+          data: btoa(id === active ? "Build running" : "New screen"),
+        });
+      } else if (
+        request.type === "input" &&
+        "id" in request &&
+        request.id === active &&
+        "data" in request &&
+        request.data === "status"
+      ) {
+        await publish({ type: "output", data: btoa("Build completed") });
+      }
+    },
+  );
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -2799,15 +2827,15 @@ test("opening home-2 on the dashboard then in the sidebar keeps the same viewer"
   const panel = await screen.findByTestId("chat-thread-sidebar-pane");
   const row = await findFastControl("button", "home-2");
   click(await findFastControl("button", /home-2.*Ready/, panel));
-  const viewer = await findFastControl("button", "home-2", panel);
+  await within(panel).findByText("Build running");
   expect(row).toHaveAttribute("aria-current", "true");
-  const before = [...requests];
-  expect(before).toContainEqual({ type: "attach", name: "home-2" });
   click(row);
-  await expect(findFastControl("button", "home-2", panel)).resolves.toBe(
-    viewer,
-  );
-  expect(requests).toStrictEqual(before);
+  await findFastControl("button", "home-2", panel);
+  expect(within(panel).getByText("Build running")).toBeInTheDocument();
+  fireEvent.input(within(panel).getByLabelText("Terminal input"), {
+    target: { value: "status" },
+  });
+  await within(panel).findByText("Build completed");
 });
 
 test("a missing session never selects another live name", async () => {

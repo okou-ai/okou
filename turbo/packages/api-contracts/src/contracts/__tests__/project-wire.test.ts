@@ -1,3 +1,7 @@
+import {
+  previousProjectFields,
+  previousThreadFields,
+} from "../../validators/device-id";
 import { describe, expect, it } from "vitest";
 import { projectSnapshotArchiveSchema } from "../projects";
 import {
@@ -46,6 +50,32 @@ describe("Project wire contracts", () => {
         chatThreadEventSchema.parse({ ...event, workspace }).workspace,
       ).toStrictEqual({ deviceId, path });
     }
+  });
+
+  it("round-trips a local folder through the format shared with existing browser tabs", () => {
+    const deviceId = crypto.randomUUID();
+    const path = "~/site";
+    const workspace = { deviceId, path };
+    const previous = { connectionId: deviceId, path };
+    const project = {
+      id: projectId,
+      name: "Launch",
+      createdAt: event.createdAt,
+      updatedAt: event.createdAt,
+    };
+    const cached = previousProjectFields({ ...project, ...workspace });
+    expect(cached).toStrictEqual({ ...project, ...previous });
+    const saved = previousThreadFields({ ...event, workspace });
+    expect(saved).toStrictEqual({ ...event, workspace: previous });
+    expect(chatThreadEventSchema.parse(saved).workspace).toStrictEqual(
+      workspace,
+    );
+    const snapshot = projectSnapshotArchiveSchema.parse({
+      projects: [cached],
+      latestSeqId: 4,
+      latestEventId: event.id,
+    });
+    expect(snapshot.projects).toStrictEqual([{ ...project, ...workspace }]);
   });
 
   it("reads canonical assignment and unassignment events", () => {
