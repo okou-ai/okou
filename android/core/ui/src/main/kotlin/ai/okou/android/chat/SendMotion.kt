@@ -695,7 +695,7 @@ suspend fun LazyListState.glideTo(
     startHeight: (Int) -> Int? = { null },
     itemHeight: (Int) -> Int? = startHeight,
 ) {
-    var jumpRemaining = 0f
+    var jumpRemaining: Float? = null
     if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         // Skip hidden rows but let LazyColumn measure the one nearest the viewport.
         // Otherwise that row can need composition and layout on the first moving frame.
@@ -720,24 +720,27 @@ suspend fun LazyListState.glideTo(
     scroll {
         if (estimateScrollTo(index, itemHeight, jumpRemaining) == 0f) return@scroll
         var hiddenStride: Float? = null
-        var anchor = if (jumpRemaining < 0f) layoutInfo.visibleItemsInfo.firstOrNull() else null
+        var anchor = jumpRemaining?.let { layoutInfo.visibleItemsInfo.firstOrNull() }
         var previous = 0f
         var carry = 0f
         animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
             val prior = anchor
-            if (prior != null && jumpRemaining < 0f) {
+            val budget = jumpRemaining
+            if (prior != null && budget != null) {
                 val first = layoutInfo.visibleItemsInfo.firstOrNull()
                 if (first?.index != prior.index && first?.key == prior.key) {
-                    // The one-screen distance is stale. Estimate only rows still hidden so a
-                    // newly visible reply contributes its actual offset as soon as it enters.
-                    hiddenStride =
+                    // Growth can already have consumed the gap before the row moved.
+                    val stride =
                         prior.hiddenStride(
                             index,
                             itemHeight(index),
                             layoutInfo.mainAxisItemSpacing,
-                            jumpRemaining,
+                            budget,
                         )
-                    jumpRemaining = 0f
+                    if (stride > 0f) {
+                        hiddenStride = stride
+                        jumpRemaining = null
+                    }
                 }
                 anchor = first
             }
@@ -747,8 +750,8 @@ suspend fun LazyListState.glideTo(
             val desired = step + carry
             if (desired == 0f) return@animate
             val moved = scrollBy(desired)
-            if (jumpRemaining < 0f) {
-                jumpRemaining -= moved
+            jumpRemaining?.let {
+                jumpRemaining = it - moved
                 anchor = layoutInfo.visibleItemsInfo.firstOrNull()
             }
             val after = estimateScrollTo(index, itemHeight)
@@ -796,7 +799,7 @@ private fun LazyListItemInfo.hiddenStride(
 internal fun LazyListState.estimateScrollTo(
     index: Int,
     itemHeight: (Int) -> Int? = { null },
-    jumpRemaining: Float = 0f,
+    jumpRemaining: Float? = null,
     hiddenStride: Float? = null,
 ): Float {
     val info = layoutInfo
@@ -812,18 +815,26 @@ internal fun LazyListState.estimateScrollTo(
         }
     }
     val spacing = info.mainAxisItemSpacing.toFloat()
-    val averageStride =
-        hiddenStride ?: (visible.sumOf { it.size }.toFloat() / visible.size + spacing)
     val first = visible.first()
+    val averageStride =
+        when {
+            hiddenStride != null -> hiddenStride
+            // A reply can grow beyond the original screen of travel. Share one screen
+            // across the rows from the target through the viewport so its full height
+            // cannot also become the estimate for every unseen row.
+            jumpRemaining != null && index < first.index ->
+                info.viewportSize.height.toFloat() / (visible.last().index - index + 1)
+            else -> visible.sumOf { it.size }.toFloat() / visible.size + spacing
+        }
     if (index < first.index) {
         if (!canScrollBackward) return 0f
         var distance = first.offset.toFloat()
         for (item in index until first.index) {
             val height = itemHeight(item)
-            if (height == null && jumpRemaining < 0f) {
-                // A hidden reply can grow without changing row indices. Once it enters, its
-                // offset plus the known rows can already exceed the original distance left.
-                return minOf(distance, jumpRemaining.roundToInt().toFloat())
+            if (height == null && jumpRemaining != null) {
+                val projected = jumpRemaining.roundToInt().toFloat()
+                // Trust the original distance only while it covers what we can already see.
+                if (distance >= projected && projected < 0f) return projected
             }
             distance -= height?.let { it + spacing } ?: averageStride
         }

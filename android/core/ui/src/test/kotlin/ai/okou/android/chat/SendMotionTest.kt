@@ -252,13 +252,22 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun farGlideTracksAGrowingReplyEvenWhenTheRowCountStaysTheSame() {
+        checkGlideWithGrowingReply(320.dp)
+    }
+
+    @Test
+    fun farGlideKeepsDeceleratingWhenAReplyGrowsBeyondOneScreen() {
+        checkGlideWithGrowingReply(1200.dp)
+    }
+
+    private fun checkGlideWithGrowingReply(replyHeight: Dp) {
         var finished by mutableStateOf(false)
         fun endHeight() = if (finished) 12.dp else 2.dp
         showReverseList(count = 40, height = 480.dp) {
             when (it) {
                 0 -> endHeight()
                 1 -> if (finished) 48.dp else 40.dp
-                2 -> if (finished) 320.dp else 64.dp
+                2 -> if (finished) replyHeight else 64.dp
                 else -> 36.dp
             }
         }
@@ -277,7 +286,11 @@ internal class SendMotionTest : CoreUiContentFixture() {
             compose.mainClock.advanceTimeBy(80)
             // The status and reply change below the viewport without moving the visible keys.
             compose.runOnIdle { finished = true }
-            compose.mainClock.advanceTimeBy(176)
+            compose.mainClock.advanceTimeBy(144)
+            // A tall reply must not count a second time as the missing status row's height.
+            assertEquals(2, state.firstVisibleItemIndex)
+            assertTrue(state.firstVisibleItemScrollOffset > 0)
+            compose.mainClock.advanceTimeBy(32)
             val first = state.firstVisibleItemIndex
             assertTrue("First visible row before the final frame: $first", first < 2)
         }
