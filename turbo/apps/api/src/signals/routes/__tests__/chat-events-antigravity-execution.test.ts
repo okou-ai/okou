@@ -1355,6 +1355,44 @@ describe("Antigravity execution", () => {
           "test-google-refresh-no-expiry",
         ]);
 
+        // A forced refresh may finish with no usable lifetime left for the host.
+        for (const lifetime of [1, 61]) {
+          server.use(
+            http.post(
+              TOKEN_URL,
+              () => {
+                mockNow(now() + 1000);
+                return HttpResponse.json({
+                  access_token: "too-short-to-use",
+                  expires_in: lifetime,
+                });
+              },
+              { once: true },
+            ),
+          );
+          const short = await firewall.requestFirewallAuth(
+            firewallHeaders,
+            { ...firewallBody, forceRefresh: true },
+            [502],
+          );
+          expect(short.body).toMatchObject({
+            error: {
+              code: "TOKEN_REFRESH_FAILED",
+              connectors: ["antigravity"],
+              failureReason: "upstream_provider",
+            },
+          });
+        }
+        const recovered = await firewall.requestFirewallAuth(
+          firewallHeaders,
+          firewallBody,
+          [200],
+        );
+        expect(recovered.body).toMatchObject({
+          headers: { Authorization: "Bearer cached-google-access-6" },
+          refreshedConnectors: ["antigravity"],
+        });
+
         // Neither a late success nor a late rejection may replace the reconnected grant.
         const staleEntered = createDeferredPromise<void>(context.signal);
         const rejectedEntered = createDeferredPromise<void>(context.signal);

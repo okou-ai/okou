@@ -352,6 +352,12 @@ const refreshAndPublish$ = command(
         signal,
       );
       if (persisted) {
+        // Keep any rotation, but never hand the host a grant already due for refresh.
+        if (accessTokenNeedsRefresh(expiry)) {
+          throw new RunTokenRefreshError(
+            "The refreshed access token has no usable lifetime",
+          );
+        }
         return { accessToken: data.access_token, expiry, refreshed: true };
       }
     } else {
