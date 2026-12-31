@@ -106,8 +106,6 @@ export const orgContract = c.router({
   },
 });
 
-export type OrgContract = typeof orgContract;
-
 /**
  * Org contract for POST /api/org/leave
  */
@@ -127,8 +125,6 @@ export const orgLeaveContract = c.router({
     summary: "Leave the current org",
   },
 });
-
-export type OrgLeaveContract = typeof orgLeaveContract;
 
 /**
  * Org contract for POST /api/org/delete
@@ -150,5 +146,3 @@ export const orgDeleteContract = c.router({
     summary: "Delete the current org",
   },
 });
-
-export type OrgDeleteContract = typeof orgDeleteContract;

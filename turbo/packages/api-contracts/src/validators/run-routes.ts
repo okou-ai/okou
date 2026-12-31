@@ -8,7 +8,6 @@ import {
   object,
   record,
   string,
-  type infer as zInfer,
 } from "zod";
 import {
   executionFirewallBuiltinEntrySchema,
@@ -78,13 +77,3 @@ export const runContextResponseSchema = object({
   cleanupPaths: array(string()).optional(),
   featureFlags: record(string(), boolean()).nullable(),
 });
-
-export type RunContextStorageMountKind = zInfer<
-  typeof runContextStorageMountKindSchema
->;
-export type RunContextStorageMountOutcome = zInfer<
-  typeof runContextStorageMountOutcomeSchema
->;
-export type RunContextStorageMount = zInfer<
-  typeof runContextStorageMountSchema
->;

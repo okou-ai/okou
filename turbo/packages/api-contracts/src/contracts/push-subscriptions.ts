@@ -25,5 +25,3 @@ export const pushSubscriptionsContract = c.router({
     summary: "Register a Web Push subscription for the current user",
   },
 });
-
-export type PushSubscriptionsContract = typeof pushSubscriptionsContract;

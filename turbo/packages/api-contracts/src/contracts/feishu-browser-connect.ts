@@ -63,5 +63,3 @@ export const feishuBrowserConnectContract = c.router({
     summary: "Check whether a Feishu user is connected",
   },
 });
-
-export type FeishuBrowserConnectContract = typeof feishuBrowserConnectContract;

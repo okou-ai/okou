@@ -104,7 +104,6 @@ export const slackConnectContract = c.router({
   },
 });
 
-export type SlackConnectContract = typeof slackConnectContract;
 export type SlackConnectLinkStatus = zInfer<
   typeof slackConnectLinkStatusSchema
 >;

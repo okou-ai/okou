@@ -217,10 +217,6 @@ export const upsertModelProviderResponseSchema = object({
   created: boolean(),
 });
 
-export type UpsertModelProviderResponse = zInfer<
-  typeof upsertModelProviderResponseSchema
->;
-
 export const availableRunModelSchema = object({
   /** Null is Auto; any other value is a selectable personal subscription model. */
   model: runModelIdSchema.nullable(),

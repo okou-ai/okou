@@ -16,7 +16,6 @@ const statusSchema = object({
   revision: uuid().nullable(),
   organization: object({ id: string(), name: string() }),
 });
-export type SharedThreadVisibility = zInfer<typeof statusSchema>;
 
 const errors = {
   400: apiErrorSchema,

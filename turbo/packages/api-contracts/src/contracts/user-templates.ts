@@ -424,9 +424,6 @@ export type UserTemplateCatalogEntry = zInfer<
   typeof userTemplateCatalogEntrySchema
 >;
 export type UserTemplateDetail = zInfer<typeof userTemplateDetailSchema>;
-export type UserTemplatePreviewAsset = zInfer<
-  typeof userTemplatePreviewAssetSchema
->;
 export type UserTemplateKind = zInfer<typeof userTemplateKindSchema>;
 export type UserTemplateVisibility = zInfer<
   typeof userTemplateVisibilitySchema
@@ -437,7 +434,3 @@ export type PublishUserTemplateBody = zInfer<
 export type UpdateUserTemplateBody = zInfer<
   typeof updateUserTemplateBodySchema
 >;
-export type ReplaceUserTemplatePackageBody = zInfer<
-  typeof replaceUserTemplatePackageBodySchema
->;
-export type UserTemplatesContract = typeof userTemplatesContract;

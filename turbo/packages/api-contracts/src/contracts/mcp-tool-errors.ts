@@ -37,5 +37,3 @@ export const mcpToolErrorContentSchema = object({
 });
 
 export type McpToolErrorIssue = zInfer<typeof mcpToolErrorIssueSchema>;
-export type McpToolError = zInfer<typeof mcpToolErrorSchema>;
-export type McpToolErrorContent = zInfer<typeof mcpToolErrorContentSchema>;

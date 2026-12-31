@@ -42,5 +42,3 @@ export const feishuOauthContract = c.router({
     summary: "Handle Feishu user OAuth callback",
   },
 });
-
-export type FeishuOauthContract = typeof feishuOauthContract;

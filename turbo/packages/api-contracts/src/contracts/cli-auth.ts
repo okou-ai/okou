@@ -106,7 +106,3 @@ export const cliAuthApproveContract = c.router({
     summary: "Approve a CLI device authorization flow",
   },
 });
-
-export type CliAuthDeviceContract = typeof cliAuthDeviceContract;
-export type CliAuthTokenContract = typeof cliAuthTokenContract;
-export type CliAuthApproveContract = typeof cliAuthApproveContract;

@@ -228,9 +228,6 @@ export const mcpConnectorOAuthReauthorizationRequestSchema = object({
   target: connectorAccountTargetSchema,
   scopes: mcpOAuthScopeListSchema,
 });
-export type McpConnectorOAuthReauthorizationRequest = zInfer<
-  typeof mcpConnectorOAuthReauthorizationRequestSchema
->;
 
 export const mcpConnectorOAuthReauthorizationResponseSchema =
   discriminatedUnion("kind", [
@@ -321,5 +318,3 @@ export const mcpConnectorsContract = c.router({
     summary: "Consume an MCP form continuation once in the current Chat",
   },
 });
-
-export type McpConnectorsContract = typeof mcpConnectorsContract;

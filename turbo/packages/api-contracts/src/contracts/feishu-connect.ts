@@ -187,7 +187,6 @@ export type FeishuConnectStatus = zInfer<typeof feishuConnectStatusSchema>;
 export type FeishuInstallationStatus = zInfer<
   typeof feishuInstallationStatusSchema
 >;
-export type FeishuConnectContract = typeof feishuConnectContract;
 
 export const larkConnectContract = c.router({
   getStatus: {

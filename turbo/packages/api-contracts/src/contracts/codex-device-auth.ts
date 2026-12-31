@@ -103,5 +103,3 @@ export const codexDeviceAuthContract = c.router({
 });
 
 export type CodexDeviceAuthScope = zInfer<typeof codexDeviceAuthScopeSchema>;
-export type CodexDeviceAuthMode = zInfer<typeof codexDeviceAuthModeSchema>;
-export type CodexDeviceAuthContract = typeof codexDeviceAuthContract;

@@ -51,6 +51,5 @@ export const integrationsSlackContract = c.router({
   },
 });
 
-export type IntegrationsSlackContract = typeof integrationsSlackContract;
 export type SlackOrgStatus = zInfer<typeof slackOrgStatusSchema>;
 export { slackOrgStatusSchema };

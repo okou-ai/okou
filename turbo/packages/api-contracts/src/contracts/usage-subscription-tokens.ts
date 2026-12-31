@@ -26,9 +26,6 @@ export const usageSubscriptionTokenTotalsSchema = object({
   cacheWriteTokens: number(),
   requests: number(),
 });
-export type UsageSubscriptionTokenTotals = zInfer<
-  typeof usageSubscriptionTokenTotalsSchema
->;
 
 export const usageSubscriptionTokenModelSummarySchema = object({
   modelKey: string(),
@@ -106,6 +103,3 @@ export const usageSubscriptionTokensContract = c.router({
       "Get personal subscription LLM token usage aggregated by time bucket and model",
   },
 });
-
-export type UsageSubscriptionTokensContract =
-  typeof usageSubscriptionTokensContract;

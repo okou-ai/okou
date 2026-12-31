@@ -100,5 +100,3 @@ export const userModelPreferenceContract = c.router({
       "Update only the current workspace member's image generation model",
   },
 });
-
-export type UserModelPreferenceContract = typeof userModelPreferenceContract;

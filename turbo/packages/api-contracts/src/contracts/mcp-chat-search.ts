@@ -63,7 +63,6 @@ export const mcpProjectChatSearchContract = c.router({
 export type McpChatSearchQuery = zInfer<
   typeof mcpProjectChatSearchContract.search.query
 >;
-export type McpChatSearchResult = zInfer<typeof mcpChatSearchResultSchema>;
 export type McpChatSearchResponse = zInfer<
   (typeof mcpProjectChatSearchContract.search.responses)[200]
 >;

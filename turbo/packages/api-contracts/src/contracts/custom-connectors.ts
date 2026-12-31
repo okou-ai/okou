@@ -443,7 +443,6 @@ export const customConnectorsContract = c.router({
     summary: "Create an org custom connector",
   },
 });
-export type CustomConnectorsContract = typeof customConnectorsContract;
 
 /**
  * Custom connector by id contract for /api/custom-connectors/[id]
@@ -526,7 +525,6 @@ export const customConnectorByIdContract = c.router({
     summary: "Get an org custom connector permission bundle",
   },
 });
-export type CustomConnectorByIdContract = typeof customConnectorByIdContract;
 
 export const customConnectorValuesContract = c.router({
   set: {
@@ -547,8 +545,6 @@ export const customConnectorValuesContract = c.router({
     summary: "Set the calling user's values for a custom connector",
   },
 });
-export type CustomConnectorValuesContract =
-  typeof customConnectorValuesContract;
 
 export const customConnectorOAuth2Contract = c.router({
   start: {
@@ -590,8 +586,6 @@ export const customConnectorOAuth2Contract = c.router({
     summary: "Complete OAuth 2.0 for a custom connector",
   },
 });
-export type CustomConnectorOAuth2Contract =
-  typeof customConnectorOAuth2Contract;
 
 export const customConnectorProposalContract = c.router({
   save: {
@@ -610,5 +604,3 @@ export const customConnectorProposalContract = c.router({
     summary: "Save a custom connector proposal",
   },
 });
-export type CustomConnectorProposalContract =
-  typeof customConnectorProposalContract;

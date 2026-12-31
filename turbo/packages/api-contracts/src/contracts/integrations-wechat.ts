@@ -113,7 +113,6 @@ const receiverHeadersSchema = object({
   "x-wechat-timestamp": string(),
   "x-wechat-signature": string(),
 });
-export type WechatStatus = zInfer<typeof wechatStatusSchema>;
 export type WechatAttempt = zInfer<typeof wechatAttemptSchema>;
 export type WechatPollStatus = zInfer<typeof wechatPollStatusSchema>;
 

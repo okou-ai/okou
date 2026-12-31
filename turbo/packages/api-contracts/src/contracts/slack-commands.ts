@@ -18,5 +18,3 @@ export const slackCommandsContract = c.router({
     summary: "Handle Okou Slack slash commands",
   },
 });
-
-export type SlackCommandsContract = typeof slackCommandsContract;

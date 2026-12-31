@@ -151,10 +151,3 @@ export type TeamsInboundAttachment = zInfer<
   typeof teamsInboundAttachmentSchema
 >;
 export type TeamsInboundActivity = zInfer<typeof teamsInboundActivitySchema>;
-export type TeamsBotIngressResponse = zInfer<
-  typeof teamsBotIngressResponseSchema
->;
-export type TeamsBotDispatchResponse = zInfer<
-  typeof teamsBotDispatchResponseSchema
->;
-export type TeamsBotContract = typeof teamsBotContract;

@@ -110,5 +110,3 @@ export const googleDrivePickerContract = c.router({
     summary: "Prepare the current member's Google Drive Picker session",
   },
 });
-
-export type GoogleDrivePickerContract = typeof googleDrivePickerContract;

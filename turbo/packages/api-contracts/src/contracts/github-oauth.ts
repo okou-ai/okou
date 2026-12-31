@@ -52,7 +52,6 @@ export const githubOauthContract = c.router({
   setupCallback: githubAppSetupCallbackContract.callback,
 });
 
-export type GithubOauthContract = typeof githubOauthContract;
 export type GithubOauthInstallQuery = zInfer<
   typeof githubOauthInstallQuerySchema
 >;

@@ -378,16 +378,3 @@ export const builtinConnectorsSearchContract = c.router({
       "Search visible connectors by name, description, category, or tags",
   },
 });
-
-export type BuiltinConnectorsMainContract =
-  typeof builtinConnectorsMainContract;
-export type BuiltinConnectorManualGrantContract =
-  typeof builtinConnectorManualGrantContract;
-export type BuiltinConnectorNoAuthGrantContract =
-  typeof builtinConnectorNoAuthGrantContract;
-export type BuiltinConnectorOauthDeviceAuthSessionContract =
-  typeof builtinConnectorOauthDeviceAuthSessionContract;
-export type BuiltinConnectorExternalCodeSessionContract =
-  typeof builtinConnectorExternalCodeSessionContract;
-export type BuiltinConnectorsSearchContract =
-  typeof builtinConnectorsSearchContract;

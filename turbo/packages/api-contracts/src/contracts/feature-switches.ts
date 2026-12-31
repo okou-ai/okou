@@ -64,10 +64,6 @@ export const updateFeatureSwitchesRequestSchema = object({
   switches: record(string(), boolean()),
 });
 
-export type UpdateFeatureSwitchesRequest = zInfer<
-  typeof updateFeatureSwitchesRequestSchema
->;
-
 /**
  * Feature switches contract for /api/feature-switches
  *
@@ -144,5 +140,3 @@ export const featureSwitchesContract = c.router({
     summary: "Delete feature switch overrides",
   },
 });
-
-export type FeatureSwitchesContract = typeof featureSwitchesContract;

@@ -139,6 +139,5 @@ export const integrationsWechatMessagesContract = c.router({
   },
 });
 export type WechatHistoryQuery = zInfer<typeof wechatHistoryQuerySchema>;
-export type WechatStoredMessage = zInfer<typeof wechatStoredMessageSchema>;
 export type WechatSendBody = zInfer<typeof wechatSendBodySchema>;
 export type WechatReceipt = zInfer<typeof wechatReceiptSchema>;
