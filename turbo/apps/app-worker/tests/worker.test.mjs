@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
+import { transformClerkCoreScriptUrls } from "../../platform/scripts/clerk-html-transform.ts";
 import * as workerModule from "../src/worker.js";
 import {
   previewBuildSha,
@@ -54,35 +55,12 @@ function serializeAttributes(attributes) {
     .join("");
 }
 
-function matchesSelector(tagName, attributes, selector) {
-  if (selector === tagName) {
-    return true;
-  }
-  const match = /^(meta|link)\[(name|property|rel)(\^?=)"([^"]+)"\]$/u.exec(
-    selector,
-  );
-  if (!match || match[1] !== tagName) {
-    return false;
-  }
-  const attributeName = match[2];
-  const operator = match[3];
-  const expectedValue = match[4];
-  const actualValue = attributes.get(attributeName);
-  if (actualValue === undefined) {
-    return false;
-  }
-  return operator === "^="
-    ? actualValue.startsWith(expectedValue)
-    : actualValue === expectedValue;
-}
-
 async function applyHandler({ attributes, handler, innerContent = "" }) {
   const state = {
     appendedContent: "",
     attributes,
     innerContent,
     mutated: false,
-    prependedContent: "",
     removed: false,
   };
   await handler.element({
@@ -90,16 +68,9 @@ async function applyHandler({ attributes, handler, innerContent = "" }) {
       state.mutated = true;
       state.appendedContent += content;
     },
-    getAttribute(name) {
-      return state.attributes.get(name) ?? null;
-    },
     remove() {
       state.mutated = true;
       state.removed = true;
-    },
-    prepend(content) {
-      state.mutated = true;
-      state.prependedContent = `${content}${state.prependedContent}`;
     },
     setAttribute(name, value) {
       state.mutated = true;
@@ -138,24 +109,22 @@ async function rewritePairedTag(html, tagName, handler) {
   }
   const replacement = state.removed
     ? ""
-    : `<${tagName}${serializeAttributes(state.attributes)}>${state.prependedContent}${state.innerContent}${state.appendedContent}</${tagName}>`;
+    : `<${tagName}${serializeAttributes(state.attributes)}>${state.innerContent}${state.appendedContent}</${tagName}>`;
   return `${html.slice(0, match.index)}${replacement}${html.slice(match.index + match[0].length)}`;
 }
 
-async function rewriteVoidTag(html, tagName, selector, handler) {
-  const pattern =
-    tagName === "meta"
-      ? /<meta\b[^>]*>/giu
-      : tagName === "link"
-        ? /<link\b[^>]*>/giu
-        : /<img\b[^>]*>/giu;
+async function rewriteMetaTags(html, selector, handler) {
+  const [, name, operator, expected] = selector;
   let rewritten = "";
   let offset = 0;
-  for (const match of html.matchAll(pattern)) {
+  for (const match of html.matchAll(/<meta\b[^>]*>/giu)) {
     const tag = match[0];
     const index = match.index;
     const attributes = parseAttributes(tag);
-    if (!matchesSelector(tagName, attributes, selector)) {
+    const actual = attributes.get(name);
+    const matches =
+      operator === "^=" ? actual?.startsWith(expected) : actual === expected;
+    if (!matches) {
       continue;
     }
     const state = await applyHandler({ attributes, handler });
@@ -163,63 +132,11 @@ async function rewriteVoidTag(html, tagName, selector, handler) {
     if (!state.mutated) {
       rewritten += tag;
     } else if (!state.removed) {
-      rewritten += `<${tagName}${serializeAttributes(state.attributes)} />`;
+      rewritten += `<meta${serializeAttributes(state.attributes)} />`;
     }
     offset = index + tag.length;
   }
   return offset === 0 ? html : `${rewritten}${html.slice(offset)}`;
-}
-
-async function rewriteElementById(html, id, handler) {
-  const openingPattern = /<([A-Za-z][A-Za-z0-9:-]*)\b[^>]*>/giu;
-  for (const openingMatch of html.matchAll(openingPattern)) {
-    if (parseAttributes(openingMatch[0]).get("id") !== id) {
-      continue;
-    }
-    const tagName = openingMatch[1];
-    const openingIndex = openingMatch.index;
-    if (!tagName || openingIndex === undefined) {
-      return html;
-    }
-    const tagPattern = /<\/?([A-Za-z][A-Za-z0-9:-]*)\b[^>]*>/giu;
-    tagPattern.lastIndex = openingIndex + openingMatch[0].length;
-    let depth = 1;
-    let closingMatch;
-    for (const candidate of html.matchAll(tagPattern)) {
-      if (candidate[1]?.toLowerCase() !== tagName.toLowerCase()) {
-        continue;
-      }
-      if (candidate.index < tagPattern.lastIndex) {
-        continue;
-      }
-      if (candidate[0].startsWith("</")) {
-        depth -= 1;
-      } else if (!candidate[0].endsWith("/>")) {
-        depth += 1;
-      }
-      if (depth === 0) {
-        closingMatch = candidate;
-        break;
-      }
-    }
-    if (!closingMatch || closingMatch.index === undefined) {
-      return html;
-    }
-    const innerStart = openingIndex + openingMatch[0].length;
-    const state = await applyHandler({
-      attributes: parseAttributes(openingMatch[0]),
-      handler,
-      innerContent: html.slice(innerStart, closingMatch.index),
-    });
-    if (!state.mutated) {
-      return html;
-    }
-    const replacement = state.removed
-      ? ""
-      : `<${tagName}${serializeAttributes(state.attributes)}>${state.prependedContent}${state.innerContent}${state.appendedContent}</${tagName}>`;
-    return `${html.slice(0, openingIndex)}${replacement}${html.slice(closingMatch.index + closingMatch[0].length)}`;
-  }
-  return html;
 }
 
 async function rewriteHtml(html, selector, handler) {
@@ -231,17 +148,9 @@ async function rewriteHtml(html, selector, handler) {
   ) {
     return rewritePairedTag(html, selector, handler);
   }
-  if (selector.startsWith("meta[")) {
-    return rewriteVoidTag(html, "meta", selector, handler);
-  }
-  if (selector.startsWith("link[")) {
-    return rewriteVoidTag(html, "link", selector, handler);
-  }
-  if (selector === "img") {
-    return rewriteVoidTag(html, "img", selector, handler);
-  }
-  if (selector.startsWith("#")) {
-    return rewriteElementById(html, selector.slice(1), handler);
+  const meta = /^meta\[(name|property)(\^?=)"([^"]+)"\]$/u.exec(selector);
+  if (meta) {
+    return rewriteMetaTags(html, meta, handler);
   }
   throw new Error(`Unsupported test HTMLRewriter selector: ${selector}`);
 }
@@ -299,7 +208,6 @@ assert.deepEqual(faviconEntries(favicon), [
 ]);
 const sharedThreadId = "10000000-0000-4000-8000-000000000001";
 const previewOrigin = "https://pr-25304-api.omby.ai";
-const clerkJsVersion = "6.25.8";
 const previewClerkHost = "informed-calf-6.clerk.accounts.dev";
 const productionClerkHost = "clerk.okou.ai";
 const previewClerkPublishableKey = publishableKey("test", previewClerkHost);
@@ -307,10 +215,12 @@ const productionClerkPublishableKey = publishableKey(
   "live",
   productionClerkHost,
 );
-const clerkUiVersion = "1.26.0";
-const clerkBrowserScriptUrl = `https://cdn.jsdelivr.net/npm/@clerk/clerk-js@${clerkJsVersion}/dist/clerk.browser.js`;
-const clerkUiScriptUrl = `https://cdn.jsdelivr.net/npm/@clerk/ui@${clerkUiVersion}/dist/ui.browser.js`;
-const builtIndexTemplate = indexTemplate
+const clerkUiScriptUrl =
+  "https://static.okou.io/okou-app/assets/clerk-ui-Test1234.js";
+const builtIndexTemplate = transformClerkCoreScriptUrls(indexTemplate, {
+  preview: previewClerkPublishableKey,
+  production: productionClerkPublishableKey,
+})
   .replaceAll(
     "%VITE_CLERK_PUBLISHABLE_KEY_PREVIEW%",
     previewClerkPublishableKey,
@@ -319,7 +229,6 @@ const builtIndexTemplate = indexTemplate
     "%VITE_CLERK_PUBLISHABLE_KEY_PROD%",
     productionClerkPublishableKey,
   )
-  .replaceAll("__OKOU_CLERK_BROWSER_SCRIPT_URL__", clerkBrowserScriptUrl)
   .replaceAll("__OKOU_CLERK_UI_SCRIPT_URL__", clerkUiScriptUrl);
 const embeddedIndexTemplate = builtIndexTemplate
   .replace(
@@ -347,8 +256,7 @@ const embeddedShell = {
   robots: "User-agent: *\nAllow: /\n",
   serviceWorker: 'self.addEventListener("install", () => {});',
 };
-const embeddedWorker = workerModule.createWorker(embeddedShell);
-const worker = embeddedWorker;
+const worker = workerModule.createWorker(embeddedShell);
 const expectedClerkCoreScript = clerkCoreScript(builtIndexTemplate);
 const expectedClerkBootstrap = clerkBootstrap(builtIndexTemplate);
 const okouBrandImage = "https://www.okou.ai/og/okou-a37778bc6c62.png";
@@ -391,12 +299,7 @@ function assetEnvironment() {
 }
 
 function tagAttribute(html, tagName, selectorAttribute, selectorValue, target) {
-  const pattern =
-    tagName === "meta"
-      ? /<meta\b[^>]*>/giu
-      : tagName === "link"
-        ? /<link\b[^>]*>/giu
-        : /<img\b[^>]*>/giu;
+  const pattern = tagName === "meta" ? /<meta\b[^>]*>/giu : /<link\b[^>]*>/giu;
   for (const match of html.matchAll(pattern)) {
     const attributes = parseAttributes(match[0]);
     if (attributes.get(selectorAttribute) === selectorValue) {
@@ -404,14 +307,6 @@ function tagAttribute(html, tagName, selectorAttribute, selectorValue, target) {
     }
   }
   return null;
-}
-
-function tagAttributeValues(html, tagName, target) {
-  const pattern = tagName === "link" ? /<link\b[^>]*>/giu : /<img\b[^>]*>/giu;
-  return [...html.matchAll(pattern)].flatMap((match) => {
-    const value = parseAttributes(match[0]).get(target);
-    return value === undefined ? [] : [value];
-  });
 }
 
 function metaContent(html, selectorAttribute, selectorValue) {
@@ -544,13 +439,11 @@ function assertBootstrapMark(html) {
     [...html.matchAll(/class="app-bootstrap-skeleton__sweep"/gu)].length,
     1,
   );
-  assert.doesNotMatch(html, /app-bootstrap-skeleton__avatar/u);
-  assert.doesNotMatch(html, /assets\/avatar-svg\//u);
 }
 
 async function requestAppPage(origin) {
   const response = await worker.fetch(
-    new Request(`${origin}/settings/profile`),
+    new Request(`${origin}/me`),
     assetEnvironment(),
   );
   const html = await response.text();
@@ -970,43 +863,48 @@ assert.equal(
   tagAttribute(okouPage.html, "link", "rel", "canonical", "href"),
   "https://app.okou.ai/",
 );
-assert.ok(
-  tagAttributeValues(okouPage.html, "link", "href").includes(
-    "https://static.okou.io/public/okou-favicon-adaptive-602cc090ab4e.svg",
-  ),
+assert.equal(
+  tagAttribute(okouPage.html, "link", "rel", "icon", "href"),
+  "https://static.okou.io/public/okou-favicon-adaptive-602cc090ab4e.svg",
 );
 assert.equal(
   tagAttribute(okouPage.html, "link", "rel", "apple-touch-icon", "href"),
   "https://static.okou.io/platform/icons/okou-apple-touch-icon-180-af89cace7029.png",
 );
-assert.equal(
-  tagAttributeValues(okouPage.html, "link", "href").some((href) => {
-    return href === "https://static.okou.io";
-  }),
-  false,
-);
 assertBootstrapMark(okouPage.html);
 assert.equal(clerkCoreScript(okouPage.html), expectedClerkCoreScript);
 assert.equal(clerkBootstrap(okouPage.html), expectedClerkBootstrap);
 
-const okouPreview = await requestAppPage(
-  "https://pr-25304-app-okou-app-preview.vm0.workers.dev",
-);
+const edgePreviewOrigin =
+  "https://pr-25304-app-okou-app-preview.vm0.workers.dev";
+const okouPreview = await requestAppPage(edgePreviewOrigin);
 assert.equal(htmlAttribute(okouPreview.html, "data-app-brand-name"), "Okou");
 assert.equal(
   tagAttribute(okouPreview.html, "link", "rel", "canonical", "href"),
   "https://app.okou.ai/",
 );
-assert.equal(clerkBootstrap(okouPreview.html), expectedClerkBootstrap);
+const previewClerkUiScriptUrl = `${edgePreviewOrigin}/okou-app/assets/clerk-ui-Test1234.js`;
+assert.equal(
+  metaContent(okouPreview.html, "name", "okou-clerk-ui-script"),
+  previewClerkUiScriptUrl,
+);
+assert.equal(
+  clerkBootstrap(okouPreview.html),
+  expectedClerkBootstrap.replaceAll(clerkUiScriptUrl, previewClerkUiScriptUrl),
+);
 assert.equal(clerkCoreScript(okouPreview.html), expectedClerkCoreScript);
-// Hosted Clerk UI is pinned with the core release set; the page must carry
-// exactly that URL and never an unsubstituted marker.
-assert.equal(okouPreview.html.includes(clerkUiScriptUrl), true);
-assert.equal(okouPreview.html.includes("__OKOU_CLERK_UI_SCRIPT_URL__"), false);
 
 const serviceWorker = await worker.fetch(
-  new Request("https://pr-25304-app-okou-app-preview.vm0.workers.dev/sw.js"),
-  assetEnvironment(),
+  new Request(`${edgePreviewOrigin}/sw.js`),
+  {},
+);
+assert.equal(
+  await serviceWorker.text(),
+  'self.addEventListener("install", () => {});',
+);
+assert.equal(
+  serviceWorker.headers.get("content-type"),
+  "application/javascript; charset=UTF-8",
 );
 assert.equal(
   serviceWorker.headers.get("cache-control"),
@@ -1015,10 +913,8 @@ assert.equal(
 assert.equal(serviceWorker.headers.get("service-worker-allowed"), "/");
 assert.equal(serviceWorker.headers.get("x-content-type-options"), "nosniff");
 
-const embeddedPage = await embeddedWorker.fetch(
-  new Request(
-    "https://pr-25304-app-okou-app-preview.vm0.workers.dev/settings/profile",
-  ),
+const embeddedPage = await worker.fetch(
+  new Request("https://pr-25304-app-okou-app-preview.vm0.workers.dev/me"),
   {},
 );
 const embeddedHtml = await embeddedPage.text();
@@ -1041,8 +937,8 @@ assert.doesNotMatch(
   /https:\/\/static\.okou\.io\/okou-app\/assets\//u,
 );
 
-const embeddedProductionPage = await embeddedWorker.fetch(
-  new Request("https://app.okou.ai/settings/profile"),
+const embeddedProductionPage = await worker.fetch(
+  new Request("https://app.okou.ai/me"),
   {},
 );
 const embeddedProductionHtml = await embeddedProductionPage.text();
@@ -1055,9 +951,7 @@ assert.doesNotMatch(
   /https:\/\/app\.okou\.ai\/okou-app\/assets\/index-Test1234\.js/u,
 );
 
-const edgePreviewOrigin =
-  "https://pr-25304-app-okou-app-preview.vm0.workers.dev";
-const edgePreviewUrl = `${edgePreviewOrigin}/settings/profile`;
+const edgePreviewUrl = `${edgePreviewOrigin}/me`;
 const edgePreviewEnvironment = {
   CLERK_EDGE_AUTHORIZED_PARTY: edgePreviewOrigin,
   CLERK_PUBLISHABLE_KEY: previewClerkPublishableKey,
@@ -1087,7 +981,7 @@ for (const ineligibleOrigin of [
   "https://pr-25304-app.omby.ai",
   "https://staging-app-okou-app-preview.vm0.workers.dev",
 ]) {
-  const ineligibleUrl = `${ineligibleOrigin}/settings/profile`;
+  const ineligibleUrl = `${ineligibleOrigin}/me`;
   const ineligibleEnvironment = {
     ...edgePreviewEnvironment,
     CLERK_EDGE_AUTHORIZED_PARTY: ineligibleOrigin,
@@ -1285,14 +1179,10 @@ assert.deepEqual(clerkEdgeSessionJson(authenticated.body), {
   userId: currentUserId,
   sessionId: currentSessionId,
 });
-assert.deepEqual(Object.keys(clerkEdgeSessionJson(authenticated.body)).sort(), [
-  "sessionId",
-  "userId",
-]);
 assertNoClerkSecrets(authenticated);
 
 const productionOrigin = "https://app.okou.ai";
-const productionEdgeUrl = `${productionOrigin}/settings/profile`;
+const productionEdgeUrl = `${productionOrigin}/me`;
 const productionEdgeEnvironment = {
   CLERK_PUBLISHABLE_KEY: productionClerkPublishableKey,
   CLERK_SECRET_KEY: "sk_live_secret-must-not-render",
@@ -1398,7 +1288,7 @@ assert.equal(apiFetchCallsWithoutOrganization, 0);
 assertNoClerkSecrets(authenticatedWithoutOrganization);
 
 const prefetchPagePath =
-  "/settings/profile?x-vercel-protection-bypass=query-secret&keep=value";
+  "/me?x-vercel-protection-bypass=query-secret&keep=value";
 const bootstrapResponse = Promise.withResolvers();
 const featureSwitchesBody = Promise.withResolvers();
 const observedApiRequests = [];
@@ -1565,7 +1455,6 @@ assert.deepEqual(prefetchedApiPaths(prefetchedHtml), [
   "/api/feature-guides/current",
   "/api/feature-switches/enabled",
 ]);
-assert.doesNotMatch(prefetchedHtml, /api%2Fmember%2Fpreferences/u);
 assert.doesNotMatch(prefetchedHtml, /<script>alert\(1\)<\/script>/u);
 assert.ok(
   prefetchedHtml.indexOf('id="app-bootstrap-skeleton"') <
@@ -1669,27 +1558,12 @@ assert.deepEqual(
   { enabled: [] },
 );
 assert.doesNotMatch(timedOutPrefetch.body, /api%2Forg/u);
-assert.doesNotMatch(timedOutPrefetch.body, /api%2Fmember%2Fpreferences/u);
 assert.deepEqual(clerkEdgeSessionJson(timedOutPrefetch.body), {
   userId: "user_prefetch_timeout",
   sessionId: "sess_prefetch_timeout",
 });
 
-const embeddedServiceWorker = await embeddedWorker.fetch(
-  new Request("https://pr-25304-app-okou-app-preview.vm0.workers.dev/sw.js"),
-  {},
-);
-assert.equal(
-  await embeddedServiceWorker.text(),
-  'self.addEventListener("install", () => {});',
-);
-assert.equal(
-  embeddedServiceWorker.headers.get("content-type"),
-  "application/javascript; charset=UTF-8",
-);
-assert.equal(embeddedServiceWorker.headers.get("service-worker-allowed"), "/");
-
-const embeddedIcon = await embeddedWorker.fetch(
+const embeddedIcon = await worker.fetch(
   new Request(
     "https://pr-25304-app-okou-app-preview.vm0.workers.dev/icons/icon-192.png",
   ),
@@ -1698,7 +1572,7 @@ const embeddedIcon = await embeddedWorker.fetch(
 assert.equal(embeddedIcon.headers.get("content-type"), "image/png");
 assert.equal(await embeddedIcon.text(), "icon-192");
 
-const embeddedFavicon = await embeddedWorker.fetch(
+const embeddedFavicon = await worker.fetch(
   new Request("https://app.okou.ai/favicon.ico"),
   {},
 );
@@ -1763,8 +1637,6 @@ globalThis.fetch = (input) => {
     }),
   );
 };
-const publicOriginEnvironment = assetEnvironment();
-delete publicOriginEnvironment.STATIC_ASSETS_BUCKET;
 const publicOriginProxiedAsset = await worker.fetch(
   new Request(
     "https://app.okou.ai/okou-app/assets/message-pdf-worker-Legacy123.js",
@@ -1776,7 +1648,7 @@ const publicOriginProxiedAsset = await worker.fetch(
       },
     },
   ),
-  publicOriginEnvironment,
+  {},
 );
 assert.equal(
   publicAssetRequest?.url,
@@ -1811,7 +1683,6 @@ const preview = await requestSharedPage({
   metaResponse() {
     return Response.json({
       title: "Preview conversation",
-      publicBrand: "okou",
     });
   },
 });
@@ -1848,7 +1719,6 @@ const production = await requestSharedPage({
   metaResponse() {
     return Response.json({
       title: "Production conversation",
-      publicBrand: "okou",
     });
   },
 });
@@ -1916,13 +1786,7 @@ for (const path of [
   assert.doesNotMatch(await artifactHandoff.text(), /<iframe/iu);
 }
 
-for (const state of [
-  "public",
-  "disabled",
-  "private",
-  "missing",
-  "unavailable",
-]) {
+for (const state of ["public", "private", "unavailable"]) {
   const artifactWorker = workerModule.createWorker(
     embeddedShell,
     undefined,
@@ -2194,7 +2058,7 @@ for (const response of [
   assert.equal(result.headers.has("x-okou-preview-build-sha"), false);
 }
 for (const url of [diagnosticUrl, "https://app.okou.ai/sign-in"]) {
-  const response = await embeddedWorker.fetch(diagnosticRequest(url), {});
+  const response = await worker.fetch(diagnosticRequest(url), {});
   assert.equal(response.headers.has("x-okou-preview-build-sha"), false);
   await response.body.cancel();
 }
