@@ -867,7 +867,6 @@ const persistClaimedIngress$ = command(
     args: {
       readonly ingressId: string;
       readonly claimToken: string;
-      readonly admittedBinding?: DiscordVerifiedBinding;
     },
     signal: AbortSignal,
   ) => {
@@ -1323,7 +1322,6 @@ export const processCanonicalDiscordIngress$ = command(
     { set },
     args: {
       readonly ingressId: string;
-      readonly admittedBinding?: DiscordVerifiedBinding;
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1342,7 +1340,6 @@ export const processCanonicalDiscordIngress$ = command(
         {
           ingressId: args.ingressId,
           claimToken: claim.claimToken,
-          admittedBinding: args.admittedBinding,
         },
         signal,
       ),

@@ -67,8 +67,6 @@ const terminalIngress$ = command(
 interface DiscordIngressClaim {
   readonly ingressId: string;
   readonly claimToken: string;
-  /** The Gateway's verified binding, scoped to this immediate processing attempt. */
-  readonly admittedBinding?: DiscordVerifiedBinding;
 }
 
 type DiscordIngress = typeof discordChatIngress.$inferSelect;
@@ -107,13 +105,11 @@ const resolveDiscordAdmissionSource$ = command(
     signal: AbortSignal,
   ): Promise<DiscordAdmissionSource | null> => {
     set(writeDb$);
-    const binding =
-      args.admittedBinding ??
-      (await set(readDiscordIngressSenderBindings$, message.author.id)).find(
-        (candidate) => {
-          return candidate.connectionId === ingress.connectionId;
-        },
-      );
+    const binding = (
+      await set(readDiscordIngressSenderBindings$, message.author.id)
+    ).find((candidate) => {
+      return candidate.connectionId === ingress.connectionId;
+    });
     signal.throwIfAborted();
     if (
       !binding ||
