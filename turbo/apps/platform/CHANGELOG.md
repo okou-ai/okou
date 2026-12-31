@@ -14,6 +14,37 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.14.0](https://github.com/okou-ai/okou/compare/app-v1.13.0...app-v1.14.0) (2026-12-31)
+
+
+### Features
+
+* **api:** proxy permitted http requests for connected accounts ([#61501](https://github.com/okou-ai/okou/issues/61501)) ([ed81a9a](https://github.com/okou-ai/okou/commit/ed81a9a46334fc77d0dee144196ad43b22612957))
+
+
+### Bug Fixes
+
+* **app:** keep home offers and rewards below workspace tabs ([#61758](https://github.com/okou-ai/okou/issues/61758)) ([b2bccc4](https://github.com/okou-ai/okou/commit/b2bccc484f3f590742c871dd43082cd7ad4e944e))
+* **app:** preserve workspace edits and synchronize actions across views ([#61737](https://github.com/okou-ai/okou/issues/61737)) ([eabce83](https://github.com/okou-ai/okou/commit/eabce832b0911884441e2344ac1b2a56e6b241ab))
+* **app:** show the model icon only once in chat replies ([#61765](https://github.com/okou-ai/okou/issues/61765)) ([d4099bd](https://github.com/okou-ai/okou/commit/d4099bdbfe0ce1527b965420d152dbc644edabd1))
+* **app:** switch main workspace tabs with command-shift-brackets ([#61762](https://github.com/okou-ai/okou/issues/61762)) ([a5ef9ec](https://github.com/okou-ai/okou/commit/a5ef9ec9b0cc92fb4234346d90a1b310a5d7cc76))
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.0
+    * @okouai/connectors bumped to 3.42.0
+    * @okouai/core bumped to 8.1078.0
+    * @okouai/ui bumped to 1.40.15
+
 ## [1.13.0](https://github.com/okou-ai/okou/compare/app-v1.12.1...app-v1.13.0) (2026-12-31)
 
 
