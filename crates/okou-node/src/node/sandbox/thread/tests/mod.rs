@@ -1,6 +1,5 @@
 use super::*;
 use crate::node::{
-    context::SandboxStop,
     frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
     iroh::CONTROL_VERSION,
     iroh::{
@@ -44,6 +43,12 @@ fn token(run: Uuid, thread: Uuid) -> String {
         .to_string(),
     );
     format!("vm0_sandbox_test.{payload}.proxy")
+}
+
+impl Services {
+    pub(in crate::node) fn for_test(run: Uuid, thread: Uuid) -> Arc<Self> {
+        Self::from_token(run, &token(run, thread)).unwrap()
+    }
 }
 
 #[tokio::test]
@@ -117,7 +122,7 @@ async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
 async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher() {
     let run = Uuid::new_v4();
     let thread = Uuid::new_v4();
-    let services = Services::from_token(run, &token(run, thread)).unwrap();
+    let services = Services::for_test(run, thread);
     let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Sandbox,
@@ -353,8 +358,7 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
         .await
         .unwrap();
     assert!(fresh.open_target(&tcp_open(port)).await.is_ok());
-    ctx.sandbox_stop.set(SandboxStop::HostFailure).unwrap();
-    services.stopped.cancel();
+    services.stop(SandboxStop::HostFailure);
     let failed = timeout(Duration::from_secs(3), resumed.connection().closed())
         .await
         .unwrap();
@@ -440,7 +444,7 @@ fn test_claims(scope: &str, exp: u64) -> TicketClaims {
 
 #[tokio::test]
 async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
-    let pub_ctx = Services::from_token(Uuid::nil(), &token(Uuid::nil(), Uuid::new_v4())).unwrap();
+    let pub_ctx = Services::for_test(Uuid::nil(), Uuid::new_v4());
     let registration = Registration {
         ports: vec![],
         agent_port: None,

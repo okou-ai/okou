@@ -1,8 +1,11 @@
 use super::*;
 use crate::directories::DirectoryBrowser;
-use crate::node::{context::NodeContextOptions, iroh::TUNNEL_V3_ALPN, ticket::TicketKeys};
+use crate::node::{
+    context::NodeContextOptions, iroh::TUNNEL_V3_ALPN, sandbox::Services, ticket::TicketKeys,
+};
 use iroh::{EndpointAddr, endpoint::ConnectionError};
 use tokio::{net::UdpSocket, sync::Notify, time::timeout};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy)]
 enum Stage {
@@ -15,13 +18,16 @@ async fn sandbox_handshake_close(
     refresh: bool,
     stage: Stage,
 ) -> ConnectionError {
+    let thread = Uuid::new_v4();
+    let services = Services::for_test(Uuid::new_v4(), thread);
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Sandbox,
         desktop_version: None,
         keys: TicketKeys::from_static(Default::default()),
         directories: Arc::new(DirectoryBrowser::new("/".into())),
-        node_id: Some(uuid::Uuid::new_v4().to_string()),
+        node_id: Some(thread.to_string()),
     });
+    assert!(ctx.thread_services.set(services.clone()).is_ok());
     let config = IrohEndpointConfig {
         bind_addr: Some("127.0.0.1:0".parse().unwrap()),
         ..Default::default()
@@ -59,9 +65,11 @@ async fn sandbox_handshake_close(
             .unwrap();
         }
         if cause == SandboxStop::RunExit {
+            services.stop(SandboxStop::RunExit);
             run_exit.cancel();
         }
-        ctx.sandbox_stop.set(cause).unwrap();
+        // Host drain also runs after Guest exit. It must preserve the first cause.
+        services.stop(SandboxStop::HostFailure);
         ctx.shutdown();
         host.shutdown().await;
     };

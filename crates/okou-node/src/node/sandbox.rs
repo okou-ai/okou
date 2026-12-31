@@ -2,6 +2,7 @@
 //! Unix socket. Thread nodes share a single endpoint for the entire Run.
 mod thread;
 use super::{
+    context::SandboxStop,
     frame::{Control, OpenPayload, read_json, write_json},
     policy::SessionPolicy,
 };
@@ -286,21 +287,30 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         });
     }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));
-    loop {
+    let mut signal = [0];
+    let result = loop {
         tokio::select! {
-            _=stdin.read_u8()=>break,
-            Some(_)=clients.join_next()=>{},
-            result=listener.accept(),if clients.len()<64=>{
-                let Ok((control,_))=result else {break;};
-                let node=node.clone();
-                let publisher=publisher.clone();
+            read = stdin.read(&mut signal) => break match read {
+                Ok(0) => Ok(()),
+                _ => Err("Guest control pipe failed"),
+            },
+            Some(_) = clients.join_next() => {},
+            result = listener.accept(), if clients.len() < 64 => {
+                let Ok((control, _)) = result else { break Err("Cannot accept Run connection") };
+                let node = node.clone();
+                let publisher = publisher.clone();
                 clients.spawn(async move {
-                    if let Err(message)=node.handle(control,publisher).await {tracing::warn!(%message,"Sandbox connection stopped");}
+                    if let Err(message) = node.handle(control, publisher).await {
+                        tracing::warn!(%message, "Sandbox connection stopped");
+                    }
                 });
             }
         }
-    }
-    node.services.stopped.cancel();
+    };
+    node.services.stop(match result {
+        Ok(()) => SandboxStop::RunExit,
+        Err(_) => SandboxStop::HostFailure,
+    });
     node.shutdown.cancel();
     // The Guest waits two seconds. Run finalization clears any remaining transport.
     let _ = timeout(Duration::from_secs(1), async {
@@ -309,7 +319,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
     .await;
     clients.shutdown().await;
     let _ = tokio::fs::remove_file(&path).await;
-    Ok(())
+    result.map_err(String::from)
 }
 
 #[cfg(test)]

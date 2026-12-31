@@ -125,7 +125,6 @@ pub struct NodeContext {
     // Connections can outlive their accept loop during relay credential renewal.
     pub(super) tunnel_tasks: TaskTracker,
     pub(super) thread_services: OnceLock<Arc<super::sandbox::Services>>,
-    pub(super) sandbox_stop: OnceLock<SandboxStop>,
     pub(super) chrome: super::chrome::Hub,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
@@ -205,7 +204,6 @@ impl NodeContext {
             handlers,
             tunnel_tasks: TaskTracker::new(),
             thread_services: Default::default(),
-            sandbox_stop: OnceLock::new(),
             chrome: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,
@@ -298,6 +296,10 @@ impl NodeContext {
             return Err(TicketError::Invalid);
         }
         Ok(claims)
+    }
+
+    pub(super) fn sandbox_stop(&self) -> Option<SandboxStop> {
+        self.thread_services.get()?.stop_reason.get().copied()
     }
 
     /// Token that is cancelled when access is revoked or the node shuts down.

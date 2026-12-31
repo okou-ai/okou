@@ -85,7 +85,7 @@ pub fn spawn_server(
                     _ = ctx_conn.shutdown.cancelled() => {
                         // QUIC strips the application reason before the handshake
                         // completes. Run exit keeps the endpoint alive to drain.
-                        if ctx_conn.sandbox_stop.get() == Some(&SandboxStop::RunExit)
+                        if ctx_conn.sandbox_stop() == Some(SandboxStop::RunExit)
                             && let Ok(conn) = handshake.await
                         {
                             conn.close(VarInt::from_u32(403), b"shutdown");

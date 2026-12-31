@@ -216,7 +216,7 @@ impl IrohHost {
 
     pub(crate) async fn shutdown(self) {
         // Only Run exit has an outer one-second deadline for draining handshakes.
-        if self.node.sandbox_stop.get() == Some(&SandboxStop::RunExit) {
+        if self.node.sandbox_stop() == Some(SandboxStop::RunExit) {
             return self.shutdown_and_wait().await;
         }
         self.shutdown.cancel();

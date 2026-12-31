@@ -164,7 +164,7 @@ pub async fn run_iroh(
         reason = serve_session(ctx.clone(), kind, endpoint, conn.clone()) => (0, reason),
     };
     // Host failure cancels both the session and its publisher. Either can win.
-    let (code, reason) = match (ctx.sandbox_stop.get(), close.1.as_str()) {
+    let (code, reason) = match (ctx.sandbox_stop(), close.1.as_str()) {
         (Some(SandboxStop::HostFailure), "shutdown" | "publication_withdrawn") => {
             (0, "link closed".into())
         }
