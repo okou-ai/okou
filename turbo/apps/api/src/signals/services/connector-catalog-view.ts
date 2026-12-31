@@ -9,7 +9,7 @@ export interface ExternalCatalogIdentity {
 }
 
 /** Catalog-wide routing and auth facts; per-slug execution reads also include skills. */
-export interface ConnectorCatalogLookup {
+interface ConnectorCatalogLookup {
   readonly identity: ExternalCatalogIdentity;
   readonly connectorBySlug: ReadonlyMap<
     string,

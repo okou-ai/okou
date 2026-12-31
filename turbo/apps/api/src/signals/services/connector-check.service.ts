@@ -691,7 +691,6 @@ const runUrlCandidates$ = command(
     const source = connectorCatalogSlugSourceFromRows(rows, candidates);
     const snapshot = {
       ...materializeConnectorRuntimeLookup({
-        catalogIdentity: source.identity,
         connectors: source.connectors,
         catalogDetailForConnector: connectorRuntimeCatalogDetail,
         filteredMethodKeys: source.filteredMethodKeys,

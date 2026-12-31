@@ -68,7 +68,7 @@ export function featureSwitchContextFromRows(
   };
 }
 
-export interface UserFeatureSwitchOverrideRow {
+interface UserFeatureSwitchOverrideRow {
   readonly userId: string;
   readonly switches: Record<string, boolean>;
 }

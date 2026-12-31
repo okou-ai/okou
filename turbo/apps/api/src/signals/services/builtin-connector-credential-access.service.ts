@@ -60,7 +60,7 @@ interface BuiltinConnectorCredentialStoredIdentity {
   readonly userId: string;
 }
 
-export interface BuiltinConnectorCredentialReadGroup {
+interface BuiltinConnectorCredentialReadGroup {
   readonly access: BuiltinConnectorCredentialAccess;
   /**
    * Multi-phase readers may pin the connector row they originally observed.
@@ -313,7 +313,7 @@ export function builtinConnectorTokenRevokeReadPlan(
   };
 }
 
-export function builtinConnectorTokenRevokeInputsFromRows(
+function builtinConnectorTokenRevokeInputsFromRows(
   inputEntries: readonly (readonly [string, ConnectorRevokeInputMetadata])[],
   secretRows: readonly {
     readonly name: string;
@@ -336,7 +336,7 @@ export function builtinConnectorTokenRevokeInputsFromRows(
   return encryptedInputs;
 }
 
-export interface BuiltinConnectorPendingTokenRevokeArgs {
+interface BuiltinConnectorPendingTokenRevokeArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly connectorSlug: string;

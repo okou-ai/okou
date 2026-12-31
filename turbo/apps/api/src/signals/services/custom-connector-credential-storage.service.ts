@@ -54,7 +54,7 @@ export type CustomConnectorMemberConnectionDeletionResult =
       readonly promotedDefaultConnectionId: string | null;
     };
 
-export function customConnectorStorageDeclaration(
+function customConnectorStorageDeclaration(
   fields: readonly CustomConnectorCredentialField[],
 ): ConnectorCredentialStorageDeclaration {
   return {
@@ -75,7 +75,7 @@ export function customConnectorCredentialValues(
   return { orgId: owner.orgId, userId: owner.userId, fields, values };
 }
 
-export function* customConnectorCredentialWrites(
+function* customConnectorCredentialWrites(
   values: ReturnType<typeof customConnectorCredentialValues>,
   connectionId: string,
 ) {

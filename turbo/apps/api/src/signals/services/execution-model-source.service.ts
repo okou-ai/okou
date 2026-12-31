@@ -1,4 +1,4 @@
-export type ModelSourceIdentity =
+type ModelSourceIdentity =
   | { readonly kind: "built-in"; readonly modelKeyId: string }
   | {
       readonly kind: "member";
@@ -6,18 +6,17 @@ export type ModelSourceIdentity =
       readonly externalAccountId: string | null;
       readonly codexMemberDigest?: string;
     };
-export type ModelSourceCredential =
-  ModelSecretReference | ManagedModelKeyReference;
-export interface ManagedModelKeyReference {
+type ModelSourceCredential = ModelSecretReference | ManagedModelKeyReference;
+interface ManagedModelKeyReference {
   readonly kind: "managed-key";
   readonly name: string;
   readonly modelKeyId: string;
 }
-export interface ModelSecretReference {
+interface ModelSecretReference {
   readonly kind: "secret-reference";
   readonly name: string;
 }
-export interface ModelSourceConfiguration {
+interface ModelSourceConfiguration {
   readonly providerType: string;
   readonly authMethod: string | null;
 }

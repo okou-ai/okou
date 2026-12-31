@@ -255,7 +255,7 @@ export function isCustomConnectorAutomaticOAuthStateContext(
   return context.authMode === "automatic";
 }
 
-export type CustomConnectorOAuthTokenResponseErrorCode =
+type CustomConnectorOAuthTokenResponseErrorCode =
   "invalid_response" | "invalid_access_token" | "invalid_expires_in";
 
 export class CustomConnectorOAuthTokenResponseError extends Error {
@@ -1738,7 +1738,7 @@ export const startCustomConnectorMcpOAuthReauthorization$ = command(
   },
 );
 
-export function parseCustomConnectorOAuthStateContext(
+function parseCustomConnectorOAuthStateContext(
   raw: string | null,
 ): CustomConnectorOAuthStateContext | null {
   if (!raw) {

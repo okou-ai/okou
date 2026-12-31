@@ -41,13 +41,13 @@ const BLOCKED_RELAY_SUFFIXES = [
   "n0.network",
 ] as const;
 
-export const IROH_RELAY_TOKEN_PREFIX = "okr1";
-export const IROH_RELAY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+const IROH_RELAY_TOKEN_PREFIX = "okr1";
+const IROH_RELAY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const RAW_ED25519_BASE64URL_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 
-export type OkouRelayEnv = "preview" | "staging" | "production";
+type OkouRelayEnv = "preview" | "staging" | "production";
 
-export interface IrohRelayTokenClaims {
+interface IrohRelayTokenClaims {
   readonly env: OkouRelayEnv;
   readonly userId: string;
   readonly orgId: string;
@@ -55,13 +55,13 @@ export interface IrohRelayTokenClaims {
   readonly scopes: readonly string[];
 }
 
-export interface IrohRelaySession {
+interface IrohRelaySession {
   readonly relayUrls: readonly string[];
   readonly relayRegions: Record<string, string>;
   readonly relayToken: string;
 }
 
-export interface ResolveIrohRelaySessionParams {
+interface ResolveIrohRelaySessionParams {
   readonly userId: string;
   readonly orgId: string;
   readonly deviceId?: string;
@@ -131,7 +131,7 @@ const getRelayTokenSigningKey = envSingleton(
  * Returns `null` (fail closed) if `OKOU_RELAY_ENV` / `OKOU_RELAY_TOKEN_PRIVATE_KEY`
  * is missing or invalid, or if `userId`/`orgId` is empty.
  */
-export function signIrohRelayToken(
+function signIrohRelayToken(
   params: {
     readonly userId: string;
     readonly orgId: string;
