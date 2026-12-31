@@ -194,10 +194,9 @@ function createDecisionSignals(
     Promise<string | undefined>,
     [ChatActionDecision, object, AbortSignal]
   >,
-  reload$: ReturnType<typeof state<number>>,
+  watchReturn$: ReturnType<typeof watchReturn>,
   details$: ReturnType<typeof state<object | null>>,
 ) {
-  const watchReturn$ = watchReturn(reload$);
   // Exclude competing choices across separate occurrences of this action.
   const saving$ = state(false);
   const operation$ = state<Promise<void> | null>(null);
@@ -483,7 +482,7 @@ function createActionResource(descriptor: ActionDescriptor) {
     decide$,
     invalidate$,
     subscribeDrive$,
-    reload$,
+    watchReturn$: watchReturn(reload$),
   };
 }
 
@@ -542,7 +541,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     ...createActionSubscriptions(descriptor, action),
     subscribeDrive$: action.subscribeDrive$,
     icon$: createApprovalIcon(view$),
-    ...createDecisionSignals(decide$, action.reload$, details$),
+    ...createDecisionSignals(decide$, action.watchReturn$, details$),
     reload$: action.invalidate$,
     details$: computed((get) => {
       return get(details$);
