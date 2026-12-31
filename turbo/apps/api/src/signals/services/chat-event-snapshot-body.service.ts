@@ -7,9 +7,9 @@ import { chatEventResponse } from "@okouai/api-contracts/contracts/chat-threads"
 
 import { safeJsonParse, safeSync } from "../utils";
 
-export type ChatEventSnapshotProjectionSubstage = "current_contract";
+type ChatEventSnapshotProjectionSubstage = "current_contract";
 
-export type ChatEventSnapshotProjectionVariant = "invalid_event_shape";
+type ChatEventSnapshotProjectionVariant = "invalid_event_shape";
 
 export class ChatEventSnapshotProjectionError extends Error {
   readonly projectionSubstage: ChatEventSnapshotProjectionSubstage =

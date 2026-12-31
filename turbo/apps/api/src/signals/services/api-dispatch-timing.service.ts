@@ -139,7 +139,7 @@ export class ApiDispatchPhaseCollector {
   }
 }
 
-export interface ApiDispatchTimingRecord {
+interface ApiDispatchTimingRecord {
   readonly actionType: ApiDispatchTimingActionType;
   readonly spanKind: ApiDispatchTimingSpanKind;
   readonly durationMs: number;

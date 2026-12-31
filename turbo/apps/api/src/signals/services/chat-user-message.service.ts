@@ -117,13 +117,13 @@ export function chatRunSourceAnnotation(
   return null;
 }
 
-export interface WorkspaceFileReference {
+interface WorkspaceFileReference {
   readonly workspaceId: string;
   readonly path: string;
   readonly entryKind: "file" | "directory";
 }
 
-export interface WorkspaceSkillReference {
+interface WorkspaceSkillReference {
   readonly workspaceId: string;
   readonly name: string;
   readonly path: string;

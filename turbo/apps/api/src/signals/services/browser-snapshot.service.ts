@@ -53,7 +53,7 @@ export function browserLifetime(
     ),
   );
 }
-export interface BrowserSnapshotCapture {
+interface BrowserSnapshotCapture {
   readonly previousValue: string | null;
   readonly encryptedTabUrls: string;
   readonly capturedAt: Date;

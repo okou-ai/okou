@@ -367,7 +367,7 @@ function* hostedSiteAllocationPlan(
   return { kind: "slug_conflict" };
 }
 
-export interface PreparedHostedAllocation {
+interface PreparedHostedAllocation {
   readonly kind: "prepared";
   readonly site: HostedSiteIdentity;
   readonly create: typeof hostedSites.$inferInsert | null;

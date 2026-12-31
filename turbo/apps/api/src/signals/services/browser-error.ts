@@ -1,4 +1,4 @@
-export interface BrowserErrorShape<S extends number = number> {
+interface BrowserErrorShape<S extends number = number> {
   readonly kind: "error";
   readonly status: S;
   readonly code: string;
