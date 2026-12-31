@@ -165,7 +165,7 @@
         "newProject": "新しいプロジェクト",
         "open": "サイドバーを表示",
         "openInNewTab": "新しいタブで開く",
-        "searchAgents": "エージェントを検索",
+        "searchAgents": "セッションを検索",
         "searchChats": "チャットを検索",
         "searchConnectors": "コネクタを検索",
         "skills": "スキル",
@@ -3551,7 +3551,6 @@
       "apply": "申し込む",
       "cancel": "キャンセル",
       "close": "閉じる",
-      "closeWindow": "ウィンドウを閉じる",
       "connect": "接続する",
       "connecting": "接続中...",
       "create": "作成",
@@ -3572,6 +3571,7 @@
     "authorizationWindow": {
       "blocked": "認証ウィンドウを開けませんでした。このサイトのポップアップを許可して、もう一度お試しください。",
       "description": "{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "oauth": "OAuth",
       "open": "{{connector}} を開く",
       "source": {
         "agent": "エージェントからのリクエスト",
@@ -3583,13 +3583,12 @@
     },
     "callback": {
       "connected": "{{connector}} が接続されました",
-      "connectedAs": "{{username}} として接続されました。このウィンドウを閉じて元のページに戻り、続行してください。",
-      "connectedDescription": "アカウントが接続されました。このウィンドウを閉じて元のページに戻り、続行してください。",
+      "connectedAs": "{{username}} として接続しました。",
+      "connectedDescription": "アカウントが接続されました。",
       "connecting": "{{connector}} を接続中…",
       "connectingDescription": "アカウントの接続が完了するまでお待ちください。",
       "customConnectorLabel": "カスタムコネクタ",
       "documentTitle": "{{connector}} を接続します",
-      "errorDescription": "{{error}} このウィンドウを閉じて、再試行してください。",
       "errorFallback": "接続中にエラーが発生しました。",
       "failed": "接続に失敗しました",
       "failedTitle": "{{connector}} に接続できませんでした",
@@ -3607,8 +3606,7 @@
       "nativeErrorDescription": "{{error}} Okou に戻ってもう一度お試しください。",
       "oauthConfirm": "{{user}} として {{workspace}} にこの接続をリクエストした場合のみ続行してください。",
       "oauthRecovery": "リンクの期限が切れている可能性があります。開始時のアカウントとワークスペースを確認してください。",
-      "oauthReturn": "接続を開始したアプリを開いて完了してください。",
-      "success": "接続済み"
+      "oauthReturn": "接続を開始したアプリを開いて完了してください。"
     },
     "card": {
       "connectAria": "{{connector}} を接続します",
@@ -3912,8 +3910,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} を接続します",
       "connected": "{{connector}} が接続されました",
-      "needsConnector": "{{assistantName}} を続行するには {{connector}} が必要です",
-      "reconnecting": "再接続中..."
+      "reconnecting": "再接続中...",
+      "requestCancelled": "接続リクエストはキャンセルされました",
+      "requestCompleted": "接続リクエストが完了しました",
+      "requestExpired": "接続リクエストの有効期限が切れました"
     },
     "expiration": {
       "inDays_one": "{{count}} 日で期限切れになります",
@@ -4275,12 +4275,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}} に戻る",
       "errorDescription": "{{brandName}} に戻り、再度接続を試みます。",
-      "errorStatus": "接続を開始できません",
       "errorTitle": "{{connector}} を開けませんでした",
       "mobileWarning": "{{connector}} アプリは、この OAuth リンクをサポートしていない可能性があります。コンピューター上の {{brandName}} Web アプリでこの接続を完了してください。",
-      "preparing": "安全な接続の準備",
       "redirectDescription": "{{connector}} に進み、{{brandName}} を承認します。",
       "redirectTitle": "{{connector}} にリダイレクトしています…"
     },
@@ -4866,11 +4863,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "再開するにはこのエージェントをインストールしてください。",
     "alreadyInstalled": "インストール済みですか？",
     "blocked": "入力待ち",
+    "change": "変更",
     "check": "再確認",
     "choose": "{{computer}} で使用するエージェントを選んでください。",
     "confirm": "このコンピューターで {{name}} を終了しますか？作業中のタスクは中断されます。",
+    "connectHint": "パソコンを接続すると、その端末でコーディングエージェントを実行できます。",
     "create": "新しいセッション",
     "cwd": "作業フォルダー",
     "done": "準備完了",
@@ -4879,6 +4879,7 @@
     "error": "エラー",
     "format": "先頭は英小文字。英小文字、数字、-、_ が使えます。t1 などは予約済みです。",
     "history": "終了したセッション",
+    "historyHint": "履歴を表示するパソコンを選択してください。",
     "home": {
       "all": "すべて表示",
       "explore": "機能を見る",
@@ -4898,17 +4899,26 @@
     "idle": "待機中",
     "install": "このコンピューターに Codex、Claude Code、Antigravity のいずれかをインストールしてください。",
     "installAgent": "{{agent}} をインストール",
+    "installAnother": "別のエージェントをインストール",
     "installButton": "インストール",
     "installed": "インストール済み",
     "installFailed": "インストール失敗",
     "installing": "インストール中…",
+    "launchFailed": "セッションを開けませんでした。パソコン、セッション名、フォルダーを確認してください。",
     "name": "セッション名",
+    "noHistory": "このパソコンには過去のセッションがありません。",
+    "notResumable": "復元できるセッションが保存されていません。",
+    "pickComputer": "エージェントを実行するパソコンを選択してください。",
     "resume": "{{name}} を再開",
+    "resumeAction": "再開",
+    "sessionHistory": "セッション履歴",
     "setup": "コーディングエージェントを設定",
     "start": "セッションを開始",
     "title": "エージェント",
     "unavailable": "セッションを開けませんでした。エージェントメニューで状態を確認してください。",
-    "working": "実行中"
+    "working": "実行中",
+    "workOnFiles": "ローカルファイルを操作",
+    "workOnFilesHint": "Codex や Claude Code で、パソコン上のファイルを確認・編集できます。"
   },
   "markdown": {
     "tableExport": {

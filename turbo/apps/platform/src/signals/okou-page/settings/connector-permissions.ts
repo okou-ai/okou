@@ -1,3 +1,4 @@
+import { permissionGrantsRevision$ } from "../../permission-allow/permission-allow-signals.ts";
 import {
   localConnectorDirectory$,
   type SavedDirectory,
@@ -49,6 +50,9 @@ export const connectorPermissions$ = computed(
       );
       return metadata ? { metadata, grants } : null;
     }
+    // A synced directory already invalidates only the affected slug. The
+    // member-wide notice is needed for the direct request alone.
+    get(permissionGrantsRevision$);
     const [rules, metadata] = await Promise.all([
       accept(
         client(connectorPermissionsContract).get({ query: target }),

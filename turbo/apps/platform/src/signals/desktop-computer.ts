@@ -204,15 +204,6 @@ export const saveChromeName$ = command(({ get, set }, profileId: string) => {
   }
 });
 
-export const openMacAgent$ = command(
-  ({ get }, connectionId: string, name: string) => {
-    const mac = get(native$);
-    if (mac?.computersAvailable && mac.supportsAgentViewer) {
-      window.okouDesktop?.computer?.open("agent", connectionId, name);
-    }
-  },
-);
-
 export const openMacViewer$ = command(
   (
     { get },
@@ -221,18 +212,18 @@ export const openMacViewer$ = command(
     sessionId?: string,
   ) => {
     const mac = get(native$);
-    if (mac && canOpenViewer(mac, action, connectionId)) {
-      if (action === "terminal" && sessionId) {
-        if (mac.supportsTerminalSession) {
-          window.okouDesktop?.computer?.open(
-            "terminal",
-            connectionId,
-            sessionId,
-          );
-        }
-      } else {
-        window.okouDesktop?.computer?.open(action, connectionId);
-      }
+    const computer = window.okouDesktop?.computer;
+    if (!computer || !mac || !canOpenViewer(mac, action, connectionId)) {
+      return false;
     }
+    if (action === "terminal" && sessionId) {
+      if (!mac.supportsTerminalSession) {
+        return false;
+      }
+      computer.open(action, connectionId, sessionId);
+    } else {
+      computer.open(action, connectionId);
+    }
+    return true;
   },
 );

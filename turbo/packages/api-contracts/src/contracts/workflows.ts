@@ -105,6 +105,8 @@ export const workflowFilesSchema = array(workflowFileEntrySchema)
     { message: "Total file size must not exceed 5MB" },
   );
 
+const workflowFilesVersionSchema = string().regex(/^(?:empty|[a-f0-9]{64})$/u);
+
 export const workflowFileMetadataSchema = object({
   path: string(),
   size: number(),
@@ -1347,6 +1349,7 @@ export const workflowDetailResponseSchema = workflowSummarySchema.extend({
   updatedAt: iso.datetime(),
   instruction: string().nullable(),
   files: array(workflowFileMetadataSchema).nullable(),
+  filesVersion: workflowFilesVersionSchema.optional(),
   // Updates return metadata without reading R2. GET supplies file bodies.
   fileContents: array(workflowFileEntrySchema).nullable(),
   automations: array(workflowAutomationSummarySchema),
@@ -1388,6 +1391,8 @@ export const workflowCreateRequestSchema = object({
 });
 
 export const workflowUpdateRequestSchema = object({
+  // Older clients can still submit updates without a file precondition.
+  ifFilesVersion: workflowFilesVersionSchema.optional(),
   recap: workflowRecapSchema.optional(),
   recapOperationId: uuid().optional(),
   name: workflowNameSchema.optional(),

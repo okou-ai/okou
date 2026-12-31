@@ -142,7 +142,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
         key={s.name}
         type="button"
         disabled={past && (!s.resumable || !agents.includes(s.agent))}
-        className="flex h-14 w-full items-center gap-3 rounded-lg text-start hover:bg-muted disabled:opacity-50"
+        className="flex h-14 w-full items-center gap-1.5 rounded-lg px-2 text-start hover:bg-state-hover disabled:opacity-50"
         onClick={() => {
           if (past) {
             send({ type: "resume", name: s.name });
@@ -151,7 +151,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
           }
         }}
       >
-        <AgentIcon agent={s.agent} size={20} />
+        <AgentIcon agent={s.agent} />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-sm font-medium" dir="auto">
             {s.name}
@@ -169,9 +169,9 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
     );
   }
   return (
-    <section className="min-w-0">
+    <section className="-mx-2 min-w-0">
       {!full && (
-        <div className="flex h-8 items-center gap-2">
+        <div className="flex h-8 items-center gap-2 ps-2">
           <h2 className="text-sm font-semibold">
             {t(($) => {
               return $.remoteDevices.localAgents;
@@ -181,7 +181,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
           <Button
             size="xs"
             variant="quiet"
-            className="ms-auto"
+            className="ms-auto gap-1.5 px-2"
             onClick={() => {
               return select("agent");
             }}
@@ -195,7 +195,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
       )}
       {live.map(row)}
       {!live.length && (
-        <p className="py-3 text-sm text-muted-foreground">
+        <p className="px-2 py-3 text-sm text-muted-foreground">
           {t(($) => {
             return phase === "denied"
               ? $.webTerminal.denied
@@ -207,8 +207,8 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
       )}
       {!!ended.length && (
         <details className="group">
-          <summary className="flex h-8 cursor-default list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
-            <ChevronRight className="size-3.5 group-open:rotate-90" />
+          <summary className="flex h-8 cursor-default list-none items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-state-hover">
+            <ChevronRight className="size-4 shrink-0 group-open:rotate-90" />
             {t(($) => {
               return $.localAgent.history;
             })}{" "}
@@ -306,12 +306,32 @@ function EndedSessions({
   );
 }
 
+type SetupSignals = Pick<
+  AgentSignals,
+  | "cwd$"
+  | "setCwd$"
+  | "folderBrowser"
+  | "chooseAgent$"
+  | "view$"
+  | "dialog$"
+  | "showDialog$"
+  | "defaultName$"
+  | "action$"
+  | "checkAgents$"
+  | "requestInstall$"
+>;
+interface SetupProps {
+  readonly onInstall?: () => void;
+  readonly panel: SetupSignals;
+  readonly connectionId: string;
+}
+
 interface AgentPanelProps {
   readonly panel: AgentSignals;
   readonly connectionId: string;
 }
 
-function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
+function WorkingFolder({ panel, connectionId }: SetupProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const cwd = useGet(panel.cwd$);
@@ -333,6 +353,7 @@ function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
         })}
         <Input
           name="cwd"
+          placeholder={selectFolder}
           className="pr-10"
           value={cwd}
           onChange={(event) => {
@@ -399,7 +420,8 @@ function NewSessionFields({
   panel,
   connectionId,
   defaultName,
-}: AgentPanelProps & {
+  onInstall,
+}: SetupProps & {
   readonly agents: AgentCatalog["agents"];
   readonly selected: Session["agent"] | null;
   readonly defaultName: string;
@@ -415,9 +437,18 @@ function NewSessionFields({
   return (
     <DialogBody className="grid gap-4">
       <div className="grid gap-1.5 text-sm">
-        {t(($) => {
-          return $.localAgent.title;
-        })}
+        <div className="flex items-center justify-between">
+          {t(($) => {
+            return $.localAgent.title;
+          })}
+          {onInstall && (
+            <Button variant="quiet" type="button" size="sm" onClick={onInstall}>
+              {t(($) => {
+                return $.localAgent.installAnother;
+              })}
+            </Button>
+          )}
+        </div>
         <Select
           name="agent"
           items={options}
@@ -447,6 +478,7 @@ function NewSessionFields({
           </SelectContent>
         </Select>
       </div>
+      <WorkingFolder panel={panel} connectionId={connectionId} />
       <label className="grid gap-1.5 text-sm">
         {t(($) => {
           return $.localAgent.name;
@@ -467,7 +499,6 @@ function NewSessionFields({
           })}
         </span>
       </label>
-      <WorkingFolder panel={panel} connectionId={connectionId} />
     </DialogBody>
   );
 }
@@ -475,12 +506,8 @@ function NewSessionFields({
 function SessionDialog({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
   const dialog = useGet(panel.dialog$);
-  const defaultName = useGet(panel.defaultName$);
-  const { agents, name } = useGet(panel.view$);
-  const send = useSet(panel.action$);
+  const { name } = useGet(panel.view$);
   const show = useSet(panel.showDialog$);
-  const selected =
-    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : null;
   const ending = dialog?.kind === "end";
   const title = ending
     ? t(($) => {
@@ -512,58 +539,97 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
             </DialogDescription>
           )}
         </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (ending) {
-              if (name) {
-                send({ type: "stop", name });
-              }
-              return;
-            }
-            if (!selected) {
-              return;
-            }
-            const fields = new FormData(event.currentTarget);
-            send({
-              type: "start",
-              agent: selected,
-              name: String(fields.get("name")) || defaultName,
-              cwd: String(fields.get("cwd")),
-            });
-          }}
-        >
-          {!ending && (
-            <NewSessionFields
-              agents={agents}
-              selected={selected}
-              panel={panel}
-              connectionId={connectionId}
-              defaultName={defaultName}
-            />
-          )}
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>
-              {t(($) => {
-                return $.remoteDevices.cancel;
-              })}
-            </DialogClose>
-            <Button
-              type="submit"
-              disabled={!ending && !selected}
-              variant={ending ? "destructive" : "default"}
-            >
-              {ending
-                ? title
-                : t(($) => {
-                    return $.localAgent.start;
-                  })}
-            </Button>
-          </DialogFooter>
-        </form>
+        <SessionForm panel={panel} connectionId={connectionId} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function SessionForm({
+  panel,
+  connectionId,
+  pending = false,
+  failed = false,
+  onInstall,
+}: SetupProps & { readonly pending?: boolean; readonly failed?: boolean }) {
+  const { t } = useTranslation();
+  const dialog = useGet(panel.dialog$);
+  const cwd = useGet(panel.cwd$);
+  const defaultName = useGet(panel.defaultName$);
+  const { agents, name } = useGet(panel.view$);
+  const send = useSet(panel.action$);
+  const selected =
+    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : null;
+  const ending = dialog?.kind === "end";
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) {
+          return;
+        }
+        if (ending) {
+          if (name) {
+            send({ type: "stop", name });
+          }
+          return;
+        }
+        if (!selected) {
+          return;
+        }
+        const fields = new FormData(event.currentTarget);
+        send({
+          type: "start",
+          agent: selected,
+          name: String(fields.get("name")) || defaultName,
+          cwd: String(fields.get("cwd")),
+        });
+      }}
+    >
+      {!ending && (
+        <fieldset disabled={pending} className="min-w-0">
+          <NewSessionFields
+            agents={agents}
+            selected={selected}
+            panel={panel}
+            connectionId={connectionId}
+            defaultName={defaultName}
+            onInstall={onInstall}
+          />
+        </fieldset>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(($) => {
+            return $.localAgent.launchFailed;
+          })}
+        </p>
+      )}
+      <DialogFooter>
+        <DialogClose
+          render={<Button type="button" disabled={pending} variant="outline" />}
+        >
+          {t(($) => {
+            return $.remoteDevices.cancel;
+          })}
+        </DialogClose>
+        <Button
+          type="submit"
+          pending={pending}
+          disabled={!ending && (!selected || !cwd.trim())}
+          variant={ending ? "destructive" : "default"}
+        >
+          {ending
+            ? t(($) => {
+                return $.localAgent.end;
+              })
+            : t(($) => {
+                return $.localAgent.start;
+              })}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 
@@ -573,7 +639,7 @@ const vendors = Object.freeze({
   antigravity: "Google",
 });
 
-function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
+export function CheckAgents({ panel }: Pick<SetupProps, "panel">) {
   const { t } = useTranslation();
   const { checking, installation, canInstall } = useGet(panel.view$);
   const check = useSet(panel.checkAgents$);
@@ -597,14 +663,7 @@ function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
 
 function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { agents, installation, checking } = useGet(panel.view$);
-  const send = useSet(panel.requestInstall$);
-  const show = useSet(panel.showDialog$);
   const computer = useComputerName(connectionId);
-  const busy = installation?.status === "pending";
-  const hasMissingAgent = localAgent.options.some((agent) => {
-    return !agents.includes(agent);
-  });
   return (
     <div className="m-auto w-full max-w-sm text-center">
       <h2 className="text-xl font-semibold tracking-tight">
@@ -620,7 +679,25 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
           { computer },
         )}
       </p>
-      <Card className="mt-6 divide-y divide-divider px-4 text-left">
+      <div className="mt-6">
+        <AgentChoices panel={panel} />
+      </div>
+    </div>
+  );
+}
+
+export function AgentChoices({ panel }: Pick<SetupProps, "panel">) {
+  const { t } = useTranslation();
+  const { agents, installation, checking } = useGet(panel.view$);
+  const send = useSet(panel.requestInstall$);
+  const show = useSet(panel.showDialog$);
+  const busy = installation?.status === "pending";
+  const hasMissingAgent = localAgent.options.some((agent) => {
+    return !agents.includes(agent);
+  });
+  return (
+    <div>
+      <Card className="divide-y divide-divider px-4 text-left">
         {localAgent.options.map((agent) => {
           const installed = agents.includes(agent);
           const install =
@@ -658,6 +735,7 @@ function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
                 <Button
                   variant="neutral"
                   size="sm"
+                  disabled={busy}
                   onClick={() => {
                     show("new", agent);
                   }}

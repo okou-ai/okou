@@ -1,3 +1,4 @@
+import { openMacViewer$ } from "./desktop-computer.ts";
 import { standaloneAgent } from "./remote-agent.ts";
 import { standaloneTerminal } from "./remote-terminal.ts";
 import { openBrowserStream$ } from "./open-browser-stream.ts";
@@ -50,12 +51,35 @@ export const closeRemotePanel$ = command(({ get, set }) => {
   }
 });
 
+export const confirmMacViewer$ = command(
+  (
+    { set },
+    action: "terminal" | "desktop",
+    connectionId: string,
+    sessionId?: string,
+  ) => {
+    if (set(openMacViewer$, action, connectionId, sessionId)) {
+      set(closeRemotePanel$);
+    }
+  },
+);
+
 export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
 
 // Forget confirmed choices with the owning store. Never assume a new stream is covered.
 const privacyByComputer$ = state<ReadonlyMap<string, PrivacyStyle>>(new Map());
+
+export const forgetComputerPrivacy$ = command(
+  ({ get, set }, ids: readonly string[]) => {
+    const choices = new Map(get(privacyByComputer$));
+    for (const id of ids) {
+      choices.delete(id);
+    }
+    set(privacyByComputer$, choices);
+  },
+);
 
 interface CapturePreference {
   readonly connectionId: string;

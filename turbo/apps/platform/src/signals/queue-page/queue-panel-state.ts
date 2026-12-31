@@ -1,7 +1,9 @@
+import { resetSignal } from "../utils.ts";
 import { panelSearchParams$, navigatePanel$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 
-const capacityDialogOpen$ = state(false);
+const capacityDialog$ = state<AbortSignal | null>(null);
+const resetCapacity$ = resetSignal();
 
 export const CONCURRENCY_QUANTITY_MIN = 1;
 export const CONCURRENCY_QUANTITY_MAX = 1000;
@@ -14,9 +16,7 @@ export const queuePanelOpen$ = computed((get) => {
   return get(panelSearchParams$).get("pnl_type") === "queue";
 });
 
-export const computerCapacityDialogOpen$ = computed((get) => {
-  return get(capacityDialogOpen$);
-});
+export { capacityDialog$ as computerCapacityDialog$ };
 
 export const concurrencyQuantity$ = computed((get) => {
   return get(internalConcurrencyQuantity$);
@@ -42,15 +42,24 @@ export const setConcurrencyQuantity$ = command(
   },
 );
 
-export const resetQueueQuantity$ = command(({ set }) => {
-  set(internalConcurrencyQuantity$, CONCURRENCY_QUANTITY_MIN);
-});
-export const openComputerCapacityDialog$ = command(({ set }) => {
-  set(resetQueueQuantity$);
-  set(capacityDialogOpen$, true);
-});
+export const openComputerCapacityDialog$ = command(
+  ({ set }, section: AbortSignal) => {
+    section.throwIfAborted();
+    const signal = set(resetCapacity$, section);
+    set(internalConcurrencyQuantity$, CONCURRENCY_QUANTITY_MIN);
+    set(capacityDialog$, signal);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(capacityDialog$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
 export const closeComputerCapacityDialog$ = command(({ set }) => {
-  set(capacityDialogOpen$, false);
+  set(resetCapacity$);
 });
 
 export const closeQueuePanel$ = command(({ get, set }) => {

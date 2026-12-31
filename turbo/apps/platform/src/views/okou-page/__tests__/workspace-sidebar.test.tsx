@@ -2104,8 +2104,9 @@ test("A permission draft survives an account change and a revoked saved rule ret
   expect(allow("read")).toHaveAttribute("aria-pressed", "true");
   click(allow("write"));
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
+  // A member-wide permissions notice can accompany unrelated account edits.
   server.renamed = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await screen.findByText("Renamed identity");
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
   server.revoked = true;
@@ -2117,6 +2118,40 @@ test("A permission draft survives an account change and a revoked saved rule ret
     );
   });
   expect(grantReads).toBe(0);
+});
+
+test("a member permission notice refreshes the open drawer without local sync", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const { saved } = memberPolicies(
+    context,
+    permissionMetadataFixture("gmail", "Gmail", ["read"]),
+    [{ permission: "read", action: "allow", expiresAt: null }],
+  );
+  await setupPage({
+    ...page,
+    featureSwitches: {
+      ...page.featureSwitches,
+      [FeatureSwitchKey.ConnectorLocalSync]: false,
+    },
+  });
+  click(await button("More options for Gmail"));
+  click(await findFastControl("menuitem", "Permissions"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  await within(dialog).findByRole("group", { name: "read" });
+  expect(policyButton(permissionRow(dialog, "read"), "Allow")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  saved.delete("read");
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });
 
 test("Permissions open from a row and leave the device and sidebar search intact", async () => {
@@ -3120,6 +3155,42 @@ test("The folded picker lists recent resources first and returns focus on Escape
   expect(query().has("pnl_collapsed")).toBeFalsy();
 });
 
+test("Undo restores the closed tab in its original position", async () => {
+  await openWorkspace(threadPath + "?sb_type=devices");
+  click(await button("Spare Mac"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  click(await button("Artifact"));
+  click(await button("Release.txt"));
+  await within(panel()).findByText("Ship the build");
+  click(await button("Close Spare Mac"));
+  await waitFor(() => {
+    expect(within(panel()).queryByRole("tablist")).toBeNull();
+  });
+  const undo = await button("Undo");
+  click(undo);
+  const rail = await within(panel()).findByRole("tablist", {
+    name: "Panel tabs",
+  });
+  expect(
+    queryAllByRoleFast("tab", rail).map((tab) => {
+      return tab.getAttribute("aria-label");
+    }),
+  ).toStrictEqual(["Spare Mac", "Release.txt"]);
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+  click(await button("Close Release.txt"));
+  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  // The second action must still be available after the first one leaves.
+  await waitFor(() => {
+    expect(undo).not.toBeInTheDocument();
+  });
+  await expect(
+    screen.findByText("Closed Release.txt"),
+  ).resolves.toBeInTheDocument();
+  click(await button("Undo"));
+  await within(panel()).findByText("Ship the build");
+  expect(query().get("pnl_artifactId")).toBe(documentId);
+});
+
 test("Closing the current tab reveals its neighbor without bringing the closed file back", async () => {
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Spare Mac"));
@@ -3130,6 +3201,7 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
   click(await button("Close Release.txt"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   expect(query().get("sb_type")).toBe("artifacts");
+  const firstNotice = await screen.findByText("Closed Release.txt");
   click(await button("Toggle right panel"));
   click(await button("Panel tabs"));
   const menu = await screen.findByRole("dialog", { name: "Panel tabs" });
@@ -3140,6 +3212,13 @@ test("Closing the current tab reveals its neighbor without bringing the closed f
     expect(query().has("pnl_type")).toBeFalsy();
   });
   expect(query().get("sb_type")).toBe("artifacts");
+  await waitFor(() => {
+    expect(firstNotice).not.toBeInTheDocument();
+  });
+  await expect(
+    screen.findByText("Closed Spare Mac"),
+  ).resolves.toBeInTheDocument();
+  await expect(button("Undo")).resolves.toBeInTheDocument();
 });
 
 test("a saved side chat is available only while another conversation is primary", async () => {

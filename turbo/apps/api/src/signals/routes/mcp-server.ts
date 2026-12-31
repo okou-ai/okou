@@ -4,8 +4,7 @@ import { mcpRemoteRoutes, mcpDialerRoutes } from "./mcp-remote";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
-import { uploadsPrepareRoutes } from "./uploads-prepare";
-import { uploadsCompleteRoutes } from "./uploads-complete";
+import { mcpVoiceUploadRoutes } from "./uploads-voice";
 import { transcribeRoutes } from "./transcribe";
 import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
@@ -210,8 +209,7 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
     ...Object.values(mcpConnectContract),
     chatThreadsContract.create,
     mcpChatCommandContract.realtimeToken,
-    uploadsContract.preparePrivate,
-    uploadsContract.complete,
+    uploadsContract.voice,
     transcribeContract.playback,
     projectsContract.list,
     projectsContract.threads,
@@ -237,8 +235,7 @@ const toolRoutes = [
   { route: mcpChatCommandContract.realtimeToken, handler: mcpRealtimeToken$ },
   ...mcpConnectorRoutes,
   ...mcpRemoteRoutes,
-  ...uploadsPrepareRoutes,
-  ...uploadsCompleteRoutes,
+  ...mcpVoiceUploadRoutes,
   ...transcribeRoutes,
   ...projectRoutes,
   ...runModelsRoutes,

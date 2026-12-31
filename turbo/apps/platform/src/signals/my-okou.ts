@@ -138,20 +138,25 @@ function createMyOkouSignals(
     );
   });
   const reloadLatest$ = command(async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const revision = get(draft.revision$);
     const response = await accept(
       get(client$).get({ fetchOptions: { signal } }),
       [200],
     );
     signal.throwIfAborted();
     set(published$, response.body);
-    set(draft.discard$);
+    if (get(draft.revision$) === revision) {
+      set(draft.discard$);
+    }
   });
   const save$ = command(async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const revision = get(draft.revision$);
     const edit = get(draft.draft$);
     if (!edit) {
       return;
     }
-    signal.throwIfAborted();
     const response = await accept(
       get(client$).update({
         body: { content: edit.content, ifVersion: edit.version },
@@ -161,11 +166,15 @@ function createMyOkouSignals(
     );
     signal.throwIfAborted();
     if (response.status === 409) {
-      set(markConflict$);
+      if (get(draft.revision$) === revision) {
+        set(markConflict$);
+      }
       return;
     }
     set(published$, response.body);
-    set(draft.discard$);
+    if (get(draft.revision$) === revision) {
+      set(draft.discard$);
+    }
     toast.success(
       i18n.t(($) => {
         return $.myOkou.saved;

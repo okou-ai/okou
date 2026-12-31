@@ -1134,7 +1134,10 @@ export const clearBuiltinConnectorExternalCode$ = command(({ set }) => {
 });
 
 export const cancelBuiltinConnectorConnection$ = command(
-  ({ set }, close?: () => void) => {
+  ({ set }, connectorSlug?: ConnectorSlug, close?: () => void) => {
+    if (connectorSlug) {
+      set(resetBuiltinManualGrantForm$, connectorSlug);
+    }
     set(resetBuiltinConnectorConnectionSignal$);
     set(clearBuiltinConnectorOAuthDeviceAuth$);
     set(clearBuiltinConnectorExternalCode$);

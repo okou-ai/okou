@@ -302,10 +302,7 @@ function MessagingIntro({
       secondaryLabel={t(($) => {
         return $.chat.homePage.getStarted.imessage.name;
       })}
-      onSecondary={() => {
-        onClose();
-        onImessage();
-      }}
+      onSecondary={onImessage}
       confirm={<SlackConfirm onClose={onClose} />}
     />
   );

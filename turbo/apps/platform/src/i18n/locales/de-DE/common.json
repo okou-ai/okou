@@ -165,7 +165,7 @@
         "newProject": "Neues Projekt",
         "open": "Seitenleiste einblenden",
         "openInNewTab": "In neuem Tab öffnen",
-        "searchAgents": "Agenten suchen",
+        "searchAgents": "Sitzungen suchen",
         "searchChats": "Chats durchsuchen",
         "searchConnectors": "Konnektoren suchen",
         "skills": "Skills",
@@ -3568,7 +3568,6 @@
       "apply": "Anwenden",
       "cancel": "Abbrechen",
       "close": "Schließen",
-      "closeWindow": "Fenster schließen",
       "connect": "Verbinden",
       "connecting": "Verbinden...",
       "create": "Erstellen",
@@ -3589,6 +3588,7 @@
     "authorizationWindow": {
       "blocked": "Autorisierungsfenster konnte nicht geöffnet werden. Erlaube Pop-ups für diese Website und versuche es erneut.",
       "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "oauth": "OAuth",
       "open": "{{connector}} öffnen",
       "source": {
         "agent": "Von einem Agenten angefordert",
@@ -3600,13 +3600,12 @@
     },
     "callback": {
       "connected": "{{connector}} verbunden",
-      "connectedAs": "Verbunden als {{username}}. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
-      "connectedDescription": "Ihr Konto wurde verbunden. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
+      "connectedAs": "Als {{username}} verbunden.",
+      "connectedDescription": "Dein Konto ist jetzt verbunden.",
       "connecting": "Verbinden von {{connector}}…",
       "connectingDescription": "Bitte warten Sie, während wir die Verbindung Ihres Kontos abgeschlossen haben.",
       "customConnectorLabel": "Benutzerdefinierte Integration",
       "documentTitle": "Verbinden Sie {{connector}}",
-      "errorDescription": "{{error}} Schließen Sie dieses Fenster und versuchen Sie es erneut.",
       "errorFallback": "Beim Herstellen der Verbindung ist ein Fehler aufgetreten.",
       "failed": "Verbindung fehlgeschlagen",
       "failedTitle": "{{connector}} konnte nicht verbunden werden",
@@ -3624,8 +3623,7 @@
       "nativeErrorDescription": "{{error}} Kehre zu Okou zurück, um es erneut zu versuchen.",
       "oauthConfirm": "Fahre nur fort, wenn du diese Verbindung als {{user}} für {{workspace}} angefordert hast.",
       "oauthRecovery": "Der Link ist möglicherweise abgelaufen. Prüfe das ursprüngliche Konto und den Arbeitsbereich.",
-      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast.",
-      "success": "Verbunden"
+      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast."
     },
     "card": {
       "connectAria": "Verbinden Sie {{connector}}",
@@ -3929,8 +3927,10 @@
     "directed": {
       "connectDocumentTitle": "Verbinden Sie {{connector}}",
       "connected": "{{connector}} verbunden",
-      "needsConnector": "{{assistantName}} benötigt {{connector}}, um fortzufahren",
-      "reconnecting": "Verbindung wird wieder hergestellt..."
+      "reconnecting": "Wird erneut verbunden …",
+      "requestCancelled": "Verbindungsanfrage abgebrochen",
+      "requestCompleted": "Verbindungsanfrage abgeschlossen",
+      "requestExpired": "Verbindungsanfrage abgelaufen"
     },
     "expiration": {
       "inDays_one": "Läuft in {{count}} Tag ab",
@@ -4292,12 +4292,9 @@
       }
     },
     "redirect": {
-      "back": "Zurück zu {{brandName}}",
       "errorDescription": "Kehren Sie zu {{brandName}} zurück und versuchen Sie erneut, eine Verbindung herzustellen.",
-      "errorStatus": "Die Verbindung kann nicht gestartet werden",
       "errorTitle": "{{connector}} konnte nicht geöffnet werden",
       "mobileWarning": "Die {{connector}}-App unterstützt diesen OAuth-Link möglicherweise nicht. Bitte schließen Sie diese Verbindung in der Web-App {{brandName}} auf einem Computer ab.",
-      "preparing": "Vorbereiten einer sicheren Verbindung",
       "redirectDescription": "Sie fahren mit {{connector}} fort, um {{brandName}} zu autorisieren.",
       "redirectTitle": "Weiterleitung zu {{connector}}…"
     },
@@ -4883,11 +4880,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Installiere diesen Agenten, um fortzufahren.",
     "alreadyInstalled": "Schon installiert?",
     "blocked": "Eingabe nötig",
+    "change": "Ändern",
     "check": "Erneut prüfen",
     "choose": "Wähle einen Agenten für {{computer}} aus.",
     "confirm": "{{name}} auf diesem Computer beenden? Laufende Aufgaben werden unterbrochen.",
+    "connectHint": "Verbinde einen Computer, um dort einen Coding-Agenten zu starten.",
     "create": "Neue Sitzung",
     "cwd": "Arbeitsordner",
     "done": "Bereit",
@@ -4896,6 +4896,7 @@
     "error": "Fehler",
     "format": "Mit einem Kleinbuchstaben beginnen. Erlaubt sind a–z, Ziffern, - und _. Namen wie t1 sind reserviert.",
     "history": "Beendete Sitzungen",
+    "historyHint": "Wähle einen Computer aus, um frühere Sitzungen zu sehen.",
     "home": {
       "all": "Alle anzeigen",
       "explore": "Funktionen entdecken",
@@ -4915,17 +4916,26 @@
     "idle": "Inaktiv",
     "install": "Installiere Codex, Claude Code oder Antigravity auf diesem Computer.",
     "installAgent": "{{agent}} installieren",
+    "installAnother": "Weiteren Agenten installieren",
     "installButton": "Installieren",
     "installed": "Installiert",
     "installFailed": "Installation fehlgeschlagen",
     "installing": "Wird installiert…",
+    "launchFailed": "Sitzung konnte nicht geöffnet werden. Prüfe Computer, Sitzungsname und Ordner.",
     "name": "Sitzungsname",
+    "noHistory": "Keine früheren Sitzungen auf diesem Computer.",
+    "notResumable": "Keine gespeicherte Sitzung vorhanden.",
+    "pickComputer": "Wähle einen Computer für deinen Agenten aus.",
     "resume": "{{name}} fortsetzen",
+    "resumeAction": "Fortsetzen",
+    "sessionHistory": "Sitzungsverlauf",
     "setup": "Coding-Agent einrichten",
     "start": "Sitzung starten",
     "title": "Agent",
     "unavailable": "Sitzung konnte nicht geöffnet werden. Prüfe das Agent-Menü vor einem erneuten Versuch.",
-    "working": "In Arbeit"
+    "working": "In Arbeit",
+    "workOnFiles": "Lokale Dateien bearbeiten",
+    "workOnFilesHint": "Prüfe und bearbeite mit Codex oder Claude Code Dateien auf deinem Computer."
   },
   "markdown": {
     "tableExport": {

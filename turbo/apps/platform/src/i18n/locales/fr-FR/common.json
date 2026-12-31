@@ -166,7 +166,7 @@
         "newProject": "Nouveau projet",
         "open": "Afficher la barre latérale",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
-        "searchAgents": "Rechercher des agents",
+        "searchAgents": "Rechercher des sessions",
         "searchChats": "Rechercher des discussions",
         "searchConnectors": "Rechercher des connecteurs",
         "skills": "Compétences",
@@ -3603,7 +3603,6 @@
       "apply": "Appliquer",
       "cancel": "Annuler",
       "close": "Fermer",
-      "closeWindow": "Fermer la fenêtre",
       "connect": "Se connecter",
       "connecting": "Connexion...",
       "create": "Créer",
@@ -3624,6 +3623,7 @@
     "authorizationWindow": {
       "blocked": "Impossible d’ouvrir la fenêtre d’autorisation. Autorisez les fenêtres contextuelles sur ce site et réessayez.",
       "description": "{{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
+      "oauth": "OAuth",
       "open": "Ouvrir {{connector}}",
       "source": {
         "agent": "Demande d’un agent",
@@ -3635,13 +3635,12 @@
     },
     "callback": {
       "connected": "{{connector}} connecté",
-      "connectedAs": "Connecté en tant que {{username}}. Fermez cette fenêtre et revenez à la page d’origine pour continuer.",
-      "connectedDescription": "Votre compte est connecté. Fermez cette fenêtre et revenez à la page d’origine pour continuer.",
+      "connectedAs": "Connecté en tant que {{username}}.",
+      "connectedDescription": "Votre compte est connecté.",
       "connecting": "Connexion de {{connector}}…",
       "connectingDescription": "Veuillez patienter pendant que nous terminons la connexion de votre compte.",
       "customConnectorLabel": "Connecteur personnalisé",
       "documentTitle": "Connecter {{connector}}",
-      "errorDescription": "{{error}} Fermez cette fenêtre et réessayez.",
       "errorFallback": "Une erreur s'est produite lors de la connexion.",
       "failed": "Échec de la connexion",
       "failedTitle": "Impossible de se connecter à {{connector}}",
@@ -3659,8 +3658,7 @@
       "nativeErrorDescription": "{{error}} Retournez dans Okou pour réessayer.",
       "oauthConfirm": "Continuez uniquement si vous avez demandé cette connexion pour {{workspace}} en tant que {{user}}.",
       "oauthRecovery": "Ce lien a peut-être expiré. Vérifiez le compte et l’espace de travail utilisés au départ.",
-      "oauthReturn": "Ouvrez l’application d’origine pour terminer la connexion.",
-      "success": "Connecté"
+      "oauthReturn": "Ouvrez l’application d’origine pour terminer la connexion."
     },
     "card": {
       "connectAria": "Connecter {{connector}}",
@@ -3965,8 +3963,10 @@
     "directed": {
       "connectDocumentTitle": "Connecter {{connector}}",
       "connected": "{{connector}} connecté",
-      "needsConnector": "{{assistantName}} a besoin de {{connector}} pour continuer",
-      "reconnecting": "Reconnexion en cours..."
+      "reconnecting": "Reconnexion en cours...",
+      "requestCancelled": "Demande de connexion annulée",
+      "requestCompleted": "Demande de connexion terminée",
+      "requestExpired": "Demande de connexion expirée"
     },
     "expiration": {
       "inDays_one": "Expire dans {{count}} jour",
@@ -4331,12 +4331,9 @@
       }
     },
     "redirect": {
-      "back": "Retour à {{brandName}}",
       "errorDescription": "Retournez à {{brandName}} et essayez de vous connecter à nouveau.",
-      "errorStatus": "Impossible de démarrer la connexion",
       "errorTitle": "Impossible d'ouvrir {{connector}}",
       "mobileWarning": "L'application {{connector}} peut ne pas prendre en charge ce lien OAuth. Veuillez compléter cette connexion dans l'application web {{brandName}} sur un ordinateur.",
-      "preparing": "Préparation d'une connexion sécurisée",
       "redirectDescription": "Vous continuerez sur {{connector}} pour autoriser {{brandName}}.",
       "redirectTitle": "Redirection vers {{connector}}…"
     },
@@ -4923,11 +4920,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Installez cet agent pour reprendre la session.",
     "alreadyInstalled": "Déjà installé ?",
     "blocked": "Action requise",
+    "change": "Changer",
     "check": "Vérifier à nouveau",
     "choose": "Choisissez un agent pour {{computer}}.",
     "confirm": "Terminer {{name}} sur cet ordinateur ? Les tâches en cours seront interrompues.",
+    "connectHint": "Connectez un ordinateur pour y exécuter un agent de programmation.",
     "create": "Nouvelle session",
     "cwd": "Dossier de travail",
     "done": "Prêt",
@@ -4936,6 +4936,7 @@
     "error": "Erreur",
     "format": "Commencez par une minuscule. Utilisez a-z, des chiffres, - ou _. Les noms comme t1 sont réservés.",
     "history": "Sessions terminées",
+    "historyHint": "Choisissez un ordinateur pour voir ses sessions précédentes.",
     "home": {
       "all": "Tout voir",
       "explore": "Explorer les fonctions",
@@ -4955,17 +4956,26 @@
     "idle": "Inactif",
     "install": "Installez Codex, Claude Code ou Antigravity sur cet ordinateur.",
     "installAgent": "Installer {{agent}}",
+    "installAnother": "Installer un autre agent",
     "installButton": "Installer",
     "installed": "Installé",
     "installFailed": "Échec de l’installation",
     "installing": "Installation…",
+    "launchFailed": "Impossible d’ouvrir la session. Vérifiez l’ordinateur, le nom de la session et le dossier.",
     "name": "Nom de la session",
+    "noHistory": "Aucune session précédente sur cet ordinateur.",
+    "notResumable": "Aucune session enregistrée à restaurer.",
+    "pickComputer": "Choisissez l’ordinateur où exécuter votre agent.",
     "resume": "Reprendre {{name}}",
+    "resumeAction": "Reprendre",
+    "sessionHistory": "Historique des sessions",
     "setup": "Configurer un agent de programmation",
     "start": "Démarrer la session",
     "title": "Agent",
     "unavailable": "Impossible d’ouvrir la session. Consultez le menu Agent avant de réessayer.",
-    "working": "En cours"
+    "working": "En cours",
+    "workOnFiles": "Travailler sur des fichiers locaux",
+    "workOnFilesHint": "Utilisez Codex ou Claude Code pour vérifier et modifier les fichiers de votre ordinateur."
   },
   "markdown": {
     "tableExport": {

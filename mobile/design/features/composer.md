@@ -105,8 +105,11 @@ Request permission only on tap or hold. Offer system settings after denial.
 Tap to replace the toolbar without changing keyboard visibility. Show
 `Discard recording` (`x`), a `28`-unit live waveform scrolling in from the
 trailing edge and amber `Send recording` (`arrow-up`). Show `Uploading recording…`
-while uploading. Disable ordinary Send during recording and upload.
-Keep typed text intact. Restoring a recording never sends it automatically.
+with the frozen waveform while uploading. Keep the outgoing clip in the tray
+only, leaving earlier clips visible. Disable ordinary Send during recording and
+upload. Keep typed text intact until the message appears in the conversation.
+At that point, clear the submitted draft and release the tray without waiting
+for delivery confirmation. Restoring a recording never sends it automatically.
 
 ### Voice clips
 
@@ -166,8 +169,8 @@ give haptic feedback on crossing and keep the release hint clear of the finger.
 Keep one row of `FloatingControl` clips with upload retry. When a tapped
 recording cannot be sent, replace the arrow with `audio-lines` labelled
 `Save draft` in the same filled icon button.
-Allow `32` clips and `25 MiB` of audio per message. If restoring a failed send
-puts the draft over either limit, explain the limit and pause sending and sync.
+Allow `32` clips and `25 MiB` of audio per message. If a restored draft
+exceeds either limit, explain the limit and pause sending and sync.
 Keep full-length synced recordings. If local audio is lost, keep the chip
 removable and disable playback and retry.
 

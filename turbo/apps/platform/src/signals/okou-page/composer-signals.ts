@@ -43,7 +43,11 @@ import {
   recordRecentWorkflowUse$,
 } from "./recent-workflows.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
+import type {
+  DraftSnapshot,
+  DraftSignals,
+  ChatAttachment,
+} from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
@@ -163,6 +167,7 @@ type ComposerModelUiSignals = ComposerUiSignalGroups["model"];
 type ComposerTemplateUiSignals = ComposerUiSignalGroups["template"];
 
 export interface ComposerSubmission {
+  readonly snapshot: DraftSnapshot;
   readonly prompt: string;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
 }
@@ -182,14 +187,14 @@ interface ComposerDraftSignals extends ReturnType<
 > {
   readonly load$: Command<Promise<void>, [AbortSignal]>;
   readonly seed$: DraftSignals["seed$"];
+  readonly readSnapshot$: DraftSignals["readSnapshot$"];
+  readonly matchesSnapshot$: DraftSignals["matchesSnapshot$"];
   readonly setDraftInput$: Command<void, [string]>;
   readonly attachments$: Computed<ChatAttachment[]>;
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
   readonly quotedMedia$: DraftSignals["quotedMedia$"];
-  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
-  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
@@ -532,14 +537,14 @@ function composerDraftSignals(
   return {
     load$: options.load$,
     seed$: draft.seed$,
+    readSnapshot$: draft.readSnapshot$,
+    matchesSnapshot$: draft.matchesSnapshot$,
     setDraftInput$: draft.setInput$,
     attachments$: draft.attachments$,
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
     quotedMedia$: draft.quotedMedia$,
-    addQuotedMedia$: draft.addQuotedMedia$,
-    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
@@ -741,6 +746,7 @@ function createComposerLifecycleRef({
       !get(hasUnsavedChanges$) &&
       get(signals.attachments$).length === 0 &&
       get(signals.voiceClipIds$).length === 0 &&
+      get(signals.quotedMedia$).length === 0 &&
       !get(voice.invocation$)?.active &&
       recording.status === "idle"
     );
@@ -952,7 +958,8 @@ function createSubmitCurrentInput({
         return false;
       }
       const visiblePrompt = submission.prompt.trim();
-      const voiceClipIds = get(draft.voiceClipIds$);
+      const snapshot = set(draft.readSnapshot$);
+      const { voiceClipIds } = snapshot;
       const attachments = await get(draft.usableAttachments$);
       signal.throwIfAborted();
       if (
@@ -1003,6 +1010,7 @@ function createSubmitCurrentInput({
             )
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
+        snapshot,
         prompt: visiblePrompt,
         editorDocument,
       };

@@ -213,7 +213,7 @@ export const currentWorkflowId$ = computed((get): string | null => {
 
 const internalWorkflowActionDialog$ = state<WorkflowDetailActionDialog>(null);
 const internalWorkflowDemoteConfirmOpen$ = state<boolean>(false);
-const internalWorkflowFileDraft$ = state<WorkflowDetailFileDraft | null>(null);
+const fileDrafts$ = state<readonly WorkflowDetailFileDraft[]>([]);
 const internalWorkflowFileEditorRevision$ = state(0);
 export interface WorkflowAutomationFormDraft {
   readonly githubPullRequestAction: GithubPullRequestAction;
@@ -415,12 +415,36 @@ export const setWorkflowActionDialog$ = command(
 );
 
 export const workflowFileDraft$ = computed((get) => {
-  return get(internalWorkflowFileDraft$);
+  const workflowId = get(currentWorkflowId$);
+  const path = get(selectedWorkflowFilePath$);
+  return get(fileDrafts$).find((draft) => {
+    return draft.workflowId === workflowId && draft.filePath === path;
+  });
 });
 
 export const setWorkflowFileDraft$ = command(
-  ({ set }, draft: WorkflowDetailFileDraft | null) => {
-    set(internalWorkflowFileDraft$, draft);
+  ({ set }, draft: WorkflowDetailFileDraft) => {
+    set(fileDrafts$, (current) => {
+      const others = current.filter((entry) => {
+        return (
+          entry.workflowId !== draft.workflowId ||
+          entry.filePath !== draft.filePath
+        );
+      });
+      return draft.content === draft.sourceContent
+        ? others
+        : [...others, draft];
+    });
+  },
+);
+
+export const clearWorkflowFileDraft$ = command(
+  ({ set }, workflowId: string, filePath: string | null) => {
+    set(fileDrafts$, (current) => {
+      return current.filter((draft) => {
+        return draft.workflowId !== workflowId || draft.filePath !== filePath;
+      });
+    });
   },
 );
 
@@ -428,8 +452,11 @@ export const workflowFileEditorRevision$ = computed((get) => {
   return get(internalWorkflowFileEditorRevision$);
 });
 
-export const discardWorkflowFileDraft$ = command(({ set }) => {
-  set(internalWorkflowFileDraft$, null);
+export const discardWorkflowFileDraft$ = command(({ get, set }) => {
+  const draft = get(workflowFileDraft$);
+  if (draft) {
+    set(clearWorkflowFileDraft$, draft.workflowId, draft.filePath);
+  }
   set(internalWorkflowFileEditorRevision$, (revision) => {
     return revision + 1;
   });
@@ -468,7 +495,7 @@ export const resetWorkflowDetailUiState$ = command(({ set }) => {
   set(internalWorkflowWebhookUpgradeDialogSource$, null);
   set(internalRevealWebhookSecretAutomationId$, null);
   set(internalWorkflowActionDialog$, null);
-  set(internalWorkflowFileDraft$, null);
+  set(fileDrafts$, []);
   set(internalWorkflowFileEditorRevision$, 0);
   set(internalWorkflowAutomationEditor$, null);
   set(internalWorkflowMetadataPatch$, null);
@@ -818,6 +845,21 @@ export const updateWorkflow$ = command(
     );
     signal.throwIfAborted();
     set(reloadWorkflows$);
+  },
+);
+
+export const saveWorkflowMetadata$ = command(
+  async (
+    { get, set },
+    input: { workflowId: string; body: WorkflowUpdateRequest },
+    signal: AbortSignal,
+  ) => {
+    const patch = get(internalWorkflowMetadataPatch$);
+    await set(updateWorkflow$, input, signal);
+    signal.throwIfAborted();
+    if (get(internalWorkflowMetadataPatch$) === patch) {
+      set(resetWorkflowMetadataForm$);
+    }
   },
 );
 

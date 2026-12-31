@@ -13,6 +13,7 @@
     <string name="voice_release_draft">놓으면 임시 저장</string>
     <string name="voice_release_send">놓으면 음성 전송</string>
     <string name="voice_save_draft">임시 저장</string>
+    <string name="voice_send_failed">음성 메시지를 보내지 못했어요.</string>
     <string name="voice_send_recording">녹음 보내기</string>
     <string name="voice_time_left">%1$s 남음</string>
     <string name="voice_time_recorded">%1$s 녹음됨</string>

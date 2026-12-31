@@ -166,7 +166,7 @@
         "newProject": "Nuevo proyecto",
         "open": "Mostrar barra lateral",
         "openInNewTab": "Abrir en una pestaña nueva",
-        "searchAgents": "Buscar agentes",
+        "searchAgents": "Buscar sesiones",
         "searchChats": "Buscar chats",
         "searchConnectors": "Buscar conectores",
         "skills": "Habilidades",
@@ -3603,7 +3603,6 @@
       "apply": "Aplicar",
       "cancel": "Cancelar",
       "close": "Cerrar",
-      "closeWindow": "Cerrar ventana",
       "connect": "Conectar",
       "connecting": "Conectando...",
       "create": "Crear",
@@ -3624,6 +3623,7 @@
     "authorizationWindow": {
       "blocked": "No se pudo abrir la ventana de autorización. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.",
       "description": "{{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "oauth": "OAuth",
       "open": "Abrir {{connector}}",
       "source": {
         "agent": "Solicitud de un agente",
@@ -3635,13 +3635,12 @@
     },
     "callback": {
       "connected": "{{connector}} conectado",
-      "connectedAs": "Conectado como {{username}}. Cierra esta ventana y vuelve a la página original para continuar.",
-      "connectedDescription": "Tu cuenta se ha conectado. Cierra esta ventana y vuelve a la página original para continuar.",
+      "connectedAs": "Conectado como {{username}}.",
+      "connectedDescription": "Tu cuenta está conectada.",
       "connecting": "Conectando {{connector}}...",
       "connectingDescription": "Espera mientras terminamos de conectar tu cuenta.",
       "customConnectorLabel": "Conector personalizado",
       "documentTitle": "Conectar {{connector}}",
-      "errorDescription": "{{error}} Cierra esta ventana e inténtalo de nuevo.",
       "errorFallback": "Ocurrió un error durante la conexión.",
       "failed": "Fallo de conexión",
       "failedTitle": "No se pudo conectar {{connector}}",
@@ -3659,8 +3658,7 @@
       "nativeErrorDescription": "{{error}} Vuelve a Okou para intentarlo de nuevo.",
       "oauthConfirm": "Continúa solo si solicitaste esta conexión para {{workspace}} como {{user}}.",
       "oauthRecovery": "Puede que el enlace haya caducado. Comprueba que usas la cuenta y el espacio de trabajo originales.",
-      "oauthReturn": "Abre la aplicación en la que iniciaste la conexión para terminar.",
-      "success": "Conectado"
+      "oauthReturn": "Abre la aplicación en la que iniciaste la conexión para terminar."
     },
     "card": {
       "connectAria": "Conectar {{connector}}",
@@ -3965,8 +3963,10 @@
     "directed": {
       "connectDocumentTitle": "Conectar {{connector}}",
       "connected": "{{connector}} conectado",
-      "needsConnector": "{{assistantName}} necesita {{connector}} para seguir adelante",
-      "reconnecting": "Reconectando..."
+      "reconnecting": "Reconectando...",
+      "requestCancelled": "Solicitud de conexión cancelada",
+      "requestCompleted": "Solicitud de conexión completada",
+      "requestExpired": "Solicitud de conexión caducada"
     },
     "expiration": {
       "inDays_one": "Caduca en {{count}} día",
@@ -4331,12 +4331,9 @@
       }
     },
     "redirect": {
-      "back": "Volviendo a {{brandName}}",
       "errorDescription": "Vuelve a {{brandName}} e intenta conectar de nuevo.",
-      "errorStatus": "No se puede iniciar la conexión",
       "errorTitle": "No se pudo abrir {{connector}}",
       "mobileWarning": "Es posible que la aplicación {{connector}} no admita este enlace OAuth. Completa la conexión desde la aplicación web de {{brandName}} en un ordenador.",
-      "preparing": "Preparando una conexión segura",
       "redirectDescription": "Continuarás en {{connector}} para autorizar a {{brandName}}.",
       "redirectTitle": "Redirigiendo a {{connector}}..."
     },
@@ -4923,11 +4920,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "Instala este agente para continuar.",
     "alreadyInstalled": "¿Ya lo instalaste?",
     "blocked": "Requiere atención",
+    "change": "Cambiar",
     "check": "Volver a comprobar",
     "choose": "Elige un agente para {{computer}}.",
     "confirm": "¿Finalizar {{name}} en este equipo? Se interrumpirán las tareas en curso.",
+    "connectHint": "Conecta un ordenador para ejecutar un agente de programación.",
     "create": "Nueva sesión",
     "cwd": "Carpeta de trabajo",
     "done": "Listo",
@@ -4936,6 +4936,7 @@
     "error": "Error",
     "format": "Empieza con una letra minúscula. Usa a-z, números, - o _. Nombres como t1 están reservados.",
     "history": "Sesiones finalizadas",
+    "historyHint": "Elige un ordenador para ver sus sesiones anteriores.",
     "home": {
       "all": "Ver todo",
       "explore": "Explorar funciones",
@@ -4955,17 +4956,26 @@
     "idle": "Inactivo",
     "install": "Instala Codex, Claude Code o Antigravity en este equipo.",
     "installAgent": "Instalar {{agent}}",
+    "installAnother": "Instalar otro agente",
     "installButton": "Instalar",
     "installed": "Instalado",
     "installFailed": "Error de instalación",
     "installing": "Instalando…",
+    "launchFailed": "No se pudo abrir la sesión. Revisa el ordenador, el nombre de la sesión y la carpeta.",
     "name": "Nombre de la sesión",
+    "noHistory": "No hay sesiones anteriores en este ordenador.",
+    "notResumable": "No hay ninguna sesión guardada.",
+    "pickComputer": "Elige dónde ejecutar tu agente.",
     "resume": "Reanudar {{name}}",
+    "resumeAction": "Reanudar",
+    "sessionHistory": "Historial de sesiones",
     "setup": "Configura un agente de programación",
     "start": "Iniciar sesión",
     "title": "Agente",
     "unavailable": "No se pudo abrir la sesión. Revisa el menú Agente antes de volver a intentarlo.",
-    "working": "En curso"
+    "working": "En curso",
+    "workOnFiles": "Trabaja con archivos locales",
+    "workOnFilesHint": "Usa Codex o Claude Code para revisar y editar archivos en tu ordenador."
   },
   "markdown": {
     "tableExport": {

@@ -19,7 +19,8 @@ scroll and keyboard across resize, Back and return.
 - When the first send creates a chat, move follow-up text, recordings, file or
   camera picks and visualization choices there. Respect a draft already in that
   chat and keep independent New Chat edits in their workspace. On creation
-  failure, keep follow-ups with the restored draft.
+  failure, keep follow-ups. Never put an optimistically submitted voice
+  message or its accompanying text and files back into the composer.
 
 On Android, [visualization choices](composer-tools.md#visualization) stay on
 this device across chat changes, reopening and remote edits. Fork choices last
@@ -243,17 +244,18 @@ intact on uncertain saves or pending uploads.
 
 Lock the chosen destination until the first send settles.
 
-- **Android** restores the draft, files, target and follow-up edits on rejection.
-  Show one Snackbar `8dp` above [Send to](composer.md#project-target) with
-  `Couldn’t send. Your draft is kept.` or `This Project is unavailable. Choose
-  another destination.`
+- **Android** shows one Snackbar `8dp` above [Send to](composer.md#project-target).
+  For a rejected voice message, show `Couldn’t send the voice message.`
+  For other messages, restore the draft, files, target and follow-up edits and
+  show `Couldn’t send. Your draft is kept.` When the Project is unavailable,
+  show `This Project is unavailable. Choose another destination.`
 - **iOS** retains a pending first send outside Projects across restart and
   checks it on launch. Disable New Chat and show `Delivery not confirmed` while uncertain.
   Offer `Keep editing`
   with a `Sending again may create a duplicate chat.` warning and `Check and
   retry`, switching to `Check status` when a retry is no longer safe. Inside
-  an existing Project create the chat first, keeping the draft on creation
-  failure, then use [existing-chat delivery](#delivery-status).
+  an existing Project create the chat first, keeping non-voice drafts on
+  creation failure, then use [existing-chat delivery](#delivery-status).
 
 ### Queue and Stop
 

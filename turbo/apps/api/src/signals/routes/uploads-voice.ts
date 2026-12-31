@@ -2,10 +2,7 @@ import { command } from "ccstate";
 import { v5 as uuidv5 } from "uuid";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { badRequestMessage, conflict, notConfigured } from "../../lib/error";
-import {
-  currentRequestRuntime,
-  type StorageBindings,
-} from "../../lib/request-runtime";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
@@ -16,10 +13,8 @@ import {
   reservePrivateArtifact$,
 } from "../services/private-artifact-storage.service";
 
-export function createUploadsVoiceRoutes(
-  bindings: () => StorageBindings | undefined,
-): readonly RouteEntry[] {
-  const voiceUpload$ = command(async ({ get, set }, signal: AbortSignal) => {
+const uploadVoiceRecording$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
     const { orgId, userId } = get(organizationAuthContext$);
     const body = await get(bodyResultOf(uploadsContract.voice));
     signal.throwIfAborted();
@@ -27,7 +22,7 @@ export function createUploadsVoiceRoutes(
       return body.response;
     }
     const patch = body.data;
-    const storage = bindings();
+    const storage = currentRequestRuntime()?.storage;
     const uploads = storage?.VOICE_UPLOADS;
     if (!uploads || !storage.PRIVATE_ARTIFACTS_BUCKET) {
       return notConfigured("Voice staging is unavailable");
@@ -85,23 +80,34 @@ export function createUploadsVoiceRoutes(
       return { status: 200 as const, body: { ...receipt, fileId: id } };
     }
     return { status: 200 as const, body: receipt };
-  });
+  },
+);
 
-  return [
-    {
-      route: uploadsContract.voice,
-      handler: authRoute(
-        {
-          accept: ["session"],
-          requireOrganization: true,
-          missingOrganizationStatus: 401,
-        },
-        voiceUpload$,
-      ),
-    },
-  ];
-}
+export const uploadsVoiceRoutes: readonly RouteEntry[] = [
+  {
+    route: uploadsContract.voice,
+    handler: authRoute(
+      {
+        accept: ["session"],
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+      },
+      uploadVoiceRecording$,
+    ),
+  },
+];
 
-export const uploadsVoiceRoutes = createUploadsVoiceRoutes(() => {
-  return currentRequestRuntime()?.storage;
-});
+// Mounted only in the authenticated MCP tool app. The public PATCH stays session-only.
+export const mcpVoiceUploadRoutes: readonly RouteEntry[] = [
+  {
+    route: uploadsContract.voice,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        accept: ["oauth"],
+        oauthScope: "okou:chat:send",
+      },
+      uploadVoiceRecording$,
+    ),
+  },
+];

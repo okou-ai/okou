@@ -165,7 +165,7 @@
         "newProject": "新建项目",
         "open": "展开侧边栏",
         "openInNewTab": "在新标签页打开",
-        "searchAgents": "搜索 Agent",
+        "searchAgents": "搜索会话",
         "searchChats": "搜索聊天",
         "searchConnectors": "搜索连接器",
         "skills": "技能",
@@ -3508,7 +3508,7 @@
   "connectors": {
     "accounts": {
       "accountName": "账号名称",
-      "accountsUnavailable": "这个连接器不支持账号管理。",
+      "accountsUnavailable": "请在「管理账号」中检查连接的账号或选择默认账号。",
       "actions": "账号操作",
       "addAccount": "添加账号",
       "connected": "已连接",
@@ -3551,7 +3551,6 @@
       "apply": "应用",
       "cancel": "取消",
       "close": "关闭",
-      "closeWindow": "关闭窗口",
       "connect": "连接",
       "connecting": "正在连接…",
       "create": "创建",
@@ -3572,31 +3571,31 @@
     "authorizationWindow": {
       "blocked": "无法打开授权窗口。请允许此网站打开弹出式窗口，然后重试。",
       "description": "{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "oauth": "OAuth",
       "open": "打开 {{connector}}",
       "source": {
         "agent": "由智能体发起",
         "cli": "由 CLI 发起",
         "ios": "由 iOS 应用发起"
       },
-      "titleConnect": "继续连接 {{connector}}",
-      "titleReconnect": "继续重新连接 {{connector}}"
+      "titleConnect": "确认连接 {{connector}}",
+      "titleReconnect": "重新连接 {{connector}}"
     },
     "callback": {
-      "connected": "{{connector}}已连接",
-      "connectedAs": "已以 {{username}} 身份连接。关闭此窗口并返回原页面继续。",
-      "connectedDescription": "你的账号已连接。关闭此窗口并返回原页面继续。",
-      "connecting": "正在连接{{connector}}…",
+      "connected": "已连接 {{connector}}",
+      "connectedAs": "已连接账号 {{username}}",
+      "connectedDescription": "账号已连接。",
+      "connecting": "正在连接 {{connector}}…",
       "connectingDescription": "正在完成账号连接，请稍候。",
       "customConnectorLabel": "自定义连接器",
       "documentTitle": "连接{{connector}}",
-      "errorDescription": "{{error}} 关闭此窗口后重试。",
       "errorFallback": "连接过程中出现错误。",
       "failed": "连接失败",
-      "failedTitle": "无法连接{{connector}}",
+      "failedTitle": "无法连接 {{connector}}",
       "finishing": "正在完成安全连接",
       "genericLabel": "连接器",
       "githubLabel": "GitHub",
-      "invalidUrl": "连接器回调 URL 无效。",
+      "invalidUrl": "这个授权链接无效，请从 Okou 重新发起连接。",
       "linkLabel": "Link",
       "mercuryAttribution": "由 Mercury 提供支持",
       "mercuryDisclosure": "Mercury 是一家金融科技公司，不是受 FDIC 承保的银行。银行服务由 Choice Financial Group 和 Column N.A. 提供，两者均为 FDIC 成员。",
@@ -3605,10 +3604,9 @@
       "nativeConnectedAs": "已连接为 {{username}}。正在返回 Okou…",
       "nativeConnectedDescription": "账号已连接。正在返回 Okou…",
       "nativeErrorDescription": "{{error}} 返回 Okou 后重试。",
-      "oauthConfirm": "仅当你以 {{user}} 的身份为工作区「{{workspace}}」发起了此连接时，才继续。",
+      "oauthConfirm": "仅当你使用 {{user}} 为工作区「{{workspace}}」发起了连接时，才继续。",
       "oauthRecovery": "链接可能已过期。请确认使用的是发起连接时的账号和工作区。",
-      "oauthReturn": "请回到发起连接的 App 完成授权。",
-      "success": "已连接"
+      "oauthReturn": "请回到发起连接的 App 完成授权。"
     },
     "card": {
       "connectAria": "连接{{connector}}",
@@ -3910,10 +3908,12 @@
       }
     },
     "directed": {
-      "connectDocumentTitle": "连接{{connector}}",
-      "connected": "{{connector}}已连接",
-      "needsConnector": "{{assistantName}}需要{{connector}}才能继续",
-      "reconnecting": "正在重新连接…"
+      "connectDocumentTitle": "连接 {{connector}}",
+      "connected": "已连接 {{connector}}",
+      "reconnecting": "正在重新连接…",
+      "requestCancelled": "连接请求已取消",
+      "requestCompleted": "连接请求已完成",
+      "requestExpired": "连接请求已过期"
     },
     "expiration": {
       "inDays_one": "{{count}} 天后过期",
@@ -4275,14 +4275,11 @@
       }
     },
     "redirect": {
-      "back": "返回 {{brandName}}",
       "errorDescription": "请返回 {{brandName}} 后重新连接。",
-      "errorStatus": "无法发起连接",
-      "errorTitle": "无法打开{{connector}}",
+      "errorTitle": "无法打开 {{connector}}",
       "mobileWarning": "{{connector}}应用可能不支持这个 OAuth 链接。请在电脑上用 {{brandName}} 网页版完成连接。",
-      "preparing": "正在准备安全连接",
-      "redirectDescription": "接下来你将在{{connector}}上授权 {{brandName}}。",
-      "redirectTitle": "正在跳转到{{connector}}…"
+      "redirectDescription": "请在 {{connector}} 中完成对 {{brandName}} 的授权。",
+      "redirectTitle": "正在跳转到 {{connector}}…"
     },
     "setupGuide": {
       "backToFields": "返回填写",
@@ -4866,11 +4863,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "安装对应的 Agent 后才能继续。",
     "alreadyInstalled": "已经安装了？",
     "blocked": "等待输入",
+    "change": "更换",
     "check": "重新检测",
     "choose": "选择要在 {{computer}} 上使用的 Agent。",
     "confirm": "要在这台电脑上结束 {{name}} 吗？正在执行的任务会中断。",
+    "connectHint": "先连接一台电脑，就能在上面运行编程助手。",
     "create": "新建会话",
     "cwd": "工作目录",
     "done": "已就绪",
@@ -4879,6 +4879,7 @@
     "error": "出错",
     "format": "以小写字母开头，可用小写字母、数字、短横线和下划线。不能用 t1 这类保留名称。",
     "history": "已结束的会话",
+    "historyHint": "选择电脑，查看这台电脑上的历史会话。",
     "home": {
       "all": "查看全部",
       "explore": "探索功能",
@@ -4898,17 +4899,26 @@
     "idle": "空闲",
     "install": "请在这台电脑上安装 Codex、Claude Code 或 Antigravity。",
     "installAgent": "安装 {{agent}}",
+    "installAnother": "安装其他 Agent",
     "installButton": "安装",
     "installed": "已安装",
     "installFailed": "安装失败",
     "installing": "正在安装…",
+    "launchFailed": "无法打开会话。请检查电脑、会话名称和目录。",
     "name": "会话名称",
+    "noHistory": "这台电脑还没有历史会话。",
+    "notResumable": "没有可恢复的会话记录。",
+    "pickComputer": "选择一台电脑来运行 Agent。",
     "resume": "恢复 {{name}}",
+    "resumeAction": "继续",
+    "sessionHistory": "历史会话",
     "setup": "设置编程 Agent",
     "start": "启动会话",
     "title": "Agent",
     "unavailable": "无法打开会话。请先在 Agent 菜单里查看会话状态，再重试。",
-    "working": "运行中"
+    "working": "运行中",
+    "workOnFiles": "处理本地文件",
+    "workOnFilesHint": "用 Codex 或 Claude Code 查看和修改电脑上的文件。"
   },
   "markdown": {
     "tableExport": {

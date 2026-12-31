@@ -165,7 +165,7 @@
         "newProject": "नया प्रोजेक्ट",
         "open": "साइडबार दिखाएँ",
         "openInNewTab": "नए टैब में खोलें",
-        "searchAgents": "एजेंट खोजें",
+        "searchAgents": "सत्र खोजें",
         "searchChats": "चैट खोजें",
         "searchConnectors": "कनेक्टर खोजें",
         "skills": "स्किल",
@@ -3568,7 +3568,6 @@
       "apply": "आवेदन करना",
       "cancel": "रद्द करना",
       "close": "बंद करना",
-      "closeWindow": "विंडो बंद",
       "connect": "जोड़ना",
       "connecting": "कनेक्ट हो रहा है...",
       "create": "बनाएं",
@@ -3589,6 +3588,7 @@
     "authorizationWindow": {
       "blocked": "अनुमति की विंडो नहीं खुल सकी। इस साइट के लिए पॉप-अप की अनुमति दें और फिर से कोशिश करें।",
       "description": "{{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
+      "oauth": "OAuth",
       "open": "{{connector}} खोलें",
       "source": {
         "agent": "एजेंट ने अनुरोध किया",
@@ -3600,13 +3600,12 @@
     },
     "callback": {
       "connected": "{{connector}} कनेक्ट हुआ",
-      "connectedAs": "{{username}} के रूप में कनेक्ट हो गया है। जारी रखने के लिए यह विंडो बंद करें और मूल पेज पर लौटें।",
-      "connectedDescription": "आपका खाता कनेक्ट हो गया है। जारी रखने के लिए यह विंडो बंद करें और मूल पेज पर लौटें।",
+      "connectedAs": "{{username}} के रूप में कनेक्ट हो गया है।",
+      "connectedDescription": "आपका खाता कनेक्ट हो गया है।",
       "connecting": "{{connector}} कनेक्ट हो रहा है…",
       "connectingDescription": "कृपया तब तक प्रतीक्षा करें जब तक हम आपका खाता कनेक्ट करना समाप्त नहीं कर लेते।",
       "customConnectorLabel": "कस्टम कनेक्टर",
       "documentTitle": "{{connector}} कनेक्ट करें",
-      "errorDescription": "{{error}} इस विंडो को बंद करें और पुनः प्रयास करें।",
       "errorFallback": "कनेक्शन के दौरान कोई त्रुटि उत्पन्न हुई.",
       "failed": "कनेक्शन विफल",
       "failedTitle": "{{connector}} कनेक्ट नहीं हो सका",
@@ -3624,8 +3623,7 @@
       "nativeErrorDescription": "{{error}} फिर से कोशिश करने के लिए Okou पर वापस जाएँ।",
       "oauthConfirm": "तभी आगे बढ़ें जब आपने {{user}} के रूप में {{workspace}} के लिए इस कनेक्शन का अनुरोध किया हो।",
       "oauthRecovery": "लिंक की समय सीमा खत्म हो सकती है। शुरू में इस्तेमाल किए गए खाते और वर्कस्पेस की जाँच करें।",
-      "oauthReturn": "कनेक्शन पूरा करने के लिए वह ऐप खोलें जहाँ से आपने शुरुआत की थी।",
-      "success": "कनेक्टेड"
+      "oauthReturn": "कनेक्शन पूरा करने के लिए वह ऐप खोलें जहाँ से आपने शुरुआत की थी।"
     },
     "card": {
       "connectAria": "{{connector}} कनेक्ट करें",
@@ -3929,8 +3927,10 @@
     "directed": {
       "connectDocumentTitle": "{{connector}} कनेक्ट करें",
       "connected": "{{connector}} कनेक्ट हुआ",
-      "needsConnector": "{{assistantName}} को आगे बढ़ने के लिए {{connector}} की आवश्यकता है",
-      "reconnecting": "पुनः कनेक्ट हो रहा है..."
+      "reconnecting": "पुनः कनेक्ट हो रहा है...",
+      "requestCancelled": "कनेक्शन का अनुरोध रद्द हो गया",
+      "requestCompleted": "कनेक्शन का अनुरोध पूरा हुआ",
+      "requestExpired": "कनेक्शन के अनुरोध की समय सीमा समाप्त हो गई"
     },
     "expiration": {
       "inDays_one": "{{count}} दिन में समाप्त होता है",
@@ -4292,12 +4292,9 @@
       }
     },
     "redirect": {
-      "back": "{{brandName}} पर वापस जाएँ",
       "errorDescription": "{{brandName}} पर वापस लौटें और पुनः कनेक्ट करने का प्रयास करें।",
-      "errorStatus": "कनेक्शन प्रारंभ करने में असमर्थ",
       "errorTitle": "{{connector}} नहीं खुल सका",
       "mobileWarning": "{{connector}} ऐप इस OAuth लिंक का समर्थन नहीं कर सकता है। कृपया इस कनेक्शन को कंप्यूटर पर {{brandName}} वेब ऐप में पूरा करें।",
-      "preparing": "एक सुरक्षित कनेक्शन तैयार किया जा रहा है",
       "redirectDescription": "आप {{brandName}} को अधिकृत करने के लिए {{connector}} पर जारी रहेंगे।",
       "redirectTitle": "{{connector}} पर पुनर्निर्देशित किया जा रहा है..."
     },
@@ -4883,11 +4880,14 @@
     }
   },
   "localAgent": {
+    "agentMissing": "जारी रखने के लिए यह एजेंट इंस्टॉल करें।",
     "alreadyInstalled": "पहले से इंस्टॉल है?",
     "blocked": "इनपुट चाहिए",
+    "change": "बदलें",
     "check": "फिर से जाँचें",
     "choose": "{{computer}} के लिए एक एजेंट चुनें।",
     "confirm": "इस कंप्यूटर पर {{name}} समाप्त करें? चल रहे काम रुक जाएँगे।",
+    "connectHint": "कोडिंग एजेंट चलाने के लिए कंप्यूटर कनेक्ट करें।",
     "create": "नया सत्र",
     "cwd": "कार्य फ़ोल्डर",
     "done": "तैयार",
@@ -4896,6 +4896,7 @@
     "error": "त्रुटि",
     "format": "छोटे अक्षर से शुरू करें। a-z, अंक, - या _ इस्तेमाल करें। t1 जैसे नाम आरक्षित हैं।",
     "history": "समाप्त सत्र",
+    "historyHint": "पिछले सत्र देखने के लिए कंप्यूटर चुनें।",
     "home": {
       "all": "सभी देखें",
       "explore": "सुविधाएँ देखें",
@@ -4915,17 +4916,26 @@
     "idle": "निष्क्रिय",
     "install": "इस कंप्यूटर पर Codex, Claude Code या Antigravity इंस्टॉल करें।",
     "installAgent": "{{agent}} इंस्टॉल करें",
+    "installAnother": "दूसरा एजेंट इंस्टॉल करें",
     "installButton": "इंस्टॉल करें",
     "installed": "इंस्टॉल है",
     "installFailed": "इंस्टॉल नहीं हुआ",
     "installing": "इंस्टॉल हो रहा है…",
+    "launchFailed": "सत्र नहीं खुल सका। कंप्यूटर, सत्र का नाम और फ़ोल्डर जाँचें।",
     "name": "सत्र का नाम",
+    "noHistory": "इस कंप्यूटर पर कोई पिछला सत्र नहीं है।",
+    "notResumable": "बहाल करने के लिए कोई सहेजा गया सत्र नहीं है।",
+    "pickComputer": "चुनें कि एजेंट किस कंप्यूटर पर चलाना है।",
     "resume": "{{name}} फिर शुरू करें",
+    "resumeAction": "जारी रखें",
+    "sessionHistory": "सत्र का इतिहास",
     "setup": "कोडिंग एजेंट सेट अप करें",
     "start": "सत्र शुरू करें",
     "title": "एजेंट",
     "unavailable": "सत्र नहीं खुला। फिर कोशिश करने से पहले एजेंट मेन्यू देखें।",
-    "working": "काम जारी है"
+    "working": "काम जारी है",
+    "workOnFiles": "स्थानीय फ़ाइलों पर काम करें",
+    "workOnFilesHint": "अपने कंप्यूटर पर फ़ाइलें जाँचने और बदलने के लिए Codex या Claude Code का इस्तेमाल करें।"
   },
   "markdown": {
     "tableExport": {

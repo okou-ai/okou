@@ -16,7 +16,7 @@ import type {
   ChromeStopRequest,
   DesktopComputer,
 } from "../../../../../lib/desktop-chat.ts";
-import { now } from "../../../../../lib/time.ts";
+import { useDeviceAccessTime } from "../../../device-access-expiry.tsx";
 import {
   applyMacSetting$,
   thisMac$,
@@ -109,6 +109,7 @@ export function MacAccessMenu({
 }) {
   const { t } = useTranslation();
   const directory = useLoadable(remoteDeviceDirectory$);
+  const time = useDeviceAccessTime();
   const retry = useSet(invalidateRemoteDeviceDirectory$);
   const device =
     directory.state === "hasData"
@@ -153,7 +154,7 @@ export function MacAccessMenu({
           aria-label={label}
           disabled={mac.settings?.accessUpdating}
         >
-          {serviceSummary(device.services, now())}
+          {serviceSummary(device.services, time)}
           <ChevronDown />
         </Button>
       }

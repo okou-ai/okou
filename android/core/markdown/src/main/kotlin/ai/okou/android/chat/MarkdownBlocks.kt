@@ -79,8 +79,12 @@ private val MarkdownRuleSpacing = 24.dp
 // unbreakable non-CJK token (up to 160 dp) or media/card width, fitting inside the page whenever
 // the floors fit and scrolling horizontally only when the floors themselves exceed it.
 private val MarkdownTableHorizontalPadding = 13.dp
+internal val MarkdownTableVerticalPadding = 6.dp
 private val MarkdownTableCellPadding =
-    PaddingValues(horizontal = MarkdownTableHorizontalPadding, vertical = 6.dp)
+    PaddingValues(
+        horizontal = MarkdownTableHorizontalPadding,
+        vertical = MarkdownTableVerticalPadding,
+    )
 private val MarkdownTableColumnMinimum = 80.dp
 private val MarkdownTableWordMaximum = 160.dp
 private val MarkdownTableMediaWidth = 144.dp + MarkdownTableHorizontalPadding * 2

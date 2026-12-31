@@ -3,6 +3,7 @@ import { Landmark } from "lucide-react";
 import { createElement } from "react";
 
 import { i18n } from "../i18n/index.ts";
+import { CONNECTOR_ICON_SIZE } from "../views/okou-page/connector-flow-card.tsx";
 import { ConnectorCallbackPage } from "../views/okou-page/connector-callback-page.tsx";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
 import { updateDocumentTitle$ } from "./document-title.ts";
@@ -33,7 +34,7 @@ export const setupBankingConnectReturnPage$ = command(
         connectorIcon: undefined,
         connectorSlug: null,
         iconContent: createElement(Landmark, {
-          size: 20,
+          size: CONNECTOR_ICON_SIZE,
           className: "text-foreground",
           role: "img",
           "aria-label": label,

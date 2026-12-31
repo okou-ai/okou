@@ -255,7 +255,6 @@ internal fun ViewModelStore.workspaceEntries(
                             service,
                             identity,
                             cache,
-                            featureSwitches,
                             authorized,
                             publish,
                         )
