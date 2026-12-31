@@ -28,8 +28,6 @@ interface HolidaySiteCopy {
 }
 
 interface HolidayWebsiteCopy {
-  readonly christmas: string;
-  readonly newYear: string;
   readonly newYearSites: Record<NewYearSiteId, HolidaySiteCopy>;
   readonly tree: HolidaySiteCopy;
   readonly train: HolidaySiteCopy;

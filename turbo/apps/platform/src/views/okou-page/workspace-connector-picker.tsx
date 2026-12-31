@@ -194,7 +194,6 @@ function PickerBody() {
           categoryCounts={categoryCounts}
           categoryFilter={category}
           activeMenuLabel={active?.menuLabel}
-          customScope={false}
           onSelect={select}
         />
       </div>

@@ -211,14 +211,12 @@ export function DirectoryCategoryFilterMenu({
   categoryCounts,
   categoryFilter,
   activeMenuLabel,
-  customScope,
   onSelect,
 }: {
   readonly categories: readonly ConnectorCategorySection<PlatformConnectorCatalogStatusItem>[];
   readonly categoryCounts: Readonly<Record<string, number>> | undefined;
   readonly categoryFilter: string | null;
   readonly activeMenuLabel: string | undefined;
-  readonly customScope: boolean;
   readonly onSelect: (category: string | null) => void;
 }) {
   const { t } = useTranslation();
@@ -244,11 +242,7 @@ export function DirectoryCategoryFilterMenu({
             },
             {
               category:
-                (customScope
-                  ? t(($) => {
-                      return $.connectors.catalog.directory.custom;
-                    })
-                  : activeMenuLabel) ??
+                activeMenuLabel ??
                 t(($) => {
                   return $.connectors.catalog.filters.all;
                 }),
@@ -262,9 +256,7 @@ export function DirectoryCategoryFilterMenu({
         className="max-h-[min(420px,var(--available-height))] w-64 overflow-y-auto"
       >
         <DropdownMenuRadioGroup
-          value={
-            customScope ? null : (categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE)
-          }
+          value={categoryFilter ?? ALL_CONNECTORS_FILTER_VALUE}
           onValueChange={(next: string) => {
             onSelect(next === ALL_CONNECTORS_FILTER_VALUE ? null : next);
           }}
@@ -383,7 +375,6 @@ function DirectoryControls() {
             categoryCounts={categoryCounts}
             categoryFilter={categoryFilter}
             activeMenuLabel={active?.menuLabel}
-            customScope={customScope}
             onSelect={setCategoryFilter}
           />
         )}

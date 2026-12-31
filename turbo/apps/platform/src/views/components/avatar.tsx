@@ -126,10 +126,8 @@ export function UserAvatar({
  */
 export function ThumbnailPlaceholder({
   size = "sm",
-  shape = "square",
 }: {
   size?: ThumbnailSize;
-  shape?: "circle" | "square";
 }) {
   return (
     <span
@@ -137,7 +135,7 @@ export function ThumbnailPlaceholder({
       className={cn(
         "block shrink-0",
         THUMBNAIL_SIZE[size],
-        shape === "square" ? THUMBNAIL_RADIUS[size] : "rounded-full",
+        THUMBNAIL_RADIUS[size],
       )}
     />
   );
