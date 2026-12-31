@@ -6,12 +6,20 @@ import {
   type UserArtifactPage,
 } from "@okouai/api-contracts/contracts/artifact-sync";
 import { parseRawRows } from "../../lib/db-raw-rows";
+import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$, writeDb$ } from "../external/db";
 
 interface Member {
   userId: string;
   orgId: string;
+}
+
+// #61671: An outgoing API can still commit a favorite without advancing
+// its sequence. Start capturing writes first. Remove this check for reads
+// and snapshots together after those writers drain in production.
+export function canReplayUserArtifacts() {
+  return env("ENV") !== "production";
 }
 
 const position = number().int().nonnegative();
@@ -118,6 +126,9 @@ export const syncUserArtifacts$ = command(
 
 export const compactUserArtifacts$ = command(
   async ({ set }, signal: AbortSignal) => {
+    if (!canReplayUserArtifacts()) {
+      return;
+    }
     const db = set(writeDb$);
     const cutoff = nowDate().toISOString();
     await db.execute(sql`

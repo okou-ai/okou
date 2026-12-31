@@ -282,15 +282,18 @@ const CATEGORIES = [
   readonly kind: ArtifactCatalogKind;
 }[];
 
-test("Category changes reset local pagination and keep the URL search", async () => {
+test("Returning to a category resets local pagination", async () => {
   const docs = acrossPages(
     artifact({ category: "document", title: "Current.txt" }),
     artifact({ id: SECOND_ID, category: "document", title: "Archived.txt" }),
   );
   serveArtifactDirectory(context, [
     ...docs,
-    ...CATEGORIES.map(({ category, title, kind }) => {
-      return artifact({ id: crypto.randomUUID(), category, title, kind });
+    artifact({
+      id: THIRD_ID,
+      category: "image",
+      title: "launch-cover.png",
+      kind: "image",
     }),
   ]);
   await setupLibraryPage("/artifacts?category=document");
@@ -302,6 +305,17 @@ test("Category changes reset local pagination and keep the URL search", async ()
   click(categoryTab("Documents & PDF"));
   await findArtifactAction("Current.txt");
   expect(screen.queryByText("Archived.txt")).toBeNull();
+});
+
+test("Category changes keep the search term in the URL", async () => {
+  serveArtifactDirectory(
+    context,
+    CATEGORIES.map(({ category, title, kind }) => {
+      return artifact({ id: crypto.randomUUID(), category, title, kind });
+    }),
+  );
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("launch-report.pdf");
   fireEvent.change(
     screen.getByRole("searchbox", { name: "Search artifacts" }),
     { target: { value: "launch" } },
@@ -314,6 +328,7 @@ test("Category changes reset local pagination and keep the URL search", async ()
     expect(params.get("q")).toBe("launch");
   }
 });
+
 test("Category deep links and browser history restore the selected semantic tab and its results", async () => {
   serveArtifactDirectory(
     context,
