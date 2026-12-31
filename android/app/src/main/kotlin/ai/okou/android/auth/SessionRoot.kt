@@ -131,6 +131,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+internal typealias SettingsNotificationRow = @Composable () -> Unit
+
 @Composable
 internal fun SessionRoot(
     state: SessionUiState,
@@ -142,7 +144,7 @@ internal fun SessionRoot(
     refreshWorkspaceChooser: () -> Unit = {},
     account: NativeAccount? = null,
     appUpdates: UpdateSettings? = null,
-    notifications: @Composable (() -> Unit)? = null,
+    notificationRow: (@Composable () -> SettingsNotificationRow)? = null,
     pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     updateAvailable: Boolean = false,
     incomingShare: IncomingShare? = null,
@@ -357,7 +359,7 @@ internal fun SessionRoot(
                                                                 R.string.auth_unavailable,
                                                             )
                                                         else null,
-                                                    notifications = notifications,
+                                                    notifications = notificationRow?.invoke(),
                                                     appUpdates = appUpdates,
                                                     support = { SettingsSupportRows(linkFailure) },
                                                     accountEmail =
