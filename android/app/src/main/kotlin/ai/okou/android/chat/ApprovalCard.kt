@@ -69,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -417,18 +418,21 @@ private fun quickApprovalFits(
             ChatCardDefaults.glyphGap -
             ChatCardDefaults.trailingGap
     val buttonStyle = ChatCardDefaults.detailStyle().copy(fontWeight = FontWeight.Medium)
-    fun fits(text: String, style: TextStyle, lines: Int): Boolean =
-        !measurer
-            .measure(
+    fun fits(text: String, style: TextStyle, lines: Int): Boolean {
+        // Match the actual summary. A single ellipsized line can still fit its layout bounds.
+        val layout =
+            measurer.measure(
                 text,
                 style,
                 maxLines = lines,
+                overflow = TextOverflow.Ellipsis,
                 constraints =
                     Constraints(
                         maxWidth = with(density) { textWidth.roundToPx().coerceAtLeast(0) },
                     ),
             )
-            .hasVisualOverflow
+        return !layout.hasVisualOverflow && !layout.isLineEllipsized(layout.lineCount - 1)
+    }
     fun buttonWidth(text: String): Dp =
         with(density) {
             maxOf(

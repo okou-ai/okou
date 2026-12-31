@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
@@ -81,6 +82,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
             .replace(""""reviewRequired":true""", """"reviewRequired":false""")
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inlineResetAndReceiptLeaveTheNextMessageInPlace() =
         withMockApiTransport { server, transport ->
             server.enqueueJson(quickReset, view("subscription.reset", "[]", "completed"))
@@ -94,14 +96,19 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun truncatedScopeRequiresReviewBeforeApproval() = withMockApiTransport { server, transport ->
         val scope = "Check before continuing".repeat(12)
         server.enqueueJson(quickReset.replace("Check before continuing", scope))
         render(transport)
+        val summary = compose.onNodeWithText(scope, useUnmergedTree = true).textLayoutResult()
+        assertTrue(summary.isLineEllipsized(0))
         compose.onNodeWithText("Use 1 reset credit").assertDoesNotExist()
         compose.onNodeWithTag("chat-action-card").performClick()
         compose.waitForCardText("Only this account")
-        compose.onNodeWithText("Use 1 reset credit").assertIsEnabled()
+        val fullScope = compose.onApprovalText(scope).textLayoutResult()
+        assertFalse(fullScope.hasVisualOverflow)
+        compose.onApprovalText("Use 1 reset credit").assertIsEnabled()
         assertEquals(1, server.requestCount)
     }
 
