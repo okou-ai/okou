@@ -1,27 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">Acceso a dispositivo remoto</string>
-    <string name="chat_remote_approval_failed">No se pudo permitir el acceso.</string>
-    <string name="chat_remote_allowed">Acceso permitido</string>
-    <string name="chat_remote_mac_access_scope">En todos tus chats, el agente puede ejecutar comandos, acceder a archivos y a la red, controlar este Mac y consultar el uso de recursos.</string>
-    <string name="chat_remote_approving">Permitiendo el acceso…</string>
-    <string name="chat_remote_service_control">Controlar este ordenador</string>
-    <string name="chat_remote_service_exec">Ejecutar comandos</string>
-    <string name="chat_remote_service_fs">Acceder a archivos</string>
-    <string name="chat_remote_service_forward">Reenviar cualquier puerto TCP accesible</string>
     <string name="chat_remote_service_desktop">Escritorio remoto</string>
-    <string name="chat_remote_service_resources">Recursos</string>
-    <string name="chat_remote_fortnight">14 días</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d dispositivo</item>
-        <item quantity="many">%1$d dispositivos</item>
-        <item quantity="other">%1$d dispositivos</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d permiso</item>
-        <item quantity="many">%1$d permisos</item>
-        <item quantity="other">%1$d permisos</item>
-    </plurals>
     <string name="computers_filter">Filtrar equipos</string>
     <string name="computers_scope_mine">Mis equipos</string>
     <string name="computers_connect">Conectar</string>
@@ -177,7 +156,4 @@
     <string name="computers_help_no_sessions">El escritorio y el terminal no están disponibles en este equipo.</string>
     <string name="computer_viewer_desktop">Escritorio</string>
     <string name="computer_viewer_zoom">Ampliar</string>
-    <string name="chat_remote_device">Dispositivo</string>
-    <string name="chat_remote_scope">Alcance del acceso</string>
-    <string name="chat_remote_all_chats">Permite el acceso en todos tus chats.</string>
 </resources>

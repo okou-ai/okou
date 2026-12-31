@@ -1,3 +1,5 @@
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { computerPage } from "../../__tests__/computer-directory-fixture.ts";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import type {
   ConnectorAuthMethodId,
@@ -408,6 +410,9 @@ export const apiConnectorsHandlers = [
       upserts: [],
       deletes: [],
     });
+  }),
+  mockApi(remoteDeviceSyncContract.read, ({ query, respond }) => {
+    return respond(200, computerPage([], query.since !== 0));
   }),
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });

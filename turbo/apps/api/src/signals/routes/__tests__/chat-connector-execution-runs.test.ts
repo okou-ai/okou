@@ -737,18 +737,18 @@ describe("Chat connector execution runs", () => {
           [400],
         ),
         accept(
-          accessApi.approveAccount({
+          accessApi.updateAccountPolicy({
             headers: agentHeaders,
             params: { connectionId: accountB },
-            body: { target: MANUAL_MCP_TARGET },
+            body: { target: MANUAL_MCP_TARGET, policy: "allow-1h" },
           }),
           [403],
         ),
         accept(
-          accessApi.approveAccount({
+          accessApi.updateAccountPolicy({
             headers: signIn(foreign),
             params: { connectionId: accountB },
-            body: { target: MANUAL_MCP_TARGET },
+            body: { target: MANUAL_MCP_TARGET, policy: "allow-1h" },
           }),
           [404],
         ),
@@ -764,10 +764,10 @@ describe("Chat connector execution runs", () => {
       });
 
       const approved = await accept(
-        accessApi.approveAccount({
+        accessApi.updateAccountPolicy({
           headers: signIn(actor),
           params: { connectionId: accountB },
-          body: { target: MANUAL_MCP_TARGET },
+          body: { target: MANUAL_MCP_TARGET, policy: "allow-1h" },
         }),
         [200],
       );

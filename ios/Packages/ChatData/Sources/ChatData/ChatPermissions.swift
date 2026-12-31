@@ -74,10 +74,8 @@ public struct ChatPermissionMetadata: Decodable, Sendable {
 public struct ChatPermissionSnapshot: Sendable {
   public let metadata: ChatPermissionMetadata?
   public let grants: [ChatPermissionRule]
-  public internal(set) var fromDirectory = false
 }
 
-/// Uses the same current-user grants and catalog metadata as the PWA permission card.
 public struct ChatPermissions: Sendable {
   private let client: APIClient
   private let sync: ChatSync?
@@ -86,62 +84,13 @@ public struct ChatPermissions: Sendable {
     self.sync = sync
   }
 
-  public func load(_ action: ChatPermissionAction, forDisplay access: ChatComposerAccess? = nil)
-    async throws -> ChatPermissionSnapshot
-  {
-    try validateMember(action.member)
-    if let access, access.client.member == action.member,
-      let directory = try await access.localConnectors()
-    {
-      return try await ChatPermissionSnapshot(
-        metadata: metadata(slug: action.connectorSlug),
-        grants: directory.grants(for: action.connectorSlug), fromDirectory: true)
-    }
-    return try await connectorPermissions(slug: action.connectorSlug)
-  }
-
-  public func apply(
-    _ action: ChatPermissionAction, duration: ChatPermissionAction.Duration,
-    reviewing current: ChatPermissionSnapshot
-  ) async throws -> ChatPermissionSnapshot {
-    try await validateContext(action)
-    guard let metadata = current.metadata, metadata.connectorSlug == action.connectorSlug,
-      metadata.contains(action.permission)
-    else {
-      throw ChatError.invalidContract("This permission is no longer available.")
-    }
-    if current.grants.contains(where: {
-      $0.connectorSlug == action.connectorSlug && $0.permission == action.permission
-        && $0.action == action.action && $0.isActive(at: .now)
-    }) {
-      return current
-    }
-    let result = try await applyConnectorPermissions(
-      slug: action.connectorSlug,
-      edits: [
-        ChatPermissionEdit(
-          permission: action.permission, action: action.action.rawValue,
-          expiresIn: action.action == .allow ? duration.rawValue : nil)
-      ])
-    guard
-      result.contains(where: {
-        $0.permission == action.permission && $0.action == action.action && $0.isActive(at: .now)
-      })
-    else { throw APIClientError.invalidResponse }
-    return ChatPermissionSnapshot(
-      metadata: metadata, grants: result)
-  }
-
   func connectorPermissions(slug: String) async throws -> ChatPermissionSnapshot {
     async let rules = connectorGrants(slug: slug)
     async let metadata = self.metadata(slug: slug)
     return try await ChatPermissionSnapshot(metadata: metadata, grants: rules)
   }
 
-  func connectorGrants(slug: String, directory: MemberConnectorDirectory? = nil) async throws
-    -> [ChatPermissionRule]
-  {
-    if let directory { return directory.grants(for: slug) }
+  func connectorGrants(slug: String) async throws -> [ChatPermissionRule] {
     let result: MemberConnectorPermissions = try await client.request(
       "/api/connector-permissions", query: ChatConnectorTarget.builtin(slug).query)
     return try result.rules(slug: slug)
@@ -173,27 +122,5 @@ public struct ChatPermissions: Sendable {
         Body(target: .builtin(slug), mode: reset ? "replace" : "patch", grants: edits)))
     await sync?.invalidateConnectors()
     return try result.rules(slug: slug)
-  }
-
-  public func validateContext(_ action: ChatPermissionAction) async throws {
-    try await validateContext(
-      member: action.member, callbackThreadID: action.callbackPrompt == nil ? nil : action.threadID)
-  }
-
-  func validateMember(_ member: WorkspaceMemberID) throws {
-    // This client obtains every token from its original user/session/workspace scope.
-    guard client.member == member else {
-      throw ChatError.invalidContract(
-        "This permission request belongs to a different workspace member.")
-    }
-  }
-
-  func validateContext(member: WorkspaceMemberID, callbackThreadID: String?) async throws {
-    try validateMember(member)
-    guard let callbackThreadID else { return }
-    let thread: ThreadMetadata = try await client.request(
-      "/api/chat-threads/\(callbackThreadID)/metadata")
-    guard UUID(uuidString: thread.id) == UUID(uuidString: callbackThreadID)
-    else { throw ChatError.invalidContract("This request no longer belongs to this chat.") }
   }
 }

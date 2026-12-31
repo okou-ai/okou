@@ -82,8 +82,6 @@ private fun conversationParseHooks(
     optionsPreviewHooks: MarkdownParseHooks? = null,
     artifactParser: ConversationArtifactParser? = null,
     externalActions: ConversationExternalActions? = null,
-    replyExternalAction: ConversationReplyExternalAction? = null,
-    blockText: String? = null,
     inlineMediaLinks: Boolean = false,
 ): MarkdownParseHooks {
     val base = baseParseHooks(artifactParser)
@@ -107,11 +105,9 @@ private fun conversationParseHooks(
     }
     return MarkdownParseHooks(
         parseArtifact = base.parseArtifact,
-        classifyAction = { destination, inTable, link ->
+        classifyAction = { destination, inTable, _ ->
             val matched =
-                blockText?.let { replyExternalAction?.match(it, destination, link) }
-                    ?: PlatformUrlCandidate(destination)
-                        .classifyAction(actionContext, externalActions)
+                PlatformUrlCandidate(destination).classifyAction(actionContext, externalActions)
             matched?.takeIf { !inTable || it is ConversationActionBlock.Unavailable }
         },
         standaloneParagraphAction =
@@ -153,8 +149,6 @@ fun HistoryMessage.hasOptionsCard(
             messageId = id,
             artifactParser = artifactParser,
             externalActions = externalActions,
-            isOutputReply = isOutputReply(),
-            hasSourceSeqId = sourceSeqId != null,
         )
         .hasOptionsCard()
 }
@@ -223,26 +217,7 @@ class ReplyMarkdown(
     readOnlyHtmlPreview: Boolean = false,
     artifactParser: ConversationArtifactParser? = null,
     externalActions: ConversationExternalActions? = null,
-    isOutputReply: Boolean = true,
-    hasSourceSeqId: Boolean = true,
 ) {
-    private val replyExternalAction =
-        if (
-            actionContext != null &&
-                externalActions != null &&
-                messageId != null &&
-                !requireUrlTerminator &&
-                readOnlyOptions == null
-        ) {
-            externalActions.prepareReply(
-                blocks = blocks,
-                context = actionContext,
-                messageId = messageId,
-                isOutputReply = isOutputReply,
-                hasSourceSeqId = hasSourceSeqId,
-            )
-        } else null
-
     val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
         else
@@ -265,8 +240,6 @@ class ReplyMarkdown(
                         optionsPreviewHooks = SharePreviewHooks,
                         artifactParser = artifactParser,
                         externalActions = externalActions,
-                        replyExternalAction = replyExternalAction,
-                        blockText = block.text,
                         inlineMediaLinks = inlineImages && interactiveLinks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
@@ -385,8 +358,6 @@ class ReplyMarkdownCache(
         val readOnlyHtmlPreview: Boolean,
         val artifactParserKey: Any? = null,
         val externalActionsKey: Any? = null,
-        val isOutputReply: Boolean = true,
-        val hasSourceSeqId: Boolean = true,
     ) {
         val threadId: String?
             get() =
@@ -511,8 +482,6 @@ fun rememberReplyMarkdown(
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
     externalActions: ConversationExternalActions? = null,
-    isOutputReply: Boolean = true,
-    hasSourceSeqId: Boolean = true,
     artifactParser: ConversationArtifactParser? = artifacts?.parser,
 ): Pair<ReplyMarkdown, Boolean> {
     val cache = LocalReplyMarkdownCache.current
@@ -544,8 +513,6 @@ fun rememberReplyMarkdown(
             readOnlyHtmlPreview = readOnlyHtmlPreview,
             artifactParserKey = artifactParser?.cacheKey,
             externalActionsKey = externalActions?.cacheKey,
-            isOutputReply = isOutputReply,
-            hasSourceSeqId = hasSourceSeqId,
         )
     return key(
         cache,
@@ -590,8 +557,6 @@ fun rememberReplyMarkdown(
                 readOnlyHtmlPreview = input.readOnlyHtmlPreview,
                 artifactParser = artifactParser,
                 externalActions = externalActions,
-                isOutputReply = input.isOutputReply,
-                hasSourceSeqId = input.hasSourceSeqId,
             )
         }
     }

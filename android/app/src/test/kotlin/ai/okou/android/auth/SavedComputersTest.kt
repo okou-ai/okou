@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPage
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceSyncPageLive
@@ -37,6 +38,19 @@ class SavedComputersTest {
         assertEquals(null, restored.live)
         val rows = restored.upserts.map { SavedComputer(it.id, it.displayName, it.osVersion) }
         assertEquals("Studio", live.devicesFor(rows).single().displayName)
+        val shared =
+            RemoteDeviceDirectoryDevicesItem(
+                "lab",
+                "Lab",
+                false,
+                null,
+                emptyList(),
+                sharedWithMe = true,
+            )
+        assertEquals(
+            listOf("Lab", "Studio"),
+            live.copy(shared = listOf(shared)).devicesFor(rows).map { it.displayName },
+        )
         val revoked = live.copy(owned = emptyList())
         assertEquals(0, revoked.devicesFor(rows).size)
         assertThrows(ApiFailure.IncompatibleResponse::class.java) {

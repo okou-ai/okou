@@ -50,3 +50,6 @@ suspend fun ChatCacheStore.Lease.saveProjects(
     checkpoint: ProjectCheckpoint,
     confirmedAt: Long,
 ): Boolean = saveProjectsWithEpoch(checkpoint, confirmedAt) != null
+
+suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
+    historyBaselines(listOf(threadId)).getValue(threadId)

@@ -2,11 +2,8 @@ import { panelParams } from "./panel-location.ts";
 import { panelSearchParams$, navigatePanel$ } from "../route.ts";
 import { restoreNarrowPanelScroll$ } from "./chat-layout.ts";
 import { detach, Reason } from "../utils.ts";
-import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command, computed } from "ccstate";
 import { uuid } from "zod";
-
-import { parseMailDraftUrl } from "./mail-draft-url.ts";
 
 export type ThreadMailDestination =
   | { readonly view: "list" }
@@ -75,13 +72,12 @@ export const threadMailLocation$ = computed(
     if (panel !== "mail") {
       return null;
     }
-    const link = parseTrustedPlatformLink(
-      `/mail/drafts/${params.get("pnl_mailId") ?? ""}`,
-    );
-    const descriptor = link && parseMailDraftUrl(link);
-    if (!descriptor) {
+    const values = params.getAll("pnl_mailId");
+    const draft = uuid().safeParse(values.length === 1 ? values[0] : undefined);
+    if (!draft.success) {
       return null;
     }
+    const mailDraftId = draft.data.toLowerCase();
     if (params.get("pnl_mailFrom") === "batch") {
       // Membership is checked once the batch is read, not from the URL.
       const batchId = batchIdFromThreadMailParams(params);
@@ -89,7 +85,7 @@ export const threadMailLocation$ = computed(
         ? {
             threadId,
             view: "detail",
-            mailDraftId: descriptor.mailDraftId,
+            mailDraftId,
             fromBatchId: batchId,
           }
         : null;
@@ -97,7 +93,7 @@ export const threadMailLocation$ = computed(
     return {
       threadId,
       view: "detail",
-      mailDraftId: descriptor.mailDraftId,
+      mailDraftId,
       ...(threadId && params.get("pnl_mailFrom") === "list"
         ? { fromList: true }
         : {}),

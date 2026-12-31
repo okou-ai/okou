@@ -51,12 +51,3 @@ export function saveChatConnectorCurrentSql(
       threadId: owner.chatThreadId,
     })} AS audit_event_id`;
 }
-
-export function approvalExpirySql(expiresAt: Date) {
-  return sql`CASE
-    WHEN ${connectors.chatAccessAllowed}
-      THEN CASE WHEN ${connectors.chatAccessExpiresAt} IS NULL THEN NULL
-        ELSE greatest(${connectors.chatAccessExpiresAt}, ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}) END
-    ELSE ${sql.param(expiresAt, connectors.chatAccessExpiresAt)}
-  END`;
-}

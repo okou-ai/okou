@@ -141,22 +141,6 @@ const errors = {
   404: apiErrorSchema,
 };
 const c = initContract();
-const approvalId = object({ actionId: uuid() });
-const accessRequest = approvalId
-  .extend({
-    items: string().min(1).max(8192),
-  })
-  .strict();
-const batchRequest = object({
-  actionId: uuid(),
-  threadId: uuid(),
-  items: string().min(1).max(8192),
-  callbackPrompt: string().trim().min(1).max(400),
-}).strict();
-export type RemoteRunBatchRequest = Infer<typeof batchRequest>;
-export type RemoteBatchRequest =
-  RemoteRunBatchRequest | Infer<typeof accessRequest>;
-
 export const remoteDevicesContract = c.router({
   list: {
     method: "GET",
@@ -265,46 +249,6 @@ export const remoteDevicesContract = c.router({
     body: remoteAudience,
     responses: { ...errors, 204: c.noBody(), 503: apiErrorSchema },
   },
-  accessRequest: {
-    method: "GET",
-    path: "/api/remote-devices/approval-requests/:actionId",
-    pathParams: approvalId,
-    headers: authHeadersSchema,
-    responses: {
-      ...errors,
-      200: accessRequest.extend({
-        status: zEnum(["pending", "approved", "denied"]),
-      }),
-    },
-  },
-  decideAccess: {
-    method: "POST",
-    path: "/api/remote-devices/approval-requests/:actionId",
-    pathParams: approvalId,
-    headers: authHeadersSchema,
-    body: discriminatedUnion("action", [
-      object({
-        action: literal("approve"),
-        expiresIn: computerAccessDurationSchema,
-      }).strict(),
-      object({ action: literal("deny") }).strict(),
-    ]),
-    responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
-  },
-  requestBatch: {
-    method: "POST",
-    path: "/api/run/remote-devices/approval-requests",
-    headers: authHeadersSchema,
-    body: batchRequest,
-    responses: { ...errors, 204: c.noBody() },
-  },
-  approveBatch: {
-    method: "POST",
-    path: "/api/remote-devices/batch-approval",
-    headers: authHeadersSchema,
-    body: batchRequest.extend({ expiresIn: computerAccessDurationSchema }),
-    responses: { ...errors, 204: c.noBody(), 409: apiErrorSchema },
-  },
   setServiceAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/service-access",
@@ -319,14 +263,6 @@ export const remoteDevicesContract = c.router({
     pathParams: devicePath,
     headers: authHeadersSchema,
     body: access,
-    responses: { ...errors, 200: device },
-  },
-  approveConnection: {
-    method: "POST",
-    path: "/api/chat-threads/:threadId/remote-connection-approval",
-    pathParams: object({ threadId: uuid() }),
-    headers: authHeadersSchema,
-    body: devicePath,
     responses: { ...errors, 200: device },
   },
 });

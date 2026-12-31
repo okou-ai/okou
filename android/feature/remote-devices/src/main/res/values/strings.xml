@@ -1,25 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_remote_access">Remote device access</string>
-    <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
-    <string name="chat_remote_allowed">Access allowed</string>
-    <string name="chat_remote_mac_access_scope">Across all your chats, the agent can run commands, access files and the network, control this Mac and view resource usage.</string>
-    <string name="chat_remote_approving">Allowing access…</string>
-    <string name="chat_remote_service_control">Control this computer</string>
-    <string name="chat_remote_service_exec">Run commands</string>
-    <string name="chat_remote_service_fs">Access files</string>
-    <string name="chat_remote_service_forward">Forward any reachable TCP port</string>
     <string name="chat_remote_service_desktop">Remote desktop</string>
-    <string name="chat_remote_service_resources">Resources</string>
-    <string name="chat_remote_fortnight">14 days</string>
-    <plurals name="chat_remote_devices">
-        <item quantity="one">%1$d device</item>
-        <item quantity="other">%1$d devices</item>
-    </plurals>
-    <plurals name="chat_remote_permissions">
-        <item quantity="one">%1$d permission</item>
-        <item quantity="other">%1$d permissions</item>
-    </plurals>
     <string name="computers_software_version" translatable="false">%1$s %2$s</string>
     <string name="computers_version_upgrade" translatable="false">v%1$s → v%2$s</string>
     <string name="computers_filter">Filter computers</string>
@@ -181,7 +162,4 @@
     <string name="computers_help_no_sessions">Desktop and Terminal are unavailable on this computer.</string>
     <string name="computer_viewer_desktop">Desktop</string>
     <string name="computer_viewer_zoom">Zoom</string>
-    <string name="chat_remote_device">Device</string>
-    <string name="chat_remote_scope">Access scope</string>
-    <string name="chat_remote_all_chats">Allow across your chats.</string>
 </resources>

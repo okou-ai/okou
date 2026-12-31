@@ -54,19 +54,6 @@ interface BrowserApi {
         @Path("threadId") `pathThreadId`: String,
         @QueryMap parameters: Map<String, String>,
     ): Response<BrowserSessionResponse>
-
-    @GET("/api/browser/authorization-requests/{requestToken}")
-    suspend fun `browserAuthorizationRequest`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-    ): Response<BrowserAuthorizationRequest>
-
-    @POST("/api/browser/authorization-requests/{requestToken}/apply")
-    suspend fun `applyBrowserAuthorizationRequest`(
-        @Header("Authorization") token: String,
-        @Path("requestToken") `pathRequestToken`: String,
-        @Body body: ApplyBrowserAuthorizationRequest,
-    ): Response<BrowserAuthorizationResult>
 }
 
 suspend fun BrowserApi.`browserSession`(

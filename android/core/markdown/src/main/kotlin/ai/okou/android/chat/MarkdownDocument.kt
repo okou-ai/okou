@@ -1460,12 +1460,7 @@ private fun renderMarkdownNode(
                         if (length == start) append(readOnlyArtifact.defaultTitle)
                         return
                     }
-                    // Retired remote-access links still keep a readable label in the share preview.
-                    if (
-                        conversationLink(node.destination) != null ||
-                            TrustedPlatformUrls.parseTrustedPlatformUrl(node.destination)
-                                ?.let(::isRetiredRemoteAuthorizationUrl) == true
-                    ) {
+                    if (conversationLink(node.destination) != null) {
                         if (length == start) append(node.destination)
                         return
                     }

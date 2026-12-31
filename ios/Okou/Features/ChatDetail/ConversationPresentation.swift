@@ -324,7 +324,6 @@ final class ConversationPresentation {
       }
       conversation.failureRecoveryActions.enableReads()
       detailOwner = owner
-      conversation.permissionActions.activate(owner: owner)
       conversation.approvals.activate()
       composer.requestSync()
     } else {
@@ -336,7 +335,6 @@ final class ConversationPresentation {
       conversation.artifacts.deactivate()
       conversation.failureRecoveryActions.deactivate()
       if conversation.isRecoveringFailure { cancelRecoverySend() }
-      conversation.permissionActions.deactivate()
       conversation.approvals.deactivate()
     }
     conversation.reconcileVisibility()

@@ -1,5 +1,4 @@
 import {
-  boolean,
   discriminatedUnion,
   iso,
   literal,
@@ -12,7 +11,6 @@ import {
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
-import { approvalPresentationSchema } from "../validators/chat-actions";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -86,28 +84,6 @@ const browserResizeRequestSchema = object({
   aspectRatio: number().positive().finite(),
 });
 
-const browserAuthorizationRequestTokenPathParamsSchema = object({
-  requestToken: string().min(1),
-});
-
-const browserAuthorizationRequestCreateResponseSchema = object({
-  authorizationUrl: url(),
-  expiresAt: iso.datetime(),
-});
-
-const browserAuthorizationRequestResponseSchema = object({
-  id: uuid(),
-  chatThreadId: uuid(),
-  expiresAt: iso.datetime(),
-  completedAt: iso.datetime().nullable(),
-  cloudBrowserEnabled: boolean(),
-});
-
-const browserAuthorizationRequestApplyResponseSchema = object({
-  ok: literal(true),
-  cloudBrowserEnabled: literal(true),
-});
-
 export const browserExtensionSchema = object({
   id: uuid(),
   runtimeId: string().regex(/^[a-p]{32}$/u),
@@ -140,14 +116,11 @@ const browserViewerQuerySchema = object({
 }).optional();
 
 const emptyBodySchema = object({});
-const authorizationBaseErrors = {
+const commonErrorResponses = {
+  400: apiErrorSchema,
   401: apiErrorSchema,
   403: apiErrorSchema,
   404: apiErrorSchema,
-} as const;
-const commonErrorResponses = {
-  400: apiErrorSchema,
-  ...authorizationBaseErrors,
   409: apiErrorSchema,
   502: apiErrorSchema,
   503: apiErrorSchema,
@@ -203,7 +176,9 @@ export const browserContract = c.router({
     responses: {
       200: emptyBodySchema,
       400: apiErrorSchema,
-      ...authorizationBaseErrors,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
     },
     summary: "Ask the current Run to leave the browser to the member",
   },
@@ -255,58 +230,4 @@ export const browserContract = c.router({
   },
 });
 
-export const browserAuthorizationRequestsContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/browser/authorization-requests",
-    headers: authHeadersSchema,
-    body: object({ presentation: approvalPresentationSchema.optional() }),
-    responses: {
-      200: browserAuthorizationRequestCreateResponseSchema,
-      400: apiErrorSchema,
-      ...authorizationBaseErrors,
-      409: apiErrorSchema,
-    },
-    summary:
-      "Create a short-lived cloud browser authorization request for the current run",
-  },
-  get: {
-    method: "GET",
-    path: "/api/browser/authorization-requests/:requestToken",
-    headers: authHeadersSchema,
-    pathParams: browserAuthorizationRequestTokenPathParamsSchema,
-    responses: {
-      200: browserAuthorizationRequestResponseSchema,
-      ...authorizationBaseErrors,
-      410: apiErrorSchema,
-    },
-    summary: "Read a cloud browser authorization request",
-  },
-  apply: {
-    method: "POST",
-    path: "/api/browser/authorization-requests/:requestToken/apply",
-    headers: authHeadersSchema,
-    pathParams: browserAuthorizationRequestTokenPathParamsSchema,
-    body: emptyBodySchema,
-    responses: {
-      200: browserAuthorizationRequestApplyResponseSchema,
-      400: apiErrorSchema,
-      ...authorizationBaseErrors,
-      410: apiErrorSchema,
-    },
-    summary: "Enable the cloud browser for a delegated authorization request",
-  },
-});
-
 export type BrowserContract = typeof browserContract;
-export type BrowserAuthorizationRequestsContract =
-  typeof browserAuthorizationRequestsContract;
-export type BrowserAuthorizationRequestCreateResponse = zInfer<
-  typeof browserAuthorizationRequestCreateResponseSchema
->;
-export type BrowserAuthorizationRequestResponse = zInfer<
-  typeof browserAuthorizationRequestResponseSchema
->;
-export type BrowserAuthorizationRequestApplyResponse = zInfer<
-  typeof browserAuthorizationRequestApplyResponseSchema
->;

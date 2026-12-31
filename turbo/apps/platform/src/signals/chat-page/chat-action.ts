@@ -135,8 +135,6 @@ function createMailReview(
     } else {
       const draft = set(drafts.register$, {
         mailDraftId: args.draftId,
-        originalUrl: descriptor.originalUrl,
-        href: descriptor.originalUrl,
       });
       set(drafts.subscribe$, signal);
       set(mail$, { draft });

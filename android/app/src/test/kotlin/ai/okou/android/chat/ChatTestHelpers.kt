@@ -11,8 +11,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.*
-import androidx.sqlite.*
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.nio.file.Files
 import kotlinx.coroutines.*
@@ -209,20 +207,6 @@ internal fun revokedInputHistoryEvent(requestId: String, threadId: String): Hist
         payload = "null",
         revoke = requestId,
     )
-
-internal fun interceptingSqliteDriver(
-    onPrepare: (SQLiteConnection, String) -> SQLiteStatement,
-): SQLiteDriver {
-    val native = BundledSQLiteDriver()
-    return object : SQLiteDriver by native {
-        override fun open(fileName: String): SQLiteConnection {
-            val connection = native.open(fileName)
-            return object : SQLiteConnection by connection {
-                override fun prepare(sql: String): SQLiteStatement = onPrepare(connection, sql)
-            }
-        }
-    }
-}
 
 internal fun directHistoryService(
     onFollowup: (() -> ConversationFollowup)? = null,

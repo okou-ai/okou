@@ -100,32 +100,6 @@ export function remoteApprovalScope(
     : undefined;
 }
 
-export const remoteDeviceApprovalSchema = object({
-  deviceId: uuid(),
-  service: remoteServiceSchema.or(computerServiceSchema).optional(),
-  actionId: uuid(),
-  reason: string().trim().min(1).max(500),
-});
-
-// Keep the existing chat action key. Installed iOS clients confirm device access.
-export const deviceApprovalKey = "remoteConnectionApproval";
-
-export function parseApprovalParams(params: URLSearchParams) {
-  if (
-    params.getAll(deviceApprovalKey).length !== 1 ||
-    params.getAll("remoteService").length > 1
-  )
-    return undefined;
-  const service = params.get("remoteService") ?? undefined;
-  const parsed = remoteDeviceApprovalSchema.safeParse({
-    deviceId: params.get(deviceApprovalKey)?.toLowerCase(),
-    actionId: params.get("actionId")?.toLowerCase(),
-    reason: params.get("reason"),
-    service,
-  });
-  return parsed.data;
-}
-
 export function readDirectoryItem({
   resourcePolicy,
   unifiedAccess: _unifiedAccess,
@@ -141,7 +115,6 @@ export function readDirectoryItem({
   };
 }
 
-export const remoteBatchPath = "/remote/permissions/batch";
 export const remoteBatchItems = array(
   object({
     deviceId: uuid(),

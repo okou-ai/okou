@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1077.0](https://github.com/okou-ai/okou/compare/core-v8.1076.0...core-v8.1077.0) (2026-12-31)
+
+
+### Features
+
+* enable personal device sync and rank shared computers alongside owned devices ([#61764](https://github.com/okou-ai/okou/issues/61764)) ([169b5c6](https://github.com/okou-ai/okou/commit/169b5c62b75c13fdaa2acea934c7587154af1e2c))
+
 ## [8.1076.0](https://github.com/okou-ai/okou/compare/core-v8.1075.0...core-v8.1076.0) (2026-12-31)
 
 

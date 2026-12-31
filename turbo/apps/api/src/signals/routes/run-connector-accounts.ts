@@ -218,17 +218,6 @@ const runAuth = {
   missingOrganizationStatus: 401,
 } as const;
 
-const ownerAuth = {
-  accept: ["session"],
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-} as const;
-
-// Surface: old web/app -> API. Retired thread-scoped approval routes kept as 404 stubs for frozen iOS 0.73.0 (252).
-// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
-const retiredApproval$ = command(() => {
-  return missing;
-});
 export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: runConnectorAccountsContract.list,
@@ -237,13 +226,5 @@ export const runConnectorAccountRoutes: readonly RouteEntry[] = [
   {
     route: runConnectorAccountsContract.select,
     handler: authRoute(runAuth, select$),
-  },
-  {
-    route: runConnectorAccountsContract.approve,
-    handler: authRoute(ownerAuth, retiredApproval$),
-  },
-  {
-    route: runConnectorAccountsContract.approveMember,
-    handler: authRoute(ownerAuth, retiredApproval$),
   },
 ];

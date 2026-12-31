@@ -1,3 +1,4 @@
+import { toolConfirmation } from "./tool-confirmation";
 import { captureSessionStorageMocks } from "./prepared-session-history";
 import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { chatActionsRoutes } from "../../chat-actions";
@@ -109,10 +110,10 @@ async function setup(context: TestContext) {
     selected: string,
   ) {
     const query = { threadId, requestId };
-    const form = await accept(api.toolForm({ headers: member, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Expected a pending confirmation");
-    }
+    const form = await accept(
+      toolConfirmation(context, member, query.requestId),
+      [200],
+    );
     expect(form.body).toMatchObject({
       source: "provider",
       payload: {

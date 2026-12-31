@@ -120,7 +120,9 @@
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
         "switchToNextPanel": "下一個面板",
+        "switchToNextTab": "下一個分頁",
         "switchToPreviousPanel": "上一個面板",
+        "switchToPreviousTab": "上一個分頁",
         "togglePanel": "展開或收合右側面板",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"
@@ -843,7 +845,6 @@
       }
     },
     "permissionBatch": {
-      "continueFailed": "權限已允許，但無法繼續對話。",
       "details": "查看權限詳情",
       "review": "檢視並授權"
     }
@@ -1859,8 +1860,6 @@
       "cancelRequest": "取消請求",
       "clear": "清空本題",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
-      "decisionApproved": "我已允許這項要求。",
-      "decisionDeclined": "我已拒絕這項要求。",
       "decline": "拒絕",
       "declineAnswer": "拒絕回答",
       "gmail": {
@@ -1901,8 +1900,6 @@
         "trashEmail": "將郵件移至垃圾桶"
       },
       "grantAnswered": "已處理要求",
-      "grantDetailsUnavailable": "無法查看原始請求詳情",
-      "grantHistory": "工具授權",
       "grantScope": "此權限適用於你在這個工作區的所有帳號和對話，涵蓋所有同名操作。",
       "grantScopeSummary": "你的所有帳號和聊天",
       "loadFailed": "無法載入此請求。",
@@ -1911,9 +1908,6 @@
       "multi": "可複選",
       "nextQuestion": "下一題",
       "no": "否",
-      "notifyApproval": "告知 Okou 我已允許",
-      "notifyRefusal": "告知 Okou 我已拒絕",
-      "notifyRefusalFailed": "拒絕已儲存，未能通知聊天。",
       "openConversation": "開啟對話",
       "previous": "上一題",
       "savedApprovalNote": "90 天後失效，也可以隨時在 Google 裡撤銷。",
@@ -2044,7 +2038,6 @@
     },
     "gmailAttachment": {
       "approve": "僅允許一次並繼續",
-      "closed": "請求已關閉",
       "connect": "請連結 Gmail 帳號 {{email}}。帳號會保持連結，但只有這段對話的下一個任務能讀取這些附件，最長可用 24 小時。",
       "failed": "無法確認附件是否已送出。請先查看這段對話，再決定是否重試。",
       "review": "這次授權僅允許 Okou 從 Gmail 下載上方列出的附件。附件副本不公開，只有這段對話的下一個任務能使用，最長可用 24 小時。",

@@ -28,7 +28,6 @@ import {
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
 import { requestIO } from "../context/request-io";
-import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
@@ -623,11 +622,7 @@ function createPickObjects() {
           ),
         );
       }
-      const activation = (async () => {
-        await set(publishDesktopShellAuthorizationChangedSafely$, pending.head);
-        signal.throwIfAborted();
-        await set(claimed.publishPendingRun$, pending, signal);
-      })();
+      const activation = set(claimed.publishPendingRun$, pending, signal);
       // Activation is outside the admission-failure boundary. Slot scheduling
       // precedes terminal callbacks so they cannot delay the next queued input.
       const [, dispatchPreparation] = await joinAllInOrder(
