@@ -3,7 +3,7 @@
 use super::rules::{Rules, Source};
 use super::*;
 use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::MetadataExt;
@@ -67,7 +67,7 @@ impl WorkspaceFileIndex {
                     !destination.starts_with(&scope.root)
                         && !scope.directories.contains(&parent)
                         && !scope
-                            .unbound_rules
+                            .rule_names
                             .iter()
                             .any(|rule| rule.eq_ignore_ascii_case(name))
                 })
@@ -126,31 +126,24 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
 pub(super) struct Scope {
     root: PathBuf,
     directories: HashSet<(u64, u64)>,
-    unbound_rules: Vec<OsString>,
+    rule_names: Vec<OsString>,
 }
 
 struct Dependencies(Option<Scope>);
 
 impl Dependencies {
-    fn directory(&mut self, path: &Path, rule: Option<&OsStr>) {
+    fn directory(&mut self, path: &Path) {
         let Some(scope) = &mut self.0 else { return };
         match path.metadata() {
             Ok(meta) if scope.directories.len() < 4096 => {
                 scope.directories.insert((meta.dev(), meta.ino()));
             }
-            // A different process can create this directory before PUT, possibly
-            // through an alias. Until then only the input name is known.
-            Err(e)
-                if e.kind() == ErrorKind::NotFound
-                    && let Some(name) = rule =>
-            {
-                scope.unbound_rules.push(name.to_owned());
-            }
             _ => self.0 = None,
         }
     }
 
-    // Global Git settings and the excludes file can live outside the workspace.
+    // A config sync can create or replace a rule directory outside the walk.
+    // Match the input name even when PUT reaches the new parent via an alias.
     fn global_inputs(&mut self, excludes: &Path) {
         let Ok(home) = crate::config::home_dir() else {
             self.0 = None;
@@ -175,9 +168,13 @@ impl Dependencies {
                 self.0 = None;
                 return;
             }
-            if let Some(dir) = file.parent() {
-                self.directory(dir, file.file_name());
-            }
+            let Some(scope) = &mut self.0 else { return };
+            // ASCII comparison cannot account for filesystem Unicode normalization.
+            let Some(name) = file.file_name().filter(|name| name.is_ascii()) else {
+                self.0 = None;
+                return;
+            };
+            scope.rule_names.push(name.to_owned());
         }
     }
 
@@ -285,7 +282,7 @@ fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<F
 }
 
 fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dependencies) -> bool {
-    deps.directory(dir, None);
+    deps.directory(dir);
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
             Source::Ignore => open_rule(&dir.join(".ignore"), deps),
@@ -316,7 +313,7 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
         root: target.clone(),
         directories: HashSet::new(),
         // Git may initialize .git/info under any ancestor after this walk.
-        unbound_rules: vec!["exclude".into()],
+        rule_names: vec!["exclude".into()],
     }));
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {

@@ -1416,6 +1416,17 @@ mod tests {
         assert_eq!(search("~/b").await, serde_json::json!([]));
         upload("~/other/global", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // Only the rule file matters, not its siblings.
+        fs::write(home.join("b/late-note"), "").unwrap();
+        upload("~/other/sidecar", b"").await;
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
+
+        // A config sync can replace an existing rule directory between uploads.
+        fs::rename(home.join("rules"), home.join("old-rules")).unwrap();
+        fs::create_dir(home.join("rules")).unwrap();
+        upload("~/other/global", b"*note\n").await;
+        assert_eq!(search("~/b").await, serde_json::json!([]));
     }
 
     #[tokio::test]
