@@ -931,7 +931,7 @@ export const publishGetStartedProgressChanged$ = command(
 );
 
 /** Publish an org-scoped signal for events shared by organization members. */
-export const publishOrgSignal$ = command(
+const publishOrgSignal$ = command(
   async ({ get }, orgId: string, topic: string): Promise<void> => {
     const client = get(ablyClient$);
     const channel = client.channels.get(getOrgChannelName(orgId));

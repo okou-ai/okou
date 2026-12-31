@@ -24,7 +24,7 @@ export const DISCORD_INSTALL_SCOPES = Object.freeze([
   ...DISCORD_CONNECT_SCOPES,
 ]);
 
-export const discordOauthTokenSchema = object({
+const discordOauthTokenSchema = object({
   access_token: string().min(1).max(4096).regex(/^\S+$/u),
   token_type: literal("Bearer"),
   expires_in: number().int().positive(),
@@ -34,25 +34,25 @@ export const discordOauthTokenSchema = object({
     name: string().max(255),
   }).optional(),
 });
-export const discordOauthAuthorizationSchema = object({
+const discordOauthAuthorizationSchema = object({
   application: object({ id: discordSnowflakeSchema }),
   scopes: array(string().max(128)).max(32),
   expires: iso.datetime({ offset: true }),
   user: discordUserSchema,
 });
-export const discordOauthGuildSchema = object({
+const discordOauthGuildSchema = object({
   id: discordSnowflakeSchema,
   name: string().max(255),
   owner: boolean(),
   permissions: string().regex(/^\d+$/u),
 });
-export const discordOauthBotApplicationSchema = object({
+const discordOauthBotApplicationSchema = object({
   id: discordSnowflakeSchema,
   // Discord's Application structure explicitly makes this partial user optional.
   bot: object({ id: discordSnowflakeSchema }).optional(),
 });
-export type DiscordOauthGuild = zInfer<typeof discordOauthGuildSchema>;
-export type DiscordOauthResult<T> =
+type DiscordOauthGuild = zInfer<typeof discordOauthGuildSchema>;
+type DiscordOauthResult<T> =
   | { readonly ok: true; readonly data: T }
   | {
       readonly ok: false;
