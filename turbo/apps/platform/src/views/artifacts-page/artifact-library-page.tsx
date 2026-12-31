@@ -239,7 +239,7 @@ function useArtifactPreview(artifact: ArtifactSummary) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      openArtifact(artifact.id, trigger);
+      openArtifact(artifact, trigger);
     },
   };
 }

@@ -339,12 +339,18 @@ const openMessageLink$ = command(
         set(openArtifactSidebar$, {
           threadId,
           url: canonicalUserMessageFileUrl(detail.owner.fileId),
+          kind: input.kind,
         })
       ) {
         return;
       }
       if (detail?.owner?.artifactId) {
-        set(openThreadCatalogArtifact$, threadId, detail.owner.artifactId);
+        set(
+          openThreadCatalogArtifact$,
+          threadId,
+          detail.owner.artifactId,
+          input.kind === "image" ? "image" : undefined,
+        );
         return;
       }
     }
