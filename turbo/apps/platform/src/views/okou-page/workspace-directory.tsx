@@ -1,3 +1,11 @@
+import {
+  openCatalogSession$,
+  sidebarAgents$,
+  pendingAgentHosts$,
+  pairCatalog$,
+  retryCatalog$,
+} from "../../signals/agent-catalog.ts";
+import { AgentIcon, Status } from "./remote-agent.tsx";
 import { SidebarList } from "./sidebar-list.tsx";
 import { SIDEBAR_INSET_CLASS } from "./sidebar-surface.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -13,7 +21,13 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Button, cn, TooltipHint } from "@okouai/ui";
-import { Laptop, LockKeyholeOpen, Smartphone } from "lucide-react";
+import {
+  Laptop,
+  Link2,
+  LockKeyholeOpen,
+  RotateCw,
+  Smartphone,
+} from "lucide-react";
 import { ComputerPresenceBadge } from "./computer-identity.tsx";
 import { controlPolicy } from "../../signals/remote-devices.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -559,12 +573,118 @@ function ArtifactRows() {
   );
 }
 
+function AgentRows() {
+  const { t } = useTranslation();
+  const rows = useGet(sidebarAgents$);
+  const pending = useGet(pendingAgentHosts$);
+  const open = useSet(openCatalogSession$);
+  const pair = useSet(pairCatalog$);
+  const retry = useSet(retryCatalog$);
+  const signal = useViewSignal();
+  const params = useGet(panelSearchParams$);
+  const collapsed = useGet(panelCollapsed$);
+  const term = useGet(directorySearch$);
+  if (!rows.length && !pending.length && !term) {
+    return (
+      <p
+        role="status"
+        className="px-3 py-6 text-center text-sm text-muted-foreground"
+      >
+        {t(($) => {
+          return $.localAgent.empty;
+        })}
+      </p>
+    );
+  }
+  return (
+    <div className="ph-no-capture flex min-h-0 flex-1 flex-col">
+      <DirectoryScroll>
+        {rows.map((row) => {
+          const details = [row.computer, row.folderLabel]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <DirectoryRow
+              key={row.key}
+              icon={<AgentIcon agent={row.agent} />}
+              title={row.name}
+              description={details}
+              subtitle={
+                <span className="flex items-center gap-1.5">
+                  {row.renewing ? (
+                    t(($) => {
+                      return $.localAgent.home.syncing;
+                    })
+                  ) : (
+                    <Status session={row} />
+                  )}
+                  <span className="truncate">{details}</span>
+                </span>
+              }
+              selected={
+                !collapsed &&
+                params.get("pnl_type") === "agent" &&
+                params.get("pnl_connectionId") === row.host &&
+                params.get("pnl_agentRef") === row.instanceId
+              }
+              disabled={row.renewing}
+              onClick={() => {
+                open(row);
+              }}
+            />
+          );
+        })}
+        {pending.map(({ id, name, reading }) => {
+          const unpaired = reading === "unpaired";
+          const verify = reading === "verify";
+          return (
+            <Button
+              key={id}
+              variant="quiet"
+              size="sm"
+              className="w-full justify-start font-normal"
+              disabled={reading === "subscribing"}
+              onClick={() => {
+                if (unpaired) {
+                  detach(pair(id, signal), Reason.DomCallback);
+                } else {
+                  detach(retry(id, verify, signal), Reason.DomCallback);
+                }
+              }}
+            >
+              {unpaired ? <Link2 /> : <RotateCw />}
+              <span className="truncate">{name}</span>{" "}
+              <span className="ml-auto text-xs text-muted-foreground">
+                {t(($) => {
+                  if (unpaired) {
+                    return $.localAgent.home.pair;
+                  }
+                  if (verify) {
+                    return $.localAgent.home.verify;
+                  }
+                  return reading === "subscribing"
+                    ? $.localAgent.home.syncing
+                    : $.localAgent.home.retry;
+                })}
+              </span>
+            </Button>
+          );
+        })}
+      </DirectoryScroll>
+      <AgentPairingDialog />
+    </div>
+  );
+}
+
 export function WorkspaceDirectory({
   section,
 }: {
   readonly section: Exclude<SidebarSection, "chats">;
 }) {
   const session = useGet(authenticatedSessionKey$);
+  if (section === "agents") {
+    return <AgentRows key={session} />;
+  }
   if (section === "connectors") {
     return <ConnectorRows />;
   }

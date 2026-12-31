@@ -2123,10 +2123,10 @@ function catalogRelay(...connections: string[]) {
     kdf: new HkdfSha256(),
     aead: new Aes256Gcm(),
   });
-  const key = crypto.randomUUID();
-  let socket: Socket;
-  function onConnected(current: Socket) {
-    socket = current;
+  const tickets = new Map<string, string>();
+  const sockets = new Map<string, Socket>();
+  function onConnected(id: string, current: Socket) {
+    sockets.set(id, current);
     connected.resolve();
     connected = context.mocks.deferred<void>();
   }
@@ -2141,8 +2141,9 @@ function catalogRelay(...connections: string[]) {
     }
     constructor(_url: string, protocol: string) {
       super();
-      if (protocol === key) {
-        onConnected(this);
+      const id = tickets.get(protocol);
+      if (id) {
+        onConnected(id, this);
       }
     }
     close(code = 1000) {
@@ -2157,50 +2158,96 @@ function catalogRelay(...connections: string[]) {
   let accepted = connections;
   let paused: Promise<void> | undefined;
   let unavailable = false;
-  context.mocks.api(remoteDevicesContract.agentCatalog, async ({ respond }) => {
-    await paused;
-    if (unavailable) {
-      return respond(503, {
-        error: { code: "SERVICE_UNAVAILABLE", message: "Relay unavailable" },
-      });
-    }
+  let active = connections;
+  let sequence = 0;
+  const admissions: string[][] = [];
+  const cursors: (number | undefined)[] = [];
+  context.mocks.api(remoteDevicesContract.agentHosts, ({ query, respond }) => {
+    cursors.push(query.since);
+    const reset = query.since === undefined;
     return respond(200, {
-      url:
-        "wss://" +
-        location.host +
-        "/api/remote-devices/agent-catalog/live/" +
-        "f".repeat(64),
-      key,
-      connections: accepted,
+      reset,
+      throughSeq: sequence,
+      more: false,
+      upserts: active.map((id) => {
+        return {
+          id,
+          displayName: id === connections[0] ? "Build Mac" : "Desk",
+        };
+      }),
+      deletes: reset
+        ? []
+        : connections.filter((id) => {
+            return !active.includes(id);
+          }),
     });
   });
-
-  const receive = (message: unknown) => {
-    socket.dispatchEvent(
-      new MessageEvent("message", { data: JSON.stringify(message) }),
-    );
-  };
-  return {
-    async home() {
-      const link = await findFastControl("link", "Okou");
-      const next = connected.promise;
-      click(link);
-      await next;
+  context.mocks.api(
+    remoteDevicesContract.agentCatalog,
+    async ({ body, respond }) => {
+      admissions.push(body.connections);
+      const key = crypto.randomUUID();
+      tickets.set(key, body.connections[0]!);
+      await paused;
+      if (unavailable) {
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Relay unavailable" },
+        });
+      }
+      return respond(200, {
+        url:
+          "wss://" +
+          location.host +
+          "/api/remote-devices/agent-catalog/live/" +
+          "f".repeat(64),
+        key,
+        connections: accepted.filter((id) => {
+          return body.connections.includes(id);
+        }),
+      });
     },
-    nextConnection() {
-      return connected.promise;
+  );
+
+  const receive = (message: {
+    from: string;
+    online?: boolean;
+    renewing?: boolean;
+    box?: string;
+  }) => {
+    sockets
+      .get(message.from)!
+      .dispatchEvent(
+        new MessageEvent("message", { data: JSON.stringify(message) }),
+      );
+  };
+  function first() {
+    return sockets.get(connections[0]!)!;
+  }
+  return {
+    admissions,
+    cursors,
+    setActive(ids: string[]) {
+      active = ids;
+      sequence++;
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
+    connected(id: string) {
+      return sockets.get(id)?.readyState === Socket.OPEN;
+    },
+    async home() {
+      click(await findFastControl("link", "Okou"));
     },
     admit(ids: string[]) {
       accepted = ids;
     },
     disconnect() {
-      socket.close(1006);
+      first().close(1006);
     },
     pauseRenewal() {
       const hold = context.mocks.deferred<void>();
       const next = connected.promise;
       paused = hold.promise;
-      socket.close(4001);
+      first().close(4001);
       return async () => {
         hold.resolve();
         await next;
@@ -2208,7 +2255,7 @@ function catalogRelay(...connections: string[]) {
     },
     failRenewal() {
       unavailable = true;
-      socket.close(4001);
+      first().close(4001);
     },
     async retry(item: HTMLElement) {
       unavailable = false;
@@ -2220,9 +2267,13 @@ function catalogRelay(...connections: string[]) {
       const computer = hpke.kem.generateKeyPair();
       const prefix = "okou-agent-catalog/v1/" + connectionId + "/";
       return {
-        async pair(name: string) {
-          click(await findFastControl("button", "Agent sessions · " + name));
-          click(await findFastControl("menuitem", "Pair browser"));
+        async pair(name: string, sidebar = false) {
+          if (sidebar) {
+            click(await findFastControl("button", name + " Pair browser"));
+          } else {
+            click(await findFastControl("button", "Agent sessions · " + name));
+            click(await findFastControl("menuitem", "Pair browser"));
+          }
           const dialog = await screen.findByRole("dialog", {
             name: "Pair browser · " + name,
           });
@@ -2240,7 +2291,16 @@ function catalogRelay(...connections: string[]) {
           );
           const next = connected.promise;
           click(await findFastControl("button", "Pair browser", dialog));
-          await next;
+          if (
+            active.includes(connectionId) &&
+            accepted.includes(connectionId)
+          ) {
+            await next;
+          } else {
+            await waitFor(() => {
+              expect(dialog).not.toBeInTheDocument();
+            });
+          }
         },
         renew() {
           receive({ from: connectionId, online: false, renewing: true });
@@ -2518,8 +2578,8 @@ test("Devices detects a silent computer after reconnecting the Agent directory",
 test("partial admission preserves the other browser pairing", async () => {
   const { relay, id, peer, desk } = await pairingPage(true);
   await peer.pair("Build Mac");
-  await desk!.pair("Desk");
   relay.admit([id]);
+  await desk!.pair("Desk");
   await relay.home();
   const viewer = await peer.subscribe();
   await viewer.update(1, {
@@ -2675,6 +2735,143 @@ test("home merges computers, updates status and opens only the selected Agent in
   expect(queryFastControl("button", /two.*Desk/, catalog)).toBeNull();
 });
 
+test("pairing an idle device waits for a session event before opening a viewer", async () => {
+  const id = crypto.randomUUID();
+  const relay = catalogRelay(id);
+  relay.setActive([]);
+  mockDevice(id, false, true);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  arrangeDesktop({ ids: [], requests: [], agent: true });
+  await setupPage({ context, path: "/computers" });
+  const peer = relay.computer(id);
+  await peer.pair("Build Mac");
+  click(await findFastControl("button", "Agent sessions · Build Mac"));
+  await findFastControl("menuitem", "Manage pairing");
+  expect(relay.admissions).toStrictEqual([]);
+  expect(relay.cursors[0]).toBeUndefined();
+  relay.setActive([id]);
+  await waitFor(() => {
+    expect(relay.connected(id)).toBeTruthy();
+  });
+  expect(relay.cursors.at(-1)).toBe(1);
+  expect(relay.admissions).toStrictEqual([[id]]);
+});
+
+test("Agent switches between filtered live instances and retires only the device that lost its last session", async () => {
+  const id = crypto.randomUUID();
+  const other = crypto.randomUUID();
+  const relay = catalogRelay(id, other);
+  const peer = relay.computer(id);
+  const desk = relay.computer(other);
+  mockDevice(id, false, true, other);
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  const requests: unknown[] = [];
+  arrangeDesktop({ ids: [], requests, agent: true });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
+  });
+  click(await findFastControl("button", "Agent"));
+  await peer.pair("Build Mac", true);
+  await desk.pair("Desk", true);
+  const viewer = await peer.subscribe();
+  const second = await desk.subscribe();
+  const first = {
+    instanceId: crypto.randomUUID(),
+    agent: "codex",
+    name: "one",
+    folderLabel: "private-source",
+    state: "working",
+  };
+  const last = { ...first, instanceId: crypto.randomUUID(), name: "two" };
+  await viewer.update(1, {
+    kind: "snapshot",
+    sessions: [
+      first,
+      {
+        ...first,
+        instanceId: crypto.randomUUID(),
+        name: "Skipped",
+        folderLabel: "elsewhere",
+      },
+      last,
+    ],
+  });
+  await second.update(1, {
+    kind: "snapshot",
+    sessions: [
+      {
+        ...first,
+        instanceId: crypto.randomUUID(),
+        name: "Review",
+        folderLabel: "docs",
+      },
+    ],
+  });
+  const tab = await findFastControl("button", "Agent");
+  expect(tab).toHaveAttribute("aria-keyshortcuts", "Alt+2");
+  const search = await screen.findByPlaceholderText("Search agents");
+  await findFastControl("button", "Review");
+  await fill(search, "private-source");
+  expect(location.search).not.toContain("private-source");
+  expect(queryFastControl("button", "Skipped")).toBeNull();
+  const row = await findFastControl("button", "one");
+  click(row);
+  await waitFor(() => {
+    expect(requests).toContainEqual({
+      type: "attachExact",
+      name: "one",
+      instanceId: first.instanceId,
+      permit: viewer.permit,
+    });
+  });
+  await findFastControl("tab", /Agent.*one/);
+  expect(row).toHaveAttribute("aria-current", "true");
+  fireEvent.keyDown(document, {
+    key: "ArrowDown",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
+      last.instanceId,
+    );
+  });
+  fireEvent.keyDown(document, {
+    key: "ArrowUp",
+    ctrlKey: true,
+    shiftKey: true,
+  });
+  await waitFor(() => {
+    expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
+      first.instanceId,
+    );
+  });
+  await viewer.update(2, {
+    kind: "status",
+    instanceId: first.instanceId,
+    state: "blocked",
+  });
+  await waitFor(() => {
+    expect(row).toHaveTextContent("Needs input");
+  });
+  await fill(search, "");
+  relay.setActive([other]);
+  await waitFor(() => {
+    expect(relay.connected(id)).toBeFalsy();
+  });
+  expect(relay.connected(other)).toBeTruthy();
+  expect(queryFastControl("button", "one")).toBeNull();
+  await findFastControl("button", "Review");
+  expect(relay.admissions).toStrictEqual([[id], [other]]);
+});
+
 test("an Agent instance link opens once its computer supplies the directory", async () => {
   const connectionId = crypto.randomUUID();
   const instanceId = crypto.randomUUID();
@@ -2688,11 +2885,9 @@ test("an Agent instance link opens once its computer supplies the directory", as
   await setupPage({ context, path: "/computers" });
   await peer.pair("Build Mac");
 
-  const connected = relay.nextConnection();
   navigatePanel(
     `/?pnl_type=agent&pnl_connectionId=${connectionId}&pnl_agentRef=${instanceId}`,
   );
-  await connected;
   const viewer = await peer.subscribe();
   await expect(
     findFastControl("link", "Open in a new window"),

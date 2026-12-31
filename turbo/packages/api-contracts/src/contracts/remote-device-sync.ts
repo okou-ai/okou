@@ -20,6 +20,7 @@ export const remoteDeviceRowSchema = object({
   appVersion: string(),
   osVersion: string(),
   supportedCapabilities: array(string()),
+  hasLocalAgentSession: boolean().optional(),
 }).strict();
 export type RemoteDeviceRow = Infer<typeof remoteDeviceRowSchema>;
 

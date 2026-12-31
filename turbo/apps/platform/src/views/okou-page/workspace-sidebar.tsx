@@ -15,7 +15,15 @@ import {
   getShortcutParts,
 } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
-import { Check, ListFilter, Monitor, Package, Plug, X } from "lucide-react";
+import {
+  Bot,
+  Check,
+  ListFilter,
+  Monitor,
+  Package,
+  Plug,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { IN_VITEST } from "../../env.ts";
 import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
@@ -82,6 +90,7 @@ import {
 
 const icons = Object.freeze({
   chats: OkouLogomark,
+  agents: Bot,
   devices: Monitor,
   connectors: Plug,
   artifacts: Package,
@@ -89,10 +98,11 @@ const icons = Object.freeze({
 
 // Inset the open tab by the collapsed switches on each side of it.
 const tabInsets = Object.freeze({
-  chats: "left-0 right-[calc(3*var(--step))]",
-  devices: "left-(--start) right-[calc(2*var(--step))]",
-  connectors: "left-[calc(var(--start)+var(--step))] right-(--step)",
-  artifacts: "left-[calc(var(--start)+2*var(--step))] right-0",
+  chats: "left-0 right-[calc(4*var(--step))]",
+  agents: "left-(--start) right-[calc(3*var(--step))]",
+  devices: "left-[calc(var(--start)+var(--step))] right-[calc(2*var(--step))]",
+  connectors: "left-[calc(var(--start)+2*var(--step))] right-(--step)",
+  artifacts: "left-[calc(var(--start)+3*var(--step))] right-0",
 });
 
 const switchMotion = "motion-safe:duration-300 motion-safe:ease-capability";
@@ -162,6 +172,9 @@ function SidebarSwitches() {
   const select = useSet(navigateSidebar$);
   const labels = {
     chats: ASSISTANT_NAME,
+    agents: t(($) => {
+      return $.localAgent.title;
+    }),
     devices: t(($) => {
       return $.agentContext.activity.computers;
     }),
@@ -178,7 +191,7 @@ function SidebarSwitches() {
         "relative isolate z-1 hidden h-10 w-fit min-w-0 items-center md:flex",
         // A switch is a 32px slot and the gap before it. The first keeps the
         // full gap at every width, so its icon stays on the rows' axis.
-        "[--start:2.5rem] [--gap:0.5rem] [--step:calc(2rem+var(--gap))] @max-3xs:[--gap:0.25rem]",
+        "[--start:2.5rem] [--gap:0.5rem] [--step:calc(2rem+var(--gap))] @max-[17rem]:[--gap:0.25rem] @max-[15.5rem]:[--gap:0rem]",
         // The last tab leaves room for its foot and the sheet's corner.
         section === "artifacts" ? "max-w-[calc(100%-1.375rem)]" : "max-w-full",
       )}
@@ -219,11 +232,12 @@ function SidebarSwitches() {
                 event.key === "Home"
                   ? 0
                   : event.key === "End"
-                    ? 3
+                    ? sidebarSections.length - 1
                     : event.key === "ArrowRight"
-                      ? (index + 1) % 4
+                      ? (index + 1) % sidebarSections.length
                       : event.key === "ArrowLeft"
-                        ? (index + 3) % 4
+                        ? (index + sidebarSections.length - 1) %
+                          sidebarSections.length
                         : null;
               if (target === null) {
                 return;
@@ -278,6 +292,9 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
   const labels = {
     chats: t(($) => {
       return $.appShell.sidebar.workspace.searchChats;
+    }),
+    agents: t(($) => {
+      return $.appShell.sidebar.workspace.searchAgents;
     }),
     connectors: t(($) => {
       return $.appShell.sidebar.workspace.searchConnectors;
@@ -334,6 +351,7 @@ function SidebarSearch({ section }: { readonly section: SidebarSection }) {
           "aria-keyshortcuts": shortcut.ariaKeyShortcuts,
           className: cn(
             SIDEBAR_SEARCH_CLASS,
+            section === "agents" && "ph-no-capture",
             "focus:bg-input focus:inset-ring focus:inset-ring-primary",
           ),
           onKeyDown: (event) => {
@@ -737,7 +755,7 @@ function SectionActions({ section }: { readonly section: SidebarSection }) {
               }
             />
           )}
-          <DirectoryFilters section={section} />
+          {section !== "agents" && <DirectoryFilters section={section} />}
         </>
       )}
     </div>

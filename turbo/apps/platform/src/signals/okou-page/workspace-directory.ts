@@ -1,3 +1,4 @@
+import { agentSearch$, searchAgents$ } from "../agent-catalog.ts";
 import { localConnectorAccounts$ } from "../connector-directory.ts";
 import type { ConnectorDirectoryRow } from "@okouai/api-contracts/contracts/connector-sync";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
@@ -59,7 +60,7 @@ import {
 // Follow the rendered filter and group order, skipping headers and row menus.
 // The open panel marks its row with aria-current. Keep focus in the editor.
 function selectDirectoryRow(
-  section: "devices" | "artifacts",
+  section: "agents" | "devices" | "artifacts",
   direction: SidebarNavigationDirection,
 ) {
   const rows = Array.from(
@@ -77,6 +78,12 @@ function selectDirectoryRow(
   target?.click();
 }
 
+export const selectAdjacentAgent$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("agents", direction);
+  },
+);
+
 export const selectAdjacentDevice$ = command(
   (_, direction: SidebarNavigationDirection) => {
     selectDirectoryRow("devices", direction);
@@ -90,6 +97,7 @@ export const selectAdjacentArtifact$ = command(
 );
 
 export const directoryFilters = {
+  agents: ["all"],
   connectors: ["all", "connected", "attention", "custom"],
   devices: [
     "all",
@@ -140,6 +148,9 @@ export const mountDeviceExpiry$ = onRef(
 );
 
 export const directorySearch$ = computed((get) => {
+  if (get(sidebarSection$) === "agents") {
+    return get(agentSearch$);
+  }
   return get(sidebarSearchParams$).get("sb_search") ?? "";
 });
 export const directoryFilter$ = computed((get): DirectoryFilter => {
@@ -246,6 +257,10 @@ export const searchDirectory$ = command(
   ({ get, set }, search: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const params = new URLSearchParams(get(sidebarSearchParams$));
+    if (get(sidebarSection$) === "agents") {
+      set(searchAgents$, search);
+      return;
+    }
     if (search) {
       params.set("sb_search", search);
     } else {

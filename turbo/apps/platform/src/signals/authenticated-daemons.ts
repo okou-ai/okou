@@ -2,6 +2,7 @@ import {
   startConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
+import { setupLocalAgent$ } from "./agent-catalog.ts";
 import { startComputers$, retireComputers$ } from "./owned-computers.ts";
 import { routeSessionChanged$ } from "./route.ts";
 import {
@@ -114,6 +115,7 @@ const initializeAuthenticatedRealtime$ = command(
       return false;
     }
 
+    set(setupLocalAgent$, signal);
     detach(
       set(startComputers$, signal),
       Reason.Daemon,

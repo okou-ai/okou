@@ -11,6 +11,7 @@ import {
   supportsV3ServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_AGENT_CAPABILITY,
+  NODE_AGENT_CATALOG,
   NODE_AGENT_PTY_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
@@ -151,7 +152,13 @@ function normalizeCapabilities(capabilities: readonly string[]): string[] {
     ),
   ]
     .filter((capability) => {
-      return capability.length > 0;
+      // Installed clients may still advertise these. Tool discovery belongs
+      // to the encrypted session, including on legacy registration paths.
+      return (
+        capability.length > 0 &&
+        capability !== NODE_AGENT_CAPABILITY &&
+        capability !== NODE_AGENT_CATALOG
+      );
     })
     .slice(0, 50);
 }
@@ -437,6 +444,7 @@ function serializeHost(
 interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly installationId: string;
   readonly hostKind: ComputerUseHostKind;
+  readonly hasLocalAgentSession?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -562,6 +570,7 @@ interface EnrollNodeHostParams {
   readonly orgId: string;
   readonly installationId: string;
   readonly hostKind: ComputerUseHostKind;
+  readonly hasLocalAgentSession?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -633,6 +642,7 @@ export const startNodeComputerUseHost$ = command(
       readonly orgId: string;
       readonly credentialHash: string;
       readonly hostKind: ComputerUseHostKind;
+      readonly hasLocalAgentSession?: boolean;
       readonly hostName: string;
       readonly appVersion: string;
       readonly osVersion: string;
@@ -704,6 +714,7 @@ export const startNodeComputerUseHost$ = command(
       {
         displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
         sessionId: nodeHostSessionId(params.connectionId),
+        hasLocalAgentSession: params.hasLocalAgentSession ?? false,
         sessionValidatedAt: now,
         appVersion,
         osVersion,
@@ -794,7 +805,6 @@ interface NodeAccessParams {
   readonly established: boolean;
   readonly terminal?: boolean;
   readonly dialerTerminal?: boolean;
-  readonly localAgent?: boolean;
   readonly orgId: string;
   readonly userId: string;
   readonly connectionId: string;
@@ -845,8 +855,6 @@ const resolveOnlineTargetHost$ = command(
       return { status: "host_offline" as const };
     }
     if (
-      (params.localAgent &&
-        !host.supportedCapabilities.includes(NODE_AGENT_CAPABILITY)) ||
       (params.chrome && !supportsHostChrome(host)) ||
       (params.requireScreenForDesktop &&
         params.services.includes("desktop") &&
@@ -1029,14 +1037,17 @@ export const syncComputerUseHostState$ = command(
     const irohChanged =
       verifiedIroh.value !== undefined &&
       !sameIrohTransport(host.irohTransport, verifiedIroh.value);
-    const stateChanged =
+    const sessionsChanged =
+      params.hasLocalAgentSession !== undefined &&
+      host.hasLocalAgentSession !== params.hasLocalAgentSession;
+    const profileChanged =
       (!host.nameCustomized && host.displayName !== displayName) ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
       !samePermissions(host.permissions, params.permissions) ||
       irohChanged;
-    if (!stateChanged) {
+    if (!profileChanged && !sessionsChanged) {
       return { status: "ok", connectionId: host.id };
     }
 
@@ -1045,21 +1056,30 @@ export const syncComputerUseHostState$ = command(
       params,
       and(
         computerUseHostAuthorityCondition(params),
-        sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`,
+        // A concurrent rename or access change must not swallow the only
+        // first/last-session event. Guard an isolated bit flip by its old
+        // value while keeping the full profile's row-version guard.
+        profileChanged
+          ? sql`${computerUseHosts}.xmin = ${host.rowVersion}::xid`
+          : eq(
+              computerUseHosts.hasLocalAgentSession,
+              host.hasLocalAgentSession,
+            ),
       ),
-      {
-        displayName: host.nameCustomized ? host.displayName : displayName,
-        appVersion,
-        osVersion,
-        supportedCapabilities,
-        permissions: params.permissions,
-        ...(verifiedIroh.value !== undefined
-          ? { irohTransport: verifiedIroh.value }
-          : {}),
-        status: "online",
-        lastSeenAt: now,
-        updatedAt: now,
-      },
+      profileChanged
+        ? {
+            hasLocalAgentSession: params.hasLocalAgentSession,
+            displayName: host.nameCustomized ? host.displayName : displayName,
+            appVersion,
+            osVersion,
+            supportedCapabilities,
+            permissions: params.permissions,
+            irohTransport: verifiedIroh.value,
+            status: "online",
+            lastSeenAt: now,
+            updatedAt: now,
+          }
+        : { hasLocalAgentSession: params.hasLocalAgentSession, updatedAt: now },
       signal,
     );
     signal.throwIfAborted();

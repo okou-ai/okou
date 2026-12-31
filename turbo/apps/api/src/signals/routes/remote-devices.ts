@@ -1,5 +1,8 @@
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
-import { syncRemoteDevices$ } from "../services/remote-device-sync";
+import {
+  syncRemoteDevices$,
+  syncAgentHosts$,
+} from "../services/remote-device-sync";
 import { HTTPException } from "hono/http-exception";
 import { registeredEndpointSql } from "../services/computer-use-endpoint";
 import {
@@ -50,7 +53,10 @@ import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/co
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { catalogAdmission } from "../../lib/agent-catalog-relay";
-import { NODE_AGENT_CATALOG } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  NODE_TERMINAL_CAPABILITY,
+  supportsTunnelV3,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
   computerUseHostAvailability$,
@@ -124,6 +130,15 @@ function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
   };
 }
 
+const agentHosts$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const owner = get(organizationAuthContext$);
+  const { since } = get(queryOf(remoteDevicesContract.agentHosts));
+  const body = await set(syncAgentHosts$, owner, since, signal);
+  signal.throwIfAborted();
+  return { status: 200 as const, body };
+});
+
 const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const request = await get(bodyResultOf(remoteDevicesContract.agentCatalog));
@@ -148,6 +163,7 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(
       and(
         ownedConnection(owner),
+        eq(computerUseHosts.hasLocalAgentSession, true),
         inArray(computerUseHosts.id, request.data.connections),
       ),
     );
@@ -155,9 +171,8 @@ const catalog$ = command(async ({ get, set }, signal: AbortSignal) => {
   const hosts = rows
     .filter((row) => {
       return (
-        row.capabilities.includes(NODE_AGENT_CATALOG) &&
-        row.capabilities.includes("node.agent.v1") &&
-        row.capabilities.includes("node.terminal.v1")
+        supportsTunnelV3(row.capabilities) &&
+        row.capabilities.includes(NODE_TERMINAL_CAPABILITY)
       );
     })
     .map(({ id }) => {
@@ -826,6 +841,10 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDeviceSyncContract.read,
     handler: authRoute(ownerAuth, sync$),
+  },
+  {
+    route: remoteDevicesContract.agentHosts,
+    handler: authRoute(ownerAuth, agentHosts$),
   },
   {
     route: remoteDevicesContract.agentCatalog,

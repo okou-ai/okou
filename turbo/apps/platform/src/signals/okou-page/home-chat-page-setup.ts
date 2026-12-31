@@ -1,5 +1,4 @@
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
-import { setupAgentCatalog$ } from "../agent-catalog.ts";
 import { takeForkLanding$ } from "../chat-page/chat-thread-fork.ts";
 import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { claimDeveloperGuide$ } from "../onboarding/onboarding-computer.ts";
@@ -52,7 +51,6 @@ export const setupHomeChatPage$ = command(
       developer || isPwaComposeRequested(get(searchParams$)),
     );
     set(setWorkspaceComposerContext$, { workspaceDraft }, landing);
-    set(setupAgentCatalog$, signal);
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);
     set(startChatGreetingVisit$);

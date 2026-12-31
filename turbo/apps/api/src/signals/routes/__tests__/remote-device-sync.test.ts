@@ -36,6 +36,108 @@ async function read(actor: ApiTestUser, since?: number) {
 }
 
 describe("Personal remote device directory", () => {
+  it("discovers only personal computers with live sessions and replays the first and last transitions", async () => {
+    const bdd = createBddApi(context);
+    const owner = bdd.user();
+    const api = createComputerUseBddApi(context);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const hosts = async (actor: ApiTestUser, since?: number) => {
+      return (
+        await accept(
+          devices.agentHosts({ headers: headers(actor), query: { since } }),
+          [200],
+        )
+      ).body;
+    };
+    const software = {
+      supportedCapabilities: [
+        "node.tunnel.v3",
+        "node.service.v1",
+        "node.v3.presence.v1",
+        "node.terminal.v1",
+        "node.agent.v1",
+        "node.agent.catalog.v1",
+      ],
+    };
+    const { connection, hostId } = await api.startComputerUseHost(
+      owner,
+      software,
+    );
+    await api.startComputerUseHost(owner, software);
+    const initial = await hosts(owner);
+    expect(initial.upserts).toStrictEqual([]);
+    const active = { ...software, hasLocalAgentSession: true };
+    await api.syncComputerUseHostState(connection, active);
+    const started = await hosts(owner, initial.throughSeq);
+    expect(started).toMatchObject({
+      reset: false,
+      deletes: [],
+      throughSeq: initial.throughSeq + 1,
+    });
+    expect(started.upserts).toStrictEqual([
+      { id: hostId, displayName: "BDD Desktop" },
+    ]);
+    await expect(hosts(owner)).resolves.toMatchObject({
+      reset: true,
+      upserts: started.upserts,
+    });
+    await expect(hosts(owner, started.throughSeq + 1)).resolves.toMatchObject({
+      reset: true,
+      upserts: started.upserts,
+    });
+    await expect(
+      hosts(bdd.user({ orgId: owner.orgId })),
+    ).resolves.toMatchObject({ upserts: [] });
+    await expect(
+      hosts(bdd.user({ userId: owner.userId })),
+    ).resolves.toMatchObject({ upserts: [] });
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...owner, orgId: requireOrgId(owner) },
+      { remoteDeviceLocalSync: true },
+    );
+    const projection = await read(owner, initial.throughSeq);
+    expect(projection.upserts).toMatchObject([
+      {
+        hasLocalAgentSession: true,
+        supportedCapabilities: [
+          "node.service.v1",
+          "node.terminal.v1",
+          "node.tunnel.v3",
+          "node.v3.presence.v1",
+        ],
+      },
+    ]);
+    await api.syncComputerUseHostState(connection, active);
+    await expect(hosts(owner, started.throughSeq)).resolves.toMatchObject({
+      throughSeq: started.throughSeq,
+      upserts: [],
+      deletes: [],
+    });
+    await api.syncComputerUseHostState(connection, {
+      ...software,
+      hasLocalAgentSession: false,
+    });
+    await expect(hosts(owner, started.throughSeq)).resolves.toMatchObject({
+      reset: false,
+      upserts: [],
+      deletes: [hostId],
+    });
+    await expect(hosts(owner)).resolves.toMatchObject({ upserts: [] });
+    await api.syncComputerUseHostState(connection, active);
+    const current = await hosts(owner);
+    await accept(
+      devices.delete({ headers: headers(owner), params: { deviceId: hostId } }),
+      [204],
+    );
+    await expect(hosts(owner, current.throughSeq)).resolves.toMatchObject({
+      upserts: [],
+      deletes: [hostId],
+    });
+  });
+
   it("preserves the chosen name and cursor across disconnect and re-registration, then removes a deleted device", async () => {
     const owner = createBddApi(context).user();
     const sync = setupApp({ context, routes: remoteDevicesRoutes })(

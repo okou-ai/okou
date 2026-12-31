@@ -397,6 +397,15 @@ export const apiConnectorsHandlers = [
       customConnectors: [],
     });
   }),
+  mockApi(remoteDevicesContract.agentHosts, ({ respond }) => {
+    return respond(200, {
+      throughSeq: 0,
+      reset: true,
+      more: false,
+      upserts: [],
+      deletes: [],
+    });
+  }),
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
   }),
