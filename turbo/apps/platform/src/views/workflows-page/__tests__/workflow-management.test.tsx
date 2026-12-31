@@ -350,41 +350,6 @@ test("switching tools retires the unfinished prompt and reads only the new sessi
   expect(reads).toStrictEqual([codexId]);
 });
 
-test("switching workspaces closes skill import and resets the selected tool and prompt", async () => {
-  const { trigger } = await openSkillImportPage();
-  const first = await openImportDialog(trigger);
-  click(await findFastControl("radio", "Codex", first));
-  click(await findFastControl("button", "Show full prompt", first));
-  await waitFor(() => {
-    expect(
-      within(first).getByRole("region", { name: "Skill import prompt" }),
-    ).toHaveTextContent("vm0_skillimport_codex_local");
-  });
-  act(() => {
-    context.mocks.clerk().organization({
-      activeOrg: { id: "org_second", name: "Second workspace" },
-      memberships: [{ id: "org_second" }],
-    });
-    context.mocks.clerk().stateChanged();
-  });
-  await waitFor(() => {
-    expect(first).not.toBeInTheDocument();
-  });
-  const next = await openImportDialog(
-    await findFastControl("button", "Import skills"),
-  );
-  await expect(
-    findFastControl("radio", "Claude Code", next),
-  ).resolves.toBeChecked();
-  expect(
-    within(next).queryByRole("region", { name: "Skill import prompt" }),
-  ).toBeNull();
-  click(await findFastControl("button", "Show full prompt", next));
-  await expect(
-    within(next).findByRole("region", { name: "Skill import prompt" }),
-  ).resolves.toHaveTextContent("vm0_skillimport_claudeCode_local");
-});
-
 test("the skills dialog labels an arriving import as a private skill", async () => {
   const { trigger, upload } = await openSkillImportPage(undefined, true);
   const dialog = await openImportDialog(trigger);

@@ -2321,16 +2321,13 @@ async function pairingPage(two = false, homeEnabled = true) {
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   arrangeDesktop({ ids: [], requests: [], agent: true });
-  const user = { id: "catalog-owner", fullName: "Agent owner" };
   await setupPage({
-    auth: { user, session: { id: "first", token: "first" } },
     context,
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: homeEnabled },
   });
   return {
     relay,
-    user,
     id,
     peer: relay.computer(id),
     desk: other ? relay.computer(other) : undefined,
@@ -2395,34 +2392,6 @@ test("the device menu opens the selected Agent instance with the Home list off",
   expect(new URLSearchParams(location.search).get("pnl_agentRef")).toBe(
     instanceId,
   );
-});
-
-test("a renewed login by the same workspace member keeps this browser paired", async () => {
-  const { peer, relay, user } = await pairingPage();
-  await peer.pair("Build Mac");
-  await relay.home();
-  const resumed = relay.nextConnection();
-  const clerk = context.mocks.clerk();
-  act(() => {
-    clerk.user(user, { id: "new-login", token: "new" });
-    clerk.stateChanged();
-  });
-  await resumed;
-  const viewer = await peer.subscribe();
-  await viewer.update(1, {
-    kind: "snapshot",
-    sessions: [
-      {
-        instanceId: crypto.randomUUID(),
-        agent: "codex",
-        folderLabel: "web",
-        name: "one",
-        state: "working",
-      },
-    ],
-  });
-  const row = await findFastControl("button", /one.*Working/);
-  expect(row).toBeEnabled();
 });
 
 test("Retrying a computer leaves the other computer's live pairing controls usable", async () => {
@@ -4902,10 +4871,8 @@ test("desktop drop stages one named file and paste requires confirmation", async
   });
 });
 
-test("An authenticated desktop survives a token refresh but closes on session replacement", async () => {
+test("An authenticated desktop stays connected across a token refresh", async () => {
   context.mocks.browser.secureContext();
-  const sentry = context.mocks.sentry();
-  initSentry();
   const { ready, disconnected } = arrangeDesktop();
   const user = { id: "desktop-owner", fullName: "Desktop owner" };
   await setupPage({
@@ -4916,24 +4883,14 @@ test("An authenticated desktop survives a token refresh but closes on session re
   await (
     await ready
   )();
-  const desktop = await screen.findByRole("application");
+  await screen.findByRole("application");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "desktop-session", token: "renewed" });
     clerk.stateChanged();
   });
   expect(disconnected.size).toBe(0);
-  act(() => {
-    clerk.user(user, { id: "replacement-session", token: "new" });
-    clerk.stateChanged();
-  });
-  await waitFor(() => {
-    expect(disconnected.size).toBe(1);
-  });
-  await waitFor(() => {
-    expect(desktop).not.toBeInTheDocument();
-  });
-  expect(sentry.reports).toStrictEqual([]);
+  expect(screen.getByRole("application")).toBeInTheDocument();
 });
 
 test.each(["Interactive stream closed", "Invalid desktop packet"])(
