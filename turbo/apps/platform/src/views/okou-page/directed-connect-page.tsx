@@ -1,6 +1,6 @@
 import { useGet, useSet, useLoadable, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, LoadErrorRow } from "@okouai/ui";
+import { Button, LoadErrorRow, cn } from "@okouai/ui";
 import type { CustomConnectorSlug } from "@okouai/api-contracts/contracts/custom-connectors";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Link } from "../router/link.tsx";
@@ -24,7 +24,8 @@ import {
   setDirectedConnectCustomDialogKey$,
 } from "../../signals/connectors-page/directed-connect-slug.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { platformOkouMarkDarkImg } from "../../lib/static-assets.ts";
 import { ConnectActionGroup, PageShell } from "./connect-page-shell.tsx";
 import {
   ConnectorReturnLink,
@@ -55,6 +56,45 @@ function DirectedReturnLink({ secondary }: { readonly secondary: boolean }) {
       threadId={action?.threadId ?? null}
       secondary={secondary}
     />
+  );
+}
+
+function ConnectedApps({ icon }: { readonly icon: ReactNode }) {
+  const tile =
+    "grid size-14.5 place-items-center rounded-[17px] border border-border bg-card shadow-surface";
+  return (
+    <div className="flex h-17.5 items-center" aria-hidden>
+      <div className={tile}>
+        <img
+          src={platformOkouMarkDarkImg}
+          alt=""
+          width={36}
+          height={36}
+          className="dark:invert"
+        />
+      </div>
+      <svg width="84" height="64" viewBox="-42 -32 84 64">
+        <g className="fill-[#c5e4d9] dark:fill-[#376256]">
+          <circle cx="-36" r="1.65" />
+          <circle cx="36" r="1.65" />
+        </g>
+        <g className="fill-[#91d7bb] dark:fill-[#448b70]">
+          <circle cx="-28.5" r="1.65" />
+          <circle cx="28.5" r="1.65" />
+        </g>
+        <g className="fill-[#5cbe99] dark:fill-[#57ad89]">
+          <circle cx="-21" r="1.65" />
+          <circle cx="21" r="1.65" />
+        </g>
+        <circle r="15" className="fill-[#daf7e9] dark:fill-[#143f34]" />
+        <path
+          className="fill-[#00855c] dark:fill-[#65e0ad]"
+          transform="translate(0 -0.12) scale(0.97)"
+          d="M-7.75 1.12C-8.37 .51 -8.37 -.46 -7.77 -1.09C-7.15 -1.73 -6.14 -1.74 -5.51 -1.13L-2.05 2.21L5.55 -5.29C6.14 -5.87 7.1 -5.87 7.7 -5.29C8.31 -4.69 8.33 -3.74 7.76 -3.11L-.78 5.54C-1.48 6.25 -2.58 6.25 -3.29 5.56Z"
+        />
+      </svg>
+      <div className={tile}>{icon}</div>
+    </div>
   );
 }
 
@@ -124,16 +164,22 @@ function DirectedConnectCardContent({
         className="flex w-full flex-col items-center gap-4 text-center wrap-anywhere"
         aria-live="polite"
       >
-        <div className="relative flex size-16 items-center justify-center rounded-2xl bg-gray-50">
-          {icon}
-          {isConnected && (
-            <span className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border-2 border-card bg-emerald-600 text-on-filled">
-              <Check size={14} aria-hidden />
-            </span>
-          )}
-        </div>
+        {isConnected ? (
+          <ConnectedApps icon={icon} />
+        ) : (
+          <div className="flex size-16 items-center justify-center rounded-2xl bg-gray-50">
+            {icon}
+          </div>
+        )}
         <div className="w-full space-y-2">
-          <h1 className="text-xl font-semibold tracking-tight text-balance text-foreground">
+          <h1
+            className={cn(
+              "font-semibold text-balance text-foreground",
+              isConnected
+                ? "text-[22px] leading-[1.28] tracking-[-0.035em] [&:lang(zh)]:tracking-[-0.02em] max-[390px]:text-xl"
+                : "text-xl tracking-tight",
+            )}
+          >
             {title}
           </h1>
           {description && (
@@ -187,7 +233,13 @@ function DirectedConnectCard() {
     <>
       <DirectedConnectCardContent
         account={item.connection}
-        icon={<ConnectorIcon icon={item.icon} size={40} loading="eager" />}
+        icon={
+          <ConnectorIcon
+            icon={item.icon}
+            size={isConnected ? 38 : 40}
+            loading="eager"
+          />
+        }
         connectorLabel={item.label}
         connectorDescription={item.description ?? ""}
         isConnected={isConnected}
@@ -283,6 +335,7 @@ function CustomDirectedConnectCard({
     return <DirectedConnectFallback connectorSlug={connectorSlug} />;
   }
 
+  const isConnected = selection?.connected === true;
   return (
     <>
       <DirectedConnectCardContent
@@ -291,13 +344,13 @@ function CustomDirectedConnectCard({
             id={connector.id}
             iconDataUrl={connector.iconDataUrl}
             displayName={connector.displayName}
-            size={40}
+            size={isConnected ? 38 : 40}
           />
         }
         account={account}
         connectorLabel={connector.displayName}
         connectorDescription={customConnectorTarget(connector)}
-        isConnected={selection?.connected === true}
+        isConnected={isConnected}
         isConnecting={authorization.state === "loading"}
         canConnect={accountOptions !== null}
         onConnect={() => {
@@ -356,6 +409,7 @@ function CustomDirectedReconnectCard({
   if (!status) {
     return <DirectedConnectFallback loading={loadable.state === "loading"} />;
   }
+  const isConnected = status.account.connectionStatus === "connected";
   return (
     <>
       <DirectedConnectCardContent
@@ -364,13 +418,13 @@ function CustomDirectedReconnectCard({
             id={status.connector.id}
             iconDataUrl={status.connector.iconDataUrl}
             displayName={status.connector.displayName}
-            size={40}
+            size={isConnected ? 38 : 40}
           />
         }
         connectorLabel={status.connector.displayName}
         connectorDescription={customConnectorTarget(status.connector)}
         account={status.account}
-        isConnected={status.account.connectionStatus === "connected"}
+        isConnected={isConnected}
         isConnecting={pending.state === "loading"}
         canConnect
         onConnect={() => {

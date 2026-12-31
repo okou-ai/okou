@@ -101,7 +101,7 @@ test("removes an uploaded icon and persists the default avatar", async () => {
   ).not.toBeInTheDocument();
 });
 
-test("shows the uploaded icon at its existing size on the connect URL", async () => {
+test("shows the uploaded icon at the full connector size before authorization", async () => {
   const connector = customConnector({
     displayName: "Linked API",
     slug: "_icon-api",
@@ -118,8 +118,8 @@ test("shows the uploaded icon at its existing size on the connect URL", async ()
   });
   const icon = await screen.findByRole("img", { name: "Linked API" });
   expect(icon).toHaveAttribute("src", iconDataUrl);
-  expect(icon).toHaveAttribute("width", "20");
-  expect(icon).toHaveAttribute("height", "20");
+  expect(icon).toHaveAttribute("width", "40");
+  expect(icon).toHaveAttribute("height", "40");
 });
 
 test("rejects a too-small image while preserving the saved icon", async () => {
