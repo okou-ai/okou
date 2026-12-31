@@ -1365,11 +1365,10 @@ private fun WorkspaceConversationTranscriptHost(
                     workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
-                            currentMain &&
-                                session.targets.visibleConversationId == threadId &&
-                                reviewHost?.activeSheet == null &&
-                                !chrome.conversationFeedbackInOptions
+                            currentMain && session.targets.visibleConversationId == threadId
                         },
+                    feedbackInOverlay =
+                        reviewHost?.activeSheet != null || chrome.conversationFeedbackInOptions,
                     feedbackBottomPadding =
                         if (hasComposer && chatTarget != null) 8.dp - ChatComposerTopInset
                         else 8.dp,
