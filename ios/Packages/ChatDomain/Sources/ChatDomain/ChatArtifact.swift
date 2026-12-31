@@ -24,6 +24,7 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
 
   public let source: Source
   public let filename: String
+  public let title: String?
   public let contentType: String?
   public let size: Int?
   public let artifactKind: String?
@@ -39,10 +40,12 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
 
   public init(
     source: Source, filename: String, contentType: String? = nil, size: Int? = nil,
-    artifactKind: String? = nil, previewKind: Kind? = nil, previewImageURL: URL? = nil
+    artifactKind: String? = nil, previewKind: Kind? = nil, previewImageURL: URL? = nil,
+    title: String? = nil
   ) {
     self.source = source
     self.filename = filename
+    self.title = title
     self.contentType = contentType
     self.size = size
     self.artifactKind = artifactKind

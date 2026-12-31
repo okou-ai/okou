@@ -1,3 +1,8 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { renameArtifact$ } from "../services/artifact-catalog.service";
+import { rejectSuspendedOrg$ } from "../services/org-suspension.service";
 import { artifactContentEditRoutes } from "./artifact-content-edits";
 import { command, computed } from "ccstate";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
@@ -278,6 +283,40 @@ const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const featureContext$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
+const rename$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const features = await get(featureContext$);
+  signal.throwIfAborted();
+  if (!isFeatureEnabled(FeatureSwitchKey.ArtifactRename, features)) {
+    return notFound("Not found");
+  }
+  const body = await get(bodyResultOf(artifactAccessContract.rename));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const suspended = await set(rejectSuspendedOrg$, orgId, signal);
+  if (suspended) {
+    return suspended;
+  }
+  const updated = await set(
+    renameArtifact$,
+    {
+      ...get(pathParamsOf(artifactAccessContract.rename)),
+      orgId,
+      userId,
+      title: body.data.title,
+    },
+    signal,
+  );
+  return updated
+    ? { status: 200 as const, body: updated }
+    : notFound("Artifact not found");
+});
+
 const artifactAuth = {
   requireOrganization: true,
   agentAccess: true,
@@ -285,6 +324,10 @@ const artifactAuth = {
 
 export const artifactAccessRoutes: readonly RouteEntry[] = [
   ...artifactContentEditRoutes,
+  {
+    route: artifactAccessContract.rename,
+    handler: authRoute({ requireOrganization: true }, rename$),
+  },
   {
     route: artifactAccessContract.getVisibility,
     handler: authRoute(artifactAuth, getVisibility$),

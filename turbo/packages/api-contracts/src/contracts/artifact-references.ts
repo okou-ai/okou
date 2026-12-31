@@ -137,6 +137,7 @@ export const artifactReferencesContract = c.router({
         sharedThreadSnapshot: literal(true).optional(),
         editorArtifactId: uuid().optional(),
         preview: object({
+          title: string().optional(),
           filename: string(),
           contentType: string(),
           previewImageUrl: zUrl().optional(),
@@ -176,6 +177,7 @@ export const artifactReferencesContract = c.router({
         sizeBytes: number().int().nonnegative().optional(),
         previewImageUrl: artifactUrlSchema.optional(),
         artifactId: uuid().optional(),
+        title: string().optional(),
         target: object({ kind: zEnum(["file", "html"]), id: uuid() }),
       }),
       400: apiErrorSchema,

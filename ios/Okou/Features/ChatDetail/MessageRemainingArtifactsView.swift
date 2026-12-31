@@ -13,9 +13,10 @@ enum MessageRemainingArtifacts {
     var id: ChatArtifact.Source { resource.id }
 
     var displayTitle: String {
+      if let title = resource.title { return title }
       let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
       if trimmed.isEmpty || trimmed == "\u{fffc}" || URL(string: trimmed)?.scheme != nil {
-        return resource.filename
+        return resource.displayName
       }
       return trimmed
     }

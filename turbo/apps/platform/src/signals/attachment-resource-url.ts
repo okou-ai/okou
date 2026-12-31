@@ -29,6 +29,8 @@ export interface ArtifactShareIdentity {
 }
 
 interface AttachmentPresignedToken {
+  readonly title?: string;
+  readonly filename?: string;
   readonly voiceDurationSeconds?: number;
   /** The temporary URL that authorizes this browser to load the resource. */
   readonly token: string;
@@ -75,6 +77,8 @@ async function readArtifactReferenceToken(
   );
   return {
     token: withFragment(response.body.url, reference.fragment),
+    title: response.body.title,
+    filename: response.body.filename,
     expiresAt: response.body.expiresAt,
     contentType: response.body.contentType,
     previewImageUrl: response.body.previewImageUrl,

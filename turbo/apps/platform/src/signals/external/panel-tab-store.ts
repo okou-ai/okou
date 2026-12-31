@@ -6,6 +6,7 @@ export interface PanelTab {
   readonly query: string;
   readonly icon: PanelType;
   readonly title: string;
+  readonly artifactId?: string;
   readonly opened?: number;
 }
 

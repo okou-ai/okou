@@ -1,8 +1,12 @@
+import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-access";
 import { command, computed, state } from "ccstate";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { resetSignal } from "./utils.ts";
 import { artifactReferencesContract } from "@okouai/api-contracts/client/artifact-references";
-import { reconcileDirectory$ } from "./artifacts-page/owned-artifacts.ts";
+import {
+  artifactTitles$,
+  reconcileDirectory$,
+} from "./artifacts-page/owned-artifacts.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/client/artifact-catalog";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { animationFrame } from "signal-timers";
@@ -121,31 +125,42 @@ export const ownedSharedArtifact$ = computed(async (get) => {
     : null;
 });
 
-export type ArtifactDeletionOrigin =
+export type ArtifactActionOrigin =
   "row" | "sidebar" | "dialog" | "page" | "workspace";
 
-export type DeletionTarget = Pick<ArtifactSummary, "id" | "title" | "kind"> & {
-  readonly origin: ArtifactDeletionOrigin;
+export type ArtifactActionTarget = Pick<
+  ArtifactSummary,
+  "id" | "title" | "kind"
+> & {
+  readonly action: "delete" | "rename";
+  readonly origin: ArtifactActionOrigin;
 };
 
 // A row can disappear on refresh while its confirmation stays open.
-const target$ = state<DeletionTarget | null>(null);
-export const deletionTarget$ = computed((get) => {
+const target$ = state<ArtifactActionTarget | null>(null);
+export const artifactActionTarget$ = computed((get) => {
   return get(target$);
 });
 
 const resetConfirmation$ = resetSignal();
-export const requestArtifactDeletion$ = command(
+export const requestArtifactAction$ = command(
   (
-    { set },
+    { get, set },
+    action: ArtifactActionTarget["action"],
     { id, title, kind }: ArtifactSummary,
-    origin: ArtifactDeletionOrigin,
+    origin: ArtifactActionOrigin,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     const owner = set(resetConfirmation$, signal);
     owner.throwIfAborted();
-    set(target$, { id, title, kind, origin });
+    set(target$, {
+      id,
+      title: get(artifactTitles$).get(id)?.title ?? title,
+      kind,
+      origin,
+      action,
+    });
     owner.addEventListener(
       "abort",
       () => {
@@ -155,14 +170,43 @@ export const requestArtifactDeletion$ = command(
     );
   },
 );
-export const closeArtifactDeletion$ = command(({ set }) => {
+export const closeArtifactAction$ = command(({ set }) => {
   set(resetConfirmation$);
 });
+
+export const renameArtifact$ = command(
+  async (
+    { get, set },
+    target: ArtifactActionTarget,
+    title: string,
+    signal: AbortSignal,
+  ) => {
+    if (title.trim() === target.title) {
+      set(closeArtifactAction$);
+      return;
+    }
+    await accept(
+      get(apiClient$)(artifactAccessContract).rename({
+        params: { artifactId: target.id },
+        body: { title },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    if (get(target$) === target) {
+      set(closeArtifactAction$);
+    }
+    set(reconcileDirectory$);
+    set(reloadCatalog$);
+  },
+);
 
 export const deleteArtifact$ = command(
   async (
     { get, set },
-    target: DeletionTarget,
+    target: ArtifactActionTarget,
     signal: AbortSignal,
     pageSignal: AbortSignal,
   ) => {
@@ -180,7 +224,7 @@ export const deleteArtifact$ = command(
     if (get(target$) !== target) {
       return;
     }
-    set(closeArtifactDeletion$);
+    set(closeArtifactAction$);
     toast.success(
       i18n.t(($) => {
         return $.artifacts.deletion.success;

@@ -32,6 +32,7 @@ import { assertPaidToolEnabled } from "../../lib/command/paid-tools";
 import { launchGuestTask, type GuestTask } from "../../lib/guest-task";
 import { generatedImageAsset } from "../shared/generated-image-asset";
 import {
+  parseArtifactTitle,
   ARTIFACT_PRESENTATION_CONTEXT,
   createArtifactPresentation,
 } from "../shared/artifact-return";
@@ -72,6 +73,7 @@ type ImageBatchArtifact = zInfer<
 interface ImageBatchJob {
   readonly id: string;
   readonly prompt: string;
+  readonly title?: string;
   readonly size: string | undefined;
 }
 
@@ -127,9 +129,9 @@ async function readManifest(manifestPath: string): Promise<ImageBatchJob[]> {
       throw new Error(`Image batch manifest line ${index + 1} is blank`);
     }
     const fields = line.split("\t");
-    if (fields.length !== 2 && fields.length !== 3) {
+    if (fields.length < 2 || fields.length > 4) {
       throw new Error(
-        `Image batch manifest line ${index + 1} must be ID<TAB>PROMPT[<TAB>SIZE]`,
+        `Image batch manifest line ${index + 1} must be ID<TAB>PROMPT[<TAB>SIZE[<TAB>TITLE]]`,
       );
     }
 
@@ -137,7 +139,7 @@ async function readManifest(manifestPath: string): Promise<ImageBatchJob[]> {
     const promptField = fields[1];
     if (idField === undefined || promptField === undefined) {
       throw new Error(
-        `Image batch manifest line ${index + 1} must be ID<TAB>PROMPT[<TAB>SIZE]`,
+        `Image batch manifest line ${index + 1} must be ID<TAB>PROMPT[<TAB>SIZE[<TAB>TITLE]]`,
       );
     }
     const id = idField.trim();
@@ -157,7 +159,13 @@ async function readManifest(manifestPath: string): Promise<ImageBatchJob[]> {
       );
     }
     ids.add(id);
-    return { id, prompt, size };
+    return {
+      id,
+      prompt,
+      size,
+      title:
+        fields[3] === undefined ? undefined : parseArtifactTitle(fields[3]),
+    };
   });
 }
 
@@ -187,6 +195,7 @@ async function generateOne(
     try {
       const result = await generateWebImage({
         prompt: job.prompt,
+        title: job.title,
         size: job.size,
         quality: "low",
         background: "auto",
@@ -567,7 +576,10 @@ async function printBatchResults(
 
 const startCommand = new Command("start")
   .description("Start a detached image batch")
-  .argument("<manifest.tsv>", "ID, raw prompt, and optional size per line")
+  .argument(
+    "<manifest.tsv>",
+    "ID, raw prompt, optional size and title per line",
+  )
   .argument("<state-dir>", "New directory for batch state and results")
   .addOption(createArtifactVisibilityOption())
   .action(withErrorHandler(startBatch));
@@ -594,5 +606,5 @@ export const imageBatchCommand = new Command("image-batch")
   .addCommand(runCommand, { hidden: true })
   .addHelpText(
     "after",
-    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size]\n  Size is optional per image; when omitted, the image API applies the default size for the image model selected in Settings › Built-in tools. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  When some images fail, wait still lists the images that succeeded, then reports the failures and exits non-zero.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
+    `\nManifest format:\n  asset-id<TAB>raw prompt[<TAB>size[<TAB>title]]\n  Use a short descriptive title, never a prompt or asset ID. Leave size blank for a titled image with the default size. Size is optional per image; when omitted, the image API applies the default size for the image model selected in Settings › Built-in tools. The image API validates any size given.\n\nResult format:\n  asset-id<TAB>image URL or relative asset path\n  results.tsv retains the asset index; artifacts.json adds stable chat references and Markdown forms.\n  Use wait --json for the presentation metadata as one JSON object.\n  When some images fail, wait still lists the images that succeeded, then reports the failures and exits non-zero.\n  Private images are downloaded to <state-dir>/assets/ and optimized as WebP without resizing. Requires ffmpeg with libwebp on PATH. Resolve relative paths against <state-dir>, then copy assets into the authored bundle. Never embed preview signatures in HTML.\n\nExamples:\n  okou generate image-batch start images.tsv .image-batch\n  okou generate image-batch wait .image-batch`,
   );

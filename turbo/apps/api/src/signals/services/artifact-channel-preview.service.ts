@@ -70,7 +70,7 @@ export const artifactChannelPreview$ = command(
         ? { bucket: file.bucket, key: file.key, contentType: file.contentType }
         : null;
       return {
-        title: file.filename,
+        title: resource.title,
         image,
         description: GENERIC_ARTIFACT_DESCRIPTION,
         imageUrl: await set(channelPreviewImage$, image, signal),
@@ -140,7 +140,7 @@ export const artifactChannelPreview$ = command(
         }
       : null;
     return {
-      title: metadata?.title || row.site.publicSlug,
+      title: resource.title,
       image,
       description: metadata?.description || GENERIC_ARTIFACT_DESCRIPTION,
       imageUrl: await set(channelPreviewImage$, image, signal),

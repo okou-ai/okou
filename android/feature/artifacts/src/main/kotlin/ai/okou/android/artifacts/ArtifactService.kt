@@ -140,6 +140,7 @@ data class ArtifactInfo(
     val linkSource: ArtifactLinkSource? = null,
     // Unlike item.id, which can be a chat URL, this only comes from an artifact response.
     val artifactId: String? = resolvedAccess?.artifactId,
+    val catalogTitle: String? = null,
 ) {
     val thumbnailUrl: String?
         get() = item.thumbnail ?: (resource as? ArtifactResource.File)?.cover
@@ -489,7 +490,7 @@ class ArtifactService(
                             ArtifactInfo(
                                 ArtifactItem(
                                     id,
-                                    resolved.filename,
+                                    resolved.title ?: resolved.filename,
                                     ArtifactKind.Website,
                                     null,
                                     resolved.previewImageUrl,
@@ -502,6 +503,7 @@ class ArtifactService(
                                         ArtifactLinkSource.LegacyDeployment(resolved.target.id)
                                     else null,
                                 artifactId = resolved.artifactId?.takeIf { it.isNotBlank() },
+                                catalogTitle = resolved.title,
                             )
                         } else {
                             val file =
@@ -516,13 +518,14 @@ class ArtifactService(
                             ArtifactInfo(
                                 ArtifactItem(
                                     id,
-                                    resolved.filename,
+                                    resolved.title ?: resolved.filename,
                                     fileArtifactKind(resolved.contentType, resolved.filename),
                                     null,
                                 ),
                                 null,
                                 file,
                                 resolvedAccess = access,
+                                catalogTitle = resolved.title,
                             )
                         }
                     }
@@ -560,21 +563,25 @@ class ArtifactService(
                                 uploadedImageCacheKey = uploadedAttachmentImageKey(artifact.fileId),
                             )
                         ArtifactInfo(
-                            ArtifactItem(id, displayName, kind, null),
-                            null,
-                            ArtifactResource.File(
-                                artifact.canonicalLink,
-                                filename,
-                                contentType,
-                                grant.previewImageUrl,
-                                artifact.fileId,
-                            ),
-                            resolvedAccess = access,
-                        )
+                                ArtifactItem(id, displayName, kind, null),
+                                null,
+                                ArtifactResource.File(
+                                    artifact.canonicalLink,
+                                    filename,
+                                    contentType,
+                                    grant.previewImageUrl,
+                                    artifact.fileId,
+                                ),
+                                resolvedAccess = access,
+                            )
+                            .withDirectoryTitle()
                     }
-                    is MessageArtifact.PublishedFile -> publishedFileInfo(id, artifact)
-                    is MessageArtifact.PublishedSite -> publishedSiteInfo(id, artifact)
-                    is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
+                    is MessageArtifact.PublishedFile ->
+                        publishedFileInfo(id, artifact).withDirectoryTitle()
+                    is MessageArtifact.PublishedSite ->
+                        publishedSiteInfo(id, artifact).withDirectoryTitle()
+                    is MessageArtifact.HostedSite ->
+                        messageSiteInfo(id, artifact).withDirectoryTitle()
                 }
             is PreviewTarget.Artifact ->
                 transport
@@ -582,6 +589,11 @@ class ArtifactService(
                     .toInfo(webOrigin)
                     .also { if (it.item.id != id) throw ApiFailure.IncompatibleResponse() }
         }
+
+    private fun ArtifactInfo.withDirectoryTitle(): ArtifactInfo {
+        val title = directorySource.current?.titleFor(item.id) ?: return this
+        return copy(item = item.copy(title = title), catalogTitle = title)
+    }
 
     suspend fun fileAccess(
         file: ArtifactResource.File,

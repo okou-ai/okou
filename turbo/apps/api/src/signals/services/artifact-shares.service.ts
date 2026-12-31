@@ -188,10 +188,12 @@ function fileShareResponse(
   file: Pick<PrivateArtifactRecord, "filename" | "contentType" | "sizeBytes">,
   targetId: string,
   previewImageUrl: string | null | undefined,
+  title?: string,
 ) {
   const sizeBytes = completedPrivateAttachmentSize(file);
   return {
     ...signed,
+    ...(title ? { title } : {}),
     filename: file.filename,
     contentType: file.contentType,
     ...(sizeBytes !== null ? { sizeBytes } : {}),
@@ -395,6 +397,7 @@ export const resolveArtifactTargetShare$ = command(
       file,
       file.id,
       await set(sharedFileCover$, file, artifact.thumbnail?.url, signal),
+      artifact.title,
     );
   },
 );
@@ -612,6 +615,7 @@ export interface PublicArtifactLookup {
 export type ResolvedPublicArtifactSource =
   | {
       readonly kind: "live-file";
+      readonly title: string;
       readonly editorArtifactId?: string;
       readonly file: PrivateArtifactRecord;
       readonly version: string;
@@ -734,6 +738,7 @@ const lookupPublicArtifactSource$ = command(
           );
           return {
             kind: "live-file",
+            title: artifact.title,
             ...(artifact.publicEditor ? { editorArtifactId: artifact.id } : {}),
             file,
             version: `${artifact.id}:${artifact.updatedAt.toISOString()}`,
@@ -776,7 +781,7 @@ export const lookupPublicArtifactUrl$ = command(
       const signed = await set(signArtifactFileUrls$, source.file, signal);
       return {
         ...signed,
-        preview: source.preview,
+        preview: { ...source.preview, title: source.title },
         ...(source.editorArtifactId
           ? { editorArtifactId: source.editorArtifactId }
           : {}),

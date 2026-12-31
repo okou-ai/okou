@@ -42,6 +42,8 @@ export type ArtifactKind =
   | "file";
 
 export interface ArtifactDescriptor {
+  readonly title?: string;
+  readonly artifactId?: string;
   readonly filename: string;
   readonly url: string;
   readonly contentType?: string;
@@ -109,6 +111,8 @@ export function createArtifactSignals(
     return {
       ...descriptor,
       filename: detail.filename,
+      title: detail.owner?.title ?? detail.title,
+      artifactId: detail.owner?.artifactId,
       contentType: detail.contentType,
       kind: kind === "website" || kind === "presentation-html" ? "html" : kind,
     };

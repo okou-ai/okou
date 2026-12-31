@@ -278,7 +278,7 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
-  return { auth, runId, options };
+  return { auth, runId, options, title: bodyResult.data.title };
 });
 
 const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -334,7 +334,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   const generationRequest = builtInGenerationRequestWithInternal(
-    imageRequestRecord(options),
+    { ...imageRequestRecord(options), title: prepared.title },
     {
       provider: options.provider,
       providerTask: "image",

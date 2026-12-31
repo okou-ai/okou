@@ -72,6 +72,9 @@ export const customShortcutsEnabled$ = computed((get) => {
 export const threadRecentsEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ThreadRecents];
 });
+export const artifactRenameEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactRename];
+});
 export const workspaceModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.WorkspaceMode];
 });

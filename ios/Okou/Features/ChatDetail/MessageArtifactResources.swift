@@ -107,7 +107,7 @@ final class MessageArtifactResources {
     return ChatArtifact(
       source: artifact.source, filename: value.filename, contentType: value.contentType,
       size: value.size, artifactKind: value.artifactKind, previewKind: value.previewKind,
-      previewImageURL: value.previewImageURL)
+      previewImageURL: value.previewImageURL, title: value.title ?? artifact.title)
   }
 
   /// The visit owns the lookup. A frame and strip may stop waiting independently.

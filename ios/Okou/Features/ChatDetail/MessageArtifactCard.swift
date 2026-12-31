@@ -113,11 +113,12 @@ private struct MessageArtifactCardContent: View {
     return card.resource.hasCover ? .cover : .header
   }
   private var title: String {
+    if let title = artifact.title { return title }
     let text = card.label.trimmingCharacters(in: .whitespacesAndNewlines)
     // A bare link names the result by its address; the page's own title or the file's name
     // reads better.
     if text.isEmpty || text == "\u{fffc}" || URL(string: text)?.scheme != nil {
-      return value.data?.title ?? artifact.filename
+      return value.data?.title ?? artifact.displayName
     }
     return text
   }
@@ -194,6 +195,12 @@ private struct ArtifactStackLayer: View {
 }
 
 extension ChatArtifact {
+  var displayName: String {
+    if let title { return title }
+    if case .reference(let reference, _) = source, filename == reference { return kindName }
+    return filename
+  }
+
   private var format: String { (filename as NSString).pathExtension.lowercased() }
 
   var isSlides: Bool { isHTMLPresentation || ["ppt", "pptx", "key", "odp"].contains(format) }

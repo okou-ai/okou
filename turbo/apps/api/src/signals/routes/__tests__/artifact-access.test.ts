@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import {
   artifactSyncContract,
@@ -132,11 +134,23 @@ async function seedMember(orgId?: string): Promise<ApiTestUser> {
   return user;
 }
 
+async function enableRename(actor: ApiTestUser) {
+  if (!actor.orgId) {
+    throw new Error("Expected organization membership");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: actor.orgId },
+    { [FeatureSwitchKey.ArtifactRename]: true },
+  );
+}
+
 const { acceptEmails, deliveries } = setupResendHttp();
 
 async function uploadPrivateFileArtifact(
   owner: ApiTestUser,
   image = false,
+  title?: string,
 ): Promise<{ readonly artifactId: string; readonly fileId: string }> {
   const filename = `report-${randomUUID().slice(0, 8)}.${image ? "png" : "pdf"}`;
   const contentType = image ? "image/png" : "application/pdf";
@@ -169,7 +183,7 @@ async function uploadPrivateFileArtifact(
   await accept(
     uploadsClient.complete({
       headers,
-      body: { id: prepared.body.id },
+      body: { id: prepared.body.id, title },
     }),
     [200],
   );
@@ -223,6 +237,81 @@ beforeEach(() => {
 });
 
 describe("Unified artifact access API", () => {
+  it("publishes an owner rename through directory sync without renaming the PDF or changing its link", async () => {
+    const owner = await seedMember();
+    const member = await seedMember(owner.orgId ?? undefined);
+    const outsider = await seedMember();
+    const { fileId } = await uploadPrivateFileArtifact(
+      owner,
+      false,
+      "Budget review",
+    );
+    const sync = setupApp({ context, routes: artifactCatalogRoutes })(
+      artifactSyncContract,
+    );
+    const baseline = await accept(
+      sync.read({ headers: signIn(owner), query: {} }),
+      [200],
+    );
+    const original = baseline.body.upserts[0]?.artifact;
+    if (!original) {
+      throw new Error("Expected the uploaded file in the directory");
+    }
+    const artifactId = original.id;
+    const params = { artifactId };
+    const rename = (user: ApiTestUser, title: string) => {
+      return accessClient.rename({
+        headers: signIn(user),
+        params,
+        body: { title },
+      });
+    };
+    await accept(rename(owner, "Disabled"), [404]);
+    for (const actor of [member, outsider, owner]) {
+      await enableRename(actor);
+    }
+    await accept(rename(member, "Not mine"), [404]);
+    await accept(rename(outsider, "Other workspace"), [404]);
+    await accept(rename(owner, "   "), [400]);
+    const headers = signIn(owner);
+    expect(original).toMatchObject({
+      title: "Budget review",
+      kind: "file",
+      category: "document",
+    });
+    const renamed = await accept(rename(owner, "  Approved budget  "), [200]);
+    expect(renamed.body.title).toBe("Approved budget");
+    const delta = await accept(
+      sync.read({ headers, query: { since: baseline.body.throughSeq } }),
+      [200],
+    );
+    expect(delta.body.upserts).toMatchObject([
+      {
+        artifact: {
+          id: artifactId,
+          title: "Approved budget",
+          sourceUrl: original.sourceUrl,
+          category: "document",
+        },
+      },
+    ]);
+    await accept(
+      uploadsClient.complete({
+        headers,
+        body: { id: fileId, title: "Late retry" },
+      }),
+      [200],
+    );
+    const current = await accept(catalogClient.get({ headers, params }), [200]);
+    expect(current.body).toMatchObject({
+      title: "Approved budget",
+      file: {
+        id: fileId,
+        filename: expect.stringMatching(/^report-.*[.]pdf$/u),
+        contentType: "application/pdf",
+      },
+    });
+  });
   it.each(["file", "image", "site"])(
     "rechecks the editor role when publishing staged %s bytes",
     async (kind) => {
@@ -247,6 +336,25 @@ describe("Unified artifact access API", () => {
           headers: signIn(owner),
           params,
           body: { userId: editor.userId, role: "editor" },
+        }),
+        [200],
+      );
+      await enableRename(owner);
+      await enableRename(editor);
+      const title = "Approved publication";
+      await accept(
+        accessClient.rename({
+          headers: signIn(editor),
+          params,
+          body: { title },
+        }),
+        [404],
+      );
+      await accept(
+        accessClient.rename({
+          headers: signIn(owner),
+          params,
+          body: { title },
         }),
         [200],
       );
@@ -334,6 +442,7 @@ describe("Unified artifact access API", () => {
             return row.artifact.id;
           }),
         ).toStrictEqual([params.artifactId]);
+        expect(changed.body.upserts[0]?.artifact.title).toBe(title);
         if (kind === "image") {
           expectNewCover(before.body, changed.body, params.artifactId);
         }
@@ -406,7 +515,7 @@ describe("Unified artifact access API", () => {
           [200],
         );
         expect(saved.body.favorites).toMatchObject([
-          { ...params, artifact: { sourceUrl: published.artifactUrl } },
+          { ...params, artifact: { title, sourceUrl: published.artifactUrl } },
         ]);
       }
       await accept(

@@ -348,12 +348,15 @@ describe("okou generate image command", () => {
       "image",
       "--raw-prompt",
       "Explicit size",
+      "--title",
+      "Autumn skyline",
       "--size",
       "1536x1024",
     ]);
 
     expect(capturedBody).toEqual({
       prompt: "Explicit size",
+      title: "Autumn skyline",
       size: "1536x1024",
       quality: "medium",
       background: "auto",

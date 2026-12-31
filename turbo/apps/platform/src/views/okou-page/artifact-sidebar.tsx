@@ -223,7 +223,7 @@ export function ArtifactSidebarContent({
   const file = item?.file;
   const filename = file ? file.filename : artifactRef.filename;
   const { title, subtitle, titleLink } = useArtifactTitle(
-    kind,
+    artifactRef,
     filename,
     file,
     catalogDetail,
@@ -420,7 +420,7 @@ function ArtifactSidebarHeader({
         />
       )}
       <PanelHeading className="group-has-[[data-panel-tab-row]]/panel-frame:flex group-has-[[data-panel-tab-row]]/panel-frame:items-baseline group-has-[[data-panel-tab-row]]/panel-frame:gap-2">
-        <PanelTitle>
+        <PanelTitle title={title}>
           <ArtifactTitle title={title} link={titleLink ?? null} />
         </PanelTitle>
         {subtitle && (

@@ -7,7 +7,7 @@ RETURNS jsonb LANGUAGE sql STABLE STRICT PARALLEL SAFE AS $directory$
       'id', a.id, 'title', a.title,
       'kind', CASE
         WHEN a.kind='file' AND a.logical_key NOT LIKE 'shared-thread:%'
-          AND lower(a.title) LIKE '%.pptx' THEN 'presentation'
+          AND a.category='presentation' THEN 'presentation'
         WHEN a.kind='file' AND a.logical_key LIKE 'shared-thread:%' THEN 'shared-thread'
         ELSE coalesce(a.display_kind, a.kind) END,
       'sharedThreadId', CASE WHEN a.logical_key LIKE 'shared-thread:%' THEN a.entity_id END,

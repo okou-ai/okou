@@ -1,3 +1,8 @@
+import {
+  emptyArtifactDetail$,
+  type MessageArtifactReads,
+} from "../../signals/chat-page/chat-artifact-preview.ts";
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
 import type { CatalogArtifactDetail } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ArtifactPreviewKind } from "../../signals/chat-page/thread-panel.ts";
@@ -5,13 +10,15 @@ import {
   byteFormats$,
   monthDayTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { useGet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
 } from "../../signals/hosted-site-url-changes.ts";
 import {
   artifactTitleLink,
+  artifactDisplayTitle,
+  currentCatalogTitle,
   artifactTitleSubtitle,
   artifactFallbackSubtitle,
   hostedSiteLink,
@@ -20,25 +27,44 @@ import {
 } from "./artifact-display.ts";
 
 export function useArtifactTitle(
-  kind: ArtifactPreviewKind,
+  source: {
+    readonly kind: ArtifactPreviewKind;
+    readonly url: string;
+    readonly artifactReads?: MessageArtifactReads;
+  },
   filename: string,
   file?: ChatThreadArtifactFile,
-  site?: CatalogArtifactDetail,
+  catalog?: CatalogArtifactDetail,
 ) {
+  const { kind, url, artifactReads: reads } = source;
+  const titles = useGet(artifactTitles$);
+  const result = useLoadable(reads?.detail$ ?? emptyArtifactDetail$);
+  const detail = result.state === "hasData" ? result.data : null;
+  const title = catalog
+    ? currentCatalogTitle(titles, catalog)
+    : artifactDisplayTitle(
+        titles,
+        { url, filename, kind },
+        file ?? {
+          ...detail?.owner,
+          title: detail?.owner?.title ?? detail?.title,
+          filename: detail?.filename,
+        },
+      );
   const bytes = useGet(byteFormats$);
   const generatedTime = useGet(monthDayTimeFormat$);
-  if (site?.kind === "hosted-site") {
+  if (catalog?.kind === "hosted-site") {
     return {
-      title: site.title,
+      title,
       subtitle: hostedSiteSubtitle(
-        { aliasUrl: site.aliasUrl, createdAt: site.updatedAt },
+        { aliasUrl: catalog.aliasUrl, createdAt: catalog.updatedAt },
         generatedTime,
       ),
-      titleLink: hostedSiteLink(site.aliasUrl),
+      titleLink: hostedSiteLink(catalog.aliasUrl),
     };
   }
   return {
-    title: file?.title ?? filename,
+    title,
     subtitle: file
       ? artifactTitleSubtitle(kind, file, { bytes, generatedTime })
       : artifactFallbackSubtitle(kind, filename),

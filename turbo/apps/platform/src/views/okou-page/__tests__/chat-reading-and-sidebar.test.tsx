@@ -24,6 +24,7 @@ import {
   artifactFile,
   ATTACHMENT_RUN_ID,
   ATTACHMENT_THREAD_ID,
+  findNamedButton,
   findNamedLink,
   mockAttachmentChat,
   mockSplitAttachmentChats,
@@ -432,11 +433,7 @@ test("A restored historical turn opens both saved attachments", async () => {
       within(preview).getByRole("img", { name: before.filename }),
     ).toHaveAttribute("src", before.url);
   });
-  click(
-    queryAllByRoleFast("button", preview).find((button) => {
-      return button.getAttribute("aria-label") === `2 / 2 · ${after.filename}`;
-    }) as HTMLElement,
-  );
+  click(await findNamedButton(`2 / 2 · ${after.filename}`, preview));
   await waitFor(() => {
     expect(
       within(preview).getByRole("img", { name: after.filename }),

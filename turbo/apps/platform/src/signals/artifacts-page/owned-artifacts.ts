@@ -1,3 +1,4 @@
+import { messageArtifactKey } from "../../views/okou-page/attachment-url.ts";
 import { command, computed, state } from "ccstate";
 import { artifactSyncContract } from "@okouai/api-contracts/client/artifact-sync";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -278,6 +279,24 @@ export const localFavorites$ = computed(async (get) => {
 const directory$ = computed((get) => {
   return get(activeDirectoryId$) ? get(current$)?.directory : undefined;
 });
+// The session-scoped directory already powers search, favorites and mentions.
+// Resolve visible links without fetching metadata for every message in a chat.
+export const artifactTitles$ = computed(
+  (get): ReadonlyMap<string, ArtifactSummary> => {
+    const titles = new Map<string, ArtifactSummary>();
+    for (const { artifact } of get(directory$)?.rows ?? []) {
+      titles.set(artifact.id, artifact);
+      if (artifact.sourceUrl) {
+        titles.set(messageArtifactKey(artifact.sourceUrl), artifact);
+      }
+      if (artifact.aliasUrl) {
+        titles.set(messageArtifactKey(artifact.aliasUrl), artifact);
+      }
+    }
+    return titles;
+  },
+);
+
 export const localArtifactRows$ = computed(async (get) => {
   if (!get(directory$)) {
     await get(opening$)?.read;

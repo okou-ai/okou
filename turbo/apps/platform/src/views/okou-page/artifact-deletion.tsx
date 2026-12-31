@@ -1,3 +1,4 @@
+import { artifactRenameEnabled$ } from "../../signals/external/feature-switch.ts";
 import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -5,6 +6,7 @@ import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-c
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Button,
+  Input,
   Dialog,
   DialogClose,
   DialogContent,
@@ -17,18 +19,19 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@okouai/ui";
-import { Ellipsis, Loader2, Trash2 } from "lucide-react";
+import { Ellipsis, Loader2, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
   deleteArtifact$,
-  requestArtifactDeletion$,
-  closeArtifactDeletion$,
-  deletionTarget$,
-  type DeletionTarget,
+  renameArtifact$,
+  requestArtifactAction$,
+  closeArtifactAction$,
+  artifactActionTarget$,
+  type ArtifactActionTarget,
   ownedSharedArtifact$,
   ownedDialogImage$,
-  type ArtifactDeletionOrigin,
+  type ArtifactActionOrigin,
 } from "../../signals/artifact-deletion.ts";
 import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-library-viewport.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -45,7 +48,7 @@ import {
 } from "../../signals/artifact-favorites.ts";
 import { ArtifactFavoriteMenuItem } from "./artifact-favorite-menu-item.tsx";
 
-function actionId(origin: ArtifactDeletionOrigin, id: string) {
+function actionId(origin: ArtifactActionOrigin, id: string) {
   return `artifact-${origin}-actions-${id}`;
 }
 
@@ -58,12 +61,13 @@ export function ArtifactMoreMenu({
 }: {
   readonly target?: ArtifactSummary;
   readonly open?: boolean;
-  readonly origin?: ArtifactDeletionOrigin;
+  readonly origin?: ArtifactActionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const request = useSet(requestArtifactDeletion$);
+  const request = useSet(requestArtifactAction$);
+  const canRename = useGet(artifactRenameEnabled$);
   const signal = useViewSignal();
   const label = t(($) => {
     return $.artifacts.actions.more;
@@ -94,11 +98,23 @@ export function ArtifactMoreMenu({
       </ArtifactActionTooltip>
       <DropdownMenuContent align="end" sideOffset={6}>
         {children}
+        {target && canRename && (
+          <DropdownMenuItem
+            onClick={() => {
+              request("rename", target, origin, signal);
+            }}
+          >
+            <Pencil size={14} />
+            {t(($) => {
+              return $.artifacts.actions.rename;
+            })}
+          </DropdownMenuItem>
+        )}
         {target && (
           <DropdownMenuItem
             className="text-destructive"
             onClick={() => {
-              request(target, origin, signal);
+              request("delete", target, origin, signal);
             }}
           >
             <Trash2 size={14} />
@@ -189,16 +205,17 @@ export function ArtifactDeleteButton({
     artifactId,
     favoriteUrl,
   );
-  const request = useSet(requestArtifactDeletion$);
+  const request = useSet(requestArtifactAction$);
   const signal = useViewSignal();
   const menu = useArtifactPanelMenu("more");
+  const canRename = useGet(artifactRenameEnabled$);
   const loading = origin !== "page" && (pending || favoritePending);
   if (!target && !favorite && !loading) {
     return null;
   }
   return (
     <span className="inline-flex">
-      {origin === "page" && target && !favorite ? (
+      {origin === "page" && target && !favorite && !canRename ? (
         <Button
           id={actionId(origin, target.id)}
           showTooltip
@@ -211,7 +228,7 @@ export function ArtifactDeleteButton({
             return $.artifacts.deletion.delete;
           })}
           onClick={() => {
-            request(target, origin, signal);
+            request("delete", target, origin, signal);
           }}
         >
           <Trash2 />
@@ -227,40 +244,41 @@ export function ArtifactDeleteButton({
         </ArtifactMoreMenu>
       )}
       {target && (
-        <ArtifactDeleteDialog origin={origin} artifactId={target.id} />
+        <ArtifactActionDialog origin={origin} artifactId={target.id} />
       )}
     </span>
   );
 }
 
-export function ArtifactDeleteDialog({
+export function ArtifactActionDialog({
   origin,
   artifactId,
 }: {
-  readonly origin: ArtifactDeletionOrigin;
+  readonly origin: ArtifactActionOrigin;
   readonly artifactId?: string;
 }) {
-  const target = useGet(deletionTarget$);
+  const target = useGet(artifactActionTarget$);
   if (
     target?.origin !== origin ||
     (origin !== "row" && origin !== "workspace" && target.id !== artifactId)
   ) {
     return null;
   }
-  return <ArtifactDeleteConfirmation target={target} key={target.id} />;
+  return <ArtifactConfirmation target={target} key={target.id} />;
 }
 
-function ArtifactDeleteConfirmation({
+function ArtifactConfirmation({
   target,
 }: {
-  readonly target: DeletionTarget;
+  readonly target: ArtifactActionTarget;
 }) {
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const pageSignal = useGet(pageSignal$);
-  const close = useSet(closeArtifactDeletion$);
+  const close = useSet(closeArtifactAction$);
   const [deletion, confirm] = useLoadableSet(deleteArtifact$);
-  const busy = deletion.state === "loading";
+  const [renaming, rename] = useLoadableSet(renameArtifact$);
+  const busy = deletion.state === "loading" || renaming.state === "loading";
   return (
     <Dialog
       defaultOpen
@@ -285,59 +303,135 @@ function ArtifactDeleteConfirmation({
           );
         }}
       >
-        <DialogHeader>
-          <DialogTitle>
-            {t(
-              ($) => {
-                return $.artifacts.deletion.title;
-              },
-              {
-                title: target.title,
-              },
-            )}
-          </DialogTitle>
-          <DialogDescription>
-            {target.kind === "shared-thread"
-              ? t(($) => {
-                  return $.artifacts.deletion.sharedDescription;
-                })
-              : target.kind === "hosted-site" || target.kind === "presentation"
-                ? t(($) => {
-                    return $.artifacts.deletion.hostedDescription;
-                  })
-                : t(($) => {
-                    return $.artifacts.deletion.description;
-                  })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" disabled={busy} />}>
-            {t(($) => {
-              return $.artifacts.deletion.cancel;
-            })}
-          </DialogClose>
-          <Button
-            variant="destructive"
-            disabled={busy}
-            onClick={() => {
+        {target.action === "rename" ? (
+          <RenameForm
+            target={target}
+            busy={busy}
+            onSave={(title) => {
               detach(
-                confirm(target, viewSignal, pageSignal),
+                rename(target, title, viewSignal),
                 Reason.DomCallback,
-                "delete artifact",
+                "rename artifact",
               );
             }}
-          >
-            {busy && <Loader2 size={14} className="animate-spin" />}
-            {busy
-              ? t(($) => {
-                  return $.artifacts.deletion.deleting;
-                })
-              : t(($) => {
-                  return $.artifacts.deletion.delete;
+          />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                {t(
+                  ($) => {
+                    return $.artifacts.deletion.title;
+                  },
+                  {
+                    title: target.title,
+                  },
+                )}
+              </DialogTitle>
+              <DialogDescription>
+                {target.kind === "shared-thread"
+                  ? t(($) => {
+                      return $.artifacts.deletion.sharedDescription;
+                    })
+                  : target.kind === "hosted-site" ||
+                      target.kind === "presentation"
+                    ? t(($) => {
+                        return $.artifacts.deletion.hostedDescription;
+                      })
+                    : t(($) => {
+                        return $.artifacts.deletion.description;
+                      })}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <DialogClose
+                render={<Button variant="outline" disabled={busy} />}
+              >
+                {t(($) => {
+                  return $.artifacts.deletion.cancel;
                 })}
-          </Button>
-        </DialogFooter>
+              </DialogClose>
+              <Button
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  detach(
+                    confirm(target, viewSignal, pageSignal),
+                    Reason.DomCallback,
+                    "delete artifact",
+                  );
+                }}
+              >
+                {busy && <Loader2 size={14} className="animate-spin" />}
+                {busy
+                  ? t(($) => {
+                      return $.artifacts.deletion.deleting;
+                    })
+                  : t(($) => {
+                      return $.artifacts.deletion.delete;
+                    })}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function RenameForm({
+  target,
+  busy,
+  onSave,
+}: {
+  readonly target: ArtifactActionTarget;
+  readonly busy: boolean;
+  readonly onSave: (title: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const title = new FormData(event.currentTarget).get("title");
+        if (typeof title === "string" && !busy) {
+          onSave(title);
+        }
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.artifacts.actions.rename;
+          })}
+        </DialogTitle>
+      </DialogHeader>
+      <Input
+        name="title"
+        aria-label={t(($) => {
+          return $.artifacts.actions.rename;
+        })}
+        defaultValue={target.title}
+        required
+        maxLength={200}
+        pattern={String.raw`.*\S.*`}
+      />
+      <DialogFooter>
+        <DialogClose
+          render={<Button type="button" variant="outline" disabled={busy} />}
+        >
+          {t(($) => {
+            return $.artifacts.deletion.cancel;
+          })}
+        </DialogClose>
+        <Button type="submit" disabled={busy}>
+          {busy && <Loader2 size={14} className="animate-spin" />}
+          {t(($) => {
+            return $.artifacts.actions.save;
+          })}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

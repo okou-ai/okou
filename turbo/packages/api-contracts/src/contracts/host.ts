@@ -1,3 +1,4 @@
+import { artifactTitleSchema } from "../validators/artifact-catalog";
 import { hostedSiteDomainRoutes } from "./hosted-site-domains";
 import { artifactUrlSchema } from "./artifact-references";
 import {
@@ -39,7 +40,7 @@ const c = initContract();
 
 export { hostedSiteUrlSlugSchema, isHostedSiteDocument };
 
-export const hostedSiteTitleSchema = string().trim().min(1).max(200);
+export const hostedSiteTitleSchema = artifactTitleSchema;
 
 export const hostedSiteTitleResponseSchema = object({
   siteId: uuid(),

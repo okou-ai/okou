@@ -136,6 +136,7 @@ function documentPreviewAccentClass(kind: DocumentPreviewKind) {
 }
 
 function AttachmentCardArtwork({
+  title,
   accentClass,
   actionIcon,
   actionLabel,
@@ -143,6 +144,7 @@ function AttachmentCardArtwork({
   filename,
   iconTestId,
 }: {
+  title: string;
   accentClass: string;
   actionIcon: ReactNode;
   actionLabel: string;
@@ -169,7 +171,7 @@ function AttachmentCardArtwork({
       </div>
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-overlay/55 via-overlay/15 to-transparent px-2.5 py-2.5 text-on-filled opacity-0 group-hover/doc-preview:opacity-100">
         <div className="min-w-0">
-          <div className="truncate text-xs font-medium">{filename}</div>
+          <div className="truncate text-xs font-medium">{title}</div>
         </div>
       </div>
     </div>
@@ -177,6 +179,7 @@ function AttachmentCardArtwork({
 }
 
 function AttachmentAnchorChip({
+  title,
   filename,
   url,
   kind,
@@ -184,6 +187,7 @@ function AttachmentAnchorChip({
   text$,
   threadId,
 }: {
+  title: string;
   filename: string;
   url: string;
   kind: DocumentPreviewKind;
@@ -213,10 +217,11 @@ function AttachmentAnchorChip({
           ...(text$ ? { text$ } : {}),
         });
       }}
-      aria-label={attachmentOpenLabel(t, kind, filename)}
+      aria-label={attachmentOpenLabel(t, kind, title)}
       className="group/doc-preview inline-flex w-fit self-start align-top text-left no-underline"
     >
       <AttachmentCardArtwork
+        title={title}
         accentClass={documentPreviewAccentClass(kind)}
         actionIcon={<Eye size={10} />}
         actionLabel={t(($) => {
@@ -354,14 +359,14 @@ export function SitePreviewViewport({
   );
 }
 
-function SitePreviewPlaceholder({ title }: { readonly title: string }) {
+function SitePreviewPlaceholder() {
   return (
     <div
       data-testid="attachment-preview-site-placeholder"
       className="absolute inset-0 flex items-center justify-center bg-muted/30"
     >
       <FilePreviewIcon
-        filename={title}
+        filename="site.html"
         contentType="text/html"
         testId="attachment-preview-site-icon"
       />
@@ -370,11 +375,13 @@ function SitePreviewPlaceholder({ title }: { readonly title: string }) {
 }
 
 function HtmlSitePreviewCard({
+  title: displayTitle,
   preview,
   filename,
   threadId,
   url,
 }: {
+  title: string;
   preview: ArtifactSignals;
   filename: string;
   threadId: string;
@@ -385,7 +392,7 @@ function HtmlSitePreviewCard({
   const openDocument = useOpenAttachmentPreview();
   const mediaQuoteEnabled = useChatMediaQuoteEnabled();
   const previewImageUrl = useLastResolved(preview.previewImageUrl$);
-  const title = fallbackHtmlPreviewTitle(filename, url);
+  const title = fallbackHtmlPreviewTitle(displayTitle, url);
 
   return (
     <SitePreviewCard
@@ -409,7 +416,7 @@ function HtmlSitePreviewCard({
         event.preventDefault();
         openDocument({ kind: "html", url, filename, preview, threadId });
       }}
-      ariaLabel={attachmentOpenLabel(t, "html", filename)}
+      ariaLabel={attachmentOpenLabel(t, "html", title)}
       title={title}
     >
       <SitePreviewContent signals={preview} title={title} />
@@ -469,17 +476,19 @@ function HtmlSitePreviewViewport({
   return resourceUrl.state === "hasData" ? (
     <SitePreviewViewport src={resourceUrl.data} title={title} />
   ) : (
-    <SitePreviewPlaceholder title={title} />
+    <SitePreviewPlaceholder />
   );
 }
 
 function FileThumbnailPreview({
+  title,
   url,
   onPreview,
   previewSupported = true,
   filename,
   contentType,
 }: {
+  title: string;
   url: string;
   onPreview: () => void;
   previewSupported?: boolean;
@@ -499,19 +508,20 @@ function FileThumbnailPreview({
           ($) => {
             return $.chat.attachments.previewFile;
           },
-          { filename },
+          { filename: title },
         )
       : t(
           ($) => {
             return $.artifacts.attachments.download;
           },
-          { filename },
+          { filename: title },
         ),
     className:
       "group/doc-preview inline-flex w-fit self-start align-top text-left",
   };
   const artwork = (
     <AttachmentCardArtwork
+      title={title}
       accentClass={accentClass}
       actionIcon={previewSupported ? <Eye size={10} /> : <Download size={10} />}
       actionLabel={
@@ -546,12 +556,14 @@ function FileThumbnailPreview({
 }
 
 function AudioPreview({
+  title,
   contentType,
   filename,
   preview,
   threadId,
   url,
 }: {
+  title: string;
   contentType?: string;
   filename: string;
   preview: AttachmentPreviewSignals;
@@ -580,11 +592,12 @@ function AudioPreview({
         });
       }}
       disabled={lightboxOpen}
-      aria-label={attachmentOpenLabel(t, "audio", filename)}
+      aria-label={attachmentOpenLabel(t, "audio", title)}
       data-testid="attachment-preview-audio"
       className={`${lightboxOpen ? "" : "group/doc-preview"} inline-flex w-fit self-start align-top text-left disabled:pointer-events-none`}
     >
       <AttachmentCardArtwork
+        title={title}
         accentClass={accentClass}
         actionIcon={<FileMusic size={10} />}
         actionLabel={t(($) => {
@@ -599,12 +612,14 @@ function AudioPreview({
 }
 
 function VideoThumbnailPreview({
+  title,
   contentType,
   filename,
   preview,
   threadId,
   url,
 }: {
+  title: string;
   contentType?: string;
   filename: string;
   preview: ArtifactSignals;
@@ -631,7 +646,7 @@ function VideoThumbnailPreview({
         });
       }}
       disabled={lightboxOpen}
-      aria-label={attachmentOpenLabel(t, "video", filename)}
+      aria-label={attachmentOpenLabel(t, "video", title)}
       data-testid="attachment-preview-video"
       className={`${
         lightboxOpen
@@ -677,7 +692,7 @@ function VideoThumbnailPreview({
         </div>
         <div className="absolute inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 bg-gradient-to-t from-overlay/65 via-overlay/20 to-transparent px-2.5 py-2.5 text-on-filled opacity-0 group-hover/video-preview:opacity-100">
           <div className="min-w-0">
-            <div className="truncate text-xs font-medium">{filename}</div>
+            <div className="truncate text-xs font-medium">{title}</div>
           </div>
         </div>
       </div>
@@ -686,6 +701,7 @@ function VideoThumbnailPreview({
 }
 
 export function AttachmentPreview({
+  title,
   preview,
   attachment,
   onPreviewFile,
@@ -693,6 +709,7 @@ export function AttachmentPreview({
   text$,
   threadId,
 }: {
+  title?: string;
   preview: ArtifactSignals;
   attachment: ChatAttachmentDescriptor;
   onPreviewFile: () => void;
@@ -712,6 +729,7 @@ export function AttachmentPreview({
         <AttachmentAnchorChip
           preview={preview}
           filename={attachment.filename}
+          title={title ?? attachment.filename}
           url={attachment.url}
           kind={kind}
           text$={text$}
@@ -724,6 +742,7 @@ export function AttachmentPreview({
         <HtmlSitePreviewCard
           preview={preview}
           filename={attachment.filename}
+          title={title ?? attachment.filename}
           url={attachment.url}
           threadId={threadId}
         />
@@ -734,6 +753,7 @@ export function AttachmentPreview({
         <AudioPreview
           contentType={attachment.contentType}
           filename={attachment.filename}
+          title={title ?? attachment.filename}
           preview={preview}
           threadId={threadId}
           url={attachment.url}
@@ -745,6 +765,7 @@ export function AttachmentPreview({
         <VideoThumbnailPreview
           contentType={attachment.contentType}
           filename={attachment.filename}
+          title={title ?? attachment.filename}
           preview={preview}
           threadId={threadId}
           url={attachment.url}
@@ -756,6 +777,7 @@ export function AttachmentPreview({
         <FileThumbnailPreview
           url={attachment.url}
           filename={attachment.filename}
+          title={title ?? attachment.filename}
           contentType={attachment.contentType}
           onPreview={onPreviewFile}
           previewSupported={previewSupported}

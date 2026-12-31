@@ -41,6 +41,7 @@ interface ImageSource {
 interface OgSource {
   readonly version: string;
   readonly title: string;
+  readonly catalogTitle?: string;
   readonly url: string;
   readonly html?: ImageSource;
   readonly image?: ImageSource;
@@ -137,6 +138,7 @@ const hostedOgSource$ = command(
     }
     return {
       version: `${d.id}:${d.manifest.preview?.sha256 ?? "none"}`,
+      catalogTitle: policy.artifactId ? policy.bannerTitle : undefined,
       title: d.manifest.site ?? d.manifest.publicSlug,
       url: d.url,
       html: hostedHtmlSource(d.manifest, d.r2Prefix),
@@ -243,7 +245,7 @@ const referenceOgSource$ = command(
     if (published.kind === "live-file") {
       return {
         version: published.version,
-        title: published.file.filename,
+        title: published.title,
         url,
         image: imageSource(published.file.key, published.file.contentType),
       };
@@ -330,7 +332,7 @@ export const artifactOgMetadata$ = command(
     }).toString();
     return {
       available: true as const,
-      title: metadata?.title || source.title,
+      title: source.catalogTitle ?? (metadata?.title || source.title),
       description: metadata?.description || GENERIC_ARTIFACT_DESCRIPTION,
       url: source.url,
       imageUrl: r2ImageTransformUrl(

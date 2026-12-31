@@ -3,7 +3,10 @@ import chalk from "chalk";
 import { generateWebImage, submitWebImage } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { assertPaidToolEnabled } from "../../lib/command/paid-tools";
-import { createArtifactPresentation } from "./artifact-return";
+import {
+  createArtifactPresentation,
+  parseArtifactTitle,
+} from "./artifact-return";
 import {
   applyArtifactVisibility,
   createArtifactVisibilityOption,
@@ -24,6 +27,7 @@ import { dispatchGenerate } from "../generate/lib/dispatch";
 
 interface ImageOptions {
   prompt?: string;
+  title?: string;
   compiledPrompt?: string;
   rawPrompt?: string;
   provider?: string;
@@ -244,6 +248,12 @@ function printImageCompilation(options: ImageOptions, prompt: string): void {
   );
 }
 
+function imageEmbedGuidance(result: { url: string; embedUrl?: string }) {
+  return result.embedUrl !== undefined && result.embedUrl !== result.url
+    ? `${result.url} is the artifact reference for chat. ${result.embedUrl} is for embedding the image in authored HTML.`
+    : undefined;
+}
+
 export function createImageGenerateCommand(
   startTimer?: typeof AbortSignal.timeout,
 ): Command {
@@ -259,6 +269,11 @@ export function createImageGenerateCommand(
     .option(
       "--compiled-prompt <text>",
       "Final image prompt produced from a prompt-compilation packet",
+    )
+    .option(
+      "--title <title>",
+      "Give the image a short, descriptive display name (up to 200 characters). Never use the prompt or private chat title.",
+      parseArtifactTitle,
     )
     .option(
       "--raw-prompt <text>",
@@ -464,6 +479,7 @@ ${formatRegistryListing(styles, "image styles")}`;
         );
         const request = {
           prompt: resolvedPrompt,
+          title: options.title,
           size: options.size,
           quality: options.quality,
           background: options.background,
@@ -509,11 +525,9 @@ ${formatRegistryListing(styles, "image styles")}`;
         );
 
         const presentation = createArtifactPresentation(
-          result.filename,
+          options.title ?? result.filename,
           result.url,
-          result.embedUrl !== undefined && result.embedUrl !== result.url
-            ? `${result.url} is the artifact reference for chat. ${result.embedUrl} is for embedding the image in authored HTML.`
-            : undefined,
+          imageEmbedGuidance(result),
           result.imageSize,
         );
         if (options.json) {

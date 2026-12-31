@@ -19,7 +19,10 @@ import {
 import { cn } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import type { CatalogArtifact } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
-import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
+import {
+  classifyChatAttachment,
+  previewAttachmentFromUrl,
+} from "../../signals/chat-page/parse-body-blocks.ts";
 import { artifactKindTitle } from "../okou-page/artifact-display.ts";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { officeFilePreviewKind } from "../okou-page/office-file-preview.ts";
@@ -38,15 +41,24 @@ type ArtifactDisplayKind =
   | "data"
   | "spreadsheet";
 
+export function catalogFileName(artifact: ArtifactSummary) {
+  return artifact.sourceUrl
+    ? previewAttachmentFromUrl(artifact.sourceUrl).filename
+    : "";
+}
+
 export function artifactGalleryKind(
   artifact: ArtifactSummary,
 ): ArtifactDisplayKind {
   if (artifact.kind !== "file") {
     return artifact.kind;
   }
+  const filename = catalogFileName(artifact);
   const kind =
-    officeFilePreviewKind(artifact.title) ??
-    classifyChatAttachment({ filename: artifact.title });
+    officeFilePreviewKind(filename) ?? classifyChatAttachment({ filename });
+  if (kind === "file" && artifact.category && artifact.category !== "other") {
+    return artifact.category === "website" ? "hosted-site" : artifact.category;
+  }
   switch (kind) {
     case "html": {
       return "hosted-site";
@@ -115,7 +127,8 @@ function ArtifactCatalogFallbackPreview({
   readonly artifact: ArtifactSummary;
 }) {
   const kindIconLabel = useArtifactKindIconLabel(artifact.kind);
-  const showsFileFormat = artifact.kind === "file";
+  const filename = catalogFileName(artifact);
+  const showsFileFormat = artifact.kind === "file" && filename.includes(".");
   return (
     <span className="relative flex h-full w-full items-center justify-center overflow-hidden p-6">
       <span
@@ -132,11 +145,11 @@ function ArtifactCatalogFallbackPreview({
       >
         {showsFileFormat ? (
           <FilePreviewIcon
-            filename={artifact.title}
+            filename={filename}
             testId="artifact-catalog-file-preview-icon"
           />
         ) : (
-          artifactKindIcon(artifact.kind, 30)
+          artifactKindIcon(artifactGalleryKind(artifact), 30)
         )}
       </span>
     </span>

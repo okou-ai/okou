@@ -160,6 +160,16 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
             .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
     }
 
+    private val titlesByAddress = buildMap {
+        for (entry in snapshot.upserts) {
+            val row = entry.artifact as? ArtifactCatalogArtifactsItemVariant2 ?: continue
+            row.sourceUrl?.let { put(it, row.title) }
+            row.aliasUrl?.let { put(it, row.title) }
+        }
+    }
+
+    fun titleFor(address: String): String? = titlesByAddress[address.substringBefore('#')]
+
     private val covers = rows.associate { it.item.catalogImageIdentity to it.item.thumbnail }
 
     fun coverKey(item: ArtifactItem, url: String): String? {

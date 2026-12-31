@@ -1,3 +1,6 @@
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
+import { messageArtifactKey } from "./attachment-url.ts";
 import type { ChatThreadArtifactFile } from "@okouai/api-contracts/contracts/chat-threads";
 import type { TFunction } from "i18next";
 import type enUSCommon from "../../i18n/locales/en-US/common.json";
@@ -231,6 +234,58 @@ export function artifactSupportsFullscreen(
 ): boolean {
   // A preview expanded before metadata arrived must always offer Exit.
   return active || kind !== "audio";
+}
+
+// A link can be rendered before the authorized detail resolves. Avoid showing
+// a route token as the provisional name, including on restored panel tabs.
+export function currentCatalogTitle(
+  titles: ReadonlyMap<string, ArtifactSummary>,
+  detail: Pick<ArtifactSummary, "title" | "id" | "updatedAt">,
+) {
+  const row = titles.get(detail.id);
+  // Either the live detail or the directory delta may arrive first.
+  return row && Date.parse(row.updatedAt) > Date.parse(detail.updatedAt)
+    ? row.title
+    : detail.title;
+}
+
+export function artifactDisplayTitle(
+  titles: ReadonlyMap<string, ArtifactSummary>,
+  source: {
+    readonly url: string;
+    readonly filename: string;
+    readonly kind: ArtifactDisplayKind;
+  },
+  detail?: {
+    readonly artifactId?: string;
+    readonly title?: string;
+    readonly filename?: string;
+  },
+) {
+  const { url, filename, kind } = source;
+  const current = detail?.artifactId
+    ? titles.get(detail.artifactId)
+    : titles.get(messageArtifactKey(url));
+  if (current) {
+    return current.title;
+  }
+  if (detail?.title) {
+    return detail.title;
+  }
+  const name = detail?.filename ?? filename;
+  const ref = parseArtifactReference(
+    url,
+    typeof location === "undefined" ? undefined : location.origin,
+  );
+  if (
+    (ref && (name === ref.hash + ref.extension || name === url)) ||
+    /^(?:exec-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|image-[a-f0-9]{8})(?:[.][a-z0-9]+)?$/iu.test(
+      name,
+    )
+  ) {
+    return artifactFallbackSubtitle(kind, name);
+  }
+  return name;
 }
 
 export function artifactFallbackSubtitle(

@@ -715,7 +715,8 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   serveArtifactDirectory(context, [
     artifact({
       id: FIRST_ID,
-      title: "No cover report.pdf",
+      title: "No cover report",
+      sourceUrl: artifactReferencePath(FIRST_ID, "report.pdf"),
       category: "document",
     }),
     artifact({
@@ -730,15 +731,13 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   await setupLibraryPage();
 
   await expect(
-    findArtifactAction("No cover report.pdf"),
+    findArtifactAction("No cover report"),
   ).resolves.toBeInTheDocument();
-  const document = screen.getByRole("article", { name: "No cover report.pdf" });
+  const document = screen.getByRole("article", { name: "No cover report" });
   expect(
     within(document).getByTestId("artifact-catalog-file-preview-icon"),
   ).toHaveTextContent("PDF");
-  expect(
-    getButtonByName("Preview No cover report.pdf", document),
-  ).toBeEnabled();
+  expect(getButtonByName("Preview No cover report", document)).toBeEnabled();
   const image = screen.getByRole("article", { name: "Broken image.png" });
   const thumbnail = await within(image).findByTestId(
     "artifact-catalog-thumbnail",

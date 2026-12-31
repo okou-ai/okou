@@ -1,4 +1,6 @@
-import { object, uuid } from "zod";
+import { object, string, uuid } from "zod";
+
+export const artifactTitleSchema = string().trim().min(1).max(200);
 
 /**
  * Keyset pagination over `(created_at DESC, id DESC)`. Updates never reorder

@@ -1,3 +1,5 @@
+import { artifactTitles$ } from "../../signals/artifacts-page/owned-artifacts.ts";
+import { artifactDisplayTitle } from "./artifact-display.ts";
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import {
@@ -126,7 +128,45 @@ export function galleryPreview(
   };
 }
 
-function ThumbnailImage({ image }: { image: ImageGallery[number] }) {
+function ThumbnailImage({
+  image,
+  position,
+  total,
+}: {
+  image: ImageGallery[number];
+  position: number;
+  total: number;
+}) {
+  const token = useLoadable(image.ref.presignedToken$);
+  const title = artifactDisplayTitle(
+    useGet(artifactTitles$),
+    image.ref,
+    token.state === "hasData" && token.data
+      ? {
+          artifactId: token.data.artifactId,
+          title: token.data.title,
+          filename: image.ref.url.endsWith("/" + image.ref.filename)
+            ? token.data.filename
+            : undefined,
+        }
+      : undefined,
+  );
+  return (
+    <>
+      <span className="sr-only">
+        {position} / {total} · {title}
+      </span>
+      <ThumbnailPicture image={image} title={title} />
+    </>
+  );
+}
+function ThumbnailPicture({
+  image,
+  title,
+}: {
+  image: ImageGallery[number];
+  title: string;
+}) {
   const source = useLoadable(image.ref.thumbnailUrl$);
   return source.state === "hasData" ? (
     <img
@@ -136,8 +176,11 @@ function ThumbnailImage({ image }: { image: ImageGallery[number] }) {
       className="size-full object-cover"
     />
   ) : source.state === "hasError" ? (
-    <span className="truncate px-1 text-xs text-muted-foreground">
-      {image.ref.filename}
+    <span
+      aria-hidden="true"
+      className="truncate px-1 text-xs text-muted-foreground"
+    >
+      {title}
     </span>
   ) : null;
 }
@@ -156,6 +199,7 @@ function ImageThumbnails({
   move: (entry: ImageGallery[number]) => void;
 }) {
   const menu = useDesktopFileMenu();
+
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
       <span role="status" className="sr-only">
@@ -202,7 +246,7 @@ function ImageThumbnails({
                 ref={selected ? revealThumbnail : undefined}
                 selected={selected}
                 tabIndex={selected ? 0 : -1}
-                aria-label={`${position + 1} / ${images.length} · ${image.ref.filename}`}
+
                 onClick={() => {
                   move(image);
                 }}
@@ -241,7 +285,11 @@ function ImageThumbnails({
                     : "border-transparent",
                 )}
               >
-                <ThumbnailImage image={image} />
+                <ThumbnailImage
+                  image={image}
+                  position={position + 1}
+                  total={images.length}
+                />
               </ToggleButton>
             );
           })}

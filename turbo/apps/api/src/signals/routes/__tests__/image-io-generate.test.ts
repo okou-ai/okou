@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import {
@@ -417,7 +418,11 @@ describe("POST /api/image-io/generate", () => {
       const response = await accept(
         generateClient(admin).post({
           headers,
-          body: { prompt: "A blue icon", size: "1024x1024" },
+          body: {
+            prompt: "A blue icon",
+            title: "Navigation icon",
+            size: "1024x1024",
+          },
         }),
         [202],
       );
@@ -437,6 +442,10 @@ describe("POST /api/image-io/generate", () => {
         contentType,
         creditsCharged: credits,
       });
+      const catalog = await readPersonalArtifacts(context, headers);
+      expect(catalog.artifacts).toMatchObject([
+        { kind: "image", title: "Navigation icon" },
+      ]);
       await expect(readBalance(admin)).resolves.toBe(1000 - credits);
     },
   );

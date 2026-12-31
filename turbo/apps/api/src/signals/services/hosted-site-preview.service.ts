@@ -121,6 +121,7 @@ export const readableHostedSiteMetadata$ = command(
     const deployment = source.row.deployment;
     return {
       filename: (deployment.manifest.title ?? args.publicSlug) + ".html",
+      title: source.policy.bannerTitle,
       artifactKind: deployment.manifest.artifactKind ?? "hosted-site",
       size: deployment.sizeBytes,
     };

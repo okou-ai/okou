@@ -417,7 +417,7 @@ function ArtifactPreviewDialog({
       : undefined;
   const filename = artifact?.filename ?? artifactDialogFilename(preview);
   const { title, subtitle, titleLink } = useArtifactTitle(
-    preview.kind,
+    preview,
     filename,
     artifact,
   );

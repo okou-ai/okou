@@ -56,7 +56,8 @@ public struct ChatArtifacts: Sendable {
         size: response.size,
         artifactKind: kind == "website" ? "hosted-site" : (hosted ? kind : nil),
         previewKind: hosted ? .html : ChatArtifact.Kind(rawValue: kind),
-        previewImageURL: response.preview.imageURL)
+        previewImageURL: response.preview.imageURL,
+        title: response.owner?.title ?? response.title ?? artifact.title)
     } catch let error as APIClientError where error.statusCode == 404 {
       // A published link can have no owned catalog entry; its content reader still decides access.
       return artifact
@@ -75,7 +76,8 @@ public struct ChatArtifacts: Sendable {
         artifact: ChatArtifact(
           source: artifact.source, filename: response.filename, contentType: response.contentType,
           size: artifact.size, artifactKind: artifact.artifactKind,
-          previewKind: artifact.previewKind, previewImageURL: artifact.previewImageURL),
+          previewKind: artifact.previewKind, previewImageURL: artifact.previewImageURL,
+          title: response.title ?? artifact.title),
         contentURL: contentURL, downloadURL: response.downloadUrl,
         previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt,
         fileID: response.target?.kind == "file" ? response.target?.id : nil,
@@ -320,6 +322,7 @@ public struct ChatArtifacts: Sendable {
     let downloadUrl: URL
     let downloadAllowed: Bool?
     let filename: String
+    let title: String?
     let contentType: String
     let previewImageUrl: URL?
     let expiresAt: Date?
@@ -343,6 +346,9 @@ public struct ChatArtifacts: Sendable {
     let previewImageUrl: URL?
   }
   private struct Detail: Decodable, Sendable {
+    struct Owner: Decodable, Sendable { let title: String? }
+    let owner: Owner?
+    let title: String?
     let filename: String
     let contentType: String
     let size: Int?

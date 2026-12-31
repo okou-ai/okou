@@ -1,3 +1,5 @@
+import { artifactTitles$ } from "./owned-artifacts.ts";
+import { artifactDisplayTitle } from "../../views/okou-page/artifact-display.ts";
 import {
   artifactReferencePath,
   parseArtifactReference,
@@ -107,12 +109,19 @@ export const setupArtifactWindow$ = command(
       if (entry) {
         const src = await get(entry.ref.imageUrl$);
         signal.throwIfAborted();
-        set(updateDocumentTitle$, entry.ref.filename);
+        const info = await get(entry.ref.presignedToken$);
+        signal.throwIfAborted();
+        const title = artifactDisplayTitle(
+          get(artifactTitles$),
+          entry.ref,
+          info ?? undefined,
+        );
+        set(updateDocumentTitle$, title);
         set(
           updatePage$,
           createElement("img", {
             src,
-            alt: entry.ref.filename,
+            alt: title,
             className: "size-full object-contain",
           }),
         );

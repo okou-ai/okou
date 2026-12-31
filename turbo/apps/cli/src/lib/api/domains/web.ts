@@ -306,6 +306,7 @@ interface UploadWebFileResult {
 }
 
 interface GenerateWebImageOptions {
+  title?: string;
   requirePrivateArtifact?: boolean;
   prompt: string;
   size?: string;
@@ -689,6 +690,7 @@ async function isUtf8File(localPath: string): Promise<boolean> {
 export async function uploadWebFile(
   localPath: string,
   options?: {
+    title?: string;
     contentType?: string;
     purpose?: "artifact";
     requirePrivateArtifact?: boolean;
@@ -796,6 +798,7 @@ export async function uploadWebFile(
     headers: headersWithCliClientHeaders(prepareHeaders),
     body: JSON.stringify({
       id: prepared.id,
+      title: options?.title,
       contentType: prepared.contentType,
     }),
   });
@@ -861,6 +864,7 @@ export async function submitWebImage(
       headers: headersWithCliClientHeaders(headers),
       body: JSON.stringify({
         prompt: options.prompt,
+        title: options.title,
         requirePrivateArtifact: options.requirePrivateArtifact,
         ...(options.size ? { size: options.size } : {}),
         ...(options.quality ? { quality: options.quality } : {}),

@@ -249,6 +249,7 @@ export const resolveInvitedArtifactFile$ = command(
     const sizeBytes = completedPrivateAttachmentSize(file);
     return {
       ...signed,
+      title: artifact.title,
       filename: file.filename,
       contentType: file.contentType,
       ...(sizeBytes !== null ? { sizeBytes } : {}),

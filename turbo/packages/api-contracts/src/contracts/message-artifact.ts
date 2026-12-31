@@ -15,6 +15,7 @@ import { presentationInspectionSchema } from "./presentation-inspection";
 export const messageArtifactDetailSchema = object({
   url: string(),
   filename: string(),
+  title: string().optional(),
   contentType: string(),
   size: number().optional(),
   // Absent or null means unknown; it must not be interpreted as empty content.

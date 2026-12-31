@@ -4,7 +4,10 @@ import { MAX_SINGLE_PUT_UPLOAD_LABEL } from "@okouai/core/upload-limits";
 import { replaceArtifactFile } from "../../lib/api/domains/artifact-edits";
 import { uploadWebFile } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { createArtifactPresentation } from "../shared/artifact-return";
+import {
+  createArtifactPresentation,
+  parseArtifactTitle,
+} from "../shared/artifact-return";
 import {
   applyArtifactVisibility,
   createArtifactVisibilityOption,
@@ -13,6 +16,7 @@ import {
 
 interface UploadFileOptions {
   readonly file: string;
+  readonly title?: string;
   readonly replace?: string;
   readonly baseRevision?: string;
   readonly contentType?: string;
@@ -38,6 +42,7 @@ async function previewSize(path: string, contentType: string) {
 async function uploadNewFile(options: UploadFileOptions) {
   const uploaded = await uploadWebFile(options.file, {
     contentType: options.contentType,
+    title: options.title,
     purpose: "artifact",
     requirePrivateArtifact: options.visibility ? true : undefined,
   });
@@ -52,12 +57,17 @@ export const uploadFileCommand = new Command()
   .name("upload-file")
   .description("Upload a local file and print artifact presentation context")
   .requiredOption("-f, --file <path>", "Local file path to upload")
+  .option(
+    "--title <title>",
+    "Give generated content a short, descriptive display name (up to 200 characters). Omit for imported files.",
+    parseArtifactTitle,
+  )
   .option("--content-type <mime>", "Override inferred content type")
   .addOption(
     new Option(
       "--replace <artifact>",
       "Publish to the original file artifact by link or catalog ID",
-    ).conflicts(["visibility", "contentType"]),
+    ).conflicts(["visibility", "contentType", "title"]),
   )
   .option(
     "--base-revision <revision>",
@@ -117,7 +127,7 @@ Notes:
             )
           : await uploadNewFile(options);
       const presentation = createArtifactPresentation(
-        result.filename,
+        options.title ?? result.filename,
         result.url,
         undefined,
         await previewSize(options.file, result.contentType),

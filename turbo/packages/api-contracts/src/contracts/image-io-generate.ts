@@ -1,3 +1,4 @@
+import { artifactTitleSchema } from "../validators/artifact-catalog";
 import {
   array,
   boolean,
@@ -19,6 +20,7 @@ const numberOrStringSchema = union([number(), string()]);
 export const imageIoGenerateRequestSchema = object({
   /** Fail before creating bytes when private artifact creation is unavailable. */
   requirePrivateArtifact: boolean().optional(),
+  title: artifactTitleSchema.optional(),
   prompt: string().optional(),
   size: string().optional(),
   quality: string().optional(),

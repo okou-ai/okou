@@ -52,6 +52,7 @@ describe("okou web upload-file command", () => {
   beforeEach(() => {
     chalk.level = 0;
     uploadFileCommand.setOptionValue("json", undefined);
+    uploadFileCommand.setOptionValue("title", undefined);
     uploadFileCommand.setOptionValue("contentType", undefined);
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     vi.stubEnv("OKOU_TOKEN", "test-token");
@@ -300,6 +301,7 @@ describe("okou web upload-file command", () => {
           expect(await request.json()).toEqual({
             id: prepared.id,
             contentType: prepared.contentType,
+            title: "Sales overview",
           });
           completed = true;
           return HttpResponse.json({
@@ -312,16 +314,23 @@ describe("okou web upload-file command", () => {
         }),
       );
 
-      await uploadFileCommand.parseAsync(["node", "cli", "-f", filePath]);
+      await uploadFileCommand.parseAsync([
+        "node",
+        "cli",
+        "-f",
+        filePath,
+        "--title",
+        "Sales overview",
+      ]);
 
       expect(putReceivedContentType).toBe("application/pdf");
       expect(completed).toBe(true);
       const stdout = mockConsoleLog.mock.calls.flat().join("\n");
       expect(stdout).toContain("The artifact upload completed successfully.");
       expect(stdout).toContain("Artifact presentation context:");
-      expect(stdout).toContain(`[report.pdf](<${prepared.url}>)`);
+      expect(stdout).toContain(`[Sales overview](<${prepared.url}>)`);
       expect(stdout).toContain("This form remains a link in normal prose.");
-      expect(stdout).toContain(`\n\n![report.pdf](<${prepared.url}>)\n\n`);
+      expect(stdout).toContain(`\n\n![Sales overview](<${prepared.url}>)\n\n`);
       expect(stdout).toContain(
         "occupies its own Markdown paragraph, with a blank line before and after it, and is outside a code fence",
       );

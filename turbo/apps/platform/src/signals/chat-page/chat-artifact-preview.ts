@@ -21,6 +21,9 @@ export interface MessageArtifactReads {
   readonly detail$: MessageArtifactRead;
   readonly item$: Computed<Promise<ChatArtifactPreviewItem | undefined>>;
 }
+export const emptyArtifactDetail$: MessageArtifactRead = computed(() => {
+  return Promise.resolve(null);
+});
 export const emptyPreviewItem$ = computed(() => {
   return Promise.resolve(undefined);
 });

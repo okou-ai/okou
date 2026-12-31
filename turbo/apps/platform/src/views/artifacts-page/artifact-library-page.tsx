@@ -81,7 +81,7 @@ import {
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
-import { ArtifactDeleteDialog } from "../okou-page/artifact-deletion.tsx";
+import { ArtifactActionDialog } from "../okou-page/artifact-deletion.tsx";
 import { useClosePanel } from "../okou-page/use-panel-actions.ts";
 import {
   displayCalendarDayFormat$,
@@ -1273,7 +1273,7 @@ export function ArtifactLibraryPage({
       <ArtifactLibraryTabs view={view}>
         <ArtifactLibraryContent scrollTargetId={scrollTargetId} view={view} />
       </ArtifactLibraryTabs>
-      <ArtifactDeleteDialog origin="row" />
+      <ArtifactActionDialog origin="row" />
     </main>
   );
 }
