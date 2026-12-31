@@ -119,6 +119,23 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
     }
 
     @Test
+    fun workspaceSwitchFailureAppearsOverReviewAndKeepsItsDeadlineAfterClose() {
+        openApprovalChat()
+        tag("chat-action-card").performClick()
+        val review = awaitLabel("Review")
+        val failure = conversationFeedback(str(R.string.auth_switch_workspace_failed))
+        tapUnavailableWorkspaceNotification()
+        awaitMatch(failure).assertIsDisplayed().assert(hasAnyAncestor(isPopup()))
+        review.assertIsEnabled()
+        advance(2_000)
+        desc("Close").performClick()
+        waitGone(hasText("Review"))
+        node(failure).assertIsDisplayed().assert(!hasAnyAncestor(isPopup()))
+        advanceAndSettle(3_500)
+        node(failure).assertDoesNotExist()
+    }
+
+    @Test
     fun closingReviewDoesNotReplayADismissedSyncFailure() {
         openApprovalChat()
         app.transport.historyRows = { httpStatusResponse(400) }

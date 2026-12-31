@@ -1,9 +1,11 @@
 package ai.okou.android.designsystem.components.content
 
+import ai.okou.android.LocalWorkspaceFeedbackRequest
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.SettingsModal
 import ai.okou.android.SettingsModalSnackbar
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.WorkspaceFeedbackLayer
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.components.actions.OkouCloseButton
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
@@ -71,6 +73,9 @@ fun OkouApprovalSheet(
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A workspace switch can fail before the first message mounts the popup.
+    if (feedback != null)
+        LocalWorkspaceFeedbackRequest.current?.Observe(feedback.state, WorkspaceFeedbackLayer.Sheet)
     SettingsModal(
         onDismissRequest,
         dismissible = dismissible,
