@@ -1450,6 +1450,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn uploads_follow_project_rule_links_installed_after_a_search() {
+        let Some(tmp) = crate::node::fs_search::search_test_dir() else {
+            return;
+        };
+        let home = tmp.path();
+        let ctx = context(home);
+        let rules = home.join("shared/rules");
+        for dir in [
+            "project/src",
+            "outer/sub",
+            "repo/.git/info",
+            "worktree",
+            "shared/info",
+            "other",
+        ] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        fs::write(&rules, "").unwrap();
+        let search = async |root: &str| {
+            native(&ctx)
+                .search(format!("~/{root}"), "note".into(), 10)
+                .await
+                .unwrap()["items"]
+                .clone()
+        };
+        let roots = ["project", "outer/sub", "repo", "worktree"];
+        for (root, path) in roots.into_iter().zip(["src/note", "note", "note", "note"]) {
+            fs::write(home.join(root).join(path), "").unwrap();
+            assert_eq!(search(root).await[0]["path"], path);
+        }
+        assert_eq!(search("other").await, serde_json::json!([]));
+        // A checkout links the same empty rules before the file service writes them.
+        for link in [
+            "project/src/.ignore",
+            "outer/.gitignore",
+            "repo/.git/info/exclude",
+            "shared/info/exclude",
+        ] {
+            std::os::unix::fs::symlink(&rules, home.join(link)).unwrap();
+        }
+        fs::write(home.join("worktree/.git"), "gitdir: ../shared\n").unwrap();
+        let mut file = native(&ctx)
+            .open_write("~/shared/rules".into(), WriteMode::Replace)
+            .await
+            .unwrap();
+        file.append(Bytes::from_static(b"note\n")).await.unwrap();
+        file.commit().await.unwrap();
+        // Reusing one snapshot cannot validate the other workspaces' local rules.
+        fs::write(home.join("other/note"), "").unwrap();
+        assert_eq!(search("other").await, serde_json::json!([]));
+        for root in roots {
+            assert_eq!(search(root).await, serde_json::json!([]), "{root}");
+        }
+    }
+
+    #[tokio::test]
     async fn uploads_can_change_rules_outside_the_walk() {
         let Some(tmp) = crate::node::fs_search::search_test_dir() else {
             return;

@@ -85,6 +85,8 @@ struct Entry {
     // An older scan must never publish, even if this path was evicted and reused.
     min_scan: u64,
     refreshing: bool,
+    #[cfg(not(target_os = "android"))]
+    pending_rules: Option<Arc<native::RuleCheck>>,
 }
 
 enum Lookup {
@@ -97,9 +99,6 @@ struct Cache {
     entries: HashMap<PathBuf, Entry>,
     max_cached: usize,
     sequence: u64,
-    // Retained native snapshots share this scan boundary until their first reuse.
-    #[cfg(not(target_os = "android"))]
-    pending_upload: Option<u64>,
 }
 
 impl Cache {
@@ -107,10 +106,6 @@ impl Cache {
     // publish into a newly admitted root.
     fn invalidate(&mut self) {
         self.entries.clear();
-        #[cfg(not(target_os = "android"))]
-        {
-            self.pending_upload = None;
-        }
     }
 
     fn lookup(
@@ -162,6 +157,8 @@ impl Cache {
                 last_accessed: now,
                 min_scan: self.sequence,
                 refreshing: false,
+                #[cfg(not(target_os = "android"))]
+                pending_rules: None,
             },
         );
         Lookup::Miss(self.sequence)

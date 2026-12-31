@@ -8,6 +8,7 @@ use std::ffi::OsStr;
 use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::sync::OnceLock;
 use tokio::sync::{Mutex, MutexGuard};
 use walkdir::WalkDir;
 
@@ -44,7 +45,6 @@ impl WorkspaceFileIndex {
             let mut cache = self.cache.blocking_lock();
             cache.entries.retain(|root, _| !path.starts_with(root));
             if cache.entries.is_empty() {
-                cache.pending_upload = None;
                 return;
             }
         }
@@ -62,6 +62,7 @@ impl WorkspaceFileIndex {
         // Fence overlapping cold scans even for retained roots.
         cache.sequence += 1;
         let upload = cache.sequence;
+        let rules = Arc::new(RuleCheck::default());
         cache.entries.retain(|_, entry| {
             // A refresh may have discovered new dependencies. Discard its
             // expired snapshot too, or repeated uploads can keep it alive.
@@ -69,6 +70,7 @@ impl WorkspaceFileIndex {
                 return false;
             }
             entry.min_scan = upload;
+            entry.pending_rules = Some(rules.clone());
             entry
                 .snapshot
                 .as_ref()
@@ -79,10 +81,9 @@ impl WorkspaceFileIndex {
                     // ancestor may supply rules even if the root inode is unchanged.
                     !destination.starts_with(&directory.target)
                         && !directory.target.starts_with(&destination)
-                        && !scope.directories.contains(&parent)
+                        && !scope.directories.contains_key(&parent)
                 })
         });
-        cache.pending_upload = (!cache.entries.is_empty()).then_some(upload);
     }
 
     async fn checked_cache(
@@ -91,17 +92,18 @@ impl WorkspaceFileIndex {
         directory: &WorkspaceDirectory,
     ) -> io::Result<MutexGuard<'_, Cache>> {
         let mut cache = self.cache.lock().await;
-        // Resolving core.excludesFile reads the Git configuration files. Coalesce
-        // a burst of uploads and only pay that cost before reusing a snapshot.
-        if let Some(upload) = cache.pending_upload
-            && cache.entries.get(root).is_some_and(|entry| {
-                entry.min_scan == upload && entry.directory.as_ref() == Some(directory)
-            })
+        // Check only the workspace being reused. Consecutive PUTs replace
+        // the pending check, and retained workspaces share one Git config read.
+        if let Some(entry) = cache.entries.get(root)
+            && entry.directory.as_ref() == Some(directory)
+            && let Some(check) = entry.pending_rules.clone()
+            && let Some(snapshot) = entry.snapshot.clone()
         {
+            let upload = entry.min_scan;
             drop(cache);
-            let global = tokio::task::spawn_blocking(GlobalExcludes::current).await?;
+            let valid = tokio::task::spawn_blocking(move || check.accepts(&snapshot)).await?;
             cache = self.cache.lock().await;
-            cache.check_global(root, upload, global);
+            cache.finish_check(root, upload, valid);
         }
         Ok(cache)
     }
@@ -163,27 +165,18 @@ impl WorkspaceFileIndex {
 }
 
 impl Cache {
-    fn check_global(&mut self, root: &Path, upload: u64, global: Option<GlobalExcludes>) {
-        let Some(pending) = self.pending_upload else {
-            return;
-        };
-        if pending != upload {
-            // A PUT overtook this read. Rescan just the requested workspace
-            // and leave the newer check pending for other retained roots.
-            self.entries
-                .retain(|path, entry| path != root || entry.min_scan != pending);
-            return;
+    fn finish_check(&mut self, root: &Path, upload: u64, valid: bool) {
+        // Another request may have checked or rebuilt the entry. If a PUT
+        // overtook our check, a still-unverified snapshot needs a fresh scan.
+        if let Some(entry) = self.entries.get_mut(root)
+            && entry.pending_rules.is_some()
+        {
+            if valid && entry.min_scan == upload {
+                entry.pending_rules = None;
+            } else {
+                self.entries.remove(root);
+            }
         }
-        self.pending_upload = None;
-        // Cold scans admitted after the upload already read their own rules.
-        self.entries.retain(|_, entry| {
-            entry.min_scan != upload
-                || entry
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.scope.as_ref())
-                    .is_some_and(|scope| Some(&scope.global) == global.as_ref())
-        });
     }
 }
 
@@ -206,22 +199,82 @@ fn open_workspace(root: &Path) -> io::Result<Option<WorkspaceDirectory>> {
 // or a bind mount then matches the same pinned parent. Empty directories
 // don't count against the file limit, so bound this evidence separately.
 pub(super) struct Scope {
-    directories: HashSet<(u64, u64)>,
+    directories: HashMap<(u64, u64), RuleDirectory>,
     global: GlobalExcludes,
 }
 
-struct Dependencies(Option<HashSet<(u64, u64)>>);
+struct RuleDirectory {
+    path: PathBuf,
+    stamp: Option<FileVersion>,
+}
+
+#[derive(Default)]
+pub(super) struct RuleCheck {
+    global: OnceLock<Option<GlobalExcludes>>,
+}
+
+impl RuleCheck {
+    fn accepts(&self, snapshot: &Snapshot) -> bool {
+        snapshot.scope.as_ref().is_some_and(|scope| {
+            self.global.get_or_init(GlobalExcludes::current).as_ref() == Some(&scope.global)
+                && scope.directories.values().all(RuleDirectory::local_rules)
+        })
+    }
+}
+
+impl RuleDirectory {
+    fn local_rules(&self) -> bool {
+        // Installing a link or a Git pointer changes its containing directory.
+        // A repository's info/exclude can change without touching this directory,
+        // so repository roots never use this shortcut.
+        if let Some(stamp) = self.stamp
+            && let Ok(meta) = self.path.symlink_metadata()
+            && FileVersion::from(&meta) == stamp
+        {
+            return true;
+        }
+        let local = |name: &str| match self.path.join(name).symlink_metadata() {
+            Ok(meta) => meta.is_file(),
+            Err(e) => e.kind() == ErrorKind::NotFound,
+        };
+        local(".ignore")
+            && local(".gitignore")
+            && match self.path.join(".git").symlink_metadata() {
+                Ok(meta) => meta.is_dir() && local(".git/info/exclude"),
+                Err(e) => e.kind() == ErrorKind::NotFound,
+            }
+    }
+}
+
+struct Dependencies {
+    directories: Option<HashMap<(u64, u64), RuleDirectory>>,
+    path_bytes: usize,
+    started: i64,
+}
 
 impl Dependencies {
-    fn directory(&mut self, path: &Path) {
-        let Some(directories) = &mut self.0 else {
+    fn directory(&mut self, path: &Path, meta: Option<std::fs::Metadata>, has_git: bool) {
+        let Some(directories) = &mut self.directories else {
             return;
         };
-        match path.metadata() {
-            Ok(meta) if directories.len() < 4096 => {
-                directories.insert((meta.dev(), meta.ino()));
+        self.path_bytes += path.as_os_str().len();
+        match meta {
+            Some(meta) if directories.len() < 4096 && self.path_bytes <= 1024 * 1024 => {
+                let id = (meta.dev(), meta.ino());
+                // Several changes can share a filesystem tick. Only trust a
+                // subsecond stamp from before the second the walk began.
+                let stamp = (!has_git && meta.ctime_nsec() != 0 && meta.ctime() < self.started)
+                    .then(|| FileVersion::from(&meta));
+                let directory = RuleDirectory {
+                    path: path.to_owned(),
+                    stamp,
+                };
+                if directories.insert(id, directory).is_some() {
+                    // One path cannot represent two different mount locations.
+                    self.directories = None;
+                }
             }
-            _ => self.0 = None,
+            _ => self.directories = None,
         }
     }
 }
@@ -281,7 +334,7 @@ fn rule_type(path: &Path, deps: &mut Dependencies) -> io::Result<Option<FileType
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Ok(meta) if meta.is_symlink() => {
             // The link target may be replaced through an unrelated path.
-            deps.0 = None;
+            deps.directories = None;
             Ok(Some(path.metadata()?.file_type()))
         }
         result => result.map(|meta| Some(meta.file_type())),
@@ -313,16 +366,17 @@ fn open_rule(path: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<Fi
         .transpose()
 }
 
-fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<File>>, RuleError> {
+fn git_exclude(
+    dir: &Path,
+    kind: FileType,
+    deps: &mut Dependencies,
+) -> Result<Option<BufReader<File>>, RuleError> {
     let git = dir.join(".git");
-    let Some(kind) = rule_type(&git, deps)? else {
-        return Ok(None);
-    };
     if kind.is_dir() {
         return open_rule(&git.join("info/exclude"), deps);
     }
 
-    deps.0 = None;
+    deps.directories = None;
     // Each Git pointer is relative to its containing directory. A separate
     // gitdir owns its own exclusions unless a worktree names a common one.
     let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
@@ -343,12 +397,19 @@ fn git_exclude(dir: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<F
 }
 
 fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dependencies) -> bool {
-    deps.directory(dir);
+    // Observe the directory before inspecting any of its rule paths.
+    let meta = deps.directories.as_ref().and_then(|_| dir.metadata().ok());
+    let git = rule_type(&dir.join(".git"), deps);
+    deps.directory(dir, meta, !matches!(git, Ok(None)));
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
             Source::Ignore => open_rule(&dir.join(".ignore"), deps),
             Source::GitIgnore => open_rule(&dir.join(".gitignore"), deps),
-            Source::Exclude => git_exclude(dir, deps),
+            Source::Exclude => match git {
+                Ok(Some(kind)) => git_exclude(dir, kind, deps),
+                Ok(None) => Ok(None),
+                Err(_) => Err(RuleError::Unreadable),
+            },
         };
         match result {
             Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
@@ -367,7 +428,11 @@ fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
     let mut truncated = false;
     let mut rules = Rules::default();
-    let mut deps = Dependencies(Some(HashSet::new()));
+    let mut deps = Dependencies {
+        directories: Some(HashMap::new()),
+        path_bytes: 0,
+        started: chrono::Utc::now().timestamp(),
+    };
     let parents: Vec<_> = target.ancestors().skip(1).collect();
     for dir in parents.into_iter().rev() {
         if !add_rules(dir, &mut rules, &mut truncated, &mut deps) {
@@ -441,10 +506,13 @@ fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     }
     let mut snapshot = Snapshot::from_files(files, truncated);
     if !truncated {
-        snapshot.scope = deps.0.zip(input).map(|(directories, global)| Scope {
-            directories,
-            global,
-        });
+        snapshot.scope = deps
+            .directories
+            .zip(input)
+            .map(|(directories, global)| Scope {
+                directories,
+                global,
+            });
     }
     Arc::new(snapshot)
 }
@@ -536,13 +604,22 @@ mod tests {
             index.search(root, "note", 10).await.unwrap();
         }
         commit_upload(&index, other.path(), "one", "").await;
-        let first = index.cache.lock().await.pending_upload.unwrap();
-        let rules = GlobalExcludes::current();
+        let (first, check, old) = {
+            let cache = index.cache.lock().await;
+            let entry = &cache.entries[&a];
+            (
+                entry.min_scan,
+                entry.pending_rules.clone().unwrap(),
+                entry.snapshot.clone().unwrap(),
+            )
+        };
+        let valid = check.accepts(&old);
+        assert!(valid);
 
         // Pause A's check after reading Git config. A second PUT arrives
         // before this search can use its result.
         commit_upload(&index, other.path(), "two", "").await;
-        index.cache.lock().await.check_global(&a, first, rules);
+        index.cache.lock().await.finish_check(&a, first, valid);
         for root in [&a, &b] {
             std::fs::write(root.join("note"), "").unwrap();
         }
@@ -551,12 +628,9 @@ mod tests {
 
         // The second check cannot verify B. Its failure must not evict
         // the fresh scan of A, which read its own rules after both PUTs.
-        let mut cache = index.cache.lock().await;
-        let second = cache.pending_upload.unwrap();
-        cache.check_global(&b, second, None);
-        drop(cache);
+        std::os::unix::fs::symlink(a.join("note"), b.join(".ignore")).unwrap();
         std::fs::write(a.join("other-note"), "").unwrap();
-        for root in [&a, &b] {
+        for root in [&b, &a] {
             assert_eq!(index.search(root, "note", 10).await.unwrap().items, note);
         }
     }
