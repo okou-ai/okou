@@ -127,6 +127,17 @@ final class ComposerConnectorStore {
     return !connector.access.accounts.isEmpty
   }
 
+  /// A member update can change both access and the identities in an open account list.
+  func refreshMemberDirectory() async {
+    guard !closed, !Task.isCancelled else { return }
+    async let editor: Void? = permissions?.refresh()
+    await refresh()
+    for page in accountPages where page.readsMemberDirectory {
+      await page.refresh()
+    }
+    await editor
+  }
+
   /// One owned confirmation cycle can serve several refresh callers.
   func refresh() async {
     guard !closed, !Task.isCancelled, let resources else { return }

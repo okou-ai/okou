@@ -351,12 +351,10 @@ final class WorkspaceSynchronization {
     {
       do {
         // Refresh visible readers only after the new checkpoint is available.
-        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled,
-          let conversation = selectedConversation
-        {
-          let connectors = conversation.modelSelection?.connectors
-          await connectors?.refresh()
-          await connectors?.permissions?.refresh()
+        if try await resources.connectorAccess.refreshDirectory(), !closed, !Task.isCancelled {
+          async let settings: Void? = modelStore.settingsConnectors?.refreshMemberDirectory()
+          await selectedConversation?.modelSelection?.connectors.refreshMemberDirectory()
+          await settings
         }
       } catch {
         if !Task.isCancelled { didFail(error) }

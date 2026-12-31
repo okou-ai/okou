@@ -242,11 +242,7 @@ struct ChatSettingsView: View {
   }
 
   private func openConnectors() {
-    let models = store.modelStore
-    connectors = ComposerConnectorStore(
-      service: models.connectorAccess, authorizationService: models.connectorAuthorization,
-      graph: models.stateStore, includesRemote: false,
-      didFail: { [weak models] in models?.report($0) })
+    connectors = store.modelStore.openSettingsConnectors()
   }
 
   private var profile: some View {
