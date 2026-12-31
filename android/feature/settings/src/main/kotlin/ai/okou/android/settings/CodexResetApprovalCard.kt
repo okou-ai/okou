@@ -116,7 +116,6 @@ fun CodexResetApprovalCard(
     val account = entry.account
     val note = entry.cardNote
     val action = entry.cardAction
-    val loading = account == null && entry.phase == Phase.Reading
     val applying = entry.phase == Phase.Applying
     val title = stringResource(R.string.conversation_reset_title)
     ConversationApprovalCard(
@@ -127,13 +126,13 @@ fun CodexResetApprovalCard(
             when {
                 applying && action != null -> stringResource(action.pendingLabel)
                 note != null -> stringResource(note.labelRes)
-                loading -> stringResource(CardsR.string.conversation_approval_loading)
+                entry.cardLoading -> stringResource(CardsR.string.conversation_approval_loading)
                 else -> stringResource(CardsR.string.conversation_approval_waiting)
             },
         testTag = "conversation_codex_reset",
         modifier = modifier,
         focusRequester = focusRequester,
-        enabled = !loading,
+        enabled = entry.cardEnabled,
     ) { close ->
         ConversationApprovalSheet(
             title = title,

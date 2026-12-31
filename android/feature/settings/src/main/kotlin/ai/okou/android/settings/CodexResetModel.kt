@@ -62,8 +62,11 @@ class CodexResetModel(
                 if (account?.isCodex == true) account.resetEligibility
                 else ResetEligibility.Unsupported
 
-        val busy: Boolean
-            get() = phase == Phase.Reading || phase == Phase.Applying
+        val cardLoading: Boolean
+            get() = phase == Phase.Reading && account == null
+
+        val cardEnabled: Boolean
+            get() = phase != Phase.Unavailable && !cardLoading
 
         val readyReview: Review?
             get() = review.takeIf { phase == Phase.Ready }

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.settings.CodexResetApprovalCard
-import ai.okou.android.settings.CodexResetModel.Phase
 import ai.okou.android.settings.CodexResetRequest
 import ai.okou.android.settings.activeEntry
 import androidx.compose.runtime.Composable
@@ -23,8 +22,8 @@ internal fun CodexResetCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry.busy,
-            enabled = entry.phase == Phase.Ready,
+            busy = entry.cardLoading,
+            enabled = entry.cardEnabled,
         )
     CodexResetApprovalCard(
         entry = entry,

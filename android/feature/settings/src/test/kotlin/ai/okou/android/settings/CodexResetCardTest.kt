@@ -26,6 +26,7 @@ class CodexResetCardTest {
             val entry = ready.refreshed(current)
             assertEquals(label, entry.cardNote?.labelRes)
             assertEquals(tone, entry.cardNote?.tone)
+            assertTrue(entry.cardEnabled)
             assertNull(entry.cardAction)
             assertNull(entry.review)
             assertFalse(entry.canConfirm(review))
@@ -59,7 +60,7 @@ class CodexResetCardTest {
         assertNull(ready.cardNote)
         assertEquals(ResetCardAction.Reset, ready.cardAction)
         assertEquals(account.visibleName, review.visibleName)
-        assertFalse(ready.busy)
+        assertTrue(ready.cardEnabled)
         assertTrue(ready.canConfirm(review))
         assertTrue(
             ready.refreshed(account.copy(subscriptionResetCredits = 2)).canConfirm(review),
@@ -73,11 +74,13 @@ class CodexResetCardTest {
     @Test
     fun refreshAndReadFailureKeepTheActionVisibleOnlyForPreviouslyEligibleAccounts() {
         val initial = Entry()
-        assertTrue(initial.busy)
+        assertTrue(initial.cardLoading)
+        assertFalse(initial.cardEnabled)
         assertNull(initial.cardNote)
         assertNull(initial.cardAction)
         val refreshing = ready.copy(phase = Phase.Reading)
-        assertTrue(refreshing.busy)
+        assertFalse(refreshing.cardLoading)
+        assertTrue(refreshing.cardEnabled)
         assertEquals(ResetCardAction.Reset, refreshing.cardAction)
         assertEquals(review, refreshing.review)
         assertFalse(refreshing.canConfirm(review))
@@ -87,13 +90,14 @@ class CodexResetCardTest {
         assertNull(exhausted.cardAction)
 
         val failed = ready.copy(phase = Phase.ReadFailed)
-        assertFalse(failed.busy)
+        assertTrue(failed.cardEnabled)
         assertEquals(CardsR.string.conversation_action_check_failed, failed.cardNote?.labelRes)
         assertEquals(ResetCardAction.Reset, failed.cardAction)
         assertEquals(review, failed.review)
         assertFalse(failed.canConfirm(review))
         assertNull(failed.copy(account = null).cardAction)
         val unavailable = Entry(Phase.Unavailable, removed = true)
+        assertFalse(unavailable.cardEnabled)
         assertNull(unavailable.cardNote)
         assertNull(unavailable.cardAction)
         assertFalse(unavailable.canConfirm(review))
@@ -102,16 +106,17 @@ class CodexResetCardTest {
     @Test
     fun uncertainResetOffersOnlyTheOriginalRequestAndRetainsItsPendingLabel() {
         val applying = ready.copy(phase = Phase.Applying)
-        assertTrue(applying.busy)
+        assertTrue(applying.cardEnabled)
         assertFalse(applying.canConfirm(review))
         assertEquals(R.string.conversation_reset_applying, applying.cardAction?.pendingLabel)
         val uncertain = ready.copy(phase = Phase.RetryApply)
+        assertTrue(uncertain.cardEnabled)
         assertEquals(R.string.recovery_reset_unknown, uncertain.cardNote?.labelRes)
         assertEquals(ResetCardAction.Retry, uncertain.cardAction)
         assertFalse(uncertain.canConfirm(review))
         val checking = applying.copy(retryingApply = true)
         assertEquals(R.string.recovery_checking_reset, checking.cardAction?.pendingLabel)
-        assertTrue(checking.busy)
+        assertTrue(checking.cardEnabled)
         assertFalse(checking.canConfirm(review))
     }
 
@@ -123,6 +128,7 @@ class CodexResetCardTest {
             tone: ConversationNoteTone = ConversationNoteTone.Muted,
         ) {
             val done = ready.copy(phase = Phase.ResetDone, outcome = outcome)
+            assertTrue(done.cardEnabled)
             assertEquals(label, done.cardNote?.labelRes)
             assertEquals(tone, done.cardNote?.tone)
             assertEquals(done.cardNote, done.copy(account = null, removed = true).cardNote)
