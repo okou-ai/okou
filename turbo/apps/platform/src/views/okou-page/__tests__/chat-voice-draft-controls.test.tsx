@@ -30,6 +30,7 @@ import {
   completedConversation,
 } from "./chat-capability-test-helpers.ts";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   ATTACHMENT_THREAD_ID,
@@ -512,6 +513,51 @@ test.each(["click", "shortcut"] as const)(
         },
       ]);
     });
+  },
+);
+
+test.each(["accepted", "rejected"] as const)(
+  "the voice bubble releases the composer before the send receipt (%s)",
+  async (outcome) => {
+    const receipt = context.mocks.deferred<void>();
+    createChatRunFixtures(context).installRunChat({
+      chatEvents: completedConversation("Ready for a recording."),
+      sendGate: receipt.promise,
+    });
+    if (outcome === "rejected") {
+      context.mocks.api(
+        chatEventsContract.send,
+        async ({ respond, withSignal }) => {
+          await withSignal(receipt.promise);
+          return respond(400, {
+            error: { code: "BAD_REQUEST", message: "Request rejected" },
+          });
+        },
+      );
+    }
+    context.mocks.browser.voiceInput({ rms: 0.2 });
+    mockVoiceUploads(["b0000000-0000-4000-a000-000000000626"]);
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for a recording.");
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Listen to this.");
+    click(await findEnabledButton("Voice input"));
+    click(await findEnabledButton("Send recording"));
+    try {
+      await screen.findByText("Thinking...");
+      await findAction("button", "Play voice message");
+      expect(editor).toHaveTextContent(/^$/u);
+      expect(queryControl("Voice input")).toBeEnabled();
+      await fill(editor, "Next question");
+      expect(queryControl("Send")).toBeDisabled();
+    } finally {
+      receipt.resolve();
+    }
+    await findEnabledButton(
+      outcome === "rejected" ? "Retry sending message" : "Send",
+    );
+    expect(editor).toHaveTextContent("Next question");
+    expect(queryControl("Remove voice draft")).toBeUndefined();
   },
 );
 

@@ -144,9 +144,12 @@ internal fun VoiceInput.tray(): VoiceTray? {
                     seconds = capture.seconds,
                     limitSeconds = capture.limitSeconds,
                 )
-        sending -> VoiceTray.Sending
-        else -> null
+        else -> sending
     }
+}
+
+internal fun List<DraftChatAttachment>.visibleVoiceClips(sending: VoiceTray.Sending?) = filter {
+    it.voice && it.key != sending?.clipKey
 }
 
 internal fun VoiceInput?.noticeFor(clips: List<DraftChatAttachment>): Int? =

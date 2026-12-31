@@ -126,7 +126,8 @@ extension WorkspaceStore {
     // A hydrated workspace or a newer edit can coexist with the original submission.
     let matches = composer.submissionDocument == message.document
     if matches { composer.clear() }
-    await composer.finishDraftSubmission(accepted: matches)
+    let sentVoice = message.hasVoice && !composer.hasContent
+    await composer.finishDraftSubmission(accepted: matches || sentVoice)
     guard !isClosed, !Task.isCancelled else { return }
     do {
       try saveFirstInput(nil)

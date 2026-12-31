@@ -24,11 +24,20 @@ export function useComposerActions(signals: ComposerSignals) {
   const [submissionLoadable, submit] = useLoadableSet(
     signals.submission.activatePrimaryAction$,
   );
+  const [sendOperation, sendRecording] = useLoadableSet(
+    signals.submission.sendRecording$,
+  );
   const invocation = useGet(signals.submission.currentInvocation$);
   return {
     bind: bindVoiceShortcut,
     submit,
-    pendingAction: submissionLoadable.state === "loading" ? invocation : null,
+    sendRecording,
+    sendOperation,
+    pendingAction:
+      submissionLoadable.state === "loading" ||
+      sendOperation.state === "loading"
+        ? invocation
+        : null,
   };
 }
 

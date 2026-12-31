@@ -514,8 +514,8 @@ extension ComposerDraftStore {
       if let baseline { previous = baseline } else { previous = try await repository.load(target) }
       try Task.checkCancellation()
       guard !closed, let base = previous.sync else { return }
-      if !hasContent { dirty = false }
       if accepted {
+        if !hasContent { dirty = false }
         let result = try await repository.commit(
           ComposerDraft(), to: target, base: base, sent: true)
         try Task.checkCancellation()

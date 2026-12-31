@@ -2818,6 +2818,7 @@ function voiceActionFailureMessage(
 
 function VoiceDraftFooter({
   signals,
+  actions,
   status: draftStatus,
   recordingAvailable,
   recordedDurationMs,
@@ -2825,6 +2826,7 @@ function VoiceDraftFooter({
   children,
 }: {
   signals: ComposerSignals;
+  actions: ComposerActions;
   status: ComposerVoiceInputStatus | undefined;
   recordingAvailable: boolean;
   recordedDurationMs: number;
@@ -2834,9 +2836,7 @@ function VoiceDraftFooter({
   const capture = useGet(signals.voice.capture$);
   const invocation = useGet(signals.voice.invocation$);
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const [sendOperation, sendRecording] = useLoadableSet(
-    signals.submission.sendRecording$,
-  );
+  const { sendOperation, sendRecording } = actions;
   const action = invocation?.action;
   const current = action === "uploading" ? sendOperation : operation;
   const failure =
@@ -2847,11 +2847,13 @@ function VoiceDraftFooter({
       : current.state === "hasError"
         ? voiceActionFailureMessage(action, current.error)
         : undefined;
-  const starting = operation.state === "loading" && action === "starting";
+  // The root-owned send can outlive the recording tray and even this view.
+  const active = invocation?.active ? invocation.action : undefined;
+  const starting = active === "starting";
   const status =
-    sendOperation.state === "loading"
+    active === "uploading"
       ? "sending"
-      : operation.state === "loading" && !starting
+      : active === "discarding"
         ? "discarding"
         : draftStatus;
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
@@ -4005,6 +4007,7 @@ function ComposerFooter({
     >
       <VoiceDraftFooter
         signals={signals}
+        actions={actions}
         status={status}
         recordingAvailable={Boolean(voiceDraft?.recording)}
         recordedDurationMs={
