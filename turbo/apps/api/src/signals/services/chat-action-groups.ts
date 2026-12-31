@@ -1,6 +1,7 @@
-import type {
-  ChatAction,
-  ChatActionDialog,
+import {
+  approvalPresentationSchema,
+  type ChatAction,
+  type ChatActionDialog,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -153,4 +154,34 @@ export function permissionGroups(
     group.items.push({ label: permission });
   }
   return [...byConnector.values()];
+}
+
+// The scope, cost, recipients and decisions always come from the live dialog.
+// Context can explain an operation, never replace any part of the grant.
+export function addApprovalContext(dialog: ChatActionDialog, input: unknown) {
+  const copy = approvalPresentationSchema.safeParse(input).data;
+  if (!copy) {
+    return;
+  }
+  // Keep the verified summary first, including on narrow cards.
+  const shown = new Set([dialog.title, dialog.description, ...dialog.details]);
+  if (!shown.has(copy.title)) {
+    dialog.description += " · Agent · " + copy.title;
+  }
+  shown.add(copy.title);
+  for (const line of [copy.description, ...(copy.details ?? [])]) {
+    if (line && !shown.has(line)) {
+      dialog.details.push(line);
+      shown.add(line);
+    }
+  }
+  for (const group of copy.groups ?? []) {
+    dialog.groups ??= [];
+    dialog.groups.push({
+      type: "group",
+      title: "Agent · " + group.title,
+      previewCount: 4,
+      items: group.items,
+    });
+  }
 }

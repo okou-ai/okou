@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -50,8 +51,8 @@ export async function walletStatus() {
   }
   return walletContract.status.responses[200].parse(response.body);
 }
-export async function walletConnect() {
-  const response = await (await client()).connect({ body: {} });
+export async function walletConnect(presentation?: ApprovalPresentation) {
+  const response = await (await client()).connect({ body: { presentation } });
   if (response.status !== 200) {
     walletError(response, "Could not connect the Link wallet", "connect");
   }
@@ -64,8 +65,13 @@ export async function walletDisconnect() {
   }
   return walletContract.disconnect.responses[200].parse(response.body);
 }
-export async function walletCreateSpend(body: WalletCreateSpend) {
-  const response = await (await client()).createSpend({ body });
+export async function walletCreateSpend(
+  body: WalletCreateSpend,
+  presentation?: ApprovalPresentation,
+) {
+  const response = await (
+    await client()
+  ).createSpend({ body: { ...body, presentation } });
   if (response.status !== 200) {
     walletError(
       response,

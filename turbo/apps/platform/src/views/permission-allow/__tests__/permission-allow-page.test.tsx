@@ -35,10 +35,10 @@ test.each(["approve", "deny"] as const)(
     const { path, writes } = installApproval(context, account);
     await standalone(context, path);
     const card = await approvalCard(title);
-    await user.click(card.getByLabelText(/more/i));
-    await user.click(await screen.findByText(/24 hours/i));
-    await user.click(card.getByText(/24 hours/i));
+    await user.click(card.getByText("Review"));
     const modal = within(await screen.findByRole("dialog"));
+    await user.click(modal.getByLabelText(/more/i));
+    await user.click(await screen.findByText(/24 hours/i));
     expect(modal.getByText("Slack · Work")).toBeInTheDocument();
     expect(writes).toStrictEqual([]);
     await user.click(
@@ -93,12 +93,12 @@ test("a member losing chat access after review cannot change an account grant", 
   });
   await standalone(context, path);
   const card = await approvalCard(title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
   await user.click(modal.getByText(/1 hour/i));
   await card.findByText("Unable to load this request.");
   expect(screen.queryByText(title)).toBeNull();
-  expect(card.queryByText("Details")).toBeNull();
+  expect(card.queryByText("Review")).toBeNull();
   expect(writes).toBe(1);
   expect(card.queryByText(/Approved/u)).toBeNull();
   expect(screen.queryByText("Private account name")).toBeNull();

@@ -7,6 +7,8 @@ import {
   chatActionViewSchema,
 } from "../validators/chat-actions";
 export {
+  approvalPresentationSchema,
+  type ApprovalPresentation,
   chatActionSchema,
   chatActionDecisionSchema,
   chatActionDialogSchema,

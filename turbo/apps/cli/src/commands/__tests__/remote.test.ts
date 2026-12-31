@@ -216,6 +216,12 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
       "Check build + test logs",
       "--callback-prompt",
       "Continue checking logs",
+      "--approval",
+      JSON.stringify({
+        title: "Check the last build",
+        details: ["Compare the test logs"],
+        groups: [{ title: "Checks", items: [{ label: "Release build" }] }],
+      }),
       "--json",
     ],
     { from: "user" },
@@ -227,6 +233,11 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.origin).toBe("https://app.okou.ai");
   expect(url.pathname + url.search).toBe(actionPath);
   expect(issuedActions[0]).toMatchObject({
+    presentation: {
+      title: "Check the last build",
+      details: ["Compare the test logs"],
+      groups: [{ title: "Checks", items: [{ label: "Release build" }] }],
+    },
     resumePrompt: "Continue checking logs",
     request: {
       actionType: "remote.access",
@@ -259,6 +270,44 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
     "Return the exact callback URL above verbatim, without rewriting, shortening, reconstructing, or omitting any query parameters. Then end the current turn. When the user completes the action, Okou will automatically start the next round with the callback prompt.",
   );
 });
+
+it.each([
+  { title: "Allow", actions: [{ id: "approve" }] },
+  { title: "Allow", reviewRequired: false },
+  { title: "Allow", durations: ["forever"] },
+  {
+    title: "Group",
+    groups: [{ title: "Devices", items: [{ label: "A", groups: [] }] }],
+  },
+  { title: "Check \u202e order" },
+])(
+  "rejects invalid approval copy before requesting access: %j",
+  async (copy) => {
+    const command = createRemoteCommand().commands.find((subcommand) => {
+      return subcommand.name() === "request-access";
+    })!;
+    const help = command.helpInformation();
+    expect(help).toContain("--approval <json>");
+    expect(help).toContain("Control or Network");
+    expect(help).not.toContain("merchant");
+    command.exitOverride().configureOutput({ writeErr: () => {} });
+    await expect(
+      command.parseAsync(
+        [
+          buildConnectionId,
+          "--reason",
+          "Check usage",
+          "--callback-prompt",
+          "Continue the check",
+          "--approval",
+          JSON.stringify(copy),
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("Invalid approval copy");
+    expect(issuedActions).toHaveLength(0);
+  },
+);
 
 it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
   "rejects a device approval without a real next step (%s)",

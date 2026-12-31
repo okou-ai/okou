@@ -1,5 +1,6 @@
 import {
   chatActionsContract,
+  type ApprovalPresentation,
   type ChatAction,
 } from "@okouai/api-contracts/contracts/chat-actions";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
@@ -22,12 +23,14 @@ export async function trustedActionUrl(value: string, expectedId?: string) {
 export async function requestChatAction(
   request: ChatAction,
   resumePrompt?: string,
+  presentation?: ApprovalPresentation,
 ) {
   const api = initClient(chatActionsContract, await getClientConfig());
   const result = await api.create({
     body: {
       schemaVersion: 1,
       request,
+      ...(presentation ? { presentation } : {}),
       ...(resumePrompt ? { resumePrompt } : {}),
     },
   });

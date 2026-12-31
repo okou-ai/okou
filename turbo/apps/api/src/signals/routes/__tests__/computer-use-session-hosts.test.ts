@@ -2865,6 +2865,11 @@ describe("Native Computer Use session authentication", () => {
                     ],
                   },
                 },
+                presentation: {
+                  title: "Check system usage",
+                  description: "Find the slow build",
+                  details: ["Check system usage", "Compare CPU and memory"],
+                },
                 resumePrompt: online ? "Continue the system check" : undefined,
               },
             }),
@@ -2888,7 +2893,7 @@ describe("Native Computer Use session authentication", () => {
           expect(review.body.dialog).toMatchObject({
             title: "Allow control and network access on 2 devices?",
             description: "Check system usage",
-            details: [],
+            details: ["Find the slow build", "Compare CPU and memory"],
             reviewRequired: false,
             groups: [
               {

@@ -815,6 +815,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
+        "When it offers --approval",
         "okou <channel> --help",
         "slack, imessage",
         ", email",

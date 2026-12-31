@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
@@ -218,6 +220,7 @@ async function printSearchResults(args: {
     connector: ConnectorDiscoveryDefinition,
   ) => ConnectorSearchAction | null;
   readonly origin: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }): Promise<void> {
   const { total } = args.matches;
@@ -286,6 +289,7 @@ async function printSearchResults(args: {
             actions,
             origin: args.origin,
             callbackPrompt: args.callbackPrompt,
+            approval: args.approval,
           }),
         },
         null,
@@ -373,11 +377,13 @@ async function printSearchResults(args: {
     origin: args.origin,
     runBound,
     callbackPrompt: args.callbackPrompt,
+    approval: args.approval,
   });
 }
 
 export const searchCommand = new Command()
   .name("search")
+  .addOption(approvalOption("connector.connect"))
   .description(
     "Search supported connectors by slug, label, description, category, generation type, or tag and show availability and connection links",
   )
@@ -411,6 +417,7 @@ Examples
         keyword: string,
         options: {
           limit?: number;
+          approval?: ApprovalPresentation;
           callbackPrompt?: string;
           json?: boolean;
         },
@@ -495,6 +502,7 @@ Examples
             },
             origin,
             callbackPrompt: options.callbackPrompt,
+            approval: options.approval,
           });
           return;
         }
@@ -525,6 +533,7 @@ Examples
           },
           origin,
           callbackPrompt: options.callbackPrompt,
+          approval: options.approval,
         });
       },
     ),

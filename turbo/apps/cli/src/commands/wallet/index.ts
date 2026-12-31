@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { Command, InvalidArgumentError } from "commander";
 import { open, unlink } from "node:fs/promises";
@@ -34,6 +36,7 @@ interface CredentialsOptions extends JsonOptions {
   readonly outputFile: string;
 }
 interface SpendOptions extends JsonOptions {
+  readonly approval?: ApprovalPresentation;
   readonly intentId: string;
   readonly amount: number;
   readonly currency: string;
@@ -134,6 +137,7 @@ const spend = new Command("spend")
   .addCommand(walletSpendListCommand)
   .addCommand(
     new Command("create")
+      .addOption(approvalOption("wallet.approval"))
       .requiredOption(
         "--intent-id <uuid>",
         "Stable UUID for this purchase intent; preserve it across retries",
@@ -161,7 +165,10 @@ const spend = new Command("spend")
             ...options,
             test: options.test ?? false,
           });
-          await renderSpend(await walletCreateSpend(input), options);
+          await renderSpend(
+            await walletCreateSpend(input, options.approval),
+            options,
+          );
         }),
       ),
   )
@@ -257,22 +264,27 @@ export const walletCommand = new Command("wallet")
   )
   .addCommand(
     new Command("connect")
+      .addOption(approvalOption("wallet.connect"))
       .option("--json", "Print the hosted consent URL as JSON")
       .action(
-        withErrorHandler(async (options: JsonOptions) => {
-          const value = await walletConnect();
-          await trustedActionUrl(value.url);
-          if (options.json) {
-            console.log(JSON.stringify(value));
-            return;
-          }
-          console.log("Connect your Link wallet:");
-          console.log(value.url);
-          printLinkInstruction({
-            endTurn: true,
-            note: "OAuth consent does not approve any purchase.",
-          });
-        }),
+        withErrorHandler(
+          async (
+            options: JsonOptions & { approval?: ApprovalPresentation },
+          ) => {
+            const value = await walletConnect(options.approval);
+            await trustedActionUrl(value.url);
+            if (options.json) {
+              console.log(JSON.stringify(value));
+              return;
+            }
+            console.log("Connect your Link wallet:");
+            console.log(value.url);
+            printLinkInstruction({
+              endTurn: true,
+              note: "OAuth consent does not approve any purchase.",
+            });
+          },
+        ),
       ),
   )
   .addCommand(

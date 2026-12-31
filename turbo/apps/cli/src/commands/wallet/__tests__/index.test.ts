@@ -190,10 +190,13 @@ describe("okou wallet", () => {
       spend.merchantUrl,
       "--context",
       context,
+      "--approval",
+      JSON.stringify({ title: "Compare supplier prices" }),
       "--test",
       "--json",
     ]);
     expect(requestBody).toEqual({
+      presentation: { title: "Compare supplier prices" },
       intentId,
       amount: 3500,
       currency: "usd",

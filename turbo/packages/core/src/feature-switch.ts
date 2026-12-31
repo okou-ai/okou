@@ -100,6 +100,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
     enabled: true,
   },
+  [FeatureSwitchKey.ApprovalPresentation]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Include task context written by the agent in approval details.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:

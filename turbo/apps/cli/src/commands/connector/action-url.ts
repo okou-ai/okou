@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 
@@ -64,6 +65,7 @@ export async function connectorSetupLink(
   selector: string,
   connectionId?: string,
   callbackPrompt?: string,
+  approval?: ApprovalPresentation,
 ) {
   if (connectorActionCallbackAvailable() && callbackPrompt === undefined)
     return connectorSetupAction(origin, selector, connectionId);
@@ -74,6 +76,7 @@ export async function connectorSetupLink(
       arguments: { connectorSlug: selector, connectionId },
     },
     callback?.prompt,
+    approval,
   );
   return { url };
 }

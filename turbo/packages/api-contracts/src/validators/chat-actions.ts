@@ -207,9 +207,37 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
   object({ choice: literal("continue") }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;
+// Agent copy is an explanation of the task. The server always supplies the
+// actual grant, destinations, presentation of scope and available decisions.
+function line(max: number) {
+  return string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^[^\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]+$/u);
+}
+export const approvalPresentationSchema = object({
+  title: line(64),
+  description: line(160).optional(),
+  details: array(line(120)).min(1).max(3).optional(),
+  groups: array(
+    object({
+      title: line(64),
+      items: array(object({ label: line(96) }).strict())
+        .min(1)
+        .max(5),
+    }).strict(),
+  )
+    .min(1)
+    .max(2)
+    .optional(),
+}).strict();
+export type ApprovalPresentation = Infer<typeof approvalPresentationSchema>;
+
 export const createSchema = object({
   schemaVersion: literal(1),
   request: chatActionSchema,
+  presentation: approvalPresentationSchema.optional(),
   resumePrompt: string()
     .trim()
     .min(1)

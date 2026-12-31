@@ -178,6 +178,12 @@ test("a Gmail review keeps the sender visible and lists files without offering a
       headers: { authorization: "Bearer " + run.token },
       body: {
         schemaVersion: 1,
+        presentation: {
+          title: "Compare the invoice totals",
+          description: "Check the December statement",
+          details: ["Compare net and gross amounts"],
+          groups: [{ title: "Checks", items: [{ label: "Currency" }] }],
+        },
         request: {
           actionType: "gmail.attachment",
           arguments: {
@@ -202,7 +208,9 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     [200],
   );
   expect(review.body.dialog).toMatchObject({
-    description: "From billing@example.com",
+    description:
+      "From billing@example.com · Agent · Compare the invoice totals",
+    details: ["Check the December statement", "Compare net and gross amounts"],
     reviewRequired: true,
     actions: [],
     groups: [
@@ -211,8 +219,46 @@ test("a Gmail review keeps the sender visible and lists files without offering a
         icon: "file",
         items: [{ label: "invoice.pdf" }, { label: "items.csv" }],
       },
+      {
+        type: "group",
+        title: "Agent · Checks",
+        items: [{ label: "Currency" }],
+      },
     ],
   });
+  const legacy = await accept(client.get({ headers, params }), [200]);
+  expect(legacy.body.dialog).toStrictEqual({
+    title: "Review Gmail attachments",
+    description: "invoice.pdf, items.csv",
+    reviewRequired: true,
+    details: [],
+    actions: [],
+  });
+});
+
+test("an agent cannot supply decisions or bypass review through the presentation", async () => {
+  const actor = createBddApi(context).user();
+  const run = await runs.forActor(actor);
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const presentation = {
+    title: "Check orders",
+    reviewRequired: false,
+    actions: [{ id: "approve" }],
+  };
+  const result = await accept(
+    client.create({
+      headers: { authorization: "Bearer " + run.token },
+      body: {
+        schemaVersion: 1,
+        request: { actionType: "browser.authorize", arguments: {} },
+        presentation,
+      },
+    }),
+    [400],
+  );
+  expect(result.status).toBe(400);
 });
 
 test("queues one input from the authenticated run without a client callback", async () => {
@@ -228,6 +274,10 @@ test("queues one input from the authenticated run without a client callback", as
       body: {
         schemaVersion: 1,
         request: { actionType: "browser.authorize", arguments: {} },
+        presentation: {
+          title: "Inspect the order",
+          details: ["Check delivery", "Check taxes"],
+        },
         resumePrompt,
       },
     }),
@@ -239,6 +289,16 @@ test("queues one input from the authenticated run without a client callback", as
     actor.orgId,
     "org:member",
   );
+  const read = await accept(
+    client.get({ headers, params, query: { details: "grouped" } }),
+    [200],
+  );
+  expect(read.body.dialog).toMatchObject({
+    title: "Allow cloud browser access?",
+    details: ["Check delivery", "Check taxes"],
+    reviewRequired: false,
+    actions: [{ id: "approve", durations: [] }, { id: "deny" }],
+  });
   const decide = () => {
     return accept(
       client.decide({ headers, params, body: { choice: "approve" } }),

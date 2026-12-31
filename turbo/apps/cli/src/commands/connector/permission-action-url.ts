@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { uuid } from "zod";
 import type { UserPermissionGrantBatchItem } from "@okouai/api-contracts/validators/user-permission-grants";
@@ -18,6 +19,7 @@ export function currentPermissionCallbackThread(): string | undefined {
 export async function permissionActionUrl(
   items: UserPermissionGrantBatchItem[],
   callbackPrompt: string | undefined,
+  approval?: ApprovalPresentation,
 ) {
   const callback = resolveActionCallback(
     callbackPrompt,
@@ -26,5 +28,6 @@ export async function permissionActionUrl(
   return requestChatAction(
     { actionType: "connector.permission", arguments: { items } },
     callback?.prompt,
+    approval,
   );
 }

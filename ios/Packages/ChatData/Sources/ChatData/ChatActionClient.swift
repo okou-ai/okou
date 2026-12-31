@@ -12,16 +12,16 @@ public struct ChatActionView: Sendable, Decodable {
       public let id: String
       public let durations: [String]?
     }
+    public struct DetailItem: Sendable, Decodable {
+      public let icon: String?
+      public let label: String
+      public let description: String?
+    }
     public struct DetailGroup: Sendable, Decodable {
-      public struct Item: Sendable, Decodable {
-        public let icon: String?
-        public let label: String
-        public let description: String?
-      }
       public let icon: String?
       public let title: String
       public let description: String?
-      public let items: [Item]
+      public let items: [DetailItem]
       public let previewCount: Int
     }
     public let groups: [DetailGroup]?

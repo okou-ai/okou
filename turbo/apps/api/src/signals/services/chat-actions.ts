@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { isDeepStrictEqual } from "node:util";
 import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { decryptPersistentSecretValue } from "./crypto.utils";
@@ -34,7 +37,11 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { activeAgentRun$ } from "../auth/remote";
-import { remoteDetails, permissionGroups } from "./chat-action-groups";
+import {
+  addApprovalContext,
+  remoteDetails,
+  permissionGroups,
+} from "./chat-action-groups";
 import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 import { computerAccessPolicy$ } from "./computer-access-limit";
 import { readPersonalSubscriptions$ } from "./personal-subscription-read";
@@ -57,7 +64,7 @@ function approval(
     title,
     description,
     details,
-    reviewRequired: reviewRequired || details.length > 1,
+    reviewRequired,
     actions: [{ id: "approve", durations }, { id: "deny" }],
   };
 }
@@ -128,6 +135,7 @@ const remoteAccessDialog$ = command(
         : `${items.length} device permissions`,
       details,
       durations,
+      items.length > 1,
     );
   },
 );
@@ -146,16 +154,15 @@ const connectorPermissionDialog$ = command(
     const details = request.arguments.items.map((i) => {
       return `${i.connectorSlug} · ${i.permission}`;
     });
+    const batch = request.arguments.items.length > 1;
     const dialog = approval(
-      details.length === 1
-        ? `Allow ${details[0]}?`
-        : "Allow connector permissions?",
+      !batch ? `Allow ${details[0]}?` : "Allow connector permissions?",
       "Applies across all chats and accounts for each connector.",
-      details,
+      grouped && batch ? [] : details,
       memberDurations,
+      batch,
     );
-    if (grouped && details.length > 1) {
-      dialog.details = [];
+    if (grouped && batch) {
       dialog.groups = permissionGroups(request.arguments.items);
     }
     return dialog;
@@ -727,6 +734,22 @@ export const issueChatAction$ = command(
     if (!dialog) {
       return;
     }
+    // Older APIs validate the issued dialog strictly. Keep agent-authored
+    // context separate from the snapshot used to authorize this request.
+    const presentation =
+      input.presentation &&
+      source.chatThreadId &&
+      isFeatureEnabled(
+        FeatureSwitchKey.ApprovalPresentation,
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+      )
+        ? input.presentation
+        : null;
     const { resume, mode } = continuationPlan(source, input, spend);
     const scope = source.chatThreadId
       ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`
@@ -749,8 +772,8 @@ export const issueChatAction$ = command(
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
- INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,resume_on,resume_prompt,created_at,expires_at)
- SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
+ INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,presentation,resume_on,resume_prompt,created_at,expires_at)
+ SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${presentation ? JSON.stringify(presentation) : null}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
  WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id`),
     );
     signal.throwIfAborted();
@@ -873,14 +896,6 @@ function applyCurrentPolicy(
       return;
     }
   }
-  if (
-    status === "pending" &&
-    row.resumePrompt &&
-    request.actionType !== "mcp.elicitation" &&
-    request.actionType !== "remote.access"
-  ) {
-    dialog.details.push("Continue after approval: " + row.resumePrompt);
-  }
   if (status !== "pending") {
     if (
       request.actionType === "subscription.reset" &&
@@ -962,6 +977,9 @@ export const loadChatAction$ = command(
     }
     if (!applyCurrentPolicy(status, row, request, issued, dialog)) {
       return;
+    }
+    if (grouped && status === "pending" && row.presentation) {
+      addApprovalContext(dialog, row.presentation);
     }
     return {
       row,

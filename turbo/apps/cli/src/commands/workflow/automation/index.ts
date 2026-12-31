@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../../lib/approval";
 import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import { invokedAsSkill, workflowTerms } from "../../../lib/workflow-terms";
 import { printLinkInstruction } from "../../shared/action-link-instruction";
@@ -50,6 +52,7 @@ import {
 } from "./gmail-config";
 
 interface AddOptions extends GmailAutomationOptions {
+  approval?: ApprovalPresentation;
   readonly gmailMailbox?: string;
   readonly expr?: string;
   readonly at?: string;
@@ -1979,6 +1982,7 @@ function createAutomationAddCommand(): Command {
     addGmailAutomationOptions(
       new Command()
         .name("add")
+        .addOption(approvalOption("gmail.trigger"))
         .description(`Add an automation to a ${workflowTerms.noun}`)
         .option(
           "--gmail-mailbox <email>",
@@ -2094,14 +2098,18 @@ Notes:
             mailbox,
           );
           if (result.kind === "review") {
-            const link = await requestChatAction({
-              actionType: "gmail.trigger",
-              arguments: {
-                workflowId,
-                eventConfig: result.config,
-                mailbox: mailbox || undefined,
+            const link = await requestChatAction(
+              {
+                actionType: "gmail.trigger",
+                arguments: {
+                  workflowId,
+                  eventConfig: result.config,
+                  mailbox: mailbox || undefined,
+                },
               },
-            });
+              undefined,
+              options.approval,
+            );
             console.log(
               "Gmail trigger pending. No automation has been created.",
             );
