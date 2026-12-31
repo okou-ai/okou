@@ -121,6 +121,52 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     }
 
     @Test
+    fun consecutivePushesKeepTheMiddlePageBehindTheNewTop() {
+        render()
+        val origin = pageLeft(0)
+        withManualClock {
+            applyOnIdle { backStack = listOf(0, 1) }
+            compose.advanceAndSettle(128)
+            assertTrue(pageLeft(1) > origin)
+
+            applyOnIdle { backStack = listOf(0, 1, 2) }
+            compose.drawFrames(3)
+            val edge = capturePixels().sample(0.02f)
+            assertTrue(
+                "Expected the blue middle page at the left edge, saw $edge",
+                edge.blue > 0.75f && edge.red < 0.05f && edge.green < 0.05f,
+            )
+            compose.advanceAndSettle(96)
+            val offset = pageLeft(2) - origin
+            assertTrue(offset > 0f && offset < containerWidth.value)
+            val underlay = pageLeft(1, unmerged = true) - origin
+            assertEquals(-(containerWidth.value - offset) / 4, underlay, 1f)
+        }
+        assertLeftMatchesBounds(2, expectedLeft = origin.dp)
+    }
+
+    @Test
+    fun consecutivePopsKeepTheMiddlePageOverTheReturningPage() {
+        backStack = listOf(0, 1, 2)
+        render()
+        val origin = pageLeft(2)
+        withManualClock {
+            applyOnIdle { backStack = listOf(0, 1) }
+            compose.advanceAndSettle(128)
+            assertTrue(pageLeft(1) < origin)
+
+            applyOnIdle { backStack = listOf(0) }
+            compose.drawFrames(3)
+            assertEquals(Color.Blue, capturePixels().sample(0.98f))
+            compose.advanceAndSettle(96)
+            val offset = pageLeft(1, unmerged = true) - origin
+            assertTrue(offset > 0f && offset < containerWidth.value)
+            assertEquals(-(containerWidth.value - offset) / 4, pageLeft(0) - origin, 1f)
+        }
+        assertLeftMatchesBounds(0, expectedLeft = origin.dp)
+    }
+
+    @Test
     fun aSecondGestureCanTakeOverWhenBackLeavesTheStackUnchanged() {
         backStack = listOf(0, 1)
         render(ignoreBack = true)
