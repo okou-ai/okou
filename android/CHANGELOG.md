@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.243.2](https://github.com/okou-ai/okou/compare/android-v0.243.1...android-v0.243.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **android:** bind account disconnect actions to the reviewed prompt ([#61846](https://github.com/okou-ai/okou/issues/61846)) ([fa0a248](https://github.com/okou-ai/okou/commit/fa0a24877abe54df61297f33decd2c1df307a01d))
+* **android:** preserve failed reply retry waits across short pauses ([#61845](https://github.com/okou-ai/okou/issues/61845)) ([fe30f4a](https://github.com/okou-ai/okou/commit/fe30f4af7c2dcd5ed059cc5f4b1282a126ebb124))
+* **app:** show device access and controls on local agent mentions ([#61815](https://github.com/okou-ai/okou/issues/61815)) ([ff9d980](https://github.com/okou-ai/okou/commit/ff9d980232942511d5a6c7ddc85cb77d98d38bd3))
+* **chat:** keep action links in new windows and route approvals through the server ([#61813](https://github.com/okou-ai/okou/issues/61813)) ([c150b77](https://github.com/okou-ai/okou/commit/c150b773ec8ee170b1e045b05048939ccdc2b4fe))
+
+
+### Refactoring
+
+* **android:** extract authorized workspace snapshot storage ([#61840](https://github.com/okou-ai/okou/issues/61840)) ([12f8dd5](https://github.com/okou-ai/okou/commit/12f8dd5169570e39bcf76f66a9d31ba7823bc46e))
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+* retire composer voice dictation ([#61862](https://github.com/okou-ai/okou/issues/61862)) ([899e6c7](https://github.com/okou-ai/okou/commit/899e6c7ec46906c0e834594d104fa503d1c6cbd9))
+
+
+### Performance Improvements
+
+* **android:** move page slides off the layout path during chat entry ([#61786](https://github.com/okou-ai/okou/issues/61786)) ([2003117](https://github.com/okou-ai/okou/commit/2003117fee4d69d3a590ba6dbdd955b688c20547))
+* **android:** prepare settled chat rows with the history snapshot ([#61801](https://github.com/okou-ai/okou/issues/61801)) ([b1ae9e0](https://github.com/okou-ai/okou/commit/b1ae9e0e428ff17d7b9fc68fa27a731ea5de0c58))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.243.1](https://github.com/okou-ai/okou/compare/android-v0.243.0...android-v0.243.1) (2026-12-31)
 
 

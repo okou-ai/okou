@@ -14,6 +14,37 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.17.0](https://github.com/okou-ai/okou/compare/app-v1.16.0...app-v1.17.0) (2026-12-31)
+
+
+### Features
+
+* **app:** switch and close workspace panel tabs from the keyboard ([#61868](https://github.com/okou-ai/okou/issues/61868)) ([54afea4](https://github.com/okou-ai/okou/commit/54afea4f5398a7f35a99af28325817d58df0cba0))
+* **app:** unify every settings page on one layout ([#61722](https://github.com/okou-ai/okou/issues/61722)) ([966e1ef](https://github.com/okou-ai/okou/commit/966e1ef9ef7f4a279ad30e3428d570f4b582adb5))
+* review batch drive uploads in a chat card ([#61759](https://github.com/okou-ai/okou/issues/61759)) ([ab2eb95](https://github.com/okou-ai/okou/commit/ab2eb958d5c7852b996990d5468f13384c4910d2))
+
+
+### Bug Fixes
+
+* **app:** keep streaming voice recordings past the wav limit ([#61857](https://github.com/okou-ai/okou/issues/61857)) ([2b8a33e](https://github.com/okou-ai/okou/commit/2b8a33ea137bb1548a7404be4e49dc9b961b6a2f))
+* **app:** open the workspace device switcher on the first click ([#61866](https://github.com/okou-ai/okou/issues/61866)) ([34ec097](https://github.com/okou-ai/okou/commit/34ec097a446ec92c7e1c534d4cd5f4df50150259))
+* **app:** show device access and controls on local agent mentions ([#61815](https://github.com/okou-ai/okou/issues/61815)) ([ff9d980](https://github.com/okou-ai/okou/commit/ff9d980232942511d5a6c7ddc85cb77d98d38bd3))
+* **chat:** keep action links in new windows and route approvals through the server ([#61813](https://github.com/okou-ai/okou/issues/61813)) ([c150b77](https://github.com/okou-ai/okou/commit/c150b773ec8ee170b1e045b05048939ccdc2b4fe))
+
+
+### Refactoring
+
+* identify local agent sessions by device and name ([#61851](https://github.com/okou-ai/okou/issues/61851)) ([8c8c797](https://github.com/okou-ai/okou/commit/8c8c79759c0b9751524ccfa8c491043885cce801))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.2.0
+    * @okouai/core bumped to 8.1080.0
+    * @okouai/ui bumped to 1.42.0
+
 ## [1.16.0](https://github.com/okou-ai/okou/compare/app-v1.15.1...app-v1.16.0) (2026-12-31)
 
 
