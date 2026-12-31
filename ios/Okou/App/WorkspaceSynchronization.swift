@@ -346,6 +346,14 @@ final class WorkspaceSynchronization {
     {
       do { try resources.refreshForYouSummary() } catch { didFail(error) }
     }
+    if batch.contains(where: \.requiresFullRefresh) || batch.contains(.connectorAccounts)
+      || batch.contains(.realtimeResume),
+      resources.featureSnapshot.current?.isEnabled("connectorLocalSync") == true
+    {
+      do { try await resources.connectorAccess.refreshDirectory() } catch {
+        if !Task.isCancelled { didFail(error) }
+      }
+    }
     await accessRefresh
     await mailRefresh
   }

@@ -18,7 +18,10 @@ import { DirectoryRow } from "./workspace-directory-row.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { customConnectorTarget } from "./components/settings/custom-connector-display.ts";
-import { directoryAccounts$ } from "../../signals/okou-page/workspace-directory.ts";
+import {
+  directoryAccounts$,
+  builtinDirectoryAccounts$,
+} from "../../signals/okou-page/workspace-directory.ts";
 import {
   manageWorkspaceConnector$,
   manageWorkspaceCustomConnector$,
@@ -33,7 +36,11 @@ import { useCustomConnectorAccountConnect } from "./components/settings/custom-c
 function AccountSummary({ target }: { readonly target: string }) {
   const { t } = useTranslation();
   const label = useConnectorAccountLabel();
-  const accounts = useLastResolved(directoryAccounts$)?.get(target);
+  const accounts = useLastResolved(
+    target.startsWith("builtin:")
+      ? builtinDirectoryAccounts$
+      : directoryAccounts$,
+  )?.get(target);
   return accounts?.[0] ? (
     <span className="flex min-w-0 items-center gap-1">
       <span className="truncate">{label(accounts[0])}</span>

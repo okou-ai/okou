@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { mailSendReceipt$ } from "./chat-action-mail";
 import {
   GMAIL_ATTACHMENT_MAX_BYTES,
@@ -1767,6 +1768,7 @@ const markMailNeedsReconnect$ = command(
         })
         .where(eq(connectors.id, args.connection.connectorId))
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           auditEventId: connectorAccountAuditSql(
             "account.reconnect_required",
           ).as("audit_event_id"),

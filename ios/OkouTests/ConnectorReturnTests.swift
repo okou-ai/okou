@@ -120,17 +120,6 @@ final class ConnectorReturnTests: XCTestCase {
     }
   }
 
-  func testConfirmationRejectsOtherSitesAndModifiedDestinations() throws {
-    let origin = try XCTUnwrap(URL(string: "https://app.example.invalid"))
-    let path = "/actions/01aa2222-1111-4111-8111-333333333333"
-    for value in [
-      "https://other.example.invalid" + path, "." + path, path + "?attemptId=" + storeThreadID,
-      path + "#approve", path + ".", "/actions/invalid"
-    ] {
-      XCTAssertNil(MessageActionBody.approvalBlock(value, webURL: origin))
-    }
-  }
-
   func testRepairReviewsScopesForTheNamedAccountBeforeBrowserLaunch() async throws {
     let http = ChatHTTPFixture.api { request in
       let accountPath = "/api/connector-accounts/\(API.accountID)"

@@ -18,12 +18,18 @@ import {
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { notFound, providerUnavailable } from "../../lib/error";
+import { desktopHostUpgradeMinimum } from "../../lib/desktop-compatibility";
+import {
+  badRequestMessage,
+  notFound,
+  providerUnavailable,
+} from "../../lib/error";
 import { now } from "../../lib/time";
 import type { NodeAssignment } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import {
+  request$,
   type SandboxRelayState,
   setResHeader$,
   setSandboxRelayLog$,
@@ -43,7 +49,10 @@ import {
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { settle } from "../utils";
-import { deviceHostHandlers } from "./computer-use-session-hosts";
+import {
+  desktopGenerationStop,
+  deviceHostHandlers,
+} from "./computer-use-session-hosts";
 
 const missing = notFound("No matching Thread node");
 const invalidSandboxIroh = {
@@ -407,9 +416,13 @@ const threadHostHandlers: Readonly<typeof deviceHostHandlers> = {
 function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
   const device = deviceNodeContract[operation];
   const thread = threadNodeContract[operation];
+  const bodySchema = union([thread.body, device.body]);
   const route = {
     ...thread,
-    body: union([thread.body, device.body]),
+    body:
+      operation === "unregister"
+        ? bodySchema.or(desktopGenerationStop.body)
+        : bodySchema,
     responses: {
       ...device.responses,
       ...thread.responses,
@@ -430,6 +443,12 @@ function hostRoute(operation: keyof typeof threadHostHandlers): RouteEntry {
       }
       // Strict, disjoint schemas select the required verifier. Never retry
       // with another credential type if authentication fails.
+      if ("connectionGeneration" in body.data) {
+        if (desktopHostUpgradeMinimum(get(request$).raw.headers) === null) {
+          return badRequestMessage("A registered endpoint ID is required");
+        }
+        return set(desktopGenerationStop.handler, signal);
+      }
       const deviceBody = "hostId" in body.data || "installationId" in body.data;
       return deviceBody
         ? set(deviceHostHandlers[operation], signal)

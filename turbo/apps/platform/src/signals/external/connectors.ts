@@ -10,7 +10,7 @@ import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   reloadUserConnectedConnectors$,
-  userConnectedConnectors$,
+  savedBuiltinSlugs$,
 } from "../okou-page/connector-overview.ts";
 import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connector-account-projection.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
@@ -101,15 +101,10 @@ export function withBuiltinConnectorDefaults<
   return computed(async (get) => {
     get(builtinConnectorsReloadVersion$);
     const accounts = get(apiClient$)(connectorAccountsContract);
-    const [items, membership] = await Promise.all([
+    const [items, saved] = await Promise.all([
       get(items$),
-      get(userConnectedConnectors$),
+      get(savedBuiltinSlugs$),
     ]);
-    const saved = new Set(
-      membership.builtinConnectors.map((connector) => {
-        return connector.slug;
-      }),
-    );
     const projected = await Promise.all(
       items.map(async (connector) => {
         if (!saved.has(connector.slug)) {

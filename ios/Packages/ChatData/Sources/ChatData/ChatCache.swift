@@ -98,6 +98,25 @@ public actor ChatCache {
     }
   }
 
+  func loadConnectorDirectory() throws -> MemberConnectorDirectory? {
+    try withDatabase { database in
+      let query = try database.prepare("SELECT snapshot FROM connector_directory WHERE id = 1")
+      guard try query.step() else { return nil }
+      return try JSONDecoder().decode(MemberConnectorDirectory.self, from: query.blob(at: 0))
+    }
+  }
+
+  func saveConnectorDirectory(_ directory: MemberConnectorDirectory) throws {
+    try Task.checkCancellation()
+    let data = try JSONEncoder().encode(directory)
+    try withDatabase { database in
+      let write = try database.prepare(
+        "INSERT OR REPLACE INTO connector_directory (id, snapshot) VALUES (1, ?)")
+      try write.bind(data, at: 1)
+      try write.run()
+    }
+  }
+
   public func loadProjects() throws -> [ChatProject]? {
     try withDatabase { database in
       let query = try database.prepare("SELECT snapshot FROM project_list WHERE id = 1")
@@ -604,6 +623,9 @@ extension SQLiteDatabase {
     )
     try execute(
       "CREATE TABLE IF NOT EXISTS artifact_directory (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
+    )
+    try execute(
+      "CREATE TABLE IF NOT EXISTS connector_directory (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
     )
     try execute(
       "CREATE TABLE IF NOT EXISTS owned_computers (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
