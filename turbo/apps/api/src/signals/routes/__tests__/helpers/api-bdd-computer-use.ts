@@ -253,19 +253,6 @@ export function createComputerUseBddApi(
       });
     },
 
-    async requestListComputerUseHosts(
-      actor: ComputerUseAuth,
-      statuses: readonly (200 | 401 | 403)[],
-      signal?: AbortSignal,
-    ) {
-      return await run(async () => {
-        return await accept(
-          hostsClient(signal).list({ headers: authenticate(actor) }),
-          statuses,
-        );
-      });
-    },
-
     async listComputerUseHosts(
       actor: ComputerUseAuth,
       signal?: AbortSignal,

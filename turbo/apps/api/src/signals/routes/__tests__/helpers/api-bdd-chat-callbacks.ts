@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { HttpResponse, http } from "msw";
+import { http } from "msw";
 import { pushSubscriptionsContract } from "@okouai/api-contracts/contracts/push-subscriptions";
 
 import { mockOptionalEnv } from "../../../../lib/env";
@@ -20,7 +20,6 @@ import {
 } from "./openrouter";
 import type { AgentEvent } from "../../../../lib/run-events";
 
-const CHAT_CALLBACK_URL = "http://localhost:3000/api/internal/callbacks/chat";
 type OpenRouterCompletionBody = ReturnType<typeof openRouterTextRequest>;
 
 /**
@@ -271,24 +270,6 @@ export function createChatCallbacksApi(context: TestContext) {
   }
 
   return {
-    failIfChatCallbackRouteIsFetched(): () => number {
-      let requests = 0;
-      server.use(
-        http.post(CHAT_CALLBACK_URL, () => {
-          requests += 1;
-          return HttpResponse.text(
-            "chat callback route should not be fetched",
-            {
-              status: 500,
-            },
-          );
-        }),
-      );
-      return () => {
-        return requests;
-      };
-    },
-
     async registerPushSubscription(actor: ApiTestUser): Promise<string> {
       const endpoint = `https://push.example.test/send/${randomUUID()}`;
       await accept(
@@ -335,14 +316,6 @@ export function createChatCallbacksApi(context: TestContext) {
       );
     },
 
-    mockOpenRouterFailure(): void {
-      server.use(
-        http.post(OPENROUTER_URL, () => {
-          return new HttpResponse("Internal Server Error", { status: 500 });
-        }),
-      );
-    },
-
     /** Stages output for the canonical chat_events DB projection. */
     mockChatOutputEvents(events: readonly Record<string, unknown>[]): void {
       stagedOutputEvents = events.map(webhookEventFromAxiomFixture);
@@ -365,14 +338,10 @@ export function createChatCallbacksApi(context: TestContext) {
       addObject(object: StoredS3Object): void;
       readonly deletedKeys: readonly string[];
       readonly puts: readonly CapturedS3Put[];
-      readonly rejectedPuts: readonly CapturedS3Put[];
-      rejectNextImmutablePutAsExisting(contentType: string): void;
     } {
       const objects: StoredS3Object[] = [];
       const deletedKeys: string[] = [];
       const puts: CapturedS3Put[] = [];
-      const rejectedPuts: CapturedS3Put[] = [];
-      let rejectNextImmutablePutContentType: string | null = null;
       context.mocks.s3.send.mockImplementation((...args: unknown[]) => {
         const input = commandInput(args[0]);
         const key = typeof input.Key === "string" ? input.Key : "";
@@ -406,20 +375,6 @@ export function createChatCallbacksApi(context: TestContext) {
             metadata: isStringRecord(input.Metadata) ? input.Metadata : null,
           };
           puts.push(put);
-          if (
-            rejectNextImmutablePutContentType !== null &&
-            input.ContentType === rejectNextImmutablePutContentType &&
-            input.IfNoneMatch === "*"
-          ) {
-            rejectNextImmutablePutContentType = null;
-            rejectedPuts.push(put);
-            return Promise.reject(
-              Object.assign(new Error("immutable object already exists"), {
-                name: "PreconditionFailed",
-                $metadata: { httpStatusCode: 412 },
-              }),
-            );
-          }
           if (shouldStoreObject(key, input.Body)) {
             return Promise.resolve(
               putStoredObject(objects, bucket, key, input),
@@ -460,10 +415,6 @@ export function createChatCallbacksApi(context: TestContext) {
         },
         deletedKeys,
         puts,
-        rejectedPuts,
-        rejectNextImmutablePutAsExisting(contentType: string): void {
-          rejectNextImmutablePutContentType = contentType;
-        },
       };
     },
   };
