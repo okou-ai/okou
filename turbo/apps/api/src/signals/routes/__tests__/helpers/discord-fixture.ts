@@ -216,21 +216,6 @@ export function mockDiscordProvider(
   const deniedMembers = new Set<string>();
   const state: {
     everyonePermissions?: string;
-    botPermissions?: string;
-    afterThreadCreated?: (
-      channel: DiscordChannel,
-    ) => Response | undefined | Promise<Response | undefined>;
-    beforeMessageCreate?: () =>
-      Response | undefined | Promise<Response | undefined>;
-    /** Runs for every accepted send, including enforced-nonce replays. */
-    afterMessageCreated?: (
-      message: DiscordMessage,
-    ) => Response | undefined | Promise<Response | undefined>;
-    channelResponse?: (
-      channelId: string,
-    ) => Response | undefined | Promise<Response | undefined>;
-    historyResponse?: () =>
-      Response | undefined | Promise<Response | undefined>;
     typingResponse?: (
       channelId: string,
     ) => Response | undefined | Promise<Response | undefined>;
@@ -286,16 +271,12 @@ export function mockDiscordProvider(
         {
           id: botRoleId,
           name: "Okou bot",
-          permissions: state.botPermissions ?? "8",
+          permissions: "8",
         },
       ]);
     }),
-    http.get(`${base}/channels/:channelId`, async ({ params }) => {
+    http.get(`${base}/channels/:channelId`, ({ params }) => {
       const channelId = String(params.channelId);
-      const overridden = await state.channelResponse?.(channelId);
-      if (overridden) {
-        return overridden;
-      }
       const channel = channels.get(channelId);
       return channel && !deniedChannels.has(channelId)
         ? HttpResponse.json(channel)
@@ -327,36 +308,29 @@ export function mockDiscordProvider(
             );
       },
     ),
-    http.get(
-      `${base}/channels/:channelId/messages`,
-      async ({ params, request }) => {
-        const overridden = await state.historyResponse?.();
-        if (overridden) {
-          return overridden;
-        }
-        const query = new URL(request.url).searchParams;
-        const before = query.get("before");
-        const result = [...messages.values()]
-          .filter((message) => {
-            return (
-              message.channel_id === String(params.channelId) &&
-              (before === null || BigInt(message.id) < BigInt(before))
-            );
-          })
-          .sort((left, right) => {
-            return BigInt(left.id) > BigInt(right.id) ? -1 : 1;
-          })
-          .slice(0, Number(query.get("limit") ?? 50))
-          .map(({ nonce: _nonce, ...message }) => {
-            // Discord omits nonce from fetched history.
-            return message;
-          });
-        return HttpResponse.json(result);
-      },
-    ),
+    http.get(`${base}/channels/:channelId/messages`, ({ params, request }) => {
+      const query = new URL(request.url).searchParams;
+      const before = query.get("before");
+      const result = [...messages.values()]
+        .filter((message) => {
+          return (
+            message.channel_id === String(params.channelId) &&
+            (before === null || BigInt(message.id) < BigInt(before))
+          );
+        })
+        .sort((left, right) => {
+          return BigInt(left.id) > BigInt(right.id) ? -1 : 1;
+        })
+        .slice(0, Number(query.get("limit") ?? 50))
+        .map(({ nonce: _nonce, ...message }) => {
+          // Discord omits nonce from fetched history.
+          return message;
+        });
+      return HttpResponse.json(result);
+    }),
     http.post(
       `${base}/channels/:channelId/messages/:messageId/threads`,
-      async ({ params }) => {
+      ({ params }) => {
         if (channels.has(String(params.messageId))) {
           return HttpResponse.json(
             {
@@ -368,8 +342,7 @@ export function mockDiscordProvider(
         }
         const channel = createThread(String(params.messageId));
         channel.parent_id = String(params.channelId);
-        const overridden = await state.afterThreadCreated?.(channel);
-        return overridden ?? HttpResponse.json(channel);
+        return HttpResponse.json(channel);
       },
     ),
     http.post(
@@ -380,10 +353,6 @@ export function mockDiscordProvider(
             { message: "Unknown channel" },
             { status: 404 },
           );
-        }
-        const blocked = await state.beforeMessageCreate?.();
-        if (blocked) {
-          return blocked;
         }
         const body = sendBodySchema.parse(await request.json());
         const nonce = body.nonce === undefined ? undefined : String(body.nonce);
@@ -400,8 +369,7 @@ export function mockDiscordProvider(
             : undefined;
         if (original) {
           // Discord returns the original message for a repeated enforced nonce.
-          const overridden = await state.afterMessageCreated?.(original);
-          return overridden ?? HttpResponse.json(original);
+          return HttpResponse.json(original);
         }
         const message: DiscordMessage = {
           id: uniqueDiscordSnowflake(),
@@ -422,8 +390,7 @@ export function mockDiscordProvider(
           message_reference: body.message_reference,
           allowed_mentions: body.allowed_mentions,
         });
-        const overridden = await state.afterMessageCreated?.(message);
-        return overridden ?? HttpResponse.json(message);
+        return HttpResponse.json(message);
       },
     ),
     http.post(`${base}/channels/:channelId/typing`, async ({ params }) => {

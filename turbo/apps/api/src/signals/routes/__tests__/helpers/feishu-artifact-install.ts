@@ -60,7 +60,6 @@ export function createArtifactFeishuInstaller(context: TestContext) {
       actor: ApiTestUser & { readonly orgId: string },
       platform: FeishuPlatform = "feishu",
       options: {
-        readonly extraSwitches?: Record<string, boolean>;
         readonly bindOwner?: boolean;
         readonly botName?: string;
         readonly extraMembers?: readonly {
@@ -117,7 +116,6 @@ async function installArtifactFeishuWithClients(
   actor: ApiTestUser & { readonly orgId: string },
   platform: FeishuPlatform = "feishu",
   options: {
-    readonly extraSwitches?: Record<string, boolean>;
     readonly bindOwner?: boolean;
     readonly botName?: string;
     readonly extraMembers?: readonly {
@@ -246,7 +244,6 @@ async function installArtifactFeishuWithClients(
   );
   await updateFeatureSwitchesForUser(context, actor, {
     [FEISHU_PLATFORMS[platform].featureSwitch]: true,
-    ...options.extraSwitches,
   });
   installClerkSessionRouter(context, actor, actorsById);
   const client =

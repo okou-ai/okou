@@ -366,7 +366,7 @@ export function createAgentPhoneBddApi(context: TestContext) {
               status: "sent",
               channel: send.toNumber.startsWith("grp_") ? "imessage" : "sms",
               from_number: AGENTPHONE_BDD_PHONE_NUMBER,
-              to_number: send.toNumber ?? null,
+              to_number: send.toNumber,
               media_urls: send.mediaUrl ? [send.mediaUrl] : send.mediaUrls,
             });
           },

@@ -16,16 +16,9 @@ const MAX_EVENT_ROWS_PER_PAGE = 50;
 export function projectChatEventRows(
   rows: readonly ChatEventRow[],
 ): readonly ChatEvent[] {
-  return rows.flatMap((row) => {
-    const event = chatEventFromRow(row);
-    if (event === null) {
-      return [];
-    }
-    const serialized = JSON.stringify(event);
-    if (serialized === undefined) {
-      throw new Error(`Failed to serialize chat event ${row.id}`);
-    }
-    return [chatEventSchema.parse(JSON.parse(serialized))];
+  return rows.map((row) => {
+    const serialized = JSON.stringify(chatEventFromRow(row));
+    return chatEventSchema.parse(JSON.parse(serialized));
   });
 }
 

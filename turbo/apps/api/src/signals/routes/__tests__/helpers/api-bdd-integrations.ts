@@ -135,9 +135,7 @@ interface IntegrationUserOptions extends ApiTestUserOptions {
 interface TelegramAuthPayload {
   readonly id: number;
   readonly first_name?: string;
-  readonly last_name?: string;
   readonly username?: string;
-  readonly photo_url?: string;
   readonly auth_date: number;
   readonly hash: string;
 }
@@ -218,7 +216,6 @@ interface SlackCommandRequest {
   readonly userId: string;
   readonly text: string;
   readonly channelId?: string;
-  readonly triggerId?: string;
 }
 
 function signedSlackHeaders(
@@ -310,7 +307,7 @@ function slackCommandRequestBody(args: SlackCommandRequest): string {
     command: "/okou",
     text: args.text,
     response_url: "https://hooks.slack.com/commands/bdd/response",
-    trigger_id: args.triggerId ?? "trigger-bdd",
+    trigger_id: "trigger-bdd",
     api_app_id: "A-bdd",
   }).toString();
 }

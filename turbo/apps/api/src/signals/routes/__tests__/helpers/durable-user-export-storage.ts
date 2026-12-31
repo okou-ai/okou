@@ -32,11 +32,10 @@ interface StoredUpload {
   readonly parts: Map<number, StoredObject>;
 }
 
-type ExportWriteCommand =
-  PutObjectCommand | UploadPartCommand | CompleteMultipartUploadCommand;
-
 type ExportObjectCommand =
-  | ExportWriteCommand
+  | PutObjectCommand
+  | UploadPartCommand
+  | CompleteMultipartUploadCommand
   | GetObjectCommand
   | HeadObjectCommand
   | CreateMultipartUploadCommand
@@ -58,7 +57,6 @@ function exportObjectCommand(command: unknown): command is ExportObjectCommand {
 
 interface ExportStorageOptions {
   readonly prefixes?: readonly string[];
-  readonly afterWrite?: (command: ExportWriteCommand) => Promise<void>;
 }
 
 function storedObject(
@@ -165,13 +163,12 @@ export function installDurableUserExportStorage(
     };
   }
 
-  async function writeObject(command: PutObjectCommand, key: string) {
+  function writeObject(command: PutObjectCommand, key: string) {
     const object = storedObject(
       readBytes(command.input.Body),
       command.input.Metadata,
     );
     objects.set(key, object);
-    await options.afterWrite?.(command);
     return { ETag: object.etag };
   }
 
@@ -202,7 +199,7 @@ export function installDurableUserExportStorage(
     };
   }
 
-  async function multipart(
+  function multipart(
     command:
       | CreateMultipartUploadCommand
       | UploadPartCommand
@@ -228,7 +225,6 @@ export function installDurableUserExportStorage(
       }
       const part = storedObject(readBytes(command.input.Body));
       upload.parts.set(command.input.PartNumber, part);
-      await options.afterWrite?.(command);
       return { ETag: part.etag };
     }
     if (command instanceof ListPartsCommand) {
@@ -253,7 +249,6 @@ export function installDurableUserExportStorage(
     });
     objects.set(key, storedObject(Buffer.concat(buffers), upload.metadata));
     uploads.delete(command.input.UploadId ?? "");
-    await options.afterWrite?.(command);
     return {};
   }
 
@@ -304,7 +299,7 @@ export function installDurableUserExportStorage(
     }
     const key = command.input.Key;
     if (command instanceof PutObjectCommand) {
-      return await writeObject(command, key);
+      return writeObject(command, key);
     }
     if (
       command instanceof GetObjectCommand ||
@@ -312,7 +307,7 @@ export function installDurableUserExportStorage(
     ) {
       return readObject(command, key);
     }
-    return await multipart(command, key);
+    return multipart(command, key);
   });
 
   return {
