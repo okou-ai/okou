@@ -2535,6 +2535,58 @@ test("Agent sidebar installs on the selected computer and opens only the confirm
   );
 });
 
+test("Agent sidebar keeps the form when an instance is missing and waits for a fresh confirmation on retry", async () => {
+  mockDevice(crypto.randomUUID(), false, true);
+  const other = liveAgent("docs", "docs", "idle");
+  arrangeDesktop({
+    ids: [],
+    requests: [],
+    agent: true,
+    async agentReply(request, publish) {
+      const catalog = { type: "agents", agents: ["codex"] };
+      if (request.type === "list") {
+        await publish({ ...catalog, sessions: [] });
+      } else if (request.type === "start" && "name" in request) {
+        if (request.name === "atlas") {
+          await replyToAgent(request, publish);
+          await publish({
+            ...catalog,
+            sessions: [
+              { ...liveAgent("atlas", "atlas"), instanceId: undefined },
+            ],
+          });
+          return;
+        }
+        // Another client claimed this name before the host processed our start.
+        await publish({ ...catalog, sessions: [other] });
+        await publish({ type: "unavailable" });
+        await publish({ ...catalog, sessions: [other] });
+      }
+    },
+  });
+  await openAgentSidebar();
+  const search = await screen.findByPlaceholderText("Search sessions");
+  await fill(search, "notes");
+  click(await findFastControl("button", "New session"));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  click(await findFastControl("button", /Build Mac/, dialog));
+  const folder = await within(dialog).findByLabelText("Working folder");
+  const start = await findFastControl("button", "Start session", dialog);
+  await fill(folder, "/projects/atlas");
+  click(start);
+  await within(dialog).findByRole("alert");
+  expect(folder).toHaveValue("/projects/atlas");
+  expect(start).toBeEnabled();
+  await fill(folder, "/projects/docs");
+  click(start);
+  await within(dialog).findByRole("alert");
+  expect(folder).toHaveValue("/projects/docs");
+  expect(search).toHaveValue("notes");
+  expect(
+    new URLSearchParams(location.search).has("pnl_connectionId"),
+  ).toBeFalsy();
+});
+
 test("Agent sidebar isolates folders across computers and keeps a rejected launch editable", async () => {
   const id = crypto.randomUUID();
   const other = crypto.randomUUID();

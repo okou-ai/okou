@@ -81,8 +81,6 @@ export function AgentEmpty() {
   const { t } = useTranslation();
   const search = useSet(searchAgents$);
   const query = useGet(agentSearch$);
-  const show = useSet(agentLauncher.show$);
-  const devices = useLastLoadable(computerCatalog$);
   if (query.trim()) {
     return (
       <div className="flex flex-col items-center gap-2 p-4 text-center text-sm">
@@ -105,6 +103,13 @@ export function AgentEmpty() {
       </div>
     );
   }
+  return <AgentWelcome />;
+}
+
+function AgentWelcome() {
+  const { t } = useTranslation();
+  const show = useSet(agentLauncher.show$);
+  const devices = useLastLoadable(computerCatalog$);
   if (devices.state === "loading") {
     return <Skeleton className="m-3 h-9" />;
   }

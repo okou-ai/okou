@@ -17,7 +17,6 @@ import {
   type TerminalStream,
   type StreamPhase,
 } from "./terminal-stream.ts";
-import { navigatePanel$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
 type Intent = "new" | "history";
@@ -66,10 +65,12 @@ const receive$ = command(
               if (!confirmed) {
                 break;
               }
+              // A later catalog can arrive before the next start or resume.
+              confirmed = false;
               const session = frame.sessions.find((s) => {
                 return s.name === name && s.state !== "ended";
               });
-              if (session) {
+              if (session?.instanceId) {
                 set(opened$, session.instanceId);
                 return;
               }
@@ -122,26 +123,14 @@ const show$ = command(({ set }, intent: Intent | null) => {
   set(target$, null);
   set(intent$, intent);
 });
-const opened$ = command(({ get, set }, instanceId: string | undefined) => {
+const opened$ = command(({ get, set }, instanceId: string) => {
   const target = get(target$);
   if (!target) {
     return;
   }
   set(show$, null);
   set(searchAgents$, "");
-  if (instanceId) {
-    set(openCatalogSession$, { host: target.id, instanceId });
-  } else {
-    // Older hosts still have the Agent panel. Do not attach by name.
-    set(
-      navigatePanel$,
-      new URLSearchParams({
-        pnl_type: "node",
-        pnl_tool: "agent",
-        pnl_connectionId: target.id,
-      }),
-    );
-  }
+  set(openCatalogSession$, { host: target.id, instanceId });
 });
 const action$ = command(({ get, set }, action: SessionAction) => {
   if (
