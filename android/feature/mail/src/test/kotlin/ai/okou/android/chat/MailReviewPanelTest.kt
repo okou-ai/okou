@@ -185,7 +185,9 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             val range =
                 scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
             assertTrue(range.maxValue() > 0f)
-            scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+            scroller.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, range.maxValue()))
+            }
             onIdle {
                 assertEquals(range.maxValue(), range.value(), 1f)
                 assertEquals(0, fixture.deletes)

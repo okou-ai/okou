@@ -100,7 +100,9 @@ class ConversationApprovalCardTest {
         val range =
             scroller.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertTrue(range.maxValue() > 0f)
-        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, range.maxValue()) }
+        scroller.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(0f, range.maxValue()))
+        }
         compose.runOnIdle { assertEquals(range.maxValue(), range.value(), 1f) }
         assertEquals(before, next.getUnclippedBoundsInRoot().top)
     }
