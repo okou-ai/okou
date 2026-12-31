@@ -2134,6 +2134,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           arguments: object({
             draftId: string().optional(),
             batchId: string().optional(),
+            items: array(
+              object({
+                connectorSlug: string().optional(),
+                permission: string().optional(),
+              }),
+            ).optional(),
           }).optional(),
         }),
         dialog: chatActionsContract.get.responses[200].shape.dialog.extend({

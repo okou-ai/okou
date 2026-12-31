@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
+import ai.okou.android.connectors.ConnectorFirewallPolicy
+import ai.okou.android.connectors.ConnectorPermission
+import ai.okou.android.connectors.ConnectorPermissionCatalog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -9,6 +12,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -27,6 +32,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
 
     private fun render(
         transport: ApiTransport,
+        permissionCatalog: ((String) -> Flow<ConnectorPermissionCatalog?>)? = null,
         verify: suspend () -> Unit = { error("Unexpected verification") },
     ) {
         val handler =
@@ -44,6 +50,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         ) {
             ConversationActionCardStores(
                 approvals = ApprovalService(transport, verify),
+                permissionCatalog = permissionCatalog,
             )
         }
         compose.waitForCardText("Verified request")
@@ -138,6 +145,47 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun permissionDescriptionsUseTheVerifiedServiceOnOpen() =
+        withMockApiTransport { server, transport ->
+            server.enqueueJson(
+                view("connector.permission", "[]", "approved")
+                    .replace(
+                        """"arguments":{}""",
+                        """"arguments":{"items":[{"connectorSlug":"slack","permission":"files:read"},{"connectorSlug":"slack","permission":"other:read"}]}""",
+                    )
+                    .replace(
+                        """"reviewRequired":true""",
+                        """"reviewRequired":true,"groups":[{"type":"group","icon":"connector","title":"slack","previewCount":4,"items":[{"label":"files:read"},{"label":"other:read"}]}]""",
+                    ),
+            )
+            val slugs = mutableListOf<String>()
+            val catalog =
+                ConnectorPermissionCatalog(
+                    label = "Slack",
+                    icon = null,
+                    permissions = listOf(ConnectorPermission("files:read", "Read shared files.")),
+                    categories = null,
+                    displayOrder = emptyList(),
+                    permissionDefault = ConnectorFirewallPolicy.Ask,
+                    unknownPolicy = ConnectorFirewallPolicy.Ask,
+                    overrides = emptyMap(),
+                )
+            render(
+                transport,
+                permissionCatalog = { slug ->
+                    slugs.add(slug)
+                    flowOf(catalog)
+                },
+            )
+            compose.runOnIdle { assertTrue(slugs.isEmpty()) }
+            compose.onNodeWithTag("chat-action-card").performClick()
+            compose.waitForCardText("Read shared files.")
+            compose.onNodeWithText("files:read").assertExists()
+            compose.onNodeWithText("other:read").assertExists()
+            compose.runOnIdle { assertEquals(listOf("slack"), slugs) }
+        }
+
+    @Test
     fun continuationPreservesTheDenial() = withMockApiTransport { server, transport ->
         server.enqueueJson(
             view("mcp.elicitation", "[]", "denied")
@@ -145,6 +193,9 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
         )
         render(transport)
         compose.waitForCardText("Denied · Task queued")
+        compose.onNodeWithTag("chat-action-card").performClick()
+        compose.waitForCardText("Denied")
+        compose.onNodeWithText("Task queued").assertExists()
         assertEquals(1, server.requestCount)
     }
 

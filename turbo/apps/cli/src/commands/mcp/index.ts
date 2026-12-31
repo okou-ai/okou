@@ -1007,7 +1007,7 @@ Examples:
   Upload a Drive file:           okou mcp call google-workspace-drive-mcp create_file --server drive --upload-file report.pdf --input '{"title":"report.pdf","contentMimeType":"application/pdf"}' --json
   Download a Drive file:         okou mcp call google-workspace-drive-mcp download_file_content --server drive --output-file report.pdf --input '{"fileId":"<id>"}' --json
   Resume an elicitation:         okou mcp call _acme-mcp search --elicitation-id <uuid> --elicitation-action accept --elicitation-content '{"choice":"ALLOW_ONCE"}' --json
-  Build a form card URL:         okou mcp elicitation-url --message "Which region?" --schema '{"type":"object","properties":{"region":{"type":"string"}},"required":["region"]}'
+  Build a form card URL:         okou mcp elicitation-url --message "Which region?" --schema '{"type":"object","properties":{"region":{"type":"string","title":"Region"}},"required":["region"]}'
 
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name

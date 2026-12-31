@@ -8,17 +8,21 @@ import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.api.generated.ChatActionView
 import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant1
 import ai.okou.android.api.generated.ChatActionViewDialogConnectorTargetVariant2
 import ai.okou.android.api.generated.ChatActionViewDialogGroupsItem
 import ai.okou.android.api.generated.ChatActionViewStatus
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.ConnectorPermissionCatalog
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorVisual
 import ai.okou.android.connectors.ConnectorVisualMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.components.content.OkouApprovalSheet
+import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
+import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.connectors.R as ConnectorsR
@@ -116,6 +120,15 @@ private fun ApprovalCardContent(
             ChatActionViewStatus.PENDING -> null
             null -> R.string.chat_approval_loading
         }
+    val icon =
+        when (view?.status) {
+            ChatActionViewStatus.APPROVED,
+            ChatActionViewStatus.COMPLETED -> UiR.drawable.okou_ic_circle_check
+            ChatActionViewStatus.DENIED,
+            ChatActionViewStatus.CANCELLED -> UiR.drawable.okou_ic_circle_x
+            ChatActionViewStatus.EXPIRED -> UiR.drawable.okou_ic_hourglass
+            else -> UiR.drawable.okou_ic_shield_check
+        }
     val description =
         when {
             error != null -> stringResource(error)
@@ -211,7 +224,7 @@ private fun ApprovalCardContent(
     } else {
         ConversationApprovalCard(
             title = view?.dialog?.title ?: stringResource(R.string.chat_approval_title),
-            icon = UiR.drawable.okou_ic_shield_check,
+            icon = icon,
             status = description,
             testTag = "chat-action-card",
             modifier = modifier,
@@ -252,15 +265,50 @@ private fun ApprovalCardContent(
                 }
             },
     ) {
-        view?.dialog?.let { dialog ->
-            Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-                Text(dialog.title, style = MaterialTheme.typography.titleMedium)
-                Text(dialog.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                dialog.details.forEach { Text(it) }
-            }
-            dialog.groups?.forEach { ApprovalGroup(it) }
+        if (error != null) {
+            OkouApprovalStatusRow(
+                description,
+                UiR.drawable.okou_ic_circle_alert,
+                tone = OkouApprovalTone.Destructive,
+            )
+        } else if (view == null) {
+            Text(description)
         }
-        if (pending == null || error != null) Text(description)
+        if (view != null) {
+            val dialog = view.dialog
+            val groups = dialog.groups.orEmpty()
+            val items =
+                if (view.request.actionType == "connector.permission")
+                    view.request.arguments?.items.orEmpty()
+                else emptyList()
+            val single = items.singleOrNull()?.takeIf { groups.none { it.icon == "connector" } }
+            ApprovalHeader(view, single?.connectorSlug, single?.permission)
+            if (status != null) {
+                OkouApprovalSection {
+                    val success =
+                        view.status == ChatActionViewStatus.APPROVED ||
+                            view.status == ChatActionViewStatus.COMPLETED
+                    OkouApprovalStatusRow(
+                        stringResource(status),
+                        icon,
+                        tone = if (success) OkouApprovalTone.Success else OkouApprovalTone.Muted,
+                    )
+                    if (view.continued)
+                        OkouApprovalStatusRow(
+                            stringResource(R.string.chat_approval_queued),
+                            UiR.drawable.okou_ic_hourglass,
+                        )
+                }
+            }
+            dialog.details.forEach { Text(it) }
+            groups.forEach { group ->
+                val catalog =
+                    if (group.icon == "connector" && items.any { it.connectorSlug == group.title })
+                        permissionCatalog(group.title)
+                    else null
+                ApprovalGroup(group, catalog)
+            }
+        }
         if (view == null && error != null) {
             OkouActionButton(
                 label = stringResource(R.string.chat_approval_check),
@@ -338,17 +386,64 @@ private fun ApprovalAllow(
 }
 
 @Composable
-private fun ApprovalGroup(group: ChatActionViewDialogGroupsItem) {
+private fun ApprovalHeader(view: ChatActionView, slug: String?, permission: String?) {
+    val catalog = permissionCatalog(slug)
+    val explanation = permission?.let { catalog?.description(it) }
+    val dialog = view.dialog
+    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
+        if (catalog != null && explanation != null) {
+            Text(catalog.label, style = MaterialTheme.typography.titleMedium)
+            Text(explanation)
+            Text(
+                dialog.title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(dialog.title, style = MaterialTheme.typography.titleMedium)
+        }
+        Text(dialog.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun permissionCatalog(slug: String?): ConnectorPermissionCatalog? {
+    val load = LocalConversationActionCards.current?.permissionCatalog
+    if (
+        slug == null ||
+            !isValidConnectorSlug(slug) ||
+            load == null ||
+            !LocalDestinationInteractive.current
+    )
+        return null
+    return key(load, slug) {
+        val source = remember { load(slug) }
+        source.collectAsStateWithLifecycle(initialValue = null).value
+    }
+}
+
+@Composable
+private fun ApprovalGroup(
+    group: ChatActionViewDialogGroupsItem,
+    catalog: ConnectorPermissionCatalog?,
+) {
     var expanded by remember(group) { mutableStateOf(group.previewCount > 0) }
     var more by remember(group) { mutableStateOf(false) }
     val count =
         if (group.previewCount <= 0) group.items.size
         else group.previewCount.coerceAtMost(group.items.size.toLong()).toInt()
     OkouApprovalSection {
-        ApprovalRow(group.icon, group.title, group.description, expanded) { expanded = !expanded }
+        ApprovalRow(group.icon, catalog?.label ?: group.title, group.description, expanded) {
+            expanded = !expanded
+        }
         if (expanded) {
             group.items.take(if (more) group.items.size else count).forEach { item ->
-                ApprovalRow(item.icon, item.label, item.description)
+                val explanation = catalog?.description(item.label)
+                if (item.description == null && explanation != null) {
+                    ApprovalRow(item.icon, explanation, item.label)
+                } else {
+                    ApprovalRow(item.icon, item.label, item.description)
+                }
             }
             if (count < group.items.size) {
                 OkouActionButton(

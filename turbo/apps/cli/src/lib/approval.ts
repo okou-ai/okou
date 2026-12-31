@@ -26,7 +26,7 @@ export const approvalGuidance = {
   "email.review":
     "The review shows current drafts, recipients and attachments. Only the user sends. A batch can be partially sent.",
   "google.workspace":
-    "Explain the requested Workspace task and its impact. Okou displays the exact account, operation and inputs for a single use.",
+    "Okou displays the account, operation and inputs for one use. The effect on the document or its readers may be less obvious.",
   "gmail.trigger":
     "The rule runs on future matches. Unfiltered new-message rules match every incoming message. The review URL occupies its own line in the originating reply.",
   "gmail.attachment":
@@ -44,9 +44,12 @@ export function approvalOption(type: ChatAction["actionType"]) {
     "--approval <json>",
     "Optional task context in the user's language. " +
       approvalGuidance[type] +
-      " Okou supplies the verified scope and buttons. This text is visible in chat history. Credentials are private. The callback is a separate message for a later run. " +
+      " Okou shows the verified scope and choices. Your text explains what this task is for and cannot narrow the grant. " +
+      "The reader may not recognize permission keys or field names. The title can stand alone as the action and target. " +
+      "Details and group labels appear as written, without the surrounding tool output. " +
+      "This text is visible in chat history. Credentials are private. The callback is a separate message for a later run. " +
       "Single-line JSON fields: title (64), optional description (160), details (3 strings of 120), groups (2 titles of 64, each with 5 item labels of 96). " +
-      'Example: --approval \'{"title":"Compare invoice totals","groups":[{"title":"Periods","items":[{"label":"March"},{"label":"April"}]}]}\'',
+      'Example: --approval \'{"title":"Compare March and April invoices"}\'',
   ).argParser((value) => {
     let data: unknown;
     try {

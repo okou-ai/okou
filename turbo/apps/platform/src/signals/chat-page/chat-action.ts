@@ -35,6 +35,7 @@ import {
   type ChatActionDecision,
 } from "@okouai/api-contracts/validators/chat-actions";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { readFirewallPermissionMetadata } from "../firewall-permission-metadata.ts";
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -182,6 +183,54 @@ function createApprovalIcon(view$: Computed<Promise<ChatActionView | null>>) {
     });
   });
 }
+
+// Only the details dialog subscribes. The request identifies the services;
+// Agent-authored group titles never select a catalog endpoint.
+function approvalPermissions(view$: Computed<Promise<ChatActionView | null>>) {
+  return computed(async (get) => {
+    const view = await get(view$);
+    if (view?.request.actionType !== "connector.permission") {
+      return null;
+    }
+    const { items } = view.request.arguments;
+    const slugs = new Set(
+      items.map((item) => {
+        return item.connectorSlug;
+      }),
+    );
+    const client = get(apiClient$);
+    const catalogs = await Promise.allSettled(
+      [...slugs].map((slug) => {
+        return readFirewallPermissionMetadata(client, slug);
+      }),
+    );
+    const catalog = new Map(
+      catalogs.flatMap((result) => {
+        // A missing catalog leaves that service's verified labels in place.
+        return result.status === "fulfilled" && result.value
+          ? [[result.value.connectorSlug, result.value] as const]
+          : [];
+      }),
+    );
+    const single =
+      items.length === 1 &&
+      !view.dialog.groups?.some((group) => {
+        return group.icon === "connector";
+      })
+        ? items[0]
+        : undefined;
+    const service = single && catalog.get(single.connectorSlug);
+    const description = service?.permissions.find((entry) => {
+      return entry.name === single?.permission;
+    })?.description;
+    return {
+      catalog,
+      summary:
+        service && description ? { label: service.label, description } : null,
+    };
+  });
+}
+
 function createDecisionSignals(
   decide$: Command<
     Promise<string | undefined>,
@@ -484,6 +533,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     view$,
     ...createMailReview(descriptor, view$),
     icon$: createApprovalIcon(view$),
+    permissions$: approvalPermissions(view$),
     ...createDecisionSignals(decide$, reload$, details$),
     reload$: command(({ set }) => {
       set(saved$, undefined);
