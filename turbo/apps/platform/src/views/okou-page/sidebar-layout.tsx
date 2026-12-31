@@ -94,6 +94,7 @@ import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts"
 import { Link } from "../router/link.tsx";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { settingsDialogSessionActive$ } from "../../signals/okou-page/settings/settings-dialog-session.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CustomConnectorDirectoryDialogs } from "./components/settings/custom-connectors-panel.tsx";
@@ -375,7 +376,9 @@ function AttachmentLightboxMount() {
 /** Mounted only while open, so a closed dialog costs the shell nothing. */
 function SkillImportDialogMount() {
   const open = useGet(skillImportDialogOpen$);
-  return open ? <SkillImportDialog /> : null;
+  // Settings nests its own, so closing the import leaves Settings open.
+  const inSettings = useGet(settingsDialogSessionActive$);
+  return open && !inSettings ? <SkillImportDialog /> : null;
 }
 
 export function Workspace({
