@@ -36,7 +36,8 @@ test("review the exact account, quota windows and expiry before consuming a cred
   const { writes } = installApproval(context, reset);
   await chatWithActions(context, actionLink);
   const card = await approvalCard(title);
-  await user.click(card.getByText("Allow"));
+  expect(card.queryByText("Allow")).toBeNull();
+  await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
   for (const line of reset.dialog.details) {
     expect(modal.getByText(line)).toBeInTheDocument();
@@ -79,7 +80,7 @@ test.each([
     );
     await standalone(context, path);
     const card = await approvalCard(title);
-    await user.click(card.getByText("Details"));
+    await user.click(card.getByText("Review"));
     const modal = within(await screen.findByRole("dialog"));
     expect(writes).toStrictEqual([]);
     await user.click(modal.getByText("Allow"));
@@ -100,7 +101,7 @@ test("a missing identity never falls back to the internal account ID", async () 
   });
   await standalone(context, path);
   const card = await approvalCard(title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const modal = await screen.findByRole("dialog");
   expect(modal).not.toHaveTextContent(accountId);
   expect(modal).toHaveTextContent("Remaining resets: 1");

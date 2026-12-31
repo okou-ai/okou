@@ -84,10 +84,10 @@ export function createVoiceDraftCaptureSignals() {
       { get, set },
       persistence: VoiceDraftPcmPersistence,
       parentSignal: AbortSignal,
-    ): Promise<boolean> => {
+    ): Promise<{ status: "permission-denied" } | void> => {
       parentSignal.throwIfAborted();
       if (get(acquisition$)) {
-        return false;
+        return;
       }
       const signal = set(resetAcquisition$, parentSignal);
       const opening = { signal, capture: null };
@@ -115,6 +115,9 @@ export function createVoiceDraftCaptureSignals() {
       signal.throwIfAborted();
       const stream = await openMedia(set(resetMicrophone$, signal));
       signal.throwIfAborted();
+      if (!stream) {
+        return { status: "permission-denied" };
+      }
       const pcm = await startVoiceDraftPcmCapture(stream, persistence, signal);
       signal.throwIfAborted();
       // eslint-disable-next-line ccstate/no-with-cleanup -- 20261229: A failed PCM write must stop the microphone and prevent unbounded buffering.
@@ -139,7 +142,6 @@ export function createVoiceDraftCaptureSignals() {
       );
       signal.throwIfAborted();
       set(acquisition$, { signal, capture: { pcm, monitor, startedAt } });
-      return true;
     },
   );
 

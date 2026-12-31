@@ -104,9 +104,6 @@ final class InboxInteractionTests: XCTestCase {
   func testLocalSearchAndMentionsShareOneColdSyncWithoutCatalogRequests() async throws {
     let reads = Mutex(0)
     let api = ChatHTTPFixture.api { request in
-      if matchesChatRequest(request, method: "GET", path: "/api/feature-switches/enabled") {
-        return ChatHTTPResponse(body: #"{"enabled":["artifactLocalSync"]}"#)
-      }
       guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync")
       else { throw URLError(.unsupportedURL) }
       reads.withLock { $0 += 1 }

@@ -231,6 +231,7 @@ function Sidebar({
     return (
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
+          data-workspace-sidebar-drawer=""
           side="left"
           className="gap-0 p-0 [&>[data-slot=sheet-close]]:hidden"
           style={{ width }}

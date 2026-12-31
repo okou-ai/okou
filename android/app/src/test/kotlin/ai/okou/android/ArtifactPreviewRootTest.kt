@@ -48,7 +48,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/artifact-bytes/summary" -> httpStatusResponse(401)
-                "/api/artifacts/catalog" ->
+                "/api/artifacts/sync" ->
                     if (rejectCatalog.get()) httpStatusResponse(401) else respond(request)
                 else -> respond(request)
             }
@@ -67,12 +67,12 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(0, refreshChecks.get())
         backToArtifacts()
         rejectCatalog.set(true)
-        selectArtifactFilter("Files")
+        realtime.invalidate()
         waitMainIdle { refreshChecks.get() == 1 }
         assertSame(original, session.uiState.value.ready)
         assertEquals(SessionStage.Ready, session.uiState.value.stage)
         revokeAuth.set(true)
-        selectArtifactFilter("Images")
+        realtime.invalidate()
         waitMainIdle { session.uiState.value.stage == SessionStage.AccessRemoved }
         assertNull(session.uiState.value.ready)
     }

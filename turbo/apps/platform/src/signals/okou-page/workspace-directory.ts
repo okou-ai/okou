@@ -12,20 +12,14 @@ import { timeout } from "signal-timers";
 import { now } from "../../lib/time.ts";
 import { isIntegrationManagedCustomConnector } from "@okouai/api-contracts/validators/custom-connectors";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
-import {
-  artifactLocalSyncEnabled$,
-  workspaceModeEnabled$,
-} from "../external/feature-switch.ts";
+import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { reloadCatalog$ } from "../artifacts-page/artifact-catalog-reload.ts";
 import {
   createArtifactDirectory,
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import {
-  expandWorkspacePanel$,
-  openThreadRemote$,
-} from "../chat-page/panel-coordinator.ts";
+import { expandWorkspacePanel$ } from "../chat-page/panel-coordinator.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -57,8 +51,42 @@ import {
 } from "./settings/custom-connectors.ts";
 import {
   desktopWorkspaceMode$,
+  type SidebarNavigationDirection,
   type SidebarSection,
 } from "./workspace-sidebar-mode.ts";
+
+// Follow the rendered filter and group order, skipping headers and row menus.
+// The open panel marks its row with aria-current. Keep focus in the editor.
+function selectDirectoryRow(
+  section: "devices" | "artifacts",
+  direction: SidebarNavigationDirection,
+) {
+  const rows = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      `[data-workspace-sidebar="${section}"] button[data-directory-item]:not(:disabled)`,
+    ),
+  );
+  const current = rows.findIndex((row) => {
+    return row.getAttribute("aria-current") === "true";
+  });
+  const step = direction === "next" ? 1 : -1;
+  const target =
+    current === -1 ? rows.at(step === 1 ? 0 : -1) : rows[current + step];
+  target?.scrollIntoView({ block: "nearest" });
+  target?.click();
+}
+
+export const selectAdjacentDevice$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("devices", direction);
+  },
+);
+
+export const selectAdjacentArtifact$ = command(
+  (_, direction: SidebarNavigationDirection) => {
+    selectDirectoryRow("artifacts", direction);
+  },
+);
 
 export const directoryFilters = {
   connectors: ["all", "connected", "attention", "custom"],
@@ -194,8 +222,7 @@ const artifactKeyword$ = computed((get) => {
 const remoteKeyword$ = artifactSearch.debouncedFor(artifactKeyword$);
 export const sidebarCatalog = createArtifactDirectory(
   computed(async (get) => {
-    return get(artifactLocalSyncEnabled$) &&
-      get(directoryFilter$) !== "favorites"
+    return get(directoryFilter$) !== "favorites"
       ? get(artifactKeyword$)
       : await get(remoteKeyword$);
   }),
@@ -223,11 +250,7 @@ export const searchDirectory$ = command(
       params.delete("sb_search");
     }
     if (get(sidebarSection$) === "artifacts") {
-      if (
-        search.trim() &&
-        (!get(artifactLocalSyncEnabled$) ||
-          get(directoryFilter$) === "favorites")
-      ) {
+      if (search.trim() && get(directoryFilter$) === "favorites") {
         set(artifactSearch.scheduleKeyword$, search.trim(), signal);
       } else {
         set(artifactSearch.cancel$);
@@ -342,7 +365,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
   });
 });
 
-type Resource =
+export type DirectoryResource =
   | { type: "device"; deviceId: string }
   | { type: "dashboard"; connectionId: string }
   | {
@@ -353,7 +376,7 @@ type Resource =
     };
 
 export const openDirectoryResource$ = command(
-  ({ get, set }, resource: Resource, tab?: PanelTab) => {
+  ({ get, set }, resource: DirectoryResource, tab?: PanelTab) => {
     if (!get(workspaceModeEnabled$)) {
       return;
     }
@@ -365,13 +388,13 @@ export const openDirectoryResource$ = command(
           resource.connectionId
       ) {
         set(expandWorkspacePanel$);
-      } else if (tab) {
+        return;
+      }
+      if (tab) {
         set(prepareNarrowPanelScroll$);
         set(activatePanelTab$, tab);
-      } else {
-        set(openThreadRemote$, undefined, resource);
+        return;
       }
-      return;
     }
     set(prepareNarrowPanelScroll$);
     set(navigatePanel$, panelParams(resource));

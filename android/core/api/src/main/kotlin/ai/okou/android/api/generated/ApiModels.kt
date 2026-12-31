@@ -124,6 +124,28 @@ object ChatActionViewDialogConnectorTargetSerializer :
 }
 
 @Serializable
+enum class ChatActionViewDialogGroupsItemType {
+    @SerialName("group") GROUP,
+}
+
+@Serializable
+data class ChatActionViewDialogGroupsItemItemsItem(
+    val `label`: String,
+    val `icon`: String? = null,
+    val `description`: String? = null,
+)
+
+@Serializable
+data class ChatActionViewDialogGroupsItem(
+    val `type`: ChatActionViewDialogGroupsItemType,
+    val `icon`: String? = null,
+    val `title`: String,
+    val `description`: String? = null,
+    val `items`: List<ChatActionViewDialogGroupsItemItemsItem>,
+    val `previewCount`: Long,
+)
+
+@Serializable
 data class ChatActionViewDialogActionsItem(
     val `id`: String,
     val `durations`: List<String>? = null,
@@ -135,6 +157,7 @@ data class ChatActionViewDialog(
     val `title`: String,
     val `description`: String,
     val `details`: List<String>,
+    val `groups`: List<ChatActionViewDialogGroupsItem>? = null,
     val `reviewRequired`: Boolean,
     val `actions`: List<ChatActionViewDialogActionsItem>,
 )

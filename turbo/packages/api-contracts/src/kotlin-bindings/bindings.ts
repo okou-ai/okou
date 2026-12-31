@@ -112,7 +112,6 @@ import {
   artifactSummarySchema,
 } from "../contracts/artifact-catalog";
 import { artifactFavoritesContract } from "../contracts/artifact-favorites";
-import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -719,18 +718,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "syncArtifacts",
     response: "ArtifactSyncPage",
     route: artifactSyncContract.read,
-  },
-  {
-    domain: "artifacts",
-    name: "artifactCatalog",
-    response: "ArtifactCatalog",
-    route: artifactCatalogContract.list,
-  },
-  {
-    domain: "artifacts",
-    name: "searchArtifactMentions",
-    response: "ArtifactMentionResults",
-    route: artifactMentionCandidatesContract.search,
   },
   {
     domain: "artifacts",
@@ -2479,18 +2466,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactSyncPage",
     schema: artifactSyncContract.read.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactCatalog",
-    schema: artifactCatalogContract.list.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactMentionResults",
-    schema: artifactMentionCandidatesContract.search.responses[200],
     direction: "output",
   },
   {

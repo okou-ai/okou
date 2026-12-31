@@ -15,6 +15,7 @@ export const sidebarSections = [
   "artifacts",
 ] as const;
 export type SidebarSection = (typeof sidebarSections)[number];
+export type SidebarNavigationDirection = "prev" | "next";
 export type WorkspaceSection = SidebarSection | "workflows";
 
 export interface SidebarMove {

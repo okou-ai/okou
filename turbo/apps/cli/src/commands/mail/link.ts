@@ -1,3 +1,4 @@
+import { approvalGuidance } from "../../lib/approval";
 import { trustedActionUrl } from "../../lib/api/domains/chat-actions";
 import { workflowTerms } from "../../lib/workflow-terms";
 import { workspaceMcpOnly } from "../../lib/okou-env";
@@ -34,6 +35,7 @@ const callbackPromptNotes = callbackPromptAvailable
 
 export const linkCommand = new Command()
   .name("link")
+  .addHelpText("after", approvalGuidance["email.review"])
   .description(
     "Link an existing Gmail or Outlook draft to the current web chat",
   )

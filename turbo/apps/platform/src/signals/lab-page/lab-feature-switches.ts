@@ -1,6 +1,5 @@
 import { startConnectorDirectory$ } from "../connector-directory.ts";
 import { startComputers$ } from "../owned-computers.ts";
-import { startArtifactDirectory$ } from "../artifacts-page/owned-artifacts.ts";
 import { command, computed, state } from "ccstate";
 import { featureSwitchesContract } from "@okouai/api-contracts/client/feature-switches";
 import type { LabFeatureSwitchItem } from "@okouai/api-contracts/contracts/feature-switches";
@@ -59,10 +58,7 @@ export const setLabFeatureSwitch$ = command(
   ) => {
     await set(setFeatureSwitch$, overrides, signal);
     signal.throwIfAborted();
-    await Promise.all([
-      set(startArtifactDirectory$, root),
-      set(startConnectorDirectory$, root),
-    ]);
+    await set(startConnectorDirectory$, root);
     signal.throwIfAborted();
     await set(startComputers$, root);
     signal.throwIfAborted();
@@ -79,10 +75,7 @@ export const resetLabFeatureSwitches$ = command(
   async ({ set }, root: AbortSignal, signal: AbortSignal) => {
     await set(resetFeatureSwitches$, signal);
     signal.throwIfAborted();
-    await Promise.all([
-      set(startArtifactDirectory$, root),
-      set(startConnectorDirectory$, root),
-    ]);
+    await set(startConnectorDirectory$, root);
     signal.throwIfAborted();
     await set(startComputers$, root);
     signal.throwIfAborted();

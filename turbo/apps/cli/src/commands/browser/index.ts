@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { spawnSync } from "node:child_process";
 
 import chalk from "chalk";
@@ -794,6 +797,26 @@ export const browserCommand = new Command()
   .name("browser")
   .description("Use a managed remote browser through agent-browser")
   .addCommand(useCommand)
+  .addCommand(
+    new Command("request-access")
+      .description(
+        "Ask for Cloud Browser access only when this chat requires consent. Stop on denial.",
+      )
+      .addOption(approvalOption("browser.authorize"))
+      .action(
+        withErrorHandler(
+          async (options: { readonly approval?: ApprovalPresentation }) => {
+            const url = await requestChatAction(
+              { actionType: "browser.authorize", arguments: {} },
+              undefined,
+              options.approval,
+            );
+            console.log(url);
+            console.log(formatLinkInstruction({ endTurn: true }));
+          },
+        ),
+      ),
+  )
   .addCommand(profilesCommand)
   .addCommand(chromeTabsCommand)
   .addCommand(chromePluginCommand, { hidden: true })

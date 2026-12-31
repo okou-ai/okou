@@ -239,6 +239,11 @@ export const clientContractImportManifest = [
     contracts: ["chatActionsContract"],
     bindings: [
       {
+        name: "approvalPresentationSchema",
+        source: "validators/chat-actions",
+        imported: "approvalPresentationSchema",
+      },
+      {
         name: "chatActionDecisionSchema",
         source: "validators/chat-actions",
         imported: "chatActionDecisionSchema",

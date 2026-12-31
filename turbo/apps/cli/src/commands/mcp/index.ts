@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { randomUUID } from "node:crypto";
 
 import chalk from "chalk";
@@ -86,6 +88,7 @@ interface ServerOptions extends JsonOptions {
 }
 
 interface CallOptions extends ServerOptions {
+  approval?: ApprovalPresentation;
   readonly input?: string;
   readonly inputFile?: string;
   readonly uploadFile?: string;
@@ -288,6 +291,7 @@ async function emitPendingElicitation(
     readonly connector: McpConnector;
     readonly toolName: string;
     readonly input: JSONObject;
+    readonly approval?: ApprovalPresentation;
     readonly elicitation: McpPendingFormElicitation;
     readonly jsonOutput: boolean;
   },
@@ -323,21 +327,25 @@ async function emitPendingElicitation(
     handleError(saved, "Unable to save the pending MCP form");
   }
 
-  const actionUrl = await requestChatAction({
-    actionType: "mcp.elicitation",
-    arguments: {
-      elicitationId: requestId,
-      payload: {
-        v: 1,
-        source,
-        ...(args.elicitation.title !== undefined
-          ? { title: args.elicitation.title }
-          : {}),
-        message: args.elicitation.message,
-        requestedSchema: normalizedSchema,
+  const actionUrl = await requestChatAction(
+    {
+      actionType: "mcp.elicitation",
+      arguments: {
+        elicitationId: requestId,
+        payload: {
+          v: 1,
+          source,
+          ...(args.elicitation.title !== undefined
+            ? { title: args.elicitation.title }
+            : {}),
+          message: args.elicitation.message,
+          requestedSchema: normalizedSchema,
+        },
       },
     },
-  });
+    undefined,
+    args.approval,
+  );
 
   const selector = args.connector.server
     ? " --server " + shellQuoteArg(args.connector.server)
@@ -833,6 +841,7 @@ export function createMcpCallCommand(
 
   return new Command()
     .name("call")
+    .addOption(approvalOption("mcp.elicitation"))
     .description("Call one tool on an authorized MCP connector")
     .argument(
       "<selector>",
@@ -938,6 +947,7 @@ export function createMcpCallCommand(
                   toolName,
                   input: result.value.input,
                   elicitation: result.value.elicitation,
+                  approval: options.approval,
                   jsonOutput: Boolean(options.json),
                 },
                 signal,

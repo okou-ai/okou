@@ -7,7 +7,10 @@ import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { hasCurrentChatLink$ } from "../../signals/chat-page/chat-keyboard.ts";
 import { canToggleWorkspacePanel$ } from "../../signals/chat-page/workspace-panel-shortcut.ts";
-import { desktopChatList$ } from "../../signals/okou-page/nav.ts";
+import {
+  desktopChatList$,
+  sidebarNavigationTarget$,
+} from "../../signals/okou-page/nav.ts";
 import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import type { RouteKey } from "../../signals/route-paths.ts";
@@ -30,8 +33,10 @@ type ShortcutLabelId =
   | "movePinUp"
   | "newChat"
   | "newProject"
+  | "nextSidebarItem"
   | "nextThread"
   | "openFirstThread"
+  | "previousSidebarItem"
   | "previousThread"
   | "renameChat"
   | "scrollBottom"
@@ -88,6 +93,11 @@ const GLOBAL_NAVIGATION_SHORTCUTS = [
     key: "toggleUnreadOnly",
     labelId: "unreadOnly",
   },
+] as const satisfies readonly ShortcutDefinition[];
+
+const WORKSPACE_SIDEBAR_SHORTCUTS = [
+  { key: "previousThread", labelId: "previousSidebarItem" },
+  { key: "nextThread", labelId: "nextSidebarItem" },
 ] as const satisfies readonly ShortcutDefinition[];
 
 const PROJECT_FOLD_SHORTCUTS = [
@@ -248,11 +258,17 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
     newProject: i18n.t(($) => {
       return $.projects.create;
     }),
+    nextSidebarItem: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.nextSidebarItem;
+    }),
     nextThread: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.nextThread;
     }),
     openFirstThread: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.openFirstThread;
+    }),
+    previousSidebarItem: i18n.t(($) => {
+      return $.appShell.shortcutHelp.shortcuts.previousSidebarItem;
     }),
     previousThread: i18n.t(($) => {
       return $.appShell.shortcutHelp.shortcuts.previousThread;
@@ -305,6 +321,7 @@ function translatedShortcutLabels(): Readonly<Record<ShortcutLabelId, string>> {
 interface ShortcutContext {
   readonly desktopChatList: boolean;
   readonly workspaceMode: boolean;
+  readonly canNavigateSidebar: boolean;
   readonly canTogglePanel: boolean;
   readonly hasCurrentChatLink: boolean;
 }
@@ -317,10 +334,23 @@ function localizeShortcutSections(
   const sectionTitles = translatedSectionTitles();
   const shortcutLabels = translatedShortcutLabels();
   return sections.map((section) => {
+    const shortcuts =
+      context.workspaceMode &&
+      context.canNavigateSidebar &&
+      section.titleId === "global"
+        ? [...section.shortcuts, ...WORKSPACE_SIDEBAR_SHORTCUTS]
+        : section.shortcuts;
     return {
       title: sectionTitles[section.titleId],
-      shortcuts: section.shortcuts
+      shortcuts: shortcuts
         .filter((shortcut) => {
+          if (
+            shortcut.labelId === "previousThread" ||
+            shortcut.labelId === "nextThread" ||
+            shortcut.labelId === "openFirstThread"
+          ) {
+            return !context.workspaceMode && context.canNavigateSidebar;
+          }
           if (shortcut.labelId === "newProject") {
             return bindings.newProject.binding !== "";
           }
@@ -377,6 +407,7 @@ export function ChatShortcutHelpDialog() {
   const canTogglePanel = useGet(canToggleWorkspacePanel$);
   const desktopChatList = useGet(desktopChatList$);
   const workspaceMode = useGet(desktopWorkspaceMode$);
+  const canNavigateSidebar = useGet(sidebarNavigationTarget$) !== null;
   const shortcutSections = () => {
     return localizeShortcutSections(
       shortcutSectionsForRoute(activeRoute),
@@ -384,6 +415,7 @@ export function ChatShortcutHelpDialog() {
       {
         desktopChatList,
         workspaceMode,
+        canNavigateSidebar,
         canTogglePanel,
         hasCurrentChatLink,
       },

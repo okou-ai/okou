@@ -180,19 +180,13 @@ final class ChatSearchStore {
       guard let self else { throw CancellationError() }
       let query = try get(queryRequest)?.keyword
       let source = query == nil ? nil : try get(directory.value)
-      let keyword = try get(debouncedKeyword)
-      let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) { [sync] in
+      let task: Task<[ChatSearchArtifact], Error> = resourceTask(options.signal) {
         guard let query, let source else { return [] }
-        if let local = try await source.value {
-          try Task.checkCancellation()
-          return Array(
-            local.searchable.lazy.filter { $0.title.lowercased().contains(query) }
-              .prefix(ChatSearchArtifact.searchLimit))
-        }
+        let local = try await source.value
         try Task.checkCancellation()
-        guard let keyword = try await keyword.value else { return [] }
-        try Task.checkCancellation()
-        return try await sync.searchArtifacts(keyword: keyword)
+        return Array(
+          local.searchable.lazy.filter { $0.title.lowercased().contains(query) }
+            .prefix(ChatSearchArtifact.searchLimit))
       }
       artifactsTask = task
       return task
