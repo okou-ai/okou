@@ -342,9 +342,15 @@ function createCatalogPaging(
     // Opening the checkpoint may have replaced this request before it can start a legacy read.
     const current = get(query$);
     const query = await current;
-    return query && get(query$) === current
-      ? await readCatalogPage(get(apiClient$), query)
-      : { artifacts: [], nextCursor: null };
+    if (
+      !query ||
+      (query.collection === "favorites" &&
+        !query.favorites &&
+        get(query$) !== current)
+    ) {
+      return { artifacts: [], nextCursor: null };
+    }
+    return readCatalogPage(get(apiClient$), query);
   });
   const firstBatch = createCatalogBatch(firstPage$);
   const list$ = computed(async (get) => {

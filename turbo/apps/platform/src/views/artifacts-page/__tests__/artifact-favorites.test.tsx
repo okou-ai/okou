@@ -212,14 +212,16 @@ test.each(["Grid view", "List view"])(
 test("A restart shows cached personal favorites before the first response and hides a removed target on replay", async () => {
   const document = artifact({ id: OWN_ID, title: "Travel plan.txt" });
   const other = artifact({ id: UNAVAILABLE_ID, title: "Not starred.txt" });
-  const page = artifactSnapshot([document, other]);
-  const { userId, orgId, throughSeq } = page;
+  const userId = "test-user-123";
+  const orgId = "org_default";
   const cache = artifactCache({ userId, orgId }, context.signal);
   await cache.save(undefined, {
     userId,
     orgId,
-    throughSeq,
-    rows: page.upserts,
+    throughSeq: 2,
+    rows: [document, other].map((artifact) => {
+      return { artifact, threadId: null };
+    }),
   });
   const when = "2026-12-01T10:10:10.000000Z";
   await cache.saveFavorites(undefined, {
@@ -244,7 +246,9 @@ test("A restart shows cached personal favorites before the first response and hi
   context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
     await release.promise;
     return respond(200, {
-      ...page,
+      userId,
+      orgId,
+      more: false,
       reset: false,
       throughSeq: 3,
       upserts: [],
