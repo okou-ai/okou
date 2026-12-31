@@ -46,7 +46,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
                                 findHighlight = highlight,
                                 links = links,
                                 measureFromEnd = {
-                                    position.replyHeightFromEnd(1, entry.key, height)
+                                    position.replyMarkdownDemand(1, entry.key, height)
                                 },
                             )
                         }
@@ -337,6 +337,40 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         onIdle { assertEquals(heightAtReveal, turnHeight()) }
     }
 
+    // Cell padding alone pushes the last column past the 320dp viewport.
+    private val wideTable = "| X ".repeat(14) + "| Last |\n" + "| --- ".repeat(15) + "|"
+
+    @Test
+    fun scrollingThroughAStreamReleasesDistantBlocksAndRestoresTheOriginalColumn() {
+        var body by mutableStateOf(wideTable)
+        val position = LazyListState()
+        compose.setOkouContent {
+            Timeline(ConversationMessage(testReply(body, streaming = true)), position)
+        }
+        val lastColumn = text("Last")
+        lastColumn.assertIsNotDisplayed()
+        lastColumn.performScrollTo().assertIsDisplayed()
+
+        for (page in 1..2) {
+            val end = page * 50
+            onIdle { body += (end - 49..end).joinToString("") { "\n\nLine $it" } }
+            waitExists(hasText("Line $end"))
+            text("Line $end").assertIsDisplayed()
+            lastColumn.assertDoesNotExist()
+        }
+
+        val step = onIdle { position.layoutInfo.viewportSize.height * .75f }
+        repeat(6) { onIdle { position.dispatchRawDelta(step) } }
+        lastColumn.assertDoesNotExist()
+        text("Line 100").assertDoesNotExist()
+
+        onIdle { position.requestScrollToItem(2) }
+        lastColumn.assertIsDisplayed()
+        onIdle { position.requestScrollToItem(0) }
+        text("Line 100").assertIsDisplayed()
+        lastColumn.assertDoesNotExist()
+    }
+
     @Test
     fun appendingBlocksDoesNotResetHorizontalTableScroll() {
         checkStreamedTableScroll(append = true)
@@ -348,9 +382,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     private fun checkStreamedTableScroll(append: Boolean) {
-        // Cell padding alone pushes the last column past the 320dp viewport.
-        val table = "| X ".repeat(14) + "| Last |\n" + "| --- ".repeat(15) + "|"
-        var body by mutableStateOf(table)
+        var body by mutableStateOf(wideTable)
         var streaming by mutableStateOf(true)
         val position = LazyListState()
         compose.setOkouContent {

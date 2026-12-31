@@ -1751,7 +1751,7 @@ fun ConversationRoute(
                                                         ConversationMessageRow(
                                                             entry,
                                                             measureFromEnd = {
-                                                                position.replyHeightFromEnd(
+                                                                position.replyMarkdownDemand(
                                                                     index + 1,
                                                                     entryKey,
                                                                     viewportHeight,
@@ -2121,25 +2121,23 @@ private fun LazyListState.restoreSharePosition(
 }
 
 /** Read at measure time so a first-frame scroll request includes the saved offset. */
-internal fun LazyListState.replyHeightFromEnd(
+internal fun LazyListState.replyMarkdownDemand(
     itemIndex: Int,
     itemKey: String,
     viewportHeight: Int,
-): Int {
+): MarkdownDemand {
     val first = firstVisibleItemIndex
     // Only a pin above the viewport can refer to a partially measured reply.
     // A visible top needs the true beginning even if the body has been replaced.
     if (first == itemIndex + 1 && firstVisibleItemScrollOffset < 0) {
         val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
         if (row?.topAnchorOffset == firstVisibleItemScrollOffset && !showsTopOf(row))
-            return KeepMeasuredMarkdown
+            return MarkdownDemand.Pinned
     }
     // Coming from an older message exposes the top first.
-    if (first > itemIndex) return Int.MAX_VALUE
+    if (first > itemIndex) return MarkdownDemand.Full
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
-    // Grow half a screen at a time, keeping at least half a screen ahead.
-    val step = (viewportHeight / 2).coerceAtLeast(1)
-    return viewportHeight * 2 + offset / step * step
+    return MarkdownDemand.Viewport(viewportHeight, offset)
 }
 
 // The next item in reverse order starts at the reply's top edge.

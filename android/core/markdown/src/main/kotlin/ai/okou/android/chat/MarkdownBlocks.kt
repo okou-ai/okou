@@ -31,25 +31,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.Remeasurement
-import androidx.compose.ui.layout.RemeasurementModifier
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -71,8 +61,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
@@ -266,7 +254,7 @@ fun MarkdownBlocks(
     parentHighlighted: Boolean = false,
     htmlBlockScope: String = focusPrefix,
     proseStartInset: Dp = 0.dp,
-    measureFromEnd: (() -> Int)? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
 ) {
     val notes = (blocks.lastOrNull() as? MarkdownBlock.ListItems)?.items
     MarkdownFootnoteHost(notes, htmlBlockScope, links != null, embeds.renderImage) {
@@ -286,128 +274,6 @@ fun MarkdownBlocks(
             proseStartInset,
             measureFromEnd,
         )
-    }
-}
-
-// The reverse list consumes a drag or fling delta before publishing its new offset.
-// If one step can outrun the half-screen buffer, extend the rows before the list
-// uses a partial height to advance to the previous message.
-class MarkdownScrollAhead(private val viewportHeight: Int) : NestedScrollConnection {
-    internal val mounted = mutableSetOf<MeasuredBlocks>()
-    internal var advance = 0
-        private set
-
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y > viewportHeight / 2) {
-            advance = available.y.toInt()
-            for (blocks in mounted) blocks.extendIfNeeded(advance)
-        }
-        return Offset.Zero
-    }
-
-    override fun onPostScroll(
-        consumed: Offset,
-        available: Offset,
-        source: NestedScrollSource,
-    ): Offset {
-        advance = 0
-        return Offset.Zero
-    }
-}
-
-val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
-
-// A top pin must measure the same suffix once. Prepending blocks in that pass
-// would move the reader by the entire added height. The list then publishes its offset.
-const val KeepMeasuredMarkdown = 1
-
-fun (() -> Int).expandMarkdownWhen(requested: () -> Boolean): () -> Int = {
-    val height = this()
-    if (height != KeepMeasuredMarkdown && requested()) Int.MAX_VALUE else height
-}
-
-internal class MeasuredBlocks : RemeasurementModifier {
-    var first = Int.MAX_VALUE
-    private lateinit var layout: Remeasurement
-    private var needsMore: ((Int) -> Boolean)? = null
-
-    override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
-        layout = remeasurement
-    }
-
-    fun observeDemand(height: Int, measureFromEnd: () -> Int) {
-        if (first == 0) {
-            needsMore = null
-            return
-        }
-        // Observe only crossings of the retained boundary. A large drag checks the same
-        // boundary synchronously, before the list publishes the new offset.
-        val exceedsHeight = { advance: Int -> height - advance < measureFromEnd() }
-        needsMore = exceedsHeight
-        derivedStateOf { exceedsHeight(0) }.value
-    }
-
-    fun extendIfNeeded(advance: Int) {
-        if (needsMore?.invoke(advance) == true) layout.forceRemeasure()
-    }
-}
-
-@Composable
-private fun MarkdownLayout(
-    blockCount: Int,
-    modifier: Modifier,
-    measureFromEnd: (() -> Int)?,
-    block: @Composable (Int) -> Unit,
-) {
-    if (measureFromEnd == null) {
-        Column(modifier) { repeat(blockCount) { block(it) } }
-        return
-    }
-    // The reverse timeline anchors the bottom edge. Only add blocks above the measured
-    // suffix while this row is mounted, so scrolling back never drops focus or selection.
-    val measured = remember { MeasuredBlocks() }
-    val footnotes = LocalMarkdownFootnotes.current
-    val demand =
-        if (footnotes == null) measureFromEnd
-        else measureFromEnd.expandMarkdownWhen { footnotes.returnTo != null }
-    val scroll = LocalMarkdownScrollAhead.current
-    if (scroll != null) {
-        DisposableEffect(scroll, measured) {
-            scroll.mounted.add(measured)
-            onDispose { scroll.mounted.remove(measured) }
-        }
-    }
-    SubcomposeLayout(modifier.then(measured)) { constraints ->
-        // The reference itself handles the return request, so it must be composed first.
-        val required = Snapshot.withoutReadObservation(demand)
-        val advance = scroll?.advance ?: 0
-        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
-        val placeables = mutableListOf<Placeable>()
-        var height = 0
-        var width = 0
-        for (index in blockCount - 1 downTo 0) {
-            if (index < measured.first && height - advance >= required) break
-            // The slot ID tracks the layout. Give saveable state the block index too, since
-            // returning to a growing reply can compose its tables in a different order.
-            val children = subcompose(index) { key(index) { block(index) } }
-            // A block can emit several children or none, as with a gallery continuation.
-            for (childIndex in children.indices.reversed()) {
-                val child = children[childIndex].measure(childConstraints)
-                placeables.add(child)
-                height += child.height
-                width = maxOf(width, child.width)
-            }
-            measured.first = minOf(measured.first, index)
-        }
-        measured.observeDemand(height, demand)
-        layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
-            var top = 0
-            for (index in placeables.indices.reversed()) {
-                val child = placeables[index]
-                child.placeRelative(0, top)
-                top += child.height
-            }
-        }
     }
 }
 
@@ -490,7 +356,7 @@ private fun MarkdownBlockColumn(
     parentHighlighted: Boolean,
     htmlBlockScope: String,
     proseStartInset: Dp = 0.dp,
-    measureFromEnd: (() -> Int)? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
 ) {
     val showMedia = embeds.renderMedia != null
     val showCards = embeds.renderCard != null && !compactReply
@@ -499,7 +365,7 @@ private fun MarkdownBlockColumn(
     val colors = MaterialTheme.colorScheme
     val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
-    MarkdownLayout(blocks.size, modifier, measureFromEnd) { index ->
+    MarkdownLayout(blocks, style, modifier, measureFromEnd) { index ->
         val block = blocks[index]
         val previous = blocks.getOrNull(index - 1)
         val previousEndsWithCard =

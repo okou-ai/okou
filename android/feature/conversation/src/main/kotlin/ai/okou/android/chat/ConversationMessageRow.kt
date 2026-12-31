@@ -161,7 +161,7 @@ fun ConversationMessageRow(
     avatarInset: Dp = 0.dp,
     optionsText: OptionsText? = null,
     externalActions: ConversationExternalActions? = null,
-    measureFromEnd: (() -> Int)? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -626,7 +626,7 @@ private fun MessageBody(
     artifacts: ConversationArtifactPresentation? = null,
     artifactTurnKey: String = message.id,
     earlier: List<HistoryMessage> = emptyList(),
-    measureFromEnd: (() -> Int)? = null,
+    measureFromEnd: (() -> MarkdownDemand)? = null,
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,

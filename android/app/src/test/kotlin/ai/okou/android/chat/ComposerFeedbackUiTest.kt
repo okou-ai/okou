@@ -77,7 +77,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     item {
                         ConversationMessageRow(
                             ConversationMessage(reply),
-                            measureFromEnd = { 180 },
+                            measureFromEnd = { MarkdownDemand.Viewport(90) },
                             onQuoteSelection = {
                                 selected = it
                                 true

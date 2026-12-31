@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
@@ -96,7 +97,7 @@ class MarkdownLayoutTest {
                             blocks,
                             MaterialTheme.typography.bodyLarge,
                             "reply",
-                            measureFromEnd = { height * 2 },
+                            measureFromEnd = { MarkdownDemand.Viewport(height) },
                         )
                     }
                     items(10) { Spacer(Modifier.height(240.dp)) }
@@ -121,6 +122,70 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun jumpingBackAndResizingAtDepthPreserveTheVisibleLines() {
+        val position = LazyListState()
+        val blocks = markdownBlocks((1..64).joinToString("\n\n") { "Line $it" })
+        var scale by mutableFloatStateOf(1f)
+        var deferred by mutableStateOf(true)
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, scale)
+            CompositionLocalProvider(LocalDensity provides density) {
+                OkouTheme {
+                    val height = with(density) { 96.dp.roundToPx() }
+                    LazyColumn(Modifier.height(96.dp), state = position, reverseLayout = true) {
+                        item {
+                            MarkdownBlocks(
+                                blocks,
+                                MaterialTheme.typography.bodyLarge,
+                                "jump",
+                                measureFromEnd =
+                                    if (deferred) {
+                                        {
+                                            MarkdownDemand.Viewport(
+                                                height,
+                                                position.firstVisibleItemScrollOffset,
+                                            )
+                                        }
+                                    } else null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        fun visibleLines() =
+            compose
+                .onAllNodes(hasText("Line ", substring = true))
+                .fetchSemanticsNodes()
+                .filterNot { it.boundsInRoot.isEmpty }
+                .associate {
+                    it.config[SemanticsProperties.Text].first().text to it.positionInRoot.y
+                }
+        val end = compose.onNodeWithText("Line 64")
+        val initial = end.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val screen = compose.runOnIdle { position.layoutInfo.viewportSize.height }
+        fun jump(screens: Int) {
+            compose.runOnIdle { position.requestScrollToItem(0, screens * screen) }
+            compose.waitForIdle()
+        }
+        jump(3)
+        jump(9)
+        end.assertDoesNotExist()
+        jump(0)
+        assertEquals(initial, end.assertIsDisplayed().getUnclippedBoundsInRoot())
+
+        jump(5)
+        jump(6)
+        end.assertDoesNotExist()
+        compose.runOnIdle { scale = 1.5f }
+        val resized = visibleLines()
+        assertTrue(resized.isNotEmpty())
+        compose.runOnIdle { deferred = false }
+        assertEquals(visibleLines(), resized)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun scrollingWithinTheRetainedReplyDoesNotRemeasureIt() {
         val position = LazyListState()
         val blocks = markdownBlocks((1..24).joinToString("\n\n") { "Line $it" })
@@ -140,7 +205,12 @@ class MarkdownLayoutTest {
                             MaterialTheme.typography.bodyLarge,
                             "scroll",
                             modifier = counted,
-                            measureFromEnd = { height * 2 + position.firstVisibleItemScrollOffset },
+                            measureFromEnd = {
+                                MarkdownDemand.Viewport(
+                                    height,
+                                    position.firstVisibleItemScrollOffset,
+                                )
+                            },
                         )
                     }
                 }
