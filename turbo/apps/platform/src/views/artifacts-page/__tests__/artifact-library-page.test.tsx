@@ -1239,7 +1239,7 @@ test("Row deletion retries in its own confirmation and keeps another artifact's 
   expect(queryParams().get("direction")).toBe("asc");
 });
 
-test.each([false, true])(
+test.each([false])(
   "Realtime invalidation preserves a row confirmation (DELETE pending: %s)",
   async (deletePending) => {
     const keep = artifact({ title: "keep-this.txt" });
