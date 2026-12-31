@@ -256,9 +256,12 @@ async fn fail_run_socket(
     assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
     let _pending = UnixStream::connect(path).await.unwrap();
     let reason = conn.closed().await;
+    // Either the active endpoint (empty reason) or its session can close first.
+    // Neither may claim Guest exit or an independent publisher withdrawal.
     assert!(
         matches!(&reason, iroh::endpoint::ConnectionError::ApplicationClosed(close)
-        if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed"),
+        if close.error_code.into_inner() == 0
+            && matches!(close.reason.as_ref(), b"" | b"link closed")),
         "{reason:?}"
     );
     drop(node.stdin.take());
