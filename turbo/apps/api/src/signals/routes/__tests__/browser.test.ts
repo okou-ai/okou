@@ -796,7 +796,14 @@ async function assertForeignAuthorizationIsolation(
     [200],
   );
   expect(ownerRead.body).toMatchObject({
-    dialog: { description: expect.stringContaining("查询物流进度") },
+    dialog: {
+      groups: [
+        {
+          title: "Agent · Task context",
+          items: [{ label: "查询物流进度" }],
+        },
+      ],
+    },
     threadId: launched.threadId,
     expiresAt: created.expiresAt,
     status: "pending",

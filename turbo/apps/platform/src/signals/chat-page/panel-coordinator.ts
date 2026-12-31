@@ -229,12 +229,7 @@ export const openThreadAutomations$ = command(({ set }, threadId: string) => {
   set(navigatePanel$, panelParams({ type: "automations", threadId }));
 });
 export const openThreadCatalogArtifact$ = command(
-  (
-    { set },
-    threadId: string,
-    artifactId: string,
-    previewKind: "image" | undefined,
-  ) => {
+  ({ set }, threadId: string, artifactId: string) => {
     set(prepareNarrowPanelScroll$);
     set(
       navigatePanel$,
@@ -242,7 +237,6 @@ export const openThreadCatalogArtifact$ = command(
         type: "artifact",
         threadId,
         artifactId,
-        previewKind,
       }),
     );
   },
@@ -371,7 +365,6 @@ export const openArtifactSidebar$ = command(
       file?: File;
       groupId?: string;
       threadId?: string;
-      kind?: string;
     },
   ): boolean => {
     if (ref.file || !ref.url) {
@@ -403,7 +396,6 @@ export const openArtifactSidebar$ = command(
               type: "attachment",
               threadId,
               attachmentId,
-              previewKind: ref.kind === "image" ? "image" : undefined,
             },
       ),
     );

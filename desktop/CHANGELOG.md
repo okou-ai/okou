@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.71.5](https://github.com/okou-ai/okou/compare/desktop-v1.71.4...desktop-v1.71.5) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.71.4](https://github.com/okou-ai/okou/compare/desktop-v1.71.3...desktop-v1.71.4) (2026-12-31)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.71.3](https://github.com/okou-ai/okou/compare/desktop-v1.71.2...desktop-v1.71.3) (2026-12-31)
 
 

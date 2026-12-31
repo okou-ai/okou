@@ -36,6 +36,7 @@ import { Sentry } from "../lib/sentry.ts";
 import { updateWithViewTransition } from "../lib/view-transition.ts";
 import { isIntegrationAuthContinuation } from "./integration-continuation.ts";
 import { workflowPanelParams } from "./workflows-page/workflow-detail-route.ts";
+import { channelDetailLink } from "./okou-page/feishu-settings-route.ts";
 import { legacyDirectoryParams } from "./okou-page/legacy-directory-route.ts";
 import {
   sectionParams,
@@ -396,7 +397,7 @@ interface Route {
   beforePanelChange$?: Command<void, [URLSearchParams, boolean]>;
   setupSidebar$?: Command<void, [AbortSignal]>;
   /** Visits, including same-page links and history, but not local edits. */
-  onNavigate$?: Command<void, [AbortSignal]>;
+  onNavigate$?: Command<void | Promise<void>, [AbortSignal]>;
   syncPanel$?: Command<void, [AbortSignal]>;
   stopPanel$?: Command<void, []>;
   recordLocation$?: Command<void, []>;
@@ -508,9 +509,8 @@ function onlyPanel(options: NavigateToOptions) {
   );
 }
 
-// A skill opened from Settings, the sidebar or a chat belongs to the
-// current workspace. Switching files and sections keeps its window controls.
-const workflowPanelHref$ = computed((get) => {
+// Skill panels and channel details belong to the current workspace.
+const workspaceDetailHref$ = computed((get) => {
   if (!get(workspaceModeEnabled$)) {
     return null;
   }
@@ -520,10 +520,20 @@ const workflowPanelHref$ = computed((get) => {
   const sidebar = new URLSearchParams(get(sidebarSearchParams$));
   const fragment = get(hash$);
   sidebar.delete("sb_open");
+  const channels =
+    page.get("settings") === "channels" && get(desktopWorkspaceMode$)
+      ? get(locationParams$)
+      : null;
   if (page.get("settings") === "skills") {
     page.delete("settings");
   }
   return (template: RoutePath, options: NavigateToOptions) => {
+    if (current && channels) {
+      const detail = channelDetailLink(channels, template, options);
+      if (detail) {
+        return routePath(current, detail, fragment);
+      }
+    }
     if (!options.pathParams || !("workflowId" in options.pathParams)) {
       return null;
     }
@@ -565,7 +575,7 @@ export const routeHref$ = computed((get) => {
     threadId && generateRouterPath(ROUTES.chat, { threadId });
   const current = get(pathname$);
   const href = get(panelHref$);
-  const skillHref = get(workflowPanelHref$);
+  const detailHref = get(workspaceDetailHref$);
   const keepPanel = get(desktopWorkspaceMode$);
   const unified = get(workspaceModeEnabled$);
   const asSkills = get(workflowAsSkills$);
@@ -577,9 +587,9 @@ export const routeHref$ = computed((get) => {
     options: NavigateToOptions = {},
     mode: "navigate" | "in-place" = "navigate",
   ) => {
-    const skill = skillHref?.(template, options);
-    if (skill) {
-      return skill;
+    const detail = detailHref?.(template, options);
+    if (detail) {
+      return detail;
     }
     const path = directoryPath(
       generateRouterPath(template, options.pathParams),
@@ -666,20 +676,21 @@ export function createRouter(
   return { routes, reload$, syncWorkspace$, navigateDetached$ };
 }
 
-const publishWorkspaceLocation$ = command(
-  ({ get, set }, visit?: AbortSignal) => {
-    // Startup can rewrite referral parameters before the router is installed.
-    const router = get(internalRouter$);
-    if (!router) {
-      return;
-    }
+const publishWorkspaceLocation$ = command(({ get, set }) => {
+  // Startup can rewrite referral parameters before the router is installed.
+  const router = get(internalRouter$);
+  if (router) {
     set(router.syncWorkspace$);
-    const onNavigate = get(currentRoute$)?.onNavigate$;
-    if (visit && onNavigate && get(workspaceReady$)) {
-      set(onNavigate, visit);
-    }
-  },
-);
+  }
+});
+
+const visitWorkspaceLocation$ = command(({ get, set }, signal: AbortSignal) => {
+  set(publishWorkspaceLocation$);
+  const onNavigate = get(currentRoute$)?.onNavigate$;
+  if (onNavigate && get(workspaceReady$)) {
+    return set(onNavigate, signal);
+  }
+});
 
 const publishInPlace$ = command(({ set }) => {
   set(reloadPathname$, (x) => {
@@ -994,7 +1005,7 @@ export const initRoutes$ = command(
         if (!inPlace) {
           await set(router.reload$);
         } else {
-          set(publishWorkspaceLocation$, signal);
+          await set(visitWorkspaceLocation$, signal);
         }
         if (transition) {
           recordRouteTransition(transition, "navigation_completed", signal);
@@ -1040,7 +1051,7 @@ const navigate$ = command(
         kind: replace ? "replace" : "push",
         path: newPath,
       });
-      set(publishWorkspaceLocation$, signal);
+      await set(visitWorkspaceLocation$, signal);
       signal.throwIfAborted();
       return;
     }
@@ -1145,7 +1156,7 @@ export const setupPageWrapper = (
 ) => {
   return command(async ({ set }, signal: AbortSignal) => {
     set(setPageSignal$, signal);
-    set(publishWorkspaceLocation$, signal);
+    await set(visitWorkspaceLocation$, signal);
     await set(fn, signal);
     signal.throwIfAborted();
   });

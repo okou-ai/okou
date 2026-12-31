@@ -100,7 +100,8 @@ function accountGrant(
   expires: SQL,
 ) {
   const guard = accountGuard(owner, request);
-  return sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${guard})`)}),
+  const facts = sql`jsonb_build_object('existingAccount',EXISTS(SELECT 1 FROM ${connectors} WHERE ${guard} AND ${memberConnectorAccountAllowedSql()}),'grantUntil',to_char(${expires},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
+  return sql`WITH claimed AS (${write.claim(sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${guard})`, facts)}),
  saved AS (
  UPDATE ${connectors} SET chat_access_allowed=true,chat_access_expires_at=${expires},updated_at=timezone('UTC',statement_timestamp())
  WHERE ${guard} AND EXISTS (SELECT 1 FROM claimed) AND NOT (${memberConnectorAccountAllowedSql()})
@@ -129,8 +130,14 @@ function permissionGrant(
       permissions: sql`jsonb_build_array(jsonb_build_object('permission',${grants.permission},'action','allow','expiresAt',to_char(${grants.expiresAt},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))`,
     }),
   });
+  const facts = sql`jsonb_build_object('grantUntil',to_char(${expires},'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'retained', ARRAY(
+   SELECT r.slug || ' · ' || r.permission FROM requested r JOIN ${grants} g
+   ON g.connector_slug=r.slug AND g.permission=r.permission
+   WHERE g.org_id=${owner.orgId} AND g.user_id=${owner.userId} AND g.action='allow'
+   AND (g.expires_at IS NULL OR g.expires_at > timezone('UTC',statement_timestamp()))
+   ORDER BY r.slug,r.permission))`;
   return sql`WITH requested(slug,permission) AS (VALUES ${sql.join(values, sql`, `)}),
- claimed AS (${write.claim(resource)}),
+ claimed AS (${write.claim(resource, facts)}),
  saved AS (INSERT INTO ${grants} (org_id,user_id,connector_slug,permission,action,expires_at)
  SELECT ${owner.orgId},${owner.userId},slug,permission,'allow',${expires}
  FROM requested CROSS JOIN claimed ORDER BY slug,permission

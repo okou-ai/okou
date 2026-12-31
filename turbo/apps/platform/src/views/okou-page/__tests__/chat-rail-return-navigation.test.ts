@@ -422,7 +422,7 @@ test("A Skills bookmark keeps the guide and directory when starting a new chat",
   ).resolves.toHaveAttribute("aria-pressed", "true");
 });
 
-test("Returning home restores the guide after reloading Channels with a retained panel", async () => {
+test("Closing Channels after reloading its bookmark reveals the retained guide on Home", async () => {
   context.mocks.browser.matchMedia((query) => {
     return query.includes("min-width");
   });
@@ -431,8 +431,16 @@ test("Returning home restores the guide after reloading Channels with a retained
     path: "/works?pnl_type=start",
     featureSwitches: { [FeatureSwitchKey.WorkspaceMode]: true },
   });
-  await screen.findByRole("heading", { name: "Other channels" });
-  await startNewChat("/?pnl_type=start");
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByRole("heading", { name: "Other channels" });
+  expect(location.pathname + location.search).toBe(
+    "/?settings=channels&pnl_type=start",
+  );
+  click(await findFastControl("button", "Close", settings));
+  await waitFor(() => {
+    expect(settings).not.toBeInTheDocument();
+  });
+  expect(location.pathname + location.search).toBe("/?pnl_type=start");
   await expect(
     screen.findByRole("complementary", { name: "Open from the sidebar" }),
   ).resolves.toBeInTheDocument();

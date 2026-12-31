@@ -1,8 +1,8 @@
 use super::{
     Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
     MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ResponseFrame, Stats,
-    TransferError, VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, files, frame,
-    more_frames, native, open_verify_dir, stream,
+    TransferError, VERIFY_DIRFD_THRESHOLD, block, check_name, cpu_workers, data_batches, delta,
+    files, frame, more_frames, native, open_verify_dir, partition_by_weight, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
 use bytes::{Buf, Bytes};
@@ -842,10 +842,19 @@ async fn compare(
 }
 
 #[derive(Default)]
+struct ReuseWorkerScratch {
+    raw: Vec<u8>,
+    delta: delta::DeltaScratch,
+    out: Vec<u8>,
+}
+
+#[derive(Default)]
 struct BlockScratch {
     raw: Vec<u8>,
     reuse_raw: Vec<u8>,
     compressed: Vec<u8>,
+    delta: delta::DeltaScratch,
+    worker_scratches: Vec<ReuseWorkerScratch>,
     compressor: Option<zstd::bulk::Compressor<'static>>,
     decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
@@ -868,6 +877,26 @@ struct Block {
     encoded_len: u64,
 }
 
+fn decode_batch_sigs(
+    batch: &[BatchFile],
+    raw_sigs: &[u8],
+) -> Result<Vec<delta::Signature>, TransferError> {
+    let reuse_count = batch.iter().filter(|f| f.reuse).count();
+    let mut sig_slice = raw_sigs;
+    let mut sigs = Vec::with_capacity(reuse_count);
+    for entry in batch.iter().filter(|f| f.reuse) {
+        let sig = delta::Signature::decode_from(&mut sig_slice)?;
+        if !sig.is_eligible_for(entry.item.version.size) {
+            return Err(Error::BadRequest("Ineligible delta signature").into());
+        }
+        sigs.push(sig);
+    }
+    if !sig_slice.is_empty() {
+        return Err(Error::BadRequest("Trailing bytes in batch signatures").into());
+    }
+    Ok(sigs)
+}
+
 impl Block {
     async fn prepare(
         io: &mut (impl AsyncRead + Unpin),
@@ -880,18 +909,7 @@ impl Block {
         }
         let size: u64 = batch.iter().map(|f| f.item.version.size).sum();
         let raw_sigs = delta::read_signature_frame(io, &mut scratch.decompressor).await?;
-        let mut sig_slice = raw_sigs.as_slice();
-        let mut sigs = Vec::with_capacity(reuse_count);
-        for entry in batch.iter().filter(|f| f.reuse) {
-            let sig = delta::Signature::decode_from(&mut sig_slice)?;
-            if !sig.is_eligible_for(entry.item.version.size) {
-                return Err(Error::BadRequest("Ineligible delta signature").into());
-            }
-            sigs.push(sig);
-        }
-        if !sig_slice.is_empty() {
-            return Err(Error::BadRequest("Trailing bytes in batch signatures").into());
-        }
+        let sigs = decode_batch_sigs(&batch, &raw_sigs)?;
         if size > block::MAX_BYTES {
             let sig = sigs
                 .into_iter()
@@ -985,86 +1003,161 @@ impl Block {
         size: u64,
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
-        let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
-            scratch.reuse_raw.clear();
-            let mut sigs_iter = sigs.into_iter();
-            for entry in &batch {
+        fn encode_shard(
+            entries: Vec<(BatchFile, Option<delta::Signature>)>,
+            raw: &mut Vec<u8>,
+            delta_scratch: &mut delta::DeltaScratch,
+            out: &mut Vec<u8>,
+        ) -> Result<Vec<CopyItem>, TransferError> {
+            let mut items = Vec::with_capacity(entries.len());
+            for (entry, maybe_sig) in entries {
                 let (mut file, _) = open_verified(CWD, &entry.item.path, entry.item.version)?;
                 let len = entry.item.version.size as usize;
-                if entry.reuse {
-                    let sig = sigs_iter.next().ok_or_else(|| {
-                        TransferError::from(Error::BadRequest("Missing signature"))
-                    })?;
-                    block::ensure_scratch_len(&mut scratch.raw, len);
-                    let src = scratch.raw.get_mut(..len).ok_or_else(|| {
+                if let Some(sig) = maybe_sig {
+                    block::ensure_scratch_len(raw, len);
+                    let src = raw.get_mut(..len).ok_or_else(|| {
                         TransferError::Io(io::Error::other("Raw delta buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, src)?;
                     if matches!(sig, delta::Signature::Missing) {
-                        block::reserve_bounded(
-                            &mut scratch.reuse_raw,
-                            1 + len,
-                            delta::MAX_PACKED_REUSE_RAW,
-                        );
-                        scratch.reuse_raw.push(delta::PACKED_LITERAL);
-                        scratch.reuse_raw.extend_from_slice(src);
+                        block::reserve_bounded(out, 1 + len, delta::MAX_PACKED_REUSE_RAW);
+                        out.push(delta::PACKED_LITERAL);
+                        out.extend_from_slice(src);
                     } else {
                         let digest = delta::sha256_bytes(src);
                         if sig.matches_whole(entry.item.version.size, &digest) {
-                            block::reserve_bounded(
-                                &mut scratch.reuse_raw,
-                                1,
-                                delta::MAX_PACKED_REUSE_RAW,
-                            );
-                            scratch.reuse_raw.push(delta::PACKED_UNCHANGED);
+                            block::reserve_bounded(out, 1, delta::MAX_PACKED_REUSE_RAW);
+                            out.push(delta::PACKED_UNCHANGED);
                         } else if sig.is_blocks() {
                             // Worst-case literal framing for `len <= 8 MiB` adds at most
                             // 1 (tag) + 4 (op_len) + 5 * ceil(len / 1 MiB) + 32 (digest) <= 77 bytes.
                             block::reserve_bounded(
-                                &mut scratch.reuse_raw,
+                                out,
                                 len.saturating_add(128),
                                 delta::MAX_PACKED_REUSE_RAW,
                             );
-                            scratch.reuse_raw.push(delta::PACKED_DELTA);
-                            let len_offset = scratch.reuse_raw.len();
-                            scratch.reuse_raw.extend_from_slice(&0u32.to_be_bytes());
-                            let ops_start = scratch.reuse_raw.len();
-                            delta::encode_slice_ops_into(src, sig, &mut scratch.reuse_raw);
-                            let ops_len = (scratch.reuse_raw.len() - ops_start) as u32;
-                            let len_slot = scratch
-                                .reuse_raw
-                                .get_mut(len_offset..ops_start)
-                                .ok_or_else(|| {
-                                    TransferError::Io(io::Error::other(
-                                        "Packed reuse batch header unavailable",
-                                    ))
-                                })?;
+                            out.push(delta::PACKED_DELTA);
+                            let len_offset = out.len();
+                            out.extend_from_slice(&0u32.to_be_bytes());
+                            let ops_start = out.len();
+                            delta::encode_slice_ops_into(src, sig, delta_scratch, out);
+                            let ops_len = (out.len() - ops_start) as u32;
+                            let len_slot = out.get_mut(len_offset..ops_start).ok_or_else(|| {
+                                TransferError::Io(io::Error::other(
+                                    "Packed reuse batch header unavailable",
+                                ))
+                            })?;
                             len_slot.copy_from_slice(&ops_len.to_be_bytes());
-                            scratch.reuse_raw.extend_from_slice(&digest);
+                            out.extend_from_slice(&digest);
                         } else {
-                            block::reserve_bounded(
-                                &mut scratch.reuse_raw,
-                                1 + len,
-                                delta::MAX_PACKED_REUSE_RAW,
-                            );
-                            scratch.reuse_raw.push(delta::PACKED_LITERAL);
-                            scratch.reuse_raw.extend_from_slice(src);
+                            block::reserve_bounded(out, 1 + len, delta::MAX_PACKED_REUSE_RAW);
+                            out.push(delta::PACKED_LITERAL);
+                            out.extend_from_slice(src);
                         }
                     }
                 } else {
-                    block::reserve_bounded(
-                        &mut scratch.reuse_raw,
-                        len,
-                        delta::MAX_PACKED_REUSE_RAW,
-                    );
-                    let start = scratch.reuse_raw.len();
-                    scratch.reuse_raw.resize(start + len, 0);
-                    let dst = scratch.reuse_raw.get_mut(start..).ok_or_else(|| {
+                    block::reserve_bounded(out, len, delta::MAX_PACKED_REUSE_RAW);
+                    let start = out.len();
+                    out.resize(start + len, 0);
+                    let dst = out.get_mut(start..).ok_or_else(|| {
                         TransferError::Io(io::Error::other("Packed reuse batch buffer unavailable"))
                     })?;
                     std::io::Read::read_exact(&mut file, dst)?;
                 }
+                items.push(entry.item);
             }
+            Ok(items)
+        }
+
+        let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
+            scratch.reuse_raw.clear();
+            let mut sigs_iter = sigs.into_iter();
+            let mut paired = Vec::with_capacity(batch.len());
+            for entry in batch {
+                let sig = if entry.reuse {
+                    Some(sigs_iter.next().ok_or_else(|| {
+                        TransferError::from(Error::BadRequest("Missing signature"))
+                    })?)
+                } else {
+                    None
+                };
+                paired.push((entry, sig));
+            }
+            let workers = cpu_workers(paired.len(), size);
+            let items = if workers == 1 {
+                encode_shard(
+                    paired,
+                    &mut scratch.raw,
+                    &mut scratch.delta,
+                    &mut scratch.reuse_raw,
+                )?
+            } else {
+                let ranges =
+                    partition_by_weight(&paired, workers, |(entry, _)| entry.item.version.size);
+                let mut chunks: Vec<Vec<(BatchFile, Option<delta::Signature>)>> =
+                    Vec::with_capacity(ranges.len());
+                let mut iter = paired.into_iter();
+                for range in &ranges {
+                    chunks.push(iter.by_ref().take(range.len()).collect());
+                }
+                let mut chunks_iter = chunks.into_iter();
+                let first_chunk = chunks_iter.next().unwrap_or_default();
+                let rest_chunks: Vec<_> = chunks_iter.collect();
+                let needed_workers = rest_chunks.len();
+                if scratch.worker_scratches.len() < needed_workers {
+                    scratch
+                        .worker_scratches
+                        .resize_with(needed_workers, ReuseWorkerScratch::default);
+                }
+                let mut worker_pool = std::mem::take(&mut scratch.worker_scratches);
+                let (first_res, rest_res) = std::thread::scope(|scope| {
+                    let handles: Vec<_> = rest_chunks
+                        .into_iter()
+                        .zip(worker_pool.drain(..needed_workers))
+                        .map(|(chunk, mut worker)| {
+                            scope.spawn(move || {
+                                worker.out.clear();
+                                let items = encode_shard(
+                                    chunk,
+                                    &mut worker.raw,
+                                    &mut worker.delta,
+                                    &mut worker.out,
+                                )?;
+                                Ok::<_, TransferError>((items, worker))
+                            })
+                        })
+                        .collect();
+                    let first_res = encode_shard(
+                        first_chunk,
+                        &mut scratch.raw,
+                        &mut scratch.delta,
+                        &mut scratch.reuse_raw,
+                    );
+                    let rest_res: Vec<_> = handles
+                        .into_iter()
+                        .map(|handle| {
+                            handle.join().map_err(|_| {
+                                TransferError::Io(io::Error::other("Packed reuse worker panicked"))
+                            })?
+                        })
+                        .collect();
+                    (first_res, rest_res)
+                });
+                let mut items = first_res?;
+                for res in rest_res {
+                    let (shard_items, worker) = res?;
+                    items.extend(shard_items);
+                    block::reserve_bounded(
+                        &mut scratch.reuse_raw,
+                        worker.out.len(),
+                        delta::MAX_PACKED_REUSE_RAW,
+                    );
+                    scratch.reuse_raw.extend_from_slice(&worker.out);
+                    worker_pool.push(worker);
+                }
+                scratch.worker_scratches = worker_pool;
+                items
+            };
             let raw_len = scratch.reuse_raw.len();
             let wire = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {
@@ -1081,7 +1174,6 @@ impl Block {
             } else {
                 scratch.reuse_raw.clone()
             };
-            let items: Vec<CopyItem> = batch.into_iter().map(|f| f.item).collect();
             Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
         })
         .await
@@ -1301,6 +1393,121 @@ fn verify_commit_items(
     Ok(())
 }
 
+enum ReusePrefetch {
+    Ready(Block),
+    Fallback(Vec<BatchFile>),
+}
+
+fn early_reuse_reply_error(
+    phase: stream::Phase,
+    reply: Result<delta::SignatureOrReceipt, TransferError>,
+) -> TransferError {
+    match reply {
+        Err(TransferError::Rejected(msg)) => TransferError::Rejected(msg),
+        _ if !matches!(phase, stream::Phase::SendingData) => TransferError::UnknownOutcome,
+        Ok(_) => TransferError::Rejected("Invalid or premature receipt".into()),
+        Err(error) => error,
+    }
+}
+
+/// Commit the current batch while overlapping the next packed (`<= 8 MiB`) reuse
+/// batch: receiver may send the next signature frame before `"committed"`, letting
+/// the sender encode and stream the next packed reuse payload while awaiting the
+/// current commit receipt. Never masks batch `k`'s outcome if preparing batch `k+1` fails.
+async fn commit_then_reuse<W: AsyncWrite + Unpin>(
+    mut reader: impl AsyncRead + Unpin,
+    payload: impl Future<Output = Result<W, TransferError>>,
+    next_files: Vec<BatchFile>,
+    next_size: u64,
+    mut scratch: BlockScratch,
+) -> Result<(ReusePrefetch, BlockScratch), TransferError> {
+    let mut decompressor = scratch.decompressor.take();
+    let first_reply = async move {
+        let result = delta::read_signature_frame_or_receipt(&mut reader, &mut decompressor).await;
+        (reader, decompressor, result)
+    };
+    tokio::pin!(first_reply);
+    let writing_commit = std::sync::atomic::AtomicBool::new(false);
+    let transmit = async {
+        let mut writer = payload.await?;
+        writing_commit.store(true, std::sync::atomic::Ordering::Relaxed);
+        // Even a failed flush may have delivered the commit.
+        frame::write_json(&mut writer, &stream::COMMIT)
+            .await
+            .map_err(|_| TransferError::UnknownOutcome)?;
+        Ok::<_, TransferError>(writer)
+    };
+    tokio::pin!(transmit);
+    let (mut reader, mut writer, decompressor, reply) = tokio::select! {
+        biased;
+        (reader, decompressor, early) = &mut first_reply => {
+            let cur_phase = if writing_commit.load(std::sync::atomic::Ordering::Relaxed) {
+                stream::Phase::WritingCommit
+            } else {
+                stream::Phase::SendingData
+            };
+            match (cur_phase, early) {
+                (stream::Phase::WritingCommit, Ok(reply)) => {
+                    let writer = transmit.await?;
+                    (reader, writer, decompressor, Ok(reply))
+                }
+                (cur_phase, early) => return Err(early_reuse_reply_error(cur_phase, early)),
+            }
+        }
+        sent = &mut transmit => {
+            let writer = sent?;
+            let (reader, decompressor, reply) = first_reply.await;
+            (reader, writer, decompressor, reply)
+        }
+    };
+    scratch.decompressor = decompressor;
+    let raw_sigs = match reply {
+        Ok(delta::SignatureOrReceipt::Committed) => {
+            return Ok((ReusePrefetch::Fallback(next_files), scratch));
+        }
+        Ok(delta::SignatureOrReceipt::Signature(raw)) => raw,
+        Err(TransferError::Rejected(msg)) => return Err(TransferError::Rejected(msg)),
+        Err(_) => return Err(TransferError::UnknownOutcome),
+    };
+    let receipt = async move {
+        let result = frame::read_json::<stream::Receipt>(&mut reader).await;
+        (reader, result)
+    };
+    tokio::pin!(receipt);
+    let acknowledged = tokio::sync::Notify::new();
+    let stop = acknowledged.notified();
+    let write = async {
+        let sigs = decode_batch_sigs(&next_files, &raw_sigs)?;
+        let (mut ready, scratch) =
+            Block::prepare_reuse_packed(next_files, sigs, next_size, scratch).await?;
+        if let BlockData::Packed(data) = &mut ready.data {
+            tokio::select! {
+                biased;
+                _ = stop => {}
+                result = writer.write_all_buf(data) => result?,
+            }
+        }
+        Ok::<_, TransferError>((ready, scratch))
+    };
+    tokio::pin!(write);
+    tokio::select! {
+        biased;
+        (_, reply) = &mut receipt => {
+            stream::check_receipt(reply)?;
+            acknowledged.notify_one();
+            let (ready, scratch) = write.await?;
+            Ok((ReusePrefetch::Ready(ready), scratch))
+        }
+        sent = &mut write => {
+            // A broken next batch must not hide the previous commit's outcome.
+            let (_, reply) = receipt.await;
+            stream::check_receipt(reply)?;
+            let (ready, scratch) = sent?;
+            Ok((ReusePrefetch::Ready(ready), scratch))
+        }
+    }
+}
+
 struct OpenMeta {
     items: Vec<Item>,
     has_copy: bool,
@@ -1465,9 +1672,21 @@ async fn send_window(
         };
         if let Some(following) = following {
             let next_files = take_files(following);
-            if next_files.iter().any(|f| f.reuse) {
+            let next_has_reuse = next_files.iter().any(|f| f.reuse);
+            let next_size: u64 = next_files.iter().map(|f| f.item.version.size).sum();
+            if next_has_reuse && next_size > block::MAX_BYTES {
                 stream::commit(reader, payload).await?;
                 (block, scratch) = Block::prepare(io, next_files, scratch).await?;
+            } else if next_has_reuse {
+                let prefetched;
+                (prefetched, scratch) =
+                    commit_then_reuse(reader, payload, next_files, next_size, scratch).await?;
+                match prefetched {
+                    ReusePrefetch::Ready(ready) => block = ready,
+                    ReusePrefetch::Fallback(next_files) => {
+                        (block, scratch) = Block::prepare(io, next_files, scratch).await?;
+                    }
+                }
             } else {
                 // Write ahead until the receipt arrives. write_all_buf advances
                 // the cursor even if interrupted, so the next commit resumes at

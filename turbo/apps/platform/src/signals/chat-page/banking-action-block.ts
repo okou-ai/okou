@@ -41,6 +41,7 @@ export interface BankingCardUiState {
 }
 
 export interface BankingSignals extends BankingActionDescriptor {
+  readonly queued$: Computed<boolean>;
   readonly status$: Computed<Promise<BankingWorkspaceStatus>>;
   readonly subscribe$: Command<void, [AbortSignal]>;
   readonly uiState$: Computed<BankingCardUiState>;
@@ -49,12 +50,15 @@ export interface BankingSignals extends BankingActionDescriptor {
   readonly updateUiState$: Command<void, [Partial<BankingCardUiState>]>;
 }
 
-function createBankingStatusSignals() {
+function createBankingStatusSignals(actionId?: string) {
   const reload$ = state(0);
   const status$ = computed(async (get) => {
     get(reload$);
     const client = get(apiClient$)(bankingWorkspaceContract);
-    const result = await accept(client.accessRequestStatus({}), [200]);
+    const result = await accept(
+      client.accessRequestStatus({ query: { actionId } }),
+      [200],
+    );
     return result.body;
   });
   const refresh$ = command(({ set }) => {
@@ -146,11 +150,16 @@ function createBankingMutationSignals(
   return { startSession$, saveGrant$, revokeGrant$ };
 }
 
-function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
+function createBankingContinueSignal(
+  descriptor: BankingActionDescriptor,
+  queued$: ReturnType<typeof state<boolean>>,
+) {
   const actionId = descriptor.actionId;
-
-  return command(async ({ get }, signal: AbortSignal) => {
-    await accept(
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    if (get(queued$)) {
+      return;
+    }
+    const result = await accept(
       get(apiClient$)(chatActionsContract).decide({
         params: { actionId },
         body: { choice: "continue" },
@@ -159,6 +168,16 @@ function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
       [200],
       signal,
     );
+    signal.throwIfAborted();
+    if (
+      result.body.actionId !== actionId ||
+      result.body.threadId !== descriptor.threadId ||
+      result.body.status !== "approved" ||
+      !result.body.continued
+    ) {
+      throw new Error("Bank access was not confirmed");
+    }
+    set(queued$, true);
   });
 }
 
@@ -213,13 +232,15 @@ export function createBankingSignals(
   descriptor: BankingActionDescriptor,
   sharedStatusSignals?: ReturnType<typeof createBankingStatusSignals>,
 ): BankingSignals {
-  const statusSignals = sharedStatusSignals ?? createBankingStatusSignals();
+  const statusSignals =
+    sharedStatusSignals ?? createBankingStatusSignals(descriptor.actionId);
   const mutationSignals = createBankingMutationSignals(
     descriptor,
     statusSignals.refresh$,
   );
   const uiSignals = createBankingUiSignals();
-  const continue$ = createBankingContinueSignal(descriptor);
+  const queued$ = state(false);
+  const continue$ = createBankingContinueSignal(descriptor, queued$);
   const performAction$ = command(
     async ({ set }, action: BankingCardAction, signal: AbortSignal) => {
       signal.throwIfAborted();
@@ -262,6 +283,9 @@ export function createBankingSignals(
   );
   return {
     ...descriptor,
+    queued$: computed((get) => {
+      return get(queued$);
+    }),
     status$: statusSignals.status$,
     ...uiSignals,
     subscribe$: createBankingSubscription(statusSignals.refresh$),

@@ -18,14 +18,14 @@ const MIN_BLOCK_SIZE: usize = 1024;
 const MAX_NORMAL_BLOCK_SIZE: usize = 128 * 1024;
 const MAX_BLOCK_SIZE: usize = 4 * 1024 * 1024;
 const MAX_BLOCKS: usize = 65_536;
-const ENTRY_BYTES: usize = 12; // u32 weak + [u8; 8] truncated SHA-256
+const ENTRY_BYTES: usize = 12; // u32 weak + [u8; 8] XXH64 block digest
 const SIG_TAG_BYTES: usize = 1;
 const SIG_HEADER_BYTES: usize = 16; // u64 basis_size + u32 block_size + u32 block_count
-/// Upper bound for a single signature frame: fits `MAX_WINDOW` (2048) `WholeHash`
-/// entries (~70 KiB) plus `< 2 MiB` of `Blocks`/`BlocksWithDigest` entries for a
-/// `<= 8 MiB` packed batch. `0x0022_0000` keeps the first big-endian byte `0x00`,
-/// disjoint from `Receipt::Failure` JSON frames (`b'{'`).
-pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024 + 128 * 1024;
+/// Upper bound for a single signature frame: fits `MAX_WINDOW` (8192) `WholeHash`
+/// entries (~287 KiB) plus `< 2 MiB` of `Blocks`/`BlocksWithDigest` entries for a
+/// `<= 8 MiB` packed batch. `0x0028_0000` keeps the first big-endian byte `0x00`,
+/// disjoint from `Receipt::Failure` (`b'{'`) and `"committed"` (`b'"'`) JSON frames.
+pub(super) const MAX_SIG_FRAME: usize = 2 * 1024 * 1024 + 512 * 1024;
 /// Upper bound for the uncompressed payload of a packed `<= 8 MiB` reuse batch.
 pub(super) const MAX_PACKED_REUSE_RAW: usize = (block::MAX_BYTES as usize) + 1024 * 1024;
 const TARGET_DELTA_CHUNK: usize = 1024 * 1024;
@@ -105,9 +105,71 @@ struct RollingHash {
 
 impl RollingHash {
     fn compute(block: &[u8]) -> Self {
+        #[cfg(target_arch = "x86_64")]
+        {
+            // SAFETY: SSE2 is part of the baseline x86_64 ISA.
+            unsafe { Self::compute_sse2(block) }
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            Self::compute_scalar(block)
+        }
+    }
+
+    #[cfg(any(test, not(target_arch = "x86_64")))]
+    fn compute_scalar(block: &[u8]) -> Self {
         let mut s1: u32 = 0;
         let mut s2: u32 = 0;
         for &b in block {
+            s1 = s1.wrapping_add(u32::from(b));
+            s2 = s2.wrapping_add(s1);
+        }
+        Self {
+            s1: s1 & 0xffff,
+            s2: s2 & 0xffff,
+            len: block.len() as u32,
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "sse2")]
+    unsafe fn compute_sse2(block: &[u8]) -> Self {
+        use std::arch::x86_64::{
+            __m128i, _mm_add_epi32, _mm_loadu_si128, _mm_madd_epi16, _mm_sad_epu8, _mm_setr_epi16,
+            _mm_setzero_si128, _mm_slli_epi32, _mm_storeu_si128, _mm_unpackhi_epi8,
+            _mm_unpacklo_epi8,
+        };
+        let zero = _mm_setzero_si128();
+        let w_lo = _mm_setr_epi16(16, 15, 14, 13, 12, 11, 10, 9);
+        let w_hi = _mm_setr_epi16(8, 7, 6, 5, 4, 3, 2, 1);
+        let mut vs1 = zero;
+        let mut vs2 = zero;
+        let (chunks, tail) = block.as_chunks::<16>();
+        for chunk in chunks {
+            // SAFETY: `chunk` is 16 readable bytes and `_mm_loadu_si128` permits unaligned loads.
+            let v = unsafe { _mm_loadu_si128(chunk.as_ptr().cast::<__m128i>()) };
+            vs2 = _mm_add_epi32(vs2, _mm_slli_epi32(vs1, 4));
+            let lo = _mm_unpacklo_epi8(v, zero);
+            let hi = _mm_unpackhi_epi8(v, zero);
+            let prod = _mm_add_epi32(_mm_madd_epi16(lo, w_lo), _mm_madd_epi16(hi, w_hi));
+            vs2 = _mm_add_epi32(vs2, prod);
+            vs1 = _mm_add_epi32(vs1, _mm_sad_epu8(v, zero));
+        }
+        let mut a1 = [0u32; 4];
+        let mut a2 = [0u32; 4];
+        // SAFETY: `a1` and `a2` are 16 writable bytes and `_mm_storeu_si128` permits unaligned stores.
+        unsafe {
+            _mm_storeu_si128(a1.as_mut_ptr().cast::<__m128i>(), vs1);
+            _mm_storeu_si128(a2.as_mut_ptr().cast::<__m128i>(), vs2);
+        }
+        let [s1_0, _, s1_2, _] = a1;
+        let [s2_0, s2_1, s2_2, s2_3] = a2;
+        let mut s1 = s1_0.wrapping_add(s1_2);
+        let mut s2 = s2_0
+            .wrapping_add(s2_1)
+            .wrapping_add(s2_2)
+            .wrapping_add(s2_3);
+        for &b in tail {
             s1 = s1.wrapping_add(u32::from(b));
             s2 = s2.wrapping_add(s1);
         }
@@ -141,13 +203,82 @@ fn mix_weak(weak: u32) -> usize {
     (weak.wrapping_mul(0x9E37_79B1) >> 12) as usize
 }
 
+fn xxh64_round(acc: u64, input: u64) -> u64 {
+    const P1: u64 = 11_400_714_785_074_694_791;
+    const P2: u64 = 14_029_467_366_897_019_727;
+    acc.wrapping_add(input.wrapping_mul(P2))
+        .rotate_left(31)
+        .wrapping_mul(P1)
+}
+
+fn xxh64_merge_round(acc: u64, val: u64) -> u64 {
+    const P1: u64 = 11_400_714_785_074_694_791;
+    const P4: u64 = 9_650_029_242_287_828_579;
+    (acc ^ xxh64_round(0, val))
+        .wrapping_mul(P1)
+        .wrapping_add(P4)
+}
+
+/// 64-bit XXH64 (seed 0, big-endian) block matching digest. End-to-end file
+/// integrity is always verified with a full 32-byte SHA-256 over reconstructed bytes.
 fn strong_hash(block: &[u8]) -> [u8; STRONG_LEN] {
-    let digest = sha256_digest(&SHA256, block);
-    let mut out = [0u8; STRONG_LEN];
-    if let Some(prefix) = digest.as_ref().get(..STRONG_LEN) {
-        out.copy_from_slice(prefix);
+    const P1: u64 = 11_400_714_785_074_694_791;
+    const P2: u64 = 14_029_467_366_897_019_727;
+    const P3: u64 = 1_609_587_929_392_839_161;
+    const P4: u64 = 9_650_029_242_287_828_579;
+    const P5: u64 = 2_870_177_450_012_600_261;
+
+    let (stripes, rest) = block.as_chunks::<32>();
+    let mut h = if !stripes.is_empty() {
+        let mut v1 = P1.wrapping_add(P2);
+        let mut v2 = P2;
+        let mut v3 = 0u64;
+        let mut v4 = 0u64.wrapping_sub(P1);
+        for stripe in stripes {
+            let (lanes, _) = stripe.as_chunks::<8>();
+            let [l0, l1, l2, l3] = lanes else {
+                continue;
+            };
+            v1 = xxh64_round(v1, u64::from_le_bytes(*l0));
+            v2 = xxh64_round(v2, u64::from_le_bytes(*l1));
+            v3 = xxh64_round(v3, u64::from_le_bytes(*l2));
+            v4 = xxh64_round(v4, u64::from_le_bytes(*l3));
+        }
+        let h = v1
+            .rotate_left(1)
+            .wrapping_add(v2.rotate_left(7))
+            .wrapping_add(v3.rotate_left(12))
+            .wrapping_add(v4.rotate_left(18));
+        let h = xxh64_merge_round(h, v1);
+        let h = xxh64_merge_round(h, v2);
+        let h = xxh64_merge_round(h, v3);
+        xxh64_merge_round(h, v4)
+    } else {
+        P5
+    };
+    h = h.wrapping_add(block.len() as u64);
+
+    let (words, tail) = rest.as_chunks::<8>();
+    for word in words {
+        h ^= xxh64_round(0, u64::from_le_bytes(*word));
+        h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
     }
-    out
+    let (dwords, tail) = tail.as_chunks::<4>();
+    for dword in dwords {
+        h ^= u64::from(u32::from_le_bytes(*dword)).wrapping_mul(P1);
+        h = h.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
+    }
+    for &b in tail {
+        h ^= u64::from(b).wrapping_mul(P5);
+        h = h.rotate_left(11).wrapping_mul(P1);
+    }
+
+    h ^= h >> 33;
+    h = h.wrapping_mul(P2);
+    h ^= h >> 29;
+    h = h.wrapping_mul(P3);
+    h ^= h >> 32;
+    h.to_be_bytes()
 }
 
 pub(super) fn sha256_bytes(data: &[u8]) -> [u8; DIGEST_LEN] {
@@ -276,6 +407,54 @@ impl Signature {
                     && eligible(source_size, table.basis_size)
             }
         }
+    }
+
+    pub(super) fn from_slice(
+        data: &[u8],
+        include_whole_digest: bool,
+        cancelled: &CancellationToken,
+    ) -> files::Result<Self> {
+        let basis_size = data.len() as u64;
+        if basis_size == 0 {
+            return Ok(Self::WholeHash {
+                basis_size: 0,
+                whole_digest: EMPTY_SHA256,
+            });
+        }
+        if basis_size < MIN_DELTA_BYTES {
+            native::check_active(cancelled)?;
+            let size = u16::try_from(basis_size)
+                .map_err(|_| Error::Internal("Whole-hash signature size overflow".into()))?;
+            return Ok(Self::WholeHash {
+                basis_size: size,
+                whole_digest: sha256_bytes(data),
+            });
+        }
+        let bs = block_size(basis_size)
+            .ok_or(Error::BadRequest("Basis file too large for block reuse"))?;
+        let full_blocks = data.len() / bs;
+        let tail_len = data.len() % bs;
+        let total = full_blocks + usize::from(tail_len > 0);
+        let mut blocks = Vec::with_capacity(total);
+        let mut whole_ctx = include_whole_digest.then(|| Context::new(&SHA256));
+        for chunk in data.chunks(bs) {
+            native::check_active(cancelled)?;
+            if let Some(ctx) = &mut whole_ctx {
+                ctx.update(chunk);
+            }
+            blocks.push(BlockSig {
+                weak: RollingHash::compute(chunk).value(),
+                strong: strong_hash(chunk),
+            });
+        }
+        Ok(Self::Blocks(BlockTable {
+            basis_size,
+            block_size: bs,
+            full_blocks,
+            tail_len,
+            blocks,
+            whole_digest: whole_ctx.map(finish_digest),
+        }))
     }
 
     pub(super) fn from_reader(
@@ -503,8 +682,8 @@ fn read_u64_be(slice: &[u8], offset: usize) -> files::Result<u64> {
 }
 
 /// Write one length-prefixed signature frame (`[frame_len: u32][raw_len: u32][wire]`).
-/// Because `raw_len <= MAX_SIG_FRAME (0x0022_0000)`, the body's first byte is
-/// always `0x00`, keeping it disjoint from `Receipt::Failure` JSON frames (`b'{'`).
+/// Because `raw_len <= MAX_SIG_FRAME (0x0028_0000)`, the body's first byte is
+/// always `0x00`, keeping it disjoint from JSON frames (`b'{'` and `b'"'`).
 pub(super) async fn write_signature_frame(
     writer: &mut (impl AsyncWrite + Unpin),
     raw: &[u8],
@@ -543,11 +722,17 @@ pub(super) async fn write_signature_frame(
     Ok(())
 }
 
-/// Read one signature frame or a `Receipt::Failure` JSON frame sent by the receiver.
-pub(super) async fn read_signature_frame(
+pub(super) enum SignatureOrReceipt {
+    Signature(Vec<u8>),
+    Committed,
+}
+
+/// Read one signature frame, `"committed"` receipt (when pipelining aborted reuse
+/// prefetch), or `Receipt::Failure` JSON frame sent by the receiver.
+pub(super) async fn read_signature_frame_or_receipt(
     reader: &mut (impl AsyncRead + Unpin),
     decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
-) -> Result<Vec<u8>, TransferError> {
+) -> Result<SignatureOrReceipt, TransferError> {
     let body = frame::read_bytes(reader, 4 + MAX_SIG_FRAME).await?;
     if body.first() == Some(&b'{') {
         if body.len() > frame::MAX_HEADER_BYTES {
@@ -565,6 +750,17 @@ pub(super) async fn read_signature_frame(
             _ => Err(Error::BadRequest("Invalid delta failure frame").into()),
         };
     }
+    if body.first() == Some(&b'"') {
+        if body.len() > frame::MAX_HEADER_BYTES {
+            return Err(Error::BadRequest("Invalid delta receipt frame").into());
+        }
+        return match serde_json::from_slice::<Receipt>(&body) {
+            Ok(Receipt::Status(status)) if status == super::stream::COMMITTED => {
+                Ok(SignatureOrReceipt::Committed)
+            }
+            _ => Err(Error::BadRequest("Invalid delta receipt frame").into()),
+        };
+    }
     if body.len() < 4 {
         return Err(Error::BadRequest("Invalid delta signature frame length").into());
     }
@@ -577,7 +773,7 @@ pub(super) async fn read_signature_frame(
         return Err(Error::BadRequest("Invalid delta signature frame length").into());
     }
     if wire_len == raw_len {
-        return Ok(wire.to_vec());
+        return Ok(SignatureOrReceipt::Signature(wire.to_vec()));
     }
     let wire = wire.to_vec();
     let mut dec = decompressor.take();
@@ -595,7 +791,27 @@ pub(super) async fn read_signature_frame(
     if decoded.len() != raw_len {
         return Err(Error::BadRequest("Incorrect delta signature length").into());
     }
-    Ok(decoded)
+    Ok(SignatureOrReceipt::Signature(decoded))
+}
+
+/// Read one signature frame or a `Receipt::Failure` JSON frame sent by the receiver.
+pub(super) async fn read_signature_frame(
+    reader: &mut (impl AsyncRead + Unpin),
+    decompressor: &mut Option<zstd::bulk::Decompressor<'static>>,
+) -> Result<Vec<u8>, TransferError> {
+    match read_signature_frame_or_receipt(reader, decompressor).await? {
+        SignatureOrReceipt::Signature(decoded) => Ok(decoded),
+        SignatureOrReceipt::Committed => {
+            Err(Error::BadRequest("Unexpected commit receipt before signature").into())
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct DeltaScratch {
+    bitset: Vec<u64>,
+    buckets: Vec<u32>,
+    next: Vec<u32>,
 }
 
 struct DeltaIndex {
@@ -609,24 +825,36 @@ struct DeltaIndex {
 
 impl DeltaIndex {
     fn new(sig: BlockTable) -> Self {
+        let mut scratch = DeltaScratch::default();
+        let (bit_mask, bucket_mask) = Self::populate(&sig, &mut scratch);
+        Self {
+            sig,
+            bitset: scratch.bitset,
+            bit_mask,
+            buckets: scratch.buckets,
+            bucket_mask,
+            next: scratch.next,
+        }
+    }
+
+    fn populate(sig: &BlockTable, scratch: &mut DeltaScratch) -> (usize, usize) {
         let full = sig.full_blocks;
         if full == 0 {
-            return Self {
-                sig,
-                bitset: Vec::new(),
-                bit_mask: 0,
-                buckets: Vec::new(),
-                bucket_mask: 0,
-                next: Vec::new(),
-            };
+            scratch.bitset.clear();
+            scratch.buckets.clear();
+            scratch.next.clear();
+            return (0, 0);
         }
         let bits = (full.next_power_of_two().saturating_mul(32)).clamp(2048, 1 << 20);
         let bit_mask = bits - 1;
-        let mut bitset = vec![0u64; bits / 64];
+        scratch.bitset.clear();
+        scratch.bitset.resize(bits / 64, 0u64);
         let bucket_count = (full.saturating_mul(2)).next_power_of_two().max(16);
         let bucket_mask = bucket_count - 1;
-        let mut buckets = vec![u32::MAX; bucket_count];
-        let mut next = vec![u32::MAX; full];
+        scratch.buckets.clear();
+        scratch.buckets.resize(bucket_count, u32::MAX);
+        scratch.next.clear();
+        scratch.next.resize(full, u32::MAX);
 
         for i in 0..full {
             let Some(&entry) = sig.blocks.get(i) else {
@@ -636,7 +864,7 @@ impl DeltaIndex {
             let b_idx = h & bucket_mask;
             // Deduplicate identical (weak, strong) blocks so repeated zero or
             // patterned blocks never cause quadratic chain scans.
-            let mut cursor = buckets.get(b_idx).copied().unwrap_or(u32::MAX);
+            let mut cursor = scratch.buckets.get(b_idx).copied().unwrap_or(u32::MAX);
             let mut duplicate = false;
             while cursor != u32::MAX {
                 if let Some(prev) = sig.blocks.get(cursor as usize)
@@ -646,28 +874,45 @@ impl DeltaIndex {
                     duplicate = true;
                     break;
                 }
-                cursor = next.get(cursor as usize).copied().unwrap_or(u32::MAX);
+                cursor = scratch
+                    .next
+                    .get(cursor as usize)
+                    .copied()
+                    .unwrap_or(u32::MAX);
             }
             if duplicate {
                 continue;
             }
-            if let (Some(head), Some(link)) = (buckets.get_mut(b_idx), next.get_mut(i)) {
+            if let (Some(head), Some(link)) =
+                (scratch.buckets.get_mut(b_idx), scratch.next.get_mut(i))
+            {
                 *link = *head;
                 *head = i as u32;
             }
             let bit = h & bit_mask;
-            if let Some(word) = bitset.get_mut(bit >> 6) {
+            if let Some(word) = scratch.bitset.get_mut(bit >> 6) {
                 *word |= 1u64 << (bit & 63);
             }
         }
+        (bit_mask, bucket_mask)
+    }
+
+    fn from_scratch(sig: BlockTable, scratch: &mut DeltaScratch) -> Self {
+        let (bit_mask, bucket_mask) = Self::populate(&sig, scratch);
         Self {
             sig,
-            bitset,
+            bitset: std::mem::take(&mut scratch.bitset),
             bit_mask,
-            buckets,
+            buckets: std::mem::take(&mut scratch.buckets),
             bucket_mask,
-            next,
+            next: std::mem::take(&mut scratch.next),
         }
+    }
+
+    fn return_scratch(self, scratch: &mut DeltaScratch) {
+        scratch.bitset = self.bitset;
+        scratch.buckets = self.buckets;
+        scratch.next = self.next;
     }
 
     #[inline]
@@ -814,9 +1059,14 @@ impl OpWriter {
     }
 }
 
-/// Append delta ops for an in-memory source slice directly into `out` without
-/// re-hashing the whole source when the caller has already computed its SHA-256 digest.
-pub(super) fn encode_slice_ops_into(source: &[u8], sig: Signature, out: &mut Vec<u8>) {
+/// Append delta ops for an in-memory source slice directly into `out`, reusing
+/// `scratch` hash-index buffers across files in a packed reuse batch.
+pub(super) fn encode_slice_ops_into(
+    source: &[u8],
+    sig: Signature,
+    scratch: &mut DeltaScratch,
+    out: &mut Vec<u8>,
+) {
     let mut ops = OpWriter {
         buf: std::mem::take(out),
         pending_copy: None,
@@ -827,7 +1077,7 @@ pub(super) fn encode_slice_ops_into(source: &[u8], sig: Signature, out: &mut Vec
         return;
     };
 
-    let index = DeltaIndex::new(table);
+    let index = DeltaIndex::from_scratch(table, scratch);
     let bs = index.sig.block_size;
     let mut pos = 0usize;
     let mut lit_start = 0usize;
@@ -881,6 +1131,7 @@ pub(super) fn encode_slice_ops_into(source: &[u8], sig: Signature, out: &mut Vec
             ops.push_literal(lit);
         }
     }
+    index.return_scratch(scratch);
     *out = ops.finish();
 }
 
@@ -893,7 +1144,8 @@ pub(super) fn encode_slice_into(
     out: &mut Vec<u8>,
 ) -> [u8; DIGEST_LEN] {
     let final_digest = sha256_bytes(source);
-    encode_slice_ops_into(source, sig, out);
+    let mut scratch = DeltaScratch::default();
+    encode_slice_ops_into(source, sig, &mut scratch, out);
     final_digest
 }
 
@@ -1187,21 +1439,28 @@ fn compress_delta_chunk(
     block::compress_into(encoder, raw, scratch)
 }
 
-/// Apply delta ops directly into `out` against a lazily opened basis file
-/// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
-/// actually references a valid block range; verifies bounds, length, and SHA-256.
-pub(super) fn apply_buffered_into(
+enum BufferedBasis<'a, F> {
+    Slice(&'a [u8]),
+    LazyFile {
+        open: F,
+        file: Option<fs::File>,
+        pos: Option<u64>,
+    },
+}
+
+fn apply_buffered_core<F>(
     mut ops: &[u8],
     sig: &Signature,
-    mut open_basis: impl FnMut() -> files::Result<fs::File>,
+    mut basis: BufferedBasis<'_, F>,
     expected_size: u64,
     expected_digest: &[u8; DIGEST_LEN],
     out: &mut Vec<u8>,
-) -> files::Result<Option<fs::File>> {
+) -> files::Result<Option<fs::File>>
+where
+    F: FnMut() -> files::Result<fs::File>,
+{
     let base_len = out.len();
     let mut digest = Context::new(&SHA256);
-    let mut basis: Option<fs::File> = None;
-    let mut basis_pos: Option<u64> = None;
 
     while !ops.is_empty() {
         let tag = take_bytes(&mut ops, 1)?
@@ -1221,21 +1480,39 @@ pub(super) fn apply_buffered_into(
                 if new_len > expected_size {
                     return Err(Error::BadRequest("Reconstructed file exceeds offered size"));
                 }
-                let basis_file = match &mut basis {
-                    Some(file) => file,
-                    None => basis.insert(open_basis()?),
-                };
-                if basis_pos != Some(offset) {
-                    basis_file.seek(SeekFrom::Start(offset))?;
+                match &mut basis {
+                    BufferedBasis::Slice(bytes) => {
+                        let start_idx = usize::try_from(offset)
+                            .map_err(|_| Error::BadRequest("Delta block offset overflow"))?;
+                        let len_usize = usize::try_from(len)
+                            .map_err(|_| Error::BadRequest("Delta block length overflow"))?;
+                        let end_idx = start_idx
+                            .checked_add(len_usize)
+                            .ok_or(Error::BadRequest("Delta block length overflow"))?;
+                        let src = bytes
+                            .get(start_idx..end_idx)
+                            .ok_or(Error::BadRequest("Delta block reference out of bounds"))?;
+                        out.extend_from_slice(src);
+                        digest.update(src);
+                    }
+                    BufferedBasis::LazyFile { open, file, pos } => {
+                        let basis_file = match file {
+                            Some(file) => file,
+                            None => file.insert(open()?),
+                        };
+                        if *pos != Some(offset) {
+                            basis_file.seek(SeekFrom::Start(offset))?;
+                        }
+                        let start_pos = out.len();
+                        out.resize(start_pos + len as usize, 0);
+                        let dst = out.get_mut(start_pos..).ok_or_else(|| {
+                            Error::Internal("Delta output buffer unavailable".into())
+                        })?;
+                        basis_file.read_exact(dst)?;
+                        digest.update(dst);
+                        *pos = Some(offset + len);
+                    }
                 }
-                let start_pos = out.len();
-                out.resize(start_pos + len as usize, 0);
-                let dst = out
-                    .get_mut(start_pos..)
-                    .ok_or_else(|| Error::Internal("Delta output buffer unavailable".into()))?;
-                basis_file.read_exact(dst)?;
-                digest.update(dst);
-                basis_pos = Some(offset + len);
             }
             OP_LITERAL => {
                 let len = read_u32_be(take_bytes(&mut ops, 4)?, 0)? as usize;
@@ -1263,7 +1540,56 @@ pub(super) fn apply_buffered_into(
     if &finish_digest(digest) != expected_digest {
         return Err(Error::BadRequest("Reconstructed file digest mismatch"));
     }
-    Ok(basis)
+    match basis {
+        BufferedBasis::Slice(_) => Ok(None),
+        BufferedBasis::LazyFile { file, .. } => Ok(file),
+    }
+}
+
+/// Apply delta ops directly into `out` against an in-memory basis byte slice
+/// captured during signature generation, avoiding a second file open and read.
+pub(super) fn apply_buffered_from_slice_into(
+    ops: &[u8],
+    sig: &Signature,
+    basis_bytes: &[u8],
+    expected_size: u64,
+    expected_digest: &[u8; DIGEST_LEN],
+    out: &mut Vec<u8>,
+) -> files::Result<()> {
+    apply_buffered_core::<fn() -> files::Result<fs::File>>(
+        ops,
+        sig,
+        BufferedBasis::Slice(basis_bytes),
+        expected_size,
+        expected_digest,
+        out,
+    )?;
+    Ok(())
+}
+
+/// Apply delta ops directly into `out` against a lazily opened basis file
+/// (used for `<= 8 MiB` packed tree batches). Opens the basis only if `ops`
+/// actually references a valid block range; verifies bounds, length, and SHA-256.
+pub(super) fn apply_buffered_into(
+    ops: &[u8],
+    sig: &Signature,
+    open_basis: impl FnMut() -> files::Result<fs::File>,
+    expected_size: u64,
+    expected_digest: &[u8; DIGEST_LEN],
+    out: &mut Vec<u8>,
+) -> files::Result<Option<fs::File>> {
+    apply_buffered_core(
+        ops,
+        sig,
+        BufferedBasis::LazyFile {
+            open: open_basis,
+            file: None,
+            pos: None,
+        },
+        expected_size,
+        expected_digest,
+        out,
+    )
 }
 
 #[cfg(test)]
@@ -2283,5 +2609,209 @@ mod tests {
         assert_eq!(&shared[..4], b"hdr!");
         assert_eq!(&shared[4..], expected_ops.as_slice());
         assert_eq!(shared.capacity(), cap_before);
+    }
+
+    #[test]
+    fn rolling_hash_compute_matches_scalar_across_lengths() {
+        let data = deterministic_bytes(4123, 99);
+        for len in 0..=data.len() {
+            let slice = &data[..len];
+            let fast = RollingHash::compute(slice);
+            let scalar = RollingHash::compute_scalar(slice);
+            assert_eq!(fast.value(), scalar.value(), "mismatch at len={len}");
+            assert_eq!(fast.len, scalar.len, "len mismatch at len={len}");
+        }
+    }
+
+    #[test]
+    fn strong_hash_matches_official_xxh64_test_vectors() {
+        let mut sanity = [0u8; 101];
+        const PRIME32_1: u32 = 2_654_435_761;
+        let mut byte_gen = PRIME32_1;
+        for slot in &mut sanity {
+            *slot = (byte_gen >> 24) as u8;
+            byte_gen = byte_gen.wrapping_mul(PRIME32_1);
+        }
+        assert_eq!(
+            strong_hash(&sanity[..0]),
+            0xef46_db37_51d8_e999u64.to_be_bytes()
+        );
+        assert_eq!(
+            strong_hash(&sanity[..1]),
+            0x4fce_394c_c889_52d8u64.to_be_bytes()
+        );
+        assert_eq!(
+            strong_hash(&sanity[..4]),
+            0x33df_87d2_228d_d19cu64.to_be_bytes()
+        );
+        assert_eq!(
+            strong_hash(&sanity[..14]),
+            0x0f90_9c9c_182c_230cu64.to_be_bytes()
+        );
+        assert_eq!(
+            strong_hash(&sanity[..101]),
+            0x6fc1_9f6e_2d4b_183bu64.to_be_bytes()
+        );
+        assert_eq!(strong_hash(b"abc"), 0x44bc_2cf5_ad77_0999u64.to_be_bytes());
+    }
+
+    #[test]
+    fn signature_from_slice_matches_from_reader_across_sizes_and_cancellation() {
+        let active = CancellationToken::new();
+        for size in [0usize, 1, 4095, 4096, 4097, 65_535, 65_536, 100_000] {
+            let data = deterministic_bytes(size, (size as u8).wrapping_add(13));
+            for include_whole_digest in [false, true] {
+                let from_reader = Signature::from_reader(
+                    &mut Cursor::new(data.as_slice()),
+                    size as u64,
+                    include_whole_digest,
+                    &active,
+                )
+                .unwrap();
+                let from_slice =
+                    Signature::from_slice(&data, include_whole_digest, &active).unwrap();
+                let mut enc_reader = Vec::new();
+                let mut enc_slice = Vec::new();
+                from_reader.encode_into(&mut enc_reader);
+                from_slice.encode_into(&mut enc_slice);
+                assert_eq!(
+                    enc_slice, enc_reader,
+                    "encoding mismatch for size={size}, digest={include_whole_digest}"
+                );
+            }
+        }
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let data = deterministic_bytes(8192, 7);
+        assert!(matches!(
+            Signature::from_slice(&data, true, &cancelled),
+            Err(Error::PermissionDenied)
+        ));
+    }
+
+    #[test]
+    fn apply_buffered_from_slice_matches_file_and_enforces_bounds() {
+        let basis = deterministic_bytes(32 * 1024 + 333, 21);
+        let mut target = basis.clone();
+        target[0] ^= 0xff;
+        target[12_000..12_500].fill(0x42);
+        target.extend_from_slice(b"tail-extra");
+
+        let sig = Signature::from_slice(&basis, false, &CancellationToken::new()).unwrap();
+        let (ops, digest) = encode_slice(&target, sig.clone());
+
+        let mut out_slice = Vec::new();
+        apply_buffered_from_slice_into(
+            &ops,
+            &sig,
+            &basis,
+            target.len() as u64,
+            &digest,
+            &mut out_slice,
+        )
+        .unwrap();
+        assert_eq!(out_slice, target);
+
+        // Truncated basis slice must fail closed with out-of-bounds error.
+        let mut bad_out = Vec::new();
+        assert!(matches!(
+            apply_buffered_from_slice_into(
+                &ops,
+                &sig,
+                &basis[..1024],
+                target.len() as u64,
+                &digest,
+                &mut bad_out,
+            ),
+            Err(Error::BadRequest(msg)) if msg.contains("out of bounds")
+        ));
+
+        // Mismatched digest fails closed.
+        let mut bad_digest = digest;
+        bad_digest[0] ^= 1;
+        bad_out.clear();
+        assert!(matches!(
+            apply_buffered_from_slice_into(
+                &ops,
+                &sig,
+                &basis,
+                target.len() as u64,
+                &bad_digest,
+                &mut bad_out,
+            ),
+            Err(Error::BadRequest(msg)) if msg.contains("digest mismatch")
+        ));
+    }
+
+    #[tokio::test]
+    async fn read_signature_frame_or_receipt_discriminates_signature_committed_and_failure() {
+        let mut compressor = None;
+        let mut decompressor = None;
+
+        // Signature frame (first byte 0x00)
+        let sig = Signature::from_slice(
+            &deterministic_bytes(16 * 1024, 3),
+            true,
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let mut raw = Vec::new();
+        sig.encode_into(&mut raw);
+        let (mut writer, mut reader) = tokio::io::duplex(64 * 1024);
+        let (w_res, r_res) = tokio::join!(
+            write_signature_frame(&mut writer, &raw, &mut compressor),
+            read_signature_frame_or_receipt(&mut reader, &mut decompressor),
+        );
+        w_res.unwrap();
+        assert!(matches!(r_res, Ok(SignatureOrReceipt::Signature(bytes)) if bytes == raw));
+
+        // Committed receipt (first byte b'"')
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let (w_res, r_res) = tokio::join!(
+            frame::write_json(&mut writer, &super::super::stream::COMMITTED),
+            read_signature_frame_or_receipt(&mut reader, &mut decompressor),
+        );
+        w_res.unwrap();
+        assert!(matches!(r_res, Ok(SignatureOrReceipt::Committed)));
+
+        // Non-prefetch read_signature_frame must reject Committed.
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let (w_res, r_res) = tokio::join!(
+            frame::write_json(&mut writer, &super::super::stream::COMMITTED),
+            read_signature_frame(&mut reader, &mut decompressor),
+        );
+        w_res.unwrap();
+        assert!(matches!(
+            r_res,
+            Err(TransferError::Rejected(msg)) if msg.contains("Unexpected commit receipt")
+        ));
+
+        // Malformed status string (first byte b'"' but not "committed") fails closed.
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let (w_res, r_res) = tokio::join!(
+            frame::write_json(&mut writer, &"other"),
+            read_signature_frame_or_receipt(&mut reader, &mut decompressor),
+        );
+        w_res.unwrap();
+        assert!(matches!(
+            r_res,
+            Err(TransferError::Rejected(msg)) if msg.contains("Invalid delta receipt frame")
+        ));
+
+        // Failure receipt (first byte b'{') propagates TransferError::Rejected.
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        let err = Error::PreconditionFailed(crate::node::files::Conflict::VersionMismatch);
+        let receipt = Receipt::Failure {
+            failed: err.details().1.into(),
+        };
+        let (w_res, r_res) = tokio::join!(
+            frame::write_json(&mut writer, &receipt),
+            read_signature_frame_or_receipt(&mut reader, &mut decompressor),
+        );
+        w_res.unwrap();
+        assert!(matches!(
+            r_res,
+            Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")
+        ));
     }
 }

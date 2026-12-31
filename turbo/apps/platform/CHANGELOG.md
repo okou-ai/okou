@@ -14,6 +14,75 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.15.1](https://github.com/okou-ai/okou/compare/app-v1.15.0...app-v1.15.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** let members return to chat throughout connector setup ([#61712](https://github.com/okou-ai/okou/issues/61712)) ([f63154f](https://github.com/okou-ai/okou/commit/f63154fd688ac8b25d1cd0fc21ad8376e890b521))
+* **app:** reveal linked chats in the sidebar ([#61788](https://github.com/okou-ai/okou/issues/61788)) ([c93d17a](https://github.com/okou-ai/okou/commit/c93d17a7337ddc8f1a714b020bf578fb428830a9))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+    * @okouai/core bumped to 8.1079.1
+    * @okouai/ui bumped to 1.40.18
+
+## [1.15.0](https://github.com/okou-ai/okou/compare/app-v1.14.1...app-v1.15.0) (2026-12-31)
+
+
+### Features
+
+* enable built-in connector sync and notify members after account changes ([#61773](https://github.com/okou-ai/okou/issues/61773)) ([4c656a0](https://github.com/okou-ai/okou/commit/4c656a025a90e96cf08668c6613b54f8d2992a07))
+
+
+### Bug Fixes
+
+* **app:** apply image preview preferences when opening chat images ([#61770](https://github.com/okou-ai/okou/issues/61770)) ([6ee250a](https://github.com/okou-ai/okou/commit/6ee250a54cb22416f8d178a61dfd08346f2f8af5))
+* **app:** keep feishu and lark bot settings in workspace channels ([#61780](https://github.com/okou-ai/okou/issues/61780)) ([b7f8318](https://github.com/okou-ai/okou/commit/b7f83188894fea7fc4e7622933968359551a345a))
+* **app:** keep sidebar tab labels whole at the default width ([#61784](https://github.com/okou-ai/okou/issues/61784)) ([18e747d](https://github.com/okou-ai/okou/commit/18e747d97ffbd2512500baa9d5016a0aad392663))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.2
+    * @okouai/core bumped to 8.1079.0
+    * @okouai/ui bumped to 1.40.17
+
+## [1.14.1](https://github.com/okou-ai/okou/compare/app-v1.14.0...app-v1.14.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** keep web approval cards stable as email reviews load ([#61774](https://github.com/okou-ai/okou/issues/61774)) ([87df6fc](https://github.com/okou-ai/okou/commit/87df6fc7ed4715b40648863891bb1023339e9a27))
+* **app:** show device approval receipts in chat ([#61778](https://github.com/okou-ai/okou/issues/61778)) ([271e10a](https://github.com/okou-ai/okou/commit/271e10a7812f7356e465b99f05c67073eb091037))
+* keep personal artifact favorite reads on the local directory ([#61766](https://github.com/okou-ai/okou/issues/61766)) ([210d564](https://github.com/okou-ai/okou/commit/210d56460e30b8c7d164a9f87f7c4b46338ff53b))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.1
+    * @okouai/core bumped to 8.1078.1
+    * @okouai/ui bumped to 1.40.16
+
 ## [1.14.0](https://github.com/okou-ai/okou/compare/app-v1.13.0...app-v1.14.0) (2026-12-31)
 
 

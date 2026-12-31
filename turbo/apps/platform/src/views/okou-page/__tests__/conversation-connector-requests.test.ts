@@ -1,3 +1,4 @@
+import { mockAccountDirectory } from "../../../mocks/handlers/connector-sync-fixtures.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -62,22 +63,9 @@ test("chat-capability-connectors-013 Public data requires an explicit grant boun
   context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
     return respond(200, { connector: definition });
   });
-  context.mocks.api(
-    connectorAccountsContract.connections,
-    ({ query, respond }) => {
-      const selected =
-        enabled &&
-        query.kind === "builtin" &&
-        query.connectorSlug === definition.slug
-          ? account
-          : null;
-      return respond(200, {
-        connections: selected ? [selected] : [],
-        defaultConnection: selected,
-        nextCursor: null,
-      });
-    },
-  );
+  mockAccountDirectory(context, () => {
+    return enabled ? [account] : [];
+  });
   context.mocks.api(
     connectorAccountsContract.connection,
     ({ params, respond }) => {
@@ -124,10 +112,10 @@ test("chat-capability-connectors-013 Public data requires an explicit grant boun
     expect(requested.settled()).toBeFalsy();
     click(connect);
     await requested.promise;
-    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByText("Public data connected")).toBeNull();
     expect(enabled).toBeFalsy();
     allow.resolve();
-    await screen.findByText("Connected");
+    await screen.findByText("Public data connected");
     expect(enabled).toBeTruthy();
   } finally {
     if (!allow.settled()) {

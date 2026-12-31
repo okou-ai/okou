@@ -5,7 +5,6 @@ import {
 } from "../../../mocks/artifact-snapshot.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { openArtifactCache } from "../../../signals/external/artifact-idb.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 
@@ -157,12 +156,8 @@ async function openSidebarPreview() {
     );
   });
 
-  // Sidebar focus tests need the catalog to stay interactive during preview.
-  await setupPage({
-    context,
-    path: "/artifacts",
-    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
-  });
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupPage({ context, path: "/artifacts" });
   const trigger = await findArtifactAction(image.title);
   click(trigger);
   const preview = await screen.findByTestId("artifact-sidebar");

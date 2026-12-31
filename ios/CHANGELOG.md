@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.155.4](https://github.com/okou-ai/okou/compare/ios-v0.155.3...ios-v0.155.4) (2026-12-31)
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+## [0.155.3](https://github.com/okou-ai/okou/compare/ios-v0.155.2...ios-v0.155.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+## [0.155.2](https://github.com/okou-ai/okou/compare/ios-v0.155.1...ios-v0.155.2) (2026-12-31)
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
 ## [0.155.1](https://github.com/okou-ai/okou/compare/ios-v0.155.0...ios-v0.155.1) (2026-12-31)
 
 

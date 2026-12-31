@@ -412,11 +412,12 @@ Outside a Run, saved-account presence includes accounts that need reconnect.
 Use custom:<uuid> to target an exact custom connector. A reconnect link may
 also identify this Chat's selected account when stale credentials kept it out of the Run.
 
-Web Chat requires --callback-prompt for a connection or reconnect link.
-Choose one match with --limit 1. Without a prompt, use the returned command template. ${CALLBACK_PROMPT_GUIDANCE}
+A settings link manages accounts and has no callback. A connection or reconnect
+link can resume the task after sign-in. Web Chat requires --callback-prompt for this link.
+With --limit 1, a single match without a prompt returns a command template. ${CALLBACK_PROMPT_GUIDANCE}
 
 Examples
-  okou connector search github --limit 1
+  okou connector search github --limit 1 --approval '{"title":"Review open issues"}' --callback-prompt "Check the open issues."
   okou connector search notion --json
 `,
   )

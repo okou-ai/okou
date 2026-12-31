@@ -14,7 +14,6 @@ import { closeComputerCapacityDialog$ } from "./queue-page/queue-panel-state.ts"
 import { resetGetStartedMenu$ } from "./okou-page/get-started.ts";
 import { resetConnectorAccountDialogs$ } from "./okou-page/settings/connector-account-dialogs.ts";
 import { closeSidebarSubscriptionUsage$ } from "./okou-page/sidebar-subscription-entry.ts";
-import { activeRoute$ } from "./active-route.ts";
 import { resetProjectUi$ } from "./projects/project-ui.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { createElement } from "react";
@@ -75,11 +74,12 @@ import { setupArtifactWindow$ } from "./artifacts-page/artifact-window.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetail$ } from "./workflows-page/workflow-detail-page-setup.ts";
-import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
+import { channelDetailKeys } from "./okou-page/feishu-settings-route.ts";
+import { setupWorksRoute$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
-import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
+import { restoreChatListOnVisit$ } from "./chat-page/chat-list-navigation.ts";
 import { setupPanelHistory$ } from "./chat-page/panel-coordinator.ts";
 import { setupChatPage$ } from "./chat-page/chat-page-setup.ts";
 import { clearPageThread$ } from "./chat-page/chat-thread-panes.ts";
@@ -151,6 +151,7 @@ import { bootstrapOnboardingGuard$ } from "./okou-page/onboard-guard.ts";
 import {
   checkUnifiedSettingsParam$,
   openDefaultSettings$,
+  syncChannelDetail$,
 } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
 import { captureDiscordApprovalFragment$ } from "./okou-page/discord-oauth-approval.ts";
@@ -186,18 +187,18 @@ function setupSettingsParamAfterStableRoute(
       set(updatePage$, null, "sidebar");
     }
     const initialPathname = get(pathname$);
-    const restoreExpansion = get(activeRoute$) !== "project";
-    // Sidebar expansion state must restore before revealing the active chat's
-    // Project, without re-fetching Projects on route setup.
-    await Promise.all([
+    // A chat link can reveal its row without waiting for the transcript or draft.
+    const [, followedChatLink] = await Promise.all([
       set(setupPage, signal),
-      restoreExpansion ? set(restoreProjectExpansion$, signal) : undefined,
+      set(restoreChatListOnVisit$, signal),
     ]);
     signal.throwIfAborted();
     if (get(pathname$) !== initialPathname) {
       return;
     }
-    set(revealCurrentThreadProject$);
+    if (!followedChatLink) {
+      set(revealCurrentThreadProject$);
+    }
     await set(checkUnifiedSettingsParam$, signal);
   });
 }
@@ -209,6 +210,8 @@ function setupAuthSidebarPageWrapper(
 }
 
 const workspacePanelRoute = {
+  inPlaceSearchParams: channelDetailKeys,
+  onNavigate$: syncChannelDetail$,
   beforePanelChange$,
   setupSidebar$: setupWorkspaceSidebar$,
   syncPanel$,
@@ -368,7 +371,7 @@ const ROUTE_CONFIG = [
     path: ROUTES.forYou,
     ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupForYouPage$),
-    inPlaceSearchParams: ["suggestion"],
+    inPlaceSearchParams: [...channelDetailKeys, "suggestion"],
   },
   {
     path: ROUTES.me,
@@ -501,7 +504,7 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.works,
     ...workspacePanelRoute,
-    setup: setupAuthSidebarPageWrapper(setupWorksPage$),
+    setup: setupAuthSidebarPageWrapper(setupWorksRoute$),
   },
   {
     path: ROUTES.settings,
@@ -563,7 +566,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.home,
     ...workspacePanelRoute,
-    onNavigate$: revealHomeDirectory$,
+    onNavigate$: command(({ set }, signal: AbortSignal) => {
+      set(revealHomeDirectory$, signal);
+      return set(syncChannelDetail$, signal);
+    }),
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 

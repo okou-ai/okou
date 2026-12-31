@@ -11,6 +11,77 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [4.0.0](https://github.com/okou-ai/okou/compare/api-v3.145.0...api-v4.0.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** Clients must use upload_voice_chunk instead of prepare_voice_upload and complete_voice_upload. Use the returned fileId with send_chat_message.
+
+### Features
+
+* **api:** replace mcp voice uploads with opus chunks ([#61797](https://github.com/okou-ai/okou/issues/61797)) ([d9122cc](https://github.com/okou-ai/okou/commit/d9122ccfe3eb28b70f02fd39f0f6c7441d915134))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+    * @okouai/core bumped to 8.1079.1
+    * @okouai/db bumped to 3.66.6
+    * @okouai/pi-agent-runtime bumped to 1.59.124
+
+## [3.145.0](https://github.com/okou-ai/okou/compare/api-v3.144.1...api-v3.145.0) (2026-12-31)
+
+
+### Features
+
+* enable built-in connector sync and notify members after account changes ([#61773](https://github.com/okou-ai/okou/issues/61773)) ([4c656a0](https://github.com/okou-ai/okou/commit/4c656a025a90e96cf08668c6613b54f8d2992a07))
+
+
+### Bug Fixes
+
+* **app:** apply image preview preferences when opening chat images ([#61770](https://github.com/okou-ai/okou/issues/61770)) ([6ee250a](https://github.com/okou-ai/okou/commit/6ee250a54cb22416f8d178a61dfd08346f2f8af5))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.2
+    * @okouai/core bumped to 8.1079.0
+    * @okouai/db bumped to 3.66.5
+    * @okouai/pi-agent-runtime bumped to 1.59.123
+
+## [3.144.1](https://github.com/okou-ai/okou/compare/api-v3.144.0...api-v3.144.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show device approval receipts in chat ([#61778](https://github.com/okou-ai/okou/issues/61778)) ([271e10a](https://github.com/okou-ai/okou/commit/271e10a7812f7356e465b99f05c67073eb091037))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.1
+    * @okouai/core bumped to 8.1078.1
+    * @okouai/db bumped to 3.66.4
+    * @okouai/pi-agent-runtime bumped to 1.59.122
+
 ## [3.144.0](https://github.com/okou-ai/okou/compare/api-v3.143.0...api-v3.144.0) (2026-12-31)
 
 

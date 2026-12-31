@@ -184,11 +184,22 @@ test("Connect and authorize an agent through OpenID", async () => {
       });
     },
   );
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      const account = server.accounts.find((saved) => {
+        return saved.id === params.connectionId;
+      });
+      return account
+        ? respond(200, account)
+        : respond(404, {
+            error: { code: "NOT_FOUND", message: "Account not found" },
+          });
+    },
+  );
   const provider = providerWindow();
   await openAuthorization("steam");
-  await expect(
-    screen.findByText("Okou needs Steam to proceed"),
-  ).resolves.toBeInTheDocument();
+  await expect(screen.findByText("Connect Steam")).resolves.toBeInTheDocument();
 
   click(await findEnabledButton("Connect"));
 
@@ -197,6 +208,10 @@ test("Connect and authorize an agent through OpenID", async () => {
       "https://steamcommunity.test/openid/login",
     );
   });
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
   // Steam returns from OpenID and the API saves the member's account.
@@ -208,6 +223,7 @@ test("Connect and authorize an agent through OpenID", async () => {
   await expect(
     screen.findByText("Steam connected"),
   ).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -234,7 +250,11 @@ test("Leave an agent unauthorized when OAuth progress is closed", async () => {
   provider.window.closed = true;
 
   await findEnabledButton("Connect");
-  expect(screen.getByText("Okou needs GitHub to proceed")).toBeInTheDocument();
+  expect(screen.getByText("Connect GitHub")).toBeInTheDocument();
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
   expect(continuation.prompt).toBeUndefined();
 });
 

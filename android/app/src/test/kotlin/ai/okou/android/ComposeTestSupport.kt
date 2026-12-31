@@ -945,9 +945,10 @@ internal fun TestChatListScreen(
     expandProjects: Set<String> = emptySet(),
     composerState: State<ComposerState>? = null,
     manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
+    names: WorkspaceNamePresentation = remember(chatActionsEnabled) { WorkspaceNamePresentation() },
+    undoReturnFocus: DirectoryReturnFocus = remember { DirectoryReturnFocus() },
     barLeading: (@Composable () -> Unit)? = null,
 ) {
-    val names = remember(chatActionsEnabled) { WorkspaceNamePresentation() }
     (names.editor as? ChatManagement)?.let { active ->
         ChatManagementPanel(
             management = active,
@@ -972,13 +973,13 @@ internal fun TestChatListScreen(
         renameProject = { _, _ -> },
         setProjectArchived = { _, _ -> false },
         stepProject = { _, _ -> false },
-        renameFocus = null,
-        onRenameFocusFinished = {},
+        renameFocus = names.focusReturn,
+        onRenameFocusFinished = names::finishFocus,
         requestDeleteProject = {},
         confirmingProjectDelete = null,
         projectExpansion = projectExpansion,
         listState = listState,
-        undoReturnFocus = remember { DirectoryReturnFocus() },
+        undoReturnFocus = undoReturnFocus,
         newChat = newChat,
         selectFilter = selectFilter,
         selectedChatId = selectedChatId,

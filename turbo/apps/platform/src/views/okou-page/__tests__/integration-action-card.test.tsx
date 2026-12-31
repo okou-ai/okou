@@ -60,7 +60,7 @@ test.each(channels)(
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(view.dialog.description)).toBeInTheDocument();
     expect(writes).toStrictEqual([]);
-    await user.click(dialog.getByText("Review"));
+    await user.click(dialog.getByText("Open settings"));
     await waitFor(() => {
       expect(location.href).toBe(destination);
     });
@@ -86,8 +86,8 @@ test.each([
   const card = await approvalCard(view.dialog.title);
   await user.click(card.getByText("Review"));
   const dialog = within(await screen.findByRole("dialog"));
-  await user.click(dialog.getByText("Review"));
-  await dialog.findByText("Could not submit. Try again.");
+  await user.click(dialog.getByText("Open settings"));
+  await dialog.findByText("Decision unconfirmed. Check the request status.");
   expect(location.href).toBe(previous);
   expect(card.queryByText(/Task queued/u)).toBeNull();
 });

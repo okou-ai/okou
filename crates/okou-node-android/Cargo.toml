@@ -1,6 +1,6 @@
 [package]
 name = "okou-node-android"
-version = "0.4.25"
+version = "0.4.27"
 publish = false
 edition.workspace = true
 

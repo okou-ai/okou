@@ -238,7 +238,7 @@ test.each([
     ]);
   },
 );
-test("grouped approvals preview names, keep permissions visible and approve from the card", async () => {
+test("grouped approvals preview names, require review before choosing a duration", async () => {
   const user = userEvent.setup();
   const view = remote([control(), network()]);
   view.dialog = {
@@ -266,7 +266,7 @@ test("grouped approvals preview names, keep permissions visible and approve from
   const { writes } = installApproval(context, view);
   await chatWithActions(context, actionLink);
   const card = await approvalCard(view.dialog.title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const panel = await screen.findByRole("dialog");
   const dialog = within(panel);
   expect(dialog.getByText("Build Mac")).toBeInTheDocument();
@@ -280,12 +280,14 @@ test("grouped approvals preview names, keep permissions visible and approve from
   expect(dialog.getByText("Workstation")).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await waitFor(() => {
-    expect(card.getByText("Details")).toHaveFocus();
+    expect(card.getByText("Review")).toHaveFocus();
   });
-  await user.click(card.getByLabelText(/more/i));
+  await user.click(card.getByText("Review"));
+  const reopened = within(await screen.findByRole("dialog"));
+  await user.click(reopened.getByLabelText(/more/i));
   await user.click(await screen.findByText(/24 hours/i));
   expect(writes).toStrictEqual([]);
-  await user.click(card.getByText(/24 hours/i));
+  await user.click(reopened.getByText(/24 hours/i));
   await card.findByText("Approved · Task queued");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(writes).toStrictEqual([

@@ -315,7 +315,6 @@ export interface WorkspacePanel {
   readonly open: boolean;
   readonly animateEntry?: boolean;
   readonly fullscreen?: boolean;
-  readonly overlay?: boolean;
 }
 
 interface FrameProps {
@@ -414,8 +413,7 @@ function SplitPane({
   const panelSignal = panelRouter.useSignal();
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
-  const visible = panel.open && !collapsed;
-  const open = visible && !panel.overlay;
+  const open = panel.open && !collapsed;
   const showTabs = unified && open;
   const panes = paneClasses(open, unified, titlebar);
   const { animateEntry = true, fullscreen } = panel;
@@ -463,19 +461,13 @@ function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
-          {panelSignal && !panel.overlay && (
+          {panelSignal && (
             <ViewLifetime value={panelSignal}>
               {open && <span ref={ready} hidden />}
               <PanelContent panel={panel} showTabs={showTabs} />
             </ViewLifetime>
           )}
         </div>
-        {panelSignal && visible && panel.overlay && (
-          <ViewLifetime value={panelSignal}>
-            <span ref={ready} hidden />
-            {panel.content}
-          </ViewLifetime>
-        )}
         {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
     </div>
@@ -493,7 +485,7 @@ export function PageFrame(props: FrameProps) {
   const drawerOpen = useGet(sidebarDrawerOpen$);
   const collapsed = hidden || drawerOpen;
   const hasLeft = (!pwaNavigation || props.directoryRoot) && Boolean(sidebar);
-  const split = panel.open && !panel.overlay && !panelHidden;
+  const split = panel.open && !panelHidden;
   const directory = props.directoryRoot && !split;
   return (
     <div

@@ -12,7 +12,6 @@ export function ThreadPanelHeader({
   onBack,
   onClose,
   closeLabel,
-  image,
   count,
   icon,
 }: {
@@ -24,7 +23,6 @@ export function ThreadPanelHeader({
   readonly onBack?: () => void;
   readonly onClose: () => void;
   readonly closeLabel?: string;
-  readonly image?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   return (
@@ -59,7 +57,6 @@ export function ThreadPanelHeader({
         }
         close={
           <WorkspacePanelClose
-            image={image}
             onClick={onClose}
             aria-label={
               closeLabel ??

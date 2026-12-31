@@ -87,8 +87,7 @@ final class WorkspaceResources {
     remoteDevices = RemoteDeviceResources(
       client: client, graph: store, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       sleep: sleep,
-      savedDirectory: SavedComputerDirectory(
-        sync: sync, features: featureSnapshot, switches: features.value, graph: store))
+      savedDirectory: SavedComputerDirectory(sync: sync, graph: store))
     self.userModels = userModels
     self.features = features
     artifactDirectory = WorkspaceArtifactDirectory(

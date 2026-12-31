@@ -11,6 +11,7 @@ import {
   SelectValue,
   cn,
 } from "@okouai/ui";
+import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { useLastResolved, useGet, useSet } from "ccstate-react";
 import {
   Bug,
@@ -83,6 +84,12 @@ import { MyOkouSection } from "./sections/my-okou-section.tsx";
 import { SettingsSearch, type SettingsPage } from "./settings-search.tsx";
 import { PageScrollArea } from "../../../components/page-scroll-area.tsx";
 import { SkillsSection } from "../../../workflows-page/workflow-directory-page.tsx";
+import { FeishuSettingsPage, FeishuSetupPage } from "../../feishu-card.tsx";
+import {
+  channelDetail$,
+  feishuGuideCanvas,
+  reviewingChannelBot$,
+} from "../../../../signals/okou-page/feishu.ts";
 import { ChannelsSection } from "../../works-page.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
 import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
@@ -635,9 +642,13 @@ function SettingsNavigation({
   readonly resolvedSection: SettingsSection;
   readonly onSectionChange: (section: SettingsSection) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <nav
       data-slot="settings-navigation"
+      aria-label={t(($) => {
+        return $.settings.dialog.sectionNavigation;
+      })}
       className="relative isolate flex flex-col gap-4 [anchor-scope:--settings-section]"
     >
       {/* One selection travels between the rows, as it does in Tabs. Without
@@ -708,15 +719,58 @@ function SettingsNavigation({
   );
 }
 
-function SettingsDialog({
-  open,
-  onOpenChange,
-  onOpenChangeComplete,
-}: SettingsDialogProps) {
-  const { t, i18n } = useTranslation();
+/**
+ * One page under its title. The search field, the title and the close button
+ * share one line, and both columns scroll from the same height under it. On a
+ * phone the section picker already names the page.
+ */
+function SettingsPagePane({
+  section,
+  title,
+  description,
+  hidden,
+}: {
+  readonly section: SettingsSection;
+  readonly title: string;
+  readonly description: string;
+  readonly hidden: boolean;
+}) {
+  const SectionComponent = SECTION_CONFIG[section].Component;
+  return (
+    <div
+      hidden={hidden}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+        hidden && "hidden",
+      )}
+    >
+      <h2 className="hidden h-14 shrink-0 truncate pt-5 pr-16 pl-10 text-xl font-semibold tracking-tight text-foreground sm:block">
+        {title}
+      </h2>
+      <PageScrollArea
+        key={section}
+        className="scroll-pt-6 px-4 pt-6 pb-10 sm:px-10 sm:pt-0"
+      >
+        {/* A new page starts at its own top with one short entrance. */}
+        <div className="motion-safe:animate-template-page-in">
+          <p className="max-w-3xl pb-5 text-sm text-muted-foreground sm:pb-7">
+            {description}
+            {section === "tools" && (
+              <>
+                {" "}
+                <ToolUsageLink />
+              </>
+            )}
+          </p>
+          <SectionComponent />
+        </div>
+      </PageScrollArea>
+    </div>
+  );
+}
+
+function useSettingsNavigation() {
   const activeSection = useGet(settingsActiveSection$);
-  const setActiveSection = useSet(setSettingsActiveSection$);
-  const signal = useGet(pageSignal$);
   const features = useLastResolved(featureSwitches$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
@@ -742,6 +796,25 @@ function SettingsDialog({
   const resolvedSection: SettingsSection = hiddenSections.has(availableSection)
     ? "preference"
     : availableSection;
+  return {
+    hiddenSections,
+    isAdmin,
+    showUsageDashboard,
+    resolvedSection,
+  };
+}
+
+function SettingsDialog({
+  open,
+  onOpenChange,
+  onOpenChangeComplete,
+}: SettingsDialogProps) {
+  const { t, i18n } = useTranslation();
+  const { hiddenSections, isAdmin, showUsageDashboard, resolvedSection } =
+    useSettingsNavigation();
+  const setActiveSection = useSet(setSettingsActiveSection$);
+  const signal = useGet(pageSignal$);
+  const syncGuide = useSet(feishuGuideCanvas.syncLayout$);
   const system = shortcutSystemName(useGet(editableShortcutPlatform$));
   const meta = sectionMetaFor(t, resolvedSection, showUsageDashboard, system);
   const groups = buildSidebarGroups(t, hiddenSections, isAdmin);
@@ -755,7 +828,10 @@ function SettingsDialog({
   const onSectionChange = (section: SettingsSection) => {
     detach(setActiveSection(section, signal), Reason.DomCallback);
   };
-  const SectionComponent = SECTION_CONFIG[resolvedSection].Component;
+  const detail = useGet(channelDetail$);
+  const channel = resolvedSection === "channels" ? detail : null;
+  const reviewing = useLastResolved(reviewingChannelBot$);
+  const expanded = !!channel?.bot && reviewing === true;
 
   return (
     <Dialog
@@ -768,7 +844,17 @@ function SettingsDialog({
         closeLabel={t(($) => {
           return $.settings.shared.close;
         })}
-        maxWidth={1200}
+        maxWidth={expanded ? 1440 : 1200}
+        animateWidth
+        onTransitionEnd={(event) => {
+          if (
+            expanded &&
+            event.currentTarget === event.target &&
+            event.propertyName === "max-width"
+          ) {
+            syncGuide();
+          }
+        }}
         height="fill"
         // Open on the dialog itself: focusing the first section would paint it
         // like a second selection next to the open one.
@@ -789,46 +875,42 @@ function SettingsDialog({
         </DialogDescription>
 
         <div className="flex flex-col sm:flex-row h-full min-h-0">
-          <SettingsSectionPicker
-            pages={pages}
-            resolvedSection={resolvedSection}
-            onSectionChange={onSectionChange}
-          />
-          <SettingsSearch pages={pages}>
-            <SettingsNavigation
-              groups={groups}
+          <div hidden={expanded} className={expanded ? "hidden" : "contents"}>
+            <SettingsSectionPicker
               pages={pages}
               resolvedSection={resolvedSection}
               onSectionChange={onSectionChange}
             />
-          </SettingsSearch>
-
-          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-            {/* The search field, this title and the close button share one line,
-                and both columns scroll from the same height under it. On a
-                phone the section picker above already names the page. */}
-            <h2 className="hidden h-14 shrink-0 items-start truncate px-10 pt-5 pr-16 text-xl font-semibold tracking-tight text-foreground sm:block">
-              {meta.title}
-            </h2>
-            <PageScrollArea
-              key={resolvedSection}
-              className="scroll-pt-6 px-4 pt-6 pb-10 sm:px-10 sm:pt-0"
-            >
-              {/* A new page starts at its own top with one short entrance. */}
-              <div className="motion-safe:animate-template-page-in">
-                <p className="max-w-3xl pb-5 text-sm text-muted-foreground sm:pb-7">
-                  {meta.description}
-                  {resolvedSection === "tools" && (
-                    <>
-                      {" "}
-                      <ToolUsageLink />
-                    </>
-                  )}
-                </p>
-                <SectionComponent />
-              </div>
-            </PageScrollArea>
+            <SettingsSearch pages={pages}>
+              <SettingsNavigation
+                groups={groups}
+                pages={pages}
+                resolvedSection={resolvedSection}
+                onSectionChange={onSectionChange}
+              />
+            </SettingsSearch>
           </div>
+
+          {/* Keep the channel grid and bot FAQ mounted across a guide visit. */}
+          <SettingsPagePane
+            section={resolvedSection}
+            title={meta.title}
+            description={meta.description}
+            hidden={!!channel}
+          />
+          {channel && (
+            <ViewLifetime key={channel.platform} value={channel.signal}>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+                <div
+                  hidden={!!channel.bot}
+                  className={channel.bot ? "hidden" : "contents"}
+                >
+                  <FeishuSettingsPage />
+                </div>
+                {channel.bot && <FeishuSetupPage />}
+              </div>
+            </ViewLifetime>
+          )}
         </div>
       </DialogContent>
     </Dialog>

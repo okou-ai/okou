@@ -39,7 +39,7 @@ import {
 } from "./connector-page-test-helpers.ts";
 import { findButton } from "./chat-run-test-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { findAction } from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
@@ -1093,20 +1093,24 @@ test("Connected counts only connectors with a visible directory card", async () 
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors });
   });
-  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-    return respond(200, {
-      builtinConnectors: [],
-      customConnectors: connectors.map(({ id, slug, displayName }) => {
-        return {
-          id,
-          slug,
-          displayName,
-          permissionBundleRef: null,
-          integrationManaged: id === managed.id,
-        };
-      }),
-    });
-  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(
+        200,
+        connectors.map(({ id, displayName }) => {
+          return {
+            target: { kind: "custom" as const, customConnectorId: id },
+            label: displayName,
+            integrationManaged: id === managed.id,
+            icon: null,
+            hasPermissions: false,
+            accounts: [],
+          };
+        }),
+      );
+    },
+  );
   await setupPage({ context, path: "/connectors?scope=connected" });
   await screen.findByText(visible.displayName);
   expect(screen.getByTestId("connectors-scope-connected")).toHaveTextContent(
@@ -1246,7 +1250,7 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
   completions.set(attemptId, MANAGED_CONNECTION_ID);
   authWindow.close();
 
-  await expect(screen.findByText("Connected")).resolves.toBeInTheDocument();
+  await screen.findByRole("heading", { name: "Managed workspace connected" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 

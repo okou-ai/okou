@@ -20,7 +20,6 @@ import type {
   ArtifactCatalogKind,
   ArtifactSummary,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactPreviewKind } from "./artifact-location.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
 import {
@@ -273,7 +272,6 @@ export const openArtifactFromTrigger$ = command(
       panelParams({
         type: "artifact",
         artifactId: artifact.id,
-        previewKind: artifactPreviewKind(artifact),
         artifactSource:
           get(pageCatalog.collection$) === "favorites" ? "favorite" : undefined,
       }),

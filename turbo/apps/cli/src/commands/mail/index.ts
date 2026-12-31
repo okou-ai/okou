@@ -56,6 +56,10 @@ Web chat delivery:
             undefined,
             options.approval,
           );
+          if (!options.json)
+            console.log(
+              "The attachment review opens from the exact URL on its own line in this reply.",
+            );
           console.log(options.json ? JSON.stringify({ url }) : url);
         },
       ),

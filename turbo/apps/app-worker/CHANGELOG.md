@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.21.12](https://github.com/okou-ai/okou/compare/app-worker-v1.21.11...app-worker-v1.21.12) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 4.0.0
+    * @okouai/core bumped to 8.1079.1
+
+## [1.21.11](https://github.com/okou-ai/okou/compare/app-worker-v1.21.10...app-worker-v1.21.11) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.2
+    * @okouai/core bumped to 8.1079.0
+
+## [1.21.10](https://github.com/okou-ai/okou/compare/app-worker-v1.21.9...app-worker-v1.21.10) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app-worker:** remove action document route and query allowlist ([#61779](https://github.com/okou-ai/okou/issues/61779)) ([09ef6b2](https://github.com/okou-ai/okou/commit/09ef6b2b5ae1d8723f592a7c0a7059ee5b6a3b6b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.1
+    * @okouai/core bumped to 8.1078.1
+
 ## [1.21.9](https://github.com/okou-ai/okou/compare/app-worker-v1.21.8...app-worker-v1.21.9) (2026-12-31)
 
 

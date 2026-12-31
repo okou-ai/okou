@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.242.4](https://github.com/okou-ai/okou/compare/android-v0.242.3...android-v0.242.4) (2026-12-31)
+
+
+### CI
+
+* **android:** retry interrupted sdk command-line tools downloads ([#61792](https://github.com/okou-ai/okou/issues/61792)) ([27d3ebc](https://github.com/okou-ai/okou/commit/27d3ebc8031b4652654c5b992844dabcc2e16ec5))
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
+
+### Performance Improvements
+
+* **android:** defer offscreen reply blocks without shortening page steps ([#61789](https://github.com/okou-ai/okou/issues/61789)) ([2751905](https://github.com/okou-ai/okou/commit/27519054d94c0fdf6b7ba481a597c6ac7144003b))
+* **android:** skip idle list focus work when opening a chat ([#61785](https://github.com/okou-ai/okou/issues/61785)) ([f097888](https://github.com/okou-ai/okou/commit/f097888c1bf63803f1ce3346e30ea789480629a2))
+
+## [0.242.3](https://github.com/okou-ai/okou/compare/android-v0.242.2...android-v0.242.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **android:** keep the glide to latest steady as replies change ([#61538](https://github.com/okou-ai/okou/issues/61538)) ([34d5e53](https://github.com/okou-ai/okou/commit/34d5e532b01bee85e3b98684d0d6086e4c422bad))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.242.2](https://github.com/okou-ai/okou/compare/android-v0.242.1...android-v0.242.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep personal artifact favorite reads on the local directory ([#61766](https://github.com/okou-ai/okou/issues/61766)) ([210d564](https://github.com/okou-ai/okou/commit/210d56460e30b8c7d164a9f87f7c4b46338ff53b))
+
+
+### Refactoring
+
+* **chat:** roll out media galleries and retire the feature switch ([#61182](https://github.com/okou-ai/okou/issues/61182)) ([35b4f98](https://github.com/okou-ai/okou/commit/35b4f98260e577dc490ff593c7a21dd7583213aa))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.242.1](https://github.com/okou-ai/okou/compare/android-v0.242.0...android-v0.242.1) (2026-12-31)
 
 

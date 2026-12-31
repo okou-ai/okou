@@ -14,6 +14,13 @@ import {
   refreshChannels$,
   watchChannels$,
 } from "../../works-page/channel-connections.ts";
+import {
+  channelDetail$,
+  clearChannelDetail$,
+  openChannelDetail$,
+} from "../feishu.ts";
+import { desktopWorkspaceMode$ } from "../workspace-sidebar-mode.ts";
+import { clearChannelDetail } from "../feishu-settings-route.ts";
 import { resetSettingsSkillsQuery$ } from "./settings-skills-query.ts";
 import {
   clearSettingLanding$,
@@ -167,10 +174,39 @@ export const myOkouTab$ = computed((get) => {
     : "proactive";
 });
 
+// History can replace the selected bot without restarting the other cards.
+// The section owns the current detail even when navigation came from the router.
+const resetChannelDetail$ = resetSignal();
+export const syncChannelDetail$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (
+      !get(internalSettingsDialogOpen$) ||
+      get(internalActiveSection$) !== "channels" ||
+      !get(desktopWorkspaceMode$)
+    ) {
+      return;
+    }
+    const params = get(searchParams$);
+    const platform = params.get("channelProvider");
+    const bot = params.get("channelBot");
+    const previous = get(channelDetail$);
+    if (previous?.platform === platform && previous.bot === bot) {
+      return;
+    }
+    return set(
+      openChannelDetail$,
+      platform,
+      bot,
+      set(resetChannelDetail$, signal),
+    );
+  },
+);
+
 const resetSection$ = resetSignal();
-const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
+const enterSection$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const sectionSignal = set(resetSection$, signal);
+  set(clearChannelDetail$);
   const section = get(internalActiveSection$);
   if (section === "shortcuts") {
     set(resetShortcutEditor$);
@@ -183,11 +219,20 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
     set(reloadWorkflowData$);
   } else if (section === "channels") {
     set(refreshChannels$);
-    return set(watchChannels$, sectionSignal);
+    sectionSignal.addEventListener(
+      "abort",
+      () => {
+        set(resetChannelDetail$);
+      },
+      { once: true },
+    );
+    await Promise.all([
+      set(watchChannels$, sectionSignal),
+      set(syncChannelDetail$, sectionSignal),
+    ]);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(setupMyInstructions$, sectionSignal);
   }
-  return Promise.resolve();
 });
 export const setMyOkouTab$ = command(
   ({ get, set }, tab: "instructions" | "proactive", signal: AbortSignal) => {
@@ -212,6 +257,7 @@ function setSettingsSectionParam(
   if (section !== "access-history") {
     clearAuditParams(params);
   }
+  clearChannelDetail(params);
   params.set("settings", section);
 }
 
@@ -236,7 +282,7 @@ export const setSettingsActiveSection$ = command(
       set(resetUsagePackPricing$);
     }
     const params = new URLSearchParams(get(searchParams$));
-    if (params.get("settings") !== section) {
+    if (params.get("settings") !== section || params.has("channelProvider")) {
       if (
         previous !== section &&
         params.get("focus") === MORNING_BRIEF_PREFERENCES_FOCUS
@@ -266,8 +312,9 @@ export const openSettingsResult$ = command(
   ) => {
     set(setOpenedSettingsResult$, key);
     const entering: Promise<void>[] = [];
-    // Entering a page resets it, so the page that is open stays as it is.
-    if (get(internalActiveSection$) !== section) {
+    // Entering a page resets it, so the page that is open stays as it is. A
+    // channel's own page covers the list, so that one is left.
+    if (get(internalActiveSection$) !== section || get(channelDetail$)) {
       entering.push(set(setSettingsActiveSection$, section, signal));
     }
     if (tab && get(myOkouTab$) !== tab) {
@@ -288,6 +335,7 @@ export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
     set(setInviteDialogOpen$, false);
     set(resetSection$);
+    set(clearChannelDetail$);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -349,6 +397,8 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
   set(resetSettingsSkillsQuery$);
   set(resetSettingsSearch$);
   set(resetSection$);
+  // Leave the visible step in place through the dialog exit animation.
+  set(clearChannelDetail$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
   set(markSettingsDialogSessionReleased$);
@@ -371,6 +421,7 @@ export const closeSettingsModal$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   if (params.has("settings") || params.has("billingView")) {
     clearAuditParams(params);
+    clearChannelDetail(params);
     params.delete("settings");
     params.delete("billingView");
     const focus = params.get("focus");

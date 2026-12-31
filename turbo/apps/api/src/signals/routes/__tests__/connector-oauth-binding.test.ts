@@ -257,6 +257,7 @@ test("a CLI attempt exposes only a confirmation link and expires without a new d
     arguments: { attemptId: id },
   });
   expect(pending.body.dialog.connectorTarget).toStrictEqual(github);
+  expect(pending.body.dialog.details[0]).toBe("github");
   expect(pending.body.dialog.actions).toHaveLength(0);
   const preview = await accept(
     accounts.inspect({ headers, body: { selections: [], oauthAttemptId: id } }),

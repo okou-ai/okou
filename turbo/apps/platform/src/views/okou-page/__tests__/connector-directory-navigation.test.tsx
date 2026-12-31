@@ -1,4 +1,4 @@
-import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { browserAuthMethod } from "./chat-capability-connector-test-helpers.ts";
 
@@ -254,9 +254,9 @@ test("reopening the same directory keyword after leaving mid-search reads the ca
 });
 
 test("A failed account lookup leaves the connector catalog browsable", async () => {
-  context.mocks.api(connectedConnectorsContract.list, ({ respond }) => {
-    return respond(503, {
-      error: { code: "SERVICE_UNAVAILABLE", message: "Accounts unavailable" },
+  context.mocks.api(connectorSyncContract.read, ({ respond }) => {
+    return respond(400, {
+      error: { code: "BAD_REQUEST", message: "Accounts unavailable" },
     });
   });
   await setupPage({ context, path: "/connectors?keywords=github" });

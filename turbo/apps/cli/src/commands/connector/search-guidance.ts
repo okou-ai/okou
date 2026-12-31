@@ -194,7 +194,7 @@ export async function printConnectorSearchGuidance(args: {
     })
   ) {
     console.log(
-      `Replace the callback placeholder with the task and next step in the user's voice. Request one action per turn. ${CALLBACK_PROMPT_GUIDANCE}`,
+      `The callback placeholder stands for the next step after sign-in. ${CALLBACK_PROMPT_GUIDANCE}`,
     );
   } else if (
     links.some((link) => {

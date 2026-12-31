@@ -1,3 +1,5 @@
+import { inspectAccounts } from "../../../mocks/handlers/connector-sync-fixtures.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockNow } from "../../../lib/time.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -6,7 +8,13 @@ import {
   findAction,
 } from "./connector-integrations-test-helpers.ts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { fireEvent, waitFor, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  waitFor,
+  screen,
+  within,
+} from "@testing-library/react";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { expect, test } from "vitest";
 import {
@@ -39,13 +47,11 @@ test("connectors-accounts-004 GitHub membership precedes the individual reconnec
   });
   const list = context.mocks.deferred<void>();
   context.mocks.api(
-    connectorAccountsContract.connections,
-    async ({ respond }) => {
+    connectorAccountsContract.inspect,
+    async ({ body, respond }) => {
       await list.promise;
       return respond(200, {
-        connections: [saved],
-        defaultConnection: saved,
-        nextCursor: null,
+        results: inspectAccounts([saved], body.selections),
       });
     },
   );
@@ -88,56 +94,72 @@ test("connectors-accounts-021 a new account query replaces the empty result with
   ).not.toBeInTheDocument();
 });
 
-test("searching after loading another account page resets the list and its cursor", async () => {
-  const primary = connectorAccountFixture(target, { displayName: "Work" });
-  const second = connectorAccountFixture(target, {
-    displayName: "Archive",
-    isDefault: false,
-  });
-  const searches: string[] = [];
-  mockSavedConnectorAccounts(context, () => {
-    return [primary, second];
-  });
-  context.mocks.api(
-    connectorAccountsContract.connections,
-    ({ query, respond }) => {
-      if (query.search) {
-        searches.push(query.search);
-      }
-      return respond(200, {
-        connections: query.search
-          ? []
-          : query.cursor === "more"
-            ? [second]
-            : [primary],
-        defaultConnection: primary,
-        nextCursor: query.cursor || query.search ? null : "more",
-      });
-    },
-  );
-  await setupPage({ context, path: "/connectors" });
-  click(await findButton(manage));
-  const dialog = await screen.findByRole("dialog", { name: manage });
-  const accounts = within(dialog);
-  click(await findFastControl("button", "Load more", dialog));
-  await accounts.findByRole("group", { name: "Archive" });
-  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
-  expect(queryButton("Load more", dialog)).toBeNull();
-  const search = accounts.getByLabelText("Find accounts");
-  for (const value of ["M", "Miss", "Missing"]) {
-    fireEvent.change(search, { target: { value } });
-    expect(search).toHaveValue(value);
-  }
-  await accounts.findByText("No accounts found");
-  expect(searches).toStrictEqual(["Missing"]);
-  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
-  await fill(search, "");
-  await expect(
-    findFastControl("button", "Load more", dialog),
-  ).resolves.toBeEnabled();
-  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
-  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
-});
+test.each([true, false])(
+  "searching after loading another account page resets the list and its cursor with local sync %s",
+  async (local) => {
+    const primary = connectorAccountFixture(target, { displayName: "Work" });
+    const second = connectorAccountFixture(target, {
+      displayName: "Archive",
+      createdAt: "2025-01-01T00:00:00Z",
+      isDefault: false,
+    });
+    const searches: string[] = [];
+    const others = local
+      ? Array.from({ length: 49 }, (_, i) => {
+          return connectorAccountFixture(target, {
+            displayName: "User " + i,
+            isDefault: false,
+          });
+        })
+      : [];
+    mockSavedConnectorAccounts(context, () => {
+      return [primary, ...others, second];
+    });
+    context.mocks.api(
+      connectorAccountsContract.connections,
+      ({ query, respond }) => {
+        if (query.search) {
+          searches.push(query.search);
+        }
+        return respond(200, {
+          connections: query.search
+            ? []
+            : query.cursor === "more"
+              ? [second]
+              : [primary],
+          defaultConnection: primary,
+          nextCursor: query.cursor || query.search ? null : "more",
+        });
+      },
+    );
+    await setupPage({
+      context,
+      path: "/connectors",
+      featureSwitches: { [FeatureSwitchKey.ConnectorLocalSync]: local },
+    });
+    click(await findButton(manage));
+    const dialog = await screen.findByRole("dialog", { name: manage });
+    const accounts = within(dialog);
+    click(await findFastControl("button", "Load more", dialog));
+    await accounts.findByRole("group", { name: "Archive" });
+    expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+    expect(queryButton("Load more", dialog)).toBeNull();
+    const search = accounts.getByLabelText("Find accounts");
+    for (const value of ["M", "Miss", "Missing"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(search).toHaveValue(value);
+    }
+    await accounts.findByText("No accounts found");
+    expect(searches).toStrictEqual(local ? [] : ["Missing"]);
+    expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+    await fill(search, "");
+    await expect(
+      findFastControl("button", "Load more", dialog),
+    ).resolves.toBeEnabled();
+    expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+    expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+  },
+);
 
 test("connectors-accounts-026 reopening GitHub account management reflects an external rename", async () => {
   const saved = connectorAccountFixture(target, { displayName: "Work" });
@@ -151,6 +173,11 @@ test("connectors-accounts-026 reopening GitHub account management reflects an ex
   click(await findButton("Close"));
   await screen.findByPlaceholderText("Find connectors");
   saved.displayName = "Updated elsewhere";
+  await act(() => {
+    context.mocks.ably.trigger("connector:changed", {
+      connectorSlug: "github",
+    });
+  });
   click(await findButton(manage));
   const refreshed = await screen.findByRole("dialog", { name: manage });
   await within(refreshed).findByRole("group", { name: "Updated elsewhere" });
@@ -169,11 +196,6 @@ function githubAccounts(members: Record<string, boolean>) {
       };
     },
   );
-  mockSavedConnectorAccounts(context, () => {
-    return accounts.map((a) => {
-      return a.record;
-    });
-  });
   const policies = () => {
     return accounts.map(({ record, enabled }) => {
       return {
@@ -184,6 +206,15 @@ function githubAccounts(members: Record<string, boolean>) {
       };
     });
   };
+  mockSavedConnectorAccounts(
+    context,
+    () => {
+      return accounts.map((a) => {
+        return a.record;
+      });
+    },
+    policies,
+  );
   context.mocks.api(
     chatConnectorAccessContract.accountPolicies,
     ({ respond }) => {
@@ -427,15 +458,21 @@ test("Manage member-wide access and renew an expired account for one hour", asyn
     externalUsername: "personal",
   });
   mockNow(new Date("2026-11-24T07:00:00Z"), context.signal);
-  mockSavedConnectorAccounts(context, () => {
-    return [work, personal];
-  });
   let personalPolicy = {
     connectionId: personal.id,
     allowed: true,
     enabled: false,
     expiresAt: "2026-11-24T07:00:00Z",
   };
+  mockSavedConnectorAccounts(
+    context,
+    () => {
+      return [work, personal];
+    },
+    () => {
+      return [personalPolicy];
+    },
+  );
   context.mocks.api(
     chatConnectorAccessContract.accountPolicies,
     ({ respond }) => {

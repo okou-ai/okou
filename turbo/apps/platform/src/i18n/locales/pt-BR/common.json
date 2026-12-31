@@ -227,7 +227,6 @@
       "markdownExportFailed": "Falha na exportação. Selecione um formato para tentar novamente.",
       "more": "Mais ações do artefato",
       "nextImage": "Próximo artefato de imagem",
-      "openInSidebar": "Abrir na barra lateral",
       "openNewWindow": "Abrir em uma nova janela",
       "openSplitView": "Abrir em visualização dividida",
       "previousImage": "Artefato de imagem anterior",
@@ -1398,9 +1397,12 @@
     "approval": {
       "allow": "Permitir",
       "approved": "Aprovado",
+      "backToChat": "Voltar ao chat",
       "cancelled": "Cancelado",
       "changed": "As opções mudaram. Revise novamente.",
+      "checkStatus": "Verificar status",
       "completed": "Concluído",
+      "deferred": "Nenhum arquivo solicitado. Você pode reabrir este link.",
       "denied": "Negado",
       "deny": "Negar",
       "details": "Detalhes",
@@ -1412,12 +1414,16 @@
       "devicesOffline": "Nenhum acesso concedido · Offline",
       "devicesPartial": "Acesso permitido a {{granted}} de {{total}} dispositivos · Demais offline",
       "expired": "Expirado",
-      "failed": "Erro ao enviar. Tente de novo.",
+      "linkReview": "Revisar no Link",
       "loading": "Carregando…",
+      "notNow": "Agora não",
       "queued": "Tarefa na fila",
+      "resetCredit": "Usar 1 redefinição",
       "review": "Revisar",
+      "settings": "Abrir configurações",
       "title": "Pedido de aprovação",
-      "unavailable": "Pedido indisponível."
+      "unavailable": "Pedido indisponível.",
+      "uncertain": "Decisão não confirmada. Verifique o status."
     },
     "attachments": {
       "attach": "Anexar",
@@ -2413,7 +2419,7 @@
       "refreshDraft": "Atualizar rascunho",
       "refreshStatus": "Atualizar status",
       "reviewUnavailable": "Esta revisão não está disponível neste espaço de trabalho.",
-      "sendingDescription": "Não foi possível confirmar o envio. Confira o Outlook antes de tentar novamente.",
+      "sendingDescription": "Não foi possível confirmar o envio. Confira o {{provider}} antes de tentar novamente.",
       "sentToast": "E-mail enviado",
       "status": {
         "bounced": "Devolvido",
@@ -2470,7 +2476,6 @@
       "allowFile": "Sempre permitir para este arquivo",
       "allowRecipient": "Sempre permitir para este destinatário",
       "allowTool": "Sempre permitir esta ferramenta",
-      "cancelled": "Cancelada",
       "connectorDenyTitle": "Bloquear esta ação em {{connectorName}}?",
       "denied": "Negado",
       "deny": "Negar",
@@ -3597,7 +3602,6 @@
       "apply": "Aplicar",
       "cancel": "Cancelar",
       "close": "Fechar",
-      "closeWindow": "Fechar janela",
       "connect": "Conectar",
       "connecting": "Conectando...",
       "create": "Criar",
@@ -3618,6 +3622,7 @@
     "authorizationWindow": {
       "blocked": "Não foi possível abrir a janela de autorização. Permita pop-ups neste site e tente novamente.",
       "description": "{{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "oauth": "OAuth",
       "open": "Abrir {{connector}}",
       "source": {
         "agent": "Solicitação de um agente",
@@ -3629,13 +3634,12 @@
     },
     "callback": {
       "connected": "{{connector}} conectado",
-      "connectedAs": "Conectado como {{username}}. Feche esta janela e volte à página original para continuar.",
-      "connectedDescription": "Sua conta foi conectada. Feche esta janela e volte à página original para continuar.",
+      "connectedAs": "Conectado como {{username}}.",
+      "connectedDescription": "Sua conta está conectada.",
       "connecting": "Conectando {{connector}}…",
       "connectingDescription": "Aguarde enquanto terminamos de conectar sua conta.",
       "customConnectorLabel": "Conector personalizado",
       "documentTitle": "Conectar {{connector}}",
-      "errorDescription": "{{error}} Feche esta janela e tente novamente.",
       "errorFallback": "Ocorreu um erro durante a conexão.",
       "failed": "Falha na conexão",
       "failedTitle": "Não foi possível conectar {{connector}}",
@@ -3653,8 +3657,7 @@
       "nativeErrorDescription": "{{error}} Volte ao Okou para tentar novamente.",
       "oauthConfirm": "Continue apenas se solicitou esta conexão para {{workspace}} como {{user}}.",
       "oauthRecovery": "O link pode ter expirado. Confira a conta e o espaço de trabalho usados no início.",
-      "oauthReturn": "Abra o aplicativo em que você iniciou a conexão para concluir.",
-      "success": "Conectado"
+      "oauthReturn": "Abra o aplicativo em que você iniciou a conexão para concluir."
     },
     "card": {
       "connectAria": "Conectar {{connector}}",
@@ -3959,8 +3962,10 @@
     "directed": {
       "connectDocumentTitle": "Conectar {{connector}}",
       "connected": "{{connector}} conectado",
-      "needsConnector": "{{assistantName}} precisa de {{connector}} para continuar",
-      "reconnecting": "Reconectando..."
+      "reconnecting": "Reconectando...",
+      "requestCancelled": "Solicitação de conexão cancelada",
+      "requestCompleted": "Solicitação de conexão concluída",
+      "requestExpired": "Solicitação de conexão expirada"
     },
     "expiration": {
       "inDays_one": "Expira em {{count}} dia",
@@ -4325,12 +4330,9 @@
       }
     },
     "redirect": {
-      "back": "Voltar para {{brandName}}",
       "errorDescription": "Volte para {{brandName}} e tente conectar novamente.",
-      "errorStatus": "Não foi possível iniciar a conexão",
       "errorTitle": "Não foi possível abrir {{connector}}",
       "mobileWarning": "O app {{connector}} pode não aceitar este link OAuth. Conclua esta conexão no app web do {{brandName}} em um computador.",
-      "preparing": "Preparando uma conexão segura",
       "redirectDescription": "Você continuará no {{connector}} para autorizar o {{brandName}}.",
       "redirectTitle": "Redirecionando para {{connector}}…"
     },
@@ -6533,7 +6535,7 @@
         },
         "description": "Escolha os padrões para novos chats e como as mensagens são enviadas.",
         "imagePreview": {
-          "description": "Alterar a visualização na barra de ferramentas da imagem também atualiza esta configuração.",
+          "description": "Escolha como abrir imagens ao clicar nelas nas mensagens do chat.",
           "dialog": "Caixa de diálogo",
           "sidebar": "Barra lateral",
           "title": "Prévia de imagens"

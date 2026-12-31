@@ -16,12 +16,14 @@ export function memberPolicies(
   metadata: PublicConnectorCatalogPermissionDetail,
   initial: ConnectorPermissions["grants"],
 ) {
-  mockPermissionDirectory(context, metadata);
   const saved = new Map(
     initial.map((g) => {
       return [g.permission, g];
     }),
   );
+  mockPermissionDirectory(context, metadata, () => {
+    return [...saved.values()];
+  });
   const changes: ApplyConnectorPermissions[] = [];
   context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
     return respond(200, {

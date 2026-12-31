@@ -231,11 +231,14 @@ const ensureConnection$ = command(
 );
 
 export const bankingAccessRequestStatus$ = command(
-  async ({ set }, args: { readonly owner: BankingOwner }) => {
+  async (
+    { set },
+    args: { readonly owner: BankingOwner; readonly actionId?: string },
+  ) => {
     set(writeDb$);
     return {
       status: 200 as const,
-      body: await set(bankingManagementStatusBody$, args.owner),
+      body: await set(bankingManagementStatusBody$, args.owner, args.actionId),
     };
   },
 );

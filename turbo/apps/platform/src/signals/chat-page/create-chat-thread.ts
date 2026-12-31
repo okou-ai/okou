@@ -59,7 +59,6 @@ import {
 import { withQuotedMediaDocument } from "../../lib/media-quote.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
-import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
   SemanticChatGroups as GenericSemanticChatGroups,
@@ -540,12 +539,11 @@ function renderChatGroups(
   });
 }
 
-function createRenderedChatGroups(
+function createSemanticChatGroups(
   semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
-  eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
-  const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
+  return computed((get): ChatEventGroup[] => {
     // Storage has already reconciled optimistic and persisted rows by ID.
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
@@ -564,19 +562,6 @@ function createRenderedChatGroups(
       get(runActive$),
     );
   });
-
-  // Full-transcript consumers keep access to resources already prepared by
-  // the window without creating resources for the rest of the transcript.
-  const allChatGroups$ = computed((get): ChatEventGroup[] => {
-    return renderChatGroups(
-      get(allSemanticChatGroups$),
-      get(eventRenderResources$),
-    );
-  });
-  return {
-    allSemanticChatGroups$,
-    allChatGroups$,
-  };
 }
 
 interface UserMessagePartRegistries {
@@ -1486,11 +1471,9 @@ interface ThinkingIndicatorSources {
 function createPagedEventProjections({
   chatEvents,
   thinkingSources,
-  eventRenderResources$,
 }: {
   chatEvents: ChatEventSignals;
   thinkingSources: ThinkingIndicatorSources;
-  eventRenderResources$: Computed<ChatEventRenderResources>;
 }) {
   const { chatEvents$, semanticGroups$, hasEvents$ } = chatEvents;
   const { serverRunState$, hasOptimisticUserMessage$ } = thinkingSources;
@@ -1515,10 +1498,9 @@ function createPagedEventProjections({
       ...thinkingSources,
       runActive$,
     }),
-    ...createRenderedChatGroups(
+    allSemanticChatGroups$: createSemanticChatGroups(
       semanticGroups$,
       runActive$,
-      eventRenderResources$,
     ),
   };
 }
@@ -1854,7 +1836,6 @@ function createChatThreadMessagePipeline({
       hasOptimisticUserMessage$: chatEvents.hasOptimisticUserMessage$,
       thinkingSummaries$: activity.thinkingSummaries$,
     },
-    eventRenderResources$: resources.eventRenderResources$,
   });
   const initialEventsReady$ = state(false);
   const initialEventsReadyView$ = computed((get): boolean => {
@@ -1920,11 +1901,10 @@ function createChatThreadMessagePipeline({
     scroll,
     resourceCatalog: effects.resourceCatalog,
     markThreadReadIfNeeded$: effects.markThreadReadIfNeeded$,
-    imageNavigation: createThreadImageNavigationSignals(
-      threadId,
-      projections.allChatGroups$,
-      renderWindow.groupForEvent$,
-    ),
+    imageGroupId$: command(({ set }, eventId: string) => {
+      // Queued inputs may predate the previous run's terminal event.
+      return set(renderWindow.groupForEvent$, eventId)?.beginEventId;
+    }),
     ...lifecycle,
     agentActivity,
     initialEventsReady$: initialEventsReadyView$,
@@ -2702,7 +2682,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     assistantErrorRecoveryEventId$: events.assistantErrorRecoveryEventId$,
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
-    imageNavigation: events.imageNavigation,
+    imageGroupId$: events.imageGroupId$,
     cardInputReceipts$: events.cardInputReceipts$,
     cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,

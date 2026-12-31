@@ -1,5 +1,8 @@
 import { ConnectorRecoveryPage } from "../../views/okou-page/connector-authorization-page.tsx";
-import type { ChatAction } from "@okouai/api-contracts/validators/chat-actions";
+import type {
+  ChatAction,
+  ChatActionView,
+} from "@okouai/api-contracts/validators/chat-actions";
 import { setupConnectorAuthorizationPage$ } from "../connectors-page/connector-authorization-page-setup.ts";
 import { createThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { createGmailAttachmentSignals } from "./gmail-attachment.ts";
@@ -11,8 +14,13 @@ import { GmailTriggerCard } from "../../views/okou-page/gmail-trigger-card.tsx";
 import { command } from "ccstate";
 import { createElement, type ReactNode } from "react";
 import { isChatActionLocation } from "../integration-continuation.ts";
+import { i18n } from "../../i18n/index.ts";
+import { ApprovalGroups } from "../../views/okou-page/approval-groups.tsx";
 import { ApprovalCard } from "../../views/okou-page/approval-card.tsx";
-import { NotFoundPage } from "../../views/not-found-page.tsx";
+import {
+  ConnectorRequestPage,
+  InvalidActionPage,
+} from "../../views/okou-page/connector-request-page.tsx";
 import { MailDraftPage } from "../../views/mail-draft/mail-draft-page.tsx";
 import { MailDraftBatchPage } from "../../views/mail-draft/mail-draft-batch-page.tsx";
 import { BankingActionCard } from "../../views/okou-page/banking-action-card.tsx";
@@ -29,6 +37,24 @@ import { updatePage$ } from "../react-router.ts";
 import { setupDirectedConnectPage$ } from "../connectors-page/directed-connect-page-setup.ts";
 import { bindDirectedAction$ } from "../connectors-page/directed-connect-slug.ts";
 
+function reviewContext(view: ChatActionView, request: ChatAction | undefined) {
+  // The attachment review already lists the verified files.
+  const contextGroups = view.dialog.groups?.filter((group) => {
+    return group.icon !== "file";
+  });
+  const dedicated =
+    request &&
+    [
+      "bank.access",
+      "mcp.elicitation",
+      "gmail.trigger",
+      "gmail.attachment",
+    ].includes(request.actionType);
+  return dedicated && contextGroups?.length
+    ? createElement(ApprovalGroups, { groups: contextGroups })
+    : null;
+}
+
 export const setupActionPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const originalUrl = get(pathname$);
@@ -40,7 +66,7 @@ export const setupActionPage$ = command(
         hash: get(hash$),
       })
     ) {
-      set(updatePage$, createElement(NotFoundPage), "standalone");
+      set(updatePage$, createElement(InvalidActionPage), "standalone");
       await set(hideAppSkeleton$, signal);
       return;
     }
@@ -63,13 +89,30 @@ export const setupActionPage$ = command(
       await set(
         setupConnectorAuthorizationPage$,
         request.arguments.attemptId,
+        view.threadId,
         signal,
       );
       return;
     }
     if (request?.actionType === "connector.connect") {
-      set(bindDirectedAction$, request.arguments, signal);
+      set(
+        bindDirectedAction$,
+        { ...request.arguments, threadId: view.threadId },
+        signal,
+      );
       await set(setupDirectedConnectPage$, signal);
+      return;
+    }
+    if (
+      view.request.actionType === "connector.connect" ||
+      view.request.actionType === "connector.authorize"
+    ) {
+      set(
+        updatePage$,
+        createElement(ConnectorRequestPage, { view }),
+        "standalone",
+      );
+      await set(hideAppSkeleton$, signal);
       return;
     }
     if (request && view.threadId) {
@@ -108,14 +151,28 @@ export const setupActionPage$ = command(
         });
       }
     }
+    const context = reviewContext(view, request);
     set(
       updatePage$,
       request?.actionType === "email.review"
         ? content
         : createElement(
             "main",
-            { className: "mx-auto w-full max-w-3xl px-4 py-8" },
+            { className: "mx-auto w-full max-w-3xl space-y-4 px-4 py-8" },
+            context,
             content,
+            view.threadId
+              ? createElement(
+                  "a",
+                  {
+                    href: "/chats/" + view.threadId,
+                    className: "inline-block text-sm underline",
+                  },
+                  i18n.t(($) => {
+                    return $.chat.approval.backToChat;
+                  }),
+                )
+              : null,
           ),
       "standalone",
     );

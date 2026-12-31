@@ -1018,19 +1018,20 @@ Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
   Keep the selected button's 32px icon slot even when the label needs an
   ellipsis. End the label 8px plus the switch's own lead from the tab's edge, so
   it clears that edge by as much as the icon clears the other. Derive it from
-  the lead rather than a fixed padding, because the lead halves below `@3xs`.
+  the lead rather than a fixed padding, because the lead tightens with the gaps.
   Use the quiet button's hover and press states for the other switches.
 - After a switch the new list fades in from the side the tab moved to. The
   search row stays in place. A link, a reopened sidebar and reduced motion show
   the list without movement.
-- On desktop, use the toolbar **content** width. Below `@3xs` halve the gaps
-  between the switches, keep the filter visible and use the header creation menu
-  for devices and connectors. Mobile directories keep separate 44px actions next
-  to the search input.
+- On desktop, use the toolbar **content** width. Halve the gaps between the
+  switches below 292px and close them below 272px, so the open tab keeps its
+  whole English label at the default width. Below `@3xs` keep the filter visible
+  and use the header creation menu for devices and connectors. Mobile
+  directories keep separate 44px actions next to the search input.
 - Anchor the account footer to the bottom of the sidebar during loading,
   empty and error states as well as when the list fills its scroll area.
 
-Verify all four sections at the minimum sidebar width and on either side of
+Verify every section at the minimum sidebar width and on either side of
 each container breakpoint. Compare icon centers, text starts and shortcut
 positions, including when the search control changes roles.
 
@@ -1532,7 +1533,7 @@ Choose the existing layout that owns the page structure. Route setup selects
 | `StandaloneLayout`                                | Independent flows with shared theme and dialogs, such as authorization and browser sessions | Selected by the router's `standalone` layout |
 | `OnboardingShell`                                 | Step-based onboarding with progress, account controls, and an optional footer               | The onboarding page's outer layout           |
 | `PageShell` in `okou-page/connect-page-shell.tsx` | Connector sign-in, authorization, and status content in a centered card                     | The connection page's outer layout           |
-| `DirectedCardShell`                               | Connector-specific title, icon, description, and actions in a centered handoff card         | Content inside `StandaloneLayout`            |
+| `ConnectorFlowCard`                               | Connector icons, status, and return actions on setup and result pages                       | Uses `PageShell` inside `StandaloneLayout`   |
 | `DetailPageShell`                                 | A detail page's flex and scroll container                                                   | Content inside an existing workspace layout  |
 | `PageScrollArea`                                  | The scroll region below a workspace page header that stays in place                         | Content inside an existing workspace layout  |
 

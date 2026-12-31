@@ -9,10 +9,12 @@ import { initSlackOrg$ } from "../okou-page/slack.ts";
 import { ownDiscordApprovalRoute$ } from "../okou-page/discord-oauth-approval.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import {
+  detachedNavigateTo$,
   replacePathSilently$,
   replaceSearchParams$,
   searchParams$,
 } from "../route.ts";
+import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { ROUTES } from "../route-paths.ts";
 import { setupDiscordConnectPage$ } from "../okou-page/discord-connect-page.ts";
 import { discordConnectParams } from "../okou-page/discord-connect-params.ts";
@@ -41,7 +43,7 @@ const initWorksRedirect$ = command(({ get, set }) => {
   set(replaceSearchParams$, params);
 });
 
-export const setupWorksPage$ = command(
+export const setupWorksRoute$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const discordStatus = get(searchParams$).get("discord");
     if (
@@ -60,22 +62,34 @@ export const setupWorksPage$ = command(
       await set(setupDiscordConnectPage$, signal);
       return;
     }
-    set(ownDiscordApprovalRoute$, signal);
-    set(refreshChannels$);
-    set(updatePage$, createElement(WorksPage), "sidebar");
-    set(
-      updateDocumentTitle$,
-      i18n.t(($) => {
-        return $.works.documentTitle;
-      }),
-    );
     set(initWorksRedirect$);
-    set(initSlackOrg$);
-
-    await Promise.all([
-      set(hideAppSkeleton$, signal),
-      set(watchChannels$, signal),
-    ]);
-    signal.throwIfAborted();
+    if (get(desktopWorkspaceMode$)) {
+      set(detachedNavigateTo$, ROUTES.home, {
+        searchParams: new URLSearchParams({ settings: "channels" }),
+        replace: true,
+      });
+      return;
+    }
+    await set(setupWorksPage$, signal);
   },
 );
+
+// The standalone email connection flow also uses this surface.
+export const setupWorksPage$ = command(async ({ set }, signal: AbortSignal) => {
+  set(ownDiscordApprovalRoute$, signal);
+  set(refreshChannels$);
+  set(updatePage$, createElement(WorksPage), "sidebar");
+  set(
+    updateDocumentTitle$,
+    i18n.t(($) => {
+      return $.works.documentTitle;
+    }),
+  );
+  set(initSlackOrg$);
+
+  await Promise.all([
+    set(hideAppSkeleton$, signal),
+    set(watchChannels$, signal),
+  ]);
+  signal.throwIfAborted();
+});

@@ -250,9 +250,8 @@ test("a Gmail review keeps the sender visible and lists files without offering a
     [200],
   );
   expect(review.body.dialog).toMatchObject({
-    description:
-      "From billing@example.com · Agent · Compare the invoice totals",
-    details: ["Check the December statement", "Compare net and gross amounts"],
+    description: "From billing@example.com",
+    details: [],
     reviewRequired: true,
     actions: [],
     groups: [
@@ -260,6 +259,14 @@ test("a Gmail review keeps the sender visible and lists files without offering a
         type: "group",
         icon: "file",
         items: [{ label: "invoice.pdf" }, { label: "items.csv" }],
+      },
+      {
+        title: "Agent · Task context",
+        items: [
+          { label: "Compare the invoice totals" },
+          { label: "Check the December statement" },
+          { label: "Compare net and gross amounts" },
+        ],
       },
       {
         type: "group",
@@ -389,8 +396,17 @@ test("queues one input from the authenticated run without a client callback", as
   );
   expect(read.body.dialog).toMatchObject({
     title: "Allow cloud browser access?",
-    details: ["Check delivery", "Check taxes"],
-    reviewRequired: false,
+    groups: [
+      {
+        title: "Agent · Task context",
+        items: [
+          { label: "Inspect the order" },
+          { label: "Check delivery" },
+          { label: "Check taxes" },
+        ],
+      },
+    ],
+    reviewRequired: true,
     actions: [{ id: "approve", durations: [] }, { id: "deny" }],
   });
   const decide = () => {
@@ -521,7 +537,11 @@ test("a connector permission batch grants only missing scopes and preserves the 
   const review = await accept(client.get({ headers, params }), [200]);
   expect(review.body.dialog).toMatchObject({
     reviewRequired: true,
-    details: ["slack · chat:write", "slack · conversations:read"],
+    details: [
+      "Slack messages can be sent as you.",
+      "slack · chat:write",
+      "slack · conversations:read",
+    ],
   });
   const grouped = await accept(
     client.get({ headers, params, query: { details: "grouped" } }),
@@ -529,7 +549,7 @@ test("a connector permission batch grants only missing scopes and preserves the 
   );
   expect(grouped.body.dialog).toMatchObject({
     reviewRequired: true,
-    details: [],
+    details: ["Slack messages can be sent as you."],
     groups: [
       {
         type: "group",
@@ -551,7 +571,13 @@ test("a connector permission batch grants only missing scopes and preserves the 
       [200],
     );
   };
-  await Promise.all([approve(), approve()]);
+  const [decision] = await Promise.all([approve(), approve()]);
+  expect(decision.body.dialog.details).toStrictEqual(
+    expect.arrayContaining([
+      "Previously allowed · Original expiry retained · slack · chat:write",
+      expect.stringMatching(/^New grants expire · .* UTC$/u),
+    ]),
+  );
   const granted = await access.readPermissions(actor, account);
   expect(granted.grants).toHaveLength(2);
   expect(granted.grants).toStrictEqual(
