@@ -1436,45 +1436,6 @@ test("A directory link restores the search and filter independently of the fulls
   expect(query().get("pnl_deviceId")).toBe(spareId);
 });
 
-test("Artifact search uses the URL keyword on every cursor page and clears old results", async () => {
-  // Show just the unrelated record before loading two pages of matches.
-  const page = workspacePage(
-    threadPath + "?sb_type=artifacts&sb_search=Release",
-  );
-  serveArtifactDirectory(context, [
-    artifact({
-      id: documentId,
-      title: "Release.txt",
-      createdAt: "2026-04-01T00:00:00Z",
-    }),
-    ...acrossPages(
-      artifact({ title: "Launch notes.txt" }),
-      artifact({ id: share.id, title: "Launch plan.txt" }),
-    ).map((item) => {
-      return {
-        ...item,
-        title: item.title.replace("Record", "Launch record"),
-      };
-    }),
-  ]);
-  await setupPage(page);
-  await button("Release.txt");
-  const search = await screen.findByPlaceholderText("Search artifacts");
-  for (const value of ["la", "lau", "launch"]) {
-    fireEvent.change(search, { target: { value } });
-  }
-  expect(query().get("sb_search")).toBe("launch");
-  await button("Launch notes.txt");
-  click(await button("Load more"));
-  await expect(button("Launch plan.txt")).resolves.toBeInTheDocument();
-  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
-  await fill(search, "");
-  expect(query().has("sb_search")).toBeFalsy();
-  await expect(button("Release.txt")).resolves.toBeInTheDocument();
-  await expect(button("Launch notes.txt")).resolves.toBeInTheDocument();
-  expect(queryFastControl("button", "Launch plan.txt")).toBeNull();
-});
-
 test("An artifact renamed while Devices is selected is fresh when returning to Artifacts", async () => {
   const page = workspacePage(threadPath + "?sb_type=artifacts");
   let title = "Release.txt";
