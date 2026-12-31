@@ -1,10 +1,9 @@
-import type { Contexts, setTags, User } from "@sentry/react";
+import type { Contexts, setTags } from "@sentry/react";
 
 // The Promise logger also runs in workers. Keep the browser SDK out of this module.
 interface SentryLoggerContext {
   readonly contexts?: Contexts;
   readonly tags?: Parameters<typeof setTags>[0];
-  readonly user?: User;
 }
 
 export const SENTRY_LOG_CONTEXT = Symbol("okou.sentry-log-context");

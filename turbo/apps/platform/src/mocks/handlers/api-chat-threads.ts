@@ -29,13 +29,13 @@ export const DEFAULT_DRAFT_SYNC = {
   signature: "0".repeat(64),
 } as const;
 
-export function draftSyncFor(seed: unknown, revision = 1) {
+export function draftSyncFor(seed: unknown) {
   const encoded = JSON.stringify(seed);
   return {
     epoch: 0,
-    revision,
+    revision: 1,
     ydoc: encoded.length > 0 ? `seed:${encoded}` : "AAA=",
-    signature: String(revision).padStart(64, "0"),
+    signature: "1".padStart(64, "0"),
   };
 }
 
