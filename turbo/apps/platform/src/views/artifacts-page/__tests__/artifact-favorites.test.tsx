@@ -1066,14 +1066,15 @@ test("A token refresh keeps the current Library entry available", async () => {
     path: "/artifacts",
     auth: { user, session: { id: "library-session", token: "original" } },
   });
-  const action = await findArtifactAction("Meeting notes.txt");
+  await findArtifactAction("Meeting notes.txt");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "library-session", token: "renewed" });
     clerk.stateChanged();
   });
-  expect(action).toBeEnabled();
-  expect(action).toBeInTheDocument();
+  expect(
+    getButtonByName("Preview Meeting notes.txt", getCatalogViewport()),
+  ).toBeEnabled();
 });
 
 test("Changing accounts cancels a pending Library deletion before the page reloads", async () => {

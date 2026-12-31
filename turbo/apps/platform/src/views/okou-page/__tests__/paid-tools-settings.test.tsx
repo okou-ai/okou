@@ -407,52 +407,85 @@ test("paid-tools-settings-022 a model choice from another session replaces the d
   });
 });
 
-test.each(["web search", "image model"] as const)(
+const saveFields = ["web search", "image model"] as const;
+
+async function startPendingSave(field: (typeof saveFields)[number]) {
+  const token = context.mocks.deferred<string>();
+  const writes: (string | null)[] = [];
+  if (field === "web search") {
+    context.mocks.api(
+      paidToolsContract.update,
+      ({ params, body, request, respond }) => {
+        writes.push(request.headers.get("authorization"));
+        return respond(200, {
+          toolId: params.toolId,
+          disabled: body.disabled,
+        });
+      },
+    );
+  } else {
+    context.mocks.api(
+      userModelPreferenceContract.updateImageModel,
+      ({ body, request, respond }) => {
+        writes.push(request.headers.get("authorization"));
+        return respond(200, {
+          selectedModel: null,
+          serviceTier: null,
+          modelSettings: {},
+          ...imageModelPreferenceFieldsFor(body.selectedImageModel),
+          updatedAt: null,
+        });
+      },
+    );
+  }
+  const settings = await openTools();
+  const tools = within(settings);
+  const web = await tools.findByRole("switch", { name: "Web search" });
+  await waitFor(() => {
+    expect(tools.getByRole("combobox", { name: "Model" })).toBeEnabled();
+  });
+  const requested = context.mocks.deferred<void>();
+  mockedClerk.sessionGetToken.mockImplementationOnce(() => {
+    requested.resolve();
+    return token.promise;
+  });
+  if (field === "image model") {
+    await selectModel(settings, /Qwen Image 3/);
+  } else {
+    click(web);
+  }
+  await tools.findByText("Saving…");
+  await requested.promise;
+  return { token, writes };
+}
+
+test.each(saveFields)(
   "A pending %s save uses the signed-in member's credential when it arrives",
   async (field) => {
-    const token = context.mocks.deferred<string>();
-    const saved = context.mocks.deferred<string | null>();
-    if (field === "web search") {
-      context.mocks.api(
-        paidToolsContract.update,
-        ({ params, body, request, respond }) => {
-          saved.resolve(request.headers.get("authorization"));
-          return respond(200, {
-            toolId: params.toolId,
-            disabled: body.disabled,
-          });
-        },
-      );
-    } else {
-      context.mocks.api(
-        userModelPreferenceContract.updateImageModel,
-        ({ body, request, respond }) => {
-          saved.resolve(request.headers.get("authorization"));
-          return respond(200, {
-            selectedModel: null,
-            serviceTier: null,
-            modelSettings: {},
-            ...imageModelPreferenceFieldsFor(body.selectedImageModel),
-            updatedAt: null,
-          });
-        },
-      );
-    }
-    const settings = await openTools();
-    const tools = within(settings);
-    const web = await tools.findByRole("switch", { name: "Web search" });
-    await waitFor(() => {
-      expect(tools.getByRole("combobox", { name: "Model" })).toBeEnabled();
-    });
-    mockedClerk.sessionGetToken.mockReturnValue(token.promise);
-    if (field === "image model") {
-      await selectModel(settings, /Qwen Image 3/);
-    } else {
-      click(web);
-    }
-    await tools.findByText("Saving…");
+    const { token, writes } = await startPendingSave(field);
     token.resolve("research-member");
-    await expect(saved.promise).resolves.toBe("Bearer research-member");
+    await waitFor(() => {
+      expect(writes).toStrictEqual(["Bearer research-member"]);
+    });
+  },
+);
+
+test.each(saveFields)(
+  "Changing workspace cancels the pending %s save before its token arrives",
+  async (field) => {
+    const { token, writes } = await startPendingSave(field);
+    const clerk = context.mocks.clerk();
+    await act(async () => {
+      clerk.organization({
+        activeOrg: { id: "org_second", name: "Second workspace" },
+        memberships: [{ id: "org_second" }],
+      });
+      clerk.stateChanged();
+      token.resolve("research-member");
+      await token.promise;
+    });
+    expect(location.pathname + location.search).toBe("/");
+    expect(writes).toStrictEqual([]);
   },
 );
 

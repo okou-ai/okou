@@ -4883,14 +4883,14 @@ test("An authenticated desktop stays connected across a token refresh", async ()
   await (
     await ready
   )();
-  const desktop = await screen.findByRole("application");
+  await screen.findByRole("application");
   const clerk = context.mocks.clerk();
   act(() => {
     clerk.user(user, { id: "desktop-session", token: "renewed" });
     clerk.stateChanged();
   });
   expect(disconnected.size).toBe(0);
-  expect(desktop).toBeInTheDocument();
+  expect(screen.getByRole("application")).toBeInTheDocument();
 });
 
 test.each(["Interactive stream closed", "Invalid desktop packet"])(
