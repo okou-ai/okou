@@ -49,7 +49,40 @@ async function chatWithDraft(brief: string) {
   return pane;
 }
 
-test("Changing the image model and clearing a side chat's size keeps the main draft's header", async () => {
+test("Changing the image model keeps the selected image size", async () => {
+  const thread = continuityThread(788, 1, "Profile");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 788,
+    threads: [thread],
+    drafts: new Map([[thread.id, textContinuityDraft("Profile photo")]]),
+  });
+  mockSmallTemplateCatalog(context);
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: `/chats/${thread.id}`,
+  });
+  const pane = await chatWithDraft("Profile photo");
+  click(await findEnabledButton("Image", pane));
+  await selectPortrait(pane);
+  const model = await within(pane).findByRole("combobox", {
+    name: "Image generation",
+  });
+  await waitFor(() => {
+    expect(model).toBeEnabled();
+  });
+  click(model);
+  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
+  await waitFor(() => {
+    expect(model).toHaveTextContent("Qwen Image 3.5");
+  });
+  expect(within(pane).getByLabelText(portraitSize)).toBeEnabled();
+  expect(within(pane).getByLabelText("Message")).toHaveTextContent(
+    "Profile photo",
+  );
+});
+
+test("Clearing a side chat's image size keeps the main draft's header", async () => {
   const main = continuityThread(787, 1, "Launch");
   const side = continuityThread(787, 2, "Profile");
   const workspace = installContinuityWorkspace(context, {
@@ -72,18 +105,6 @@ test("Changing the image model and clearing a side chat's size keeps the main dr
   await selectHeader(left);
   click(await findEnabledButton("Image", right));
   await selectPortrait(right);
-  const model = await within(right).findByRole("combobox", {
-    name: "Image generation",
-  });
-  await waitFor(() => {
-    expect(model).toBeEnabled();
-  });
-  click(model);
-  click(await screen.findByRole("option", { name: "Qwen Image 3.5 $" }));
-  await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3.5");
-  });
-  expect(within(right).getByLabelText(portraitSize)).toBeEnabled();
   click(await findEnabledButton("Remove Image", right));
   click(await findEnabledButton("Image", right));
   await findEnabledButton(autoSize, right);
