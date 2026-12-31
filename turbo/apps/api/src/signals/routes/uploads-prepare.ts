@@ -130,7 +130,7 @@ const prepareUploadInner$ = command(
     const { id, key: s3Key, url, metadata } = artifact;
     const uploadHeaders = s3MetadataHeaders(metadata);
 
-    if (multipart && size >= MULTIPART_PART_SIZE_BYTES) {
+    if (multipart) {
       // Completion and ListParts accept at most 1000 parts. Preserve 5 MiB
       // parts for smaller files and grow them for the full 5 GiB boundary.
       const partSize =
