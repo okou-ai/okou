@@ -15,7 +15,10 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  requireOrgId,
+} from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
@@ -379,6 +382,14 @@ describe("Thread node admission", () => {
     });
   });
 
+  function setPeerServices(actor: ApiTestUser, enabled: boolean) {
+    return updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: requireOrgId(actor) },
+      { [FeatureSwitchKey.SandboxPeerServices]: enabled },
+    );
+  }
+
   it.each(["owner", "organization"])(
     "denies direct access across the %s boundary",
     async (boundary) => {
@@ -391,9 +402,7 @@ describe("Thread node admission", () => {
           : { userId: actor.userId },
       );
       await runs.grantProEntitlement(caller);
-      await updateFeatureSwitchesForUser(context, caller, {
-        [FeatureSwitchKey.SandboxPeerServices]: true,
-      });
+      await setPeerServices(caller, true);
       const peer = await start(caller);
       context.mocks.ably.presenceGet.mockResolvedValue({
         items: [{ clientId: caller.userId, data: currentHost }],
@@ -415,9 +424,7 @@ describe("Thread node admission", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: currentHost }],
     });
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.SandboxPeerServices]: true,
-    });
+    await setPeerServices(actor, true);
     for (const target of ["svc:fs", "svc:exec", "svc:network"] as const) {
       await accept(node.dial(session, target), [404]);
       await accept(node.dial(node.headers, target), [404]);
@@ -441,9 +448,7 @@ describe("Thread node admission", () => {
         Math.floor(now() / 1000) + 60,
       );
     }
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.SandboxPeerServices]: false,
-    });
+    await setPeerServices(actor, false);
     await accept(node.dial(peer.headers, "svc:fs"), [404]);
     await accept(node.dial(peer.headers, "svc:exec"), [404]);
     const limited = await accept(node.dial(peer.headers, "svc:network"), [200]);
