@@ -1396,8 +1396,14 @@ mod tests {
         upload("~/a/sub/new/note", b"hello").await;
         assert_eq!(search("~/alias/sub").await.as_array().unwrap().len(), 2);
 
+        // Moving the same workspace into a replacement parent preserves the
+        // workspace inode, but the new parent's rules still apply to it.
+        fs::rename(home.join("a"), home.join("previous")).unwrap();
+        fs::create_dir(home.join("a")).unwrap();
+        fs::rename(home.join("previous/sub"), home.join("a/sub")).unwrap();
         upload("~/a/.gitignore", b"note\n").await;
         assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
+        assert_eq!(search("~/b").await, serde_json::json!([]));
 
         // A deployment can switch the workspace link between two releases.
         fs::create_dir_all(home.join("next/sub")).unwrap();

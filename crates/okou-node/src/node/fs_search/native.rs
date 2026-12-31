@@ -40,9 +40,8 @@ impl WorkspaceFileIndex {
         if self.cache.blocking_lock().entries.is_empty() {
             return;
         }
-        // Another writer can add a subdirectory after the last walk. Check
-        // the resolved parent against the walked root as well as checking
-        // directory identities for aliases and rule dependencies.
+        // Check both directions. A new descendant may contain matches, and a
+        // replacement ancestor may supply rules even if the root inode is unchanged.
         let (Some(name), Some(destination)) = (
             path.file_name(),
             path.parent().and_then(|dir| dir.canonicalize().ok()),
@@ -65,6 +64,7 @@ impl WorkspaceFileIndex {
                 .and_then(|snapshot| snapshot.scope.as_ref())
                 .is_some_and(|scope| {
                     !destination.starts_with(&scope.root)
+                        && !scope.root.starts_with(&destination)
                         && !scope.directories.contains(&parent)
                         && !scope
                             .rule_names
