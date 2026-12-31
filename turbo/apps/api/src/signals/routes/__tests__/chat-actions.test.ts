@@ -167,6 +167,54 @@ test("cannot reverse a rejection from another client", async () => {
 });
 
 const runs = createRunExecutionCredentials(context);
+test("a Gmail review keeps the sender visible and lists files without offering a grant", async () => {
+  const actor = createBddApi(context).user();
+  const run = await runs.forActor(actor);
+  const client = setupApp({ context, routes: chatActionsRoutes })(
+    chatActionsContract,
+  );
+  const created = await accept(
+    client.create({
+      headers: { authorization: "Bearer " + run.token },
+      body: {
+        schemaVersion: 1,
+        request: {
+          actionType: "gmail.attachment",
+          arguments: {
+            connectionId: randomUUID(),
+            messageId: "abcd",
+            sender: "billing@example.com",
+            filenames: ["invoice.pdf", "items.csv"],
+          },
+        },
+      },
+    }),
+    [201],
+  );
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    "org:member",
+  );
+  const params = { actionId: created.body.actionId };
+  const review = await accept(
+    client.get({ headers, params, query: { details: "grouped" } }),
+    [200],
+  );
+  expect(review.body.dialog).toMatchObject({
+    description: "From billing@example.com",
+    reviewRequired: true,
+    actions: [],
+    groups: [
+      {
+        type: "group",
+        icon: "file",
+        items: [{ label: "invoice.pdf" }, { label: "items.csv" }],
+      },
+    ],
+  });
+});
+
 test("queues one input from the authenticated run without a client callback", async () => {
   const actor = createBddApi(context).user();
   const run = await runs.forActor(actor);
@@ -320,6 +368,21 @@ test("a connector permission batch grants only missing scopes and preserves the 
   expect(review.body.dialog).toMatchObject({
     reviewRequired: true,
     details: ["slack · chat:write", "slack · conversations:read"],
+  });
+  const grouped = await accept(
+    client.get({ headers, params, query: { details: "grouped" } }),
+    [200],
+  );
+  expect(grouped.body.dialog).toMatchObject({
+    reviewRequired: true,
+    details: [],
+    groups: [
+      {
+        type: "group",
+        title: "slack",
+        items: [{ label: "chat:write" }, { label: "conversations:read" }],
+      },
+    ],
   });
   await expect(access.readPermissions(actor, account)).resolves.toStrictEqual(
     before,

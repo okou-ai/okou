@@ -117,7 +117,10 @@ final class MailDraftBatchHTTPFixture: Sendable {
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
               """)
         }
-        if matchesChatRequest(request, method: "GET", path: "/api/chat/actions/\(Self.actionID)") {
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/chat/actions/\(Self.actionID)",
+          query: ["details": "grouped"])
+        {
           value.requests.append(request)
           return ChatHTTPResponse(
             body: """

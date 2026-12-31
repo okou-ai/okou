@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">Gagal mengirim. Coba lagi.</string>
     <string name="chat_approval_changed">Opsi berubah. Tinjau kembali.</string>
     <string name="chat_approval_queued">Tugas dalam antrean</string>
+    <string name="chat_approval_details">Detail</string>
+    <string name="chat_approval_more">Tampilkan lebih banyak</string>
+    <string name="chat_approval_less">Tampilkan lebih sedikit</string>
 </resources>

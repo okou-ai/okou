@@ -34,6 +34,7 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { activeAgentRun$ } from "../auth/remote";
+import { remoteDetails, permissionGroups } from "./chat-action-groups";
 import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 import { computerAccessPolicy$ } from "./computer-access-limit";
 import { readPersonalSubscriptions$ } from "./personal-subscription-read";
@@ -71,6 +72,7 @@ const remoteAccessDialog$ = command(
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "remote.access" }>,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<ChatActionDialog | undefined> => {
     const directory = await set(
       readRemoteDeviceDirectory$,
@@ -79,6 +81,7 @@ const remoteAccessDialog$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const devices = new Map<string, (typeof directory)[number]>();
     const details: string[] = [];
     const items = request.arguments.items;
     let title = "Allow device access?";
@@ -97,6 +100,10 @@ const remoteAccessDialog$ = command(
       ) {
         return;
       }
+      if (grouped) {
+        devices.set(device.id, device);
+        continue;
+      }
       const name = item.service === "control" ? "Control" : "Network";
       if (items.length === 1) {
         title = `Allow ${name} on ${device.displayName}?`;
@@ -107,6 +114,13 @@ const remoteAccessDialog$ = command(
     }
     const { durations } = await get(computerAccessPolicy$);
     signal.throwIfAborted();
+    if (grouped) {
+      const scope = remoteDetails(items, devices);
+      return {
+        ...approval(scope.title, scope.description, [], durations),
+        groups: scope.groups,
+      };
+    }
     return approval(
       title,
       items.length === 1
@@ -124,6 +138,7 @@ const connectorPermissionDialog$ = command(
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "connector.permission" }>,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<ChatActionDialog | undefined> => {
     if (!(await set(checkPermissions$, owner, request, signal))) {
       return;
@@ -131,7 +146,7 @@ const connectorPermissionDialog$ = command(
     const details = request.arguments.items.map((i) => {
       return `${i.connectorSlug} · ${i.permission}`;
     });
-    return approval(
+    const dialog = approval(
       details.length === 1
         ? `Allow ${details[0]}?`
         : "Allow connector permissions?",
@@ -139,6 +154,11 @@ const connectorPermissionDialog$ = command(
       details,
       memberDurations,
     );
+    if (grouped && details.length > 1) {
+      dialog.details = [];
+      dialog.groups = permissionGroups(request.arguments.items);
+    }
+    return dialog;
   },
 );
 
@@ -440,15 +460,34 @@ function threadDialog(
     { actionType: "gmail.attachment" | "gmail.trigger" | "wallet.connect" }
   >,
   threadId: string | null,
+  grouped?: boolean,
 ): ChatActionDialog | undefined {
   switch (request.actionType) {
     case "gmail.attachment": {
-      return threadId
-        ? review(
-            "Review Gmail attachments",
-            request.arguments.filenames.join(", "),
-          )
-        : undefined;
+      if (!threadId) {
+        return;
+      }
+      const { filenames, sender } = request.arguments;
+      if (!grouped) {
+        return review("Review Gmail attachments", filenames.join(", "));
+      }
+      return {
+        ...review("Review Gmail attachments", "From " + sender),
+        groups: [
+          {
+            type: "group",
+            title:
+              filenames.length === 1
+                ? "1 attachment"
+                : filenames.length + " attachments",
+            icon: "file",
+            previewCount: 4,
+            items: filenames.map((label) => {
+              return { label };
+            }),
+          },
+        ],
+      };
     }
     case "gmail.trigger": {
       return threadId
@@ -477,15 +516,15 @@ export const actionDialog$ = command(
     { set },
     owner: ActionOwner,
     request: ChatAction,
-    threadId: string | null,
+    { threadId, grouped }: { threadId: string | null; grouped?: boolean },
     signal: AbortSignal,
   ): ChatActionDialog | undefined | Promise<ChatActionDialog | undefined> => {
     switch (request.actionType) {
       case "remote.access": {
-        return set(remoteAccessDialog$, owner, request, signal);
+        return set(remoteAccessDialog$, owner, request, signal, grouped);
       }
       case "connector.permission": {
-        return set(connectorPermissionDialog$, owner, request, signal);
+        return set(connectorPermissionDialog$, owner, request, signal, grouped);
       }
       case "connector.account": {
         return set(connectorAccountDialog$, owner, request, signal);
@@ -538,7 +577,7 @@ export const actionDialog$ = command(
       case "gmail.attachment":
       case "gmail.trigger":
       case "wallet.connect": {
-        return threadDialog(request, threadId);
+        return threadDialog(request, threadId, grouped);
       }
       case "wallet.approval": {
         return set(walletApprovalDialog$, owner, request, threadId, signal);
@@ -597,6 +636,7 @@ function continuationPlan(
     source.chatThreadId &&
     request.actionType !== "subscription.reset" &&
     (input.resumePrompt ||
+      request.actionType === "remote.access" ||
       request.actionType === "browser.authorize" ||
       request.actionType === "bank.access");
   const mode = spend
@@ -680,7 +720,7 @@ export const issueChatAction$ = command(
       actionDialog$,
       owner,
       request,
-      source.chatThreadId,
+      { threadId: source.chatThreadId },
       signal,
     );
     signal.throwIfAborted();
@@ -836,7 +876,8 @@ function applyCurrentPolicy(
   if (
     status === "pending" &&
     row.resumePrompt &&
-    request.actionType !== "mcp.elicitation"
+    request.actionType !== "mcp.elicitation" &&
+    request.actionType !== "remote.access"
   ) {
     dialog.details.push("Continue after approval: " + row.resumePrompt);
   }
@@ -865,6 +906,7 @@ export const loadChatAction$ = command(
     owner: ActionOwner,
     id: string,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
     const [row] = await get(db$)
       .select()
@@ -906,7 +948,13 @@ export const loadChatAction$ = command(
       row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
     const dialog =
       status === "pending"
-        ? await set(actionDialog$, owner, request, row.chatThreadId, signal)
+        ? await set(
+            actionDialog$,
+            owner,
+            request,
+            { threadId: row.chatThreadId, grouped },
+            signal,
+          )
         : issued;
     signal.throwIfAborted();
     if (!dialog) {

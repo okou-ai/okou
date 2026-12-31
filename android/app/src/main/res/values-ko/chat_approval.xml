@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">제출하지 못했습니다. 다시 시도하세요.</string>
     <string name="chat_approval_changed">옵션이 변경되었습니다. 다시 검토하세요.</string>
     <string name="chat_approval_queued">작업 대기 중</string>
+    <string name="chat_approval_details">세부정보</string>
+    <string name="chat_approval_more">더 보기</string>
+    <string name="chat_approval_less">접기</string>
 </resources>

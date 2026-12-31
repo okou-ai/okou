@@ -41,7 +41,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { checkReverification$ } from "../auth/reverification";
 import { setResHeader$ } from "../context/hono";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import {
   publishChatThreadDetailChangedSafely$,
@@ -84,6 +84,7 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
     get(organizationAuthContext$),
     actionId,
     signal,
+    get(queryOf(chatActionsContract.get)).details === "grouped",
   );
   return result ? { status: 200 as const, body: result.view } : missing;
 });
@@ -111,49 +112,52 @@ const commit$ = command(
     decision: ChatActionDecision,
     signal: AbortSignal,
   ) => {
+    const owner = { orgId: row.orgId, userId: row.userId };
+    const request = view.request;
+    if (
+      decision.choice === "approve" &&
+      request.actionType === "remote.access"
+    ) {
+      if (!decision.duration) {
+        return false;
+      }
+      const devices = await set(
+        approveRemoteBatch$,
+        owner,
+        {
+          row,
+          decision,
+          items: request.arguments.items,
+          expiresIn: decision.duration,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!devices) {
+        return false;
+      }
+      for (const device of devices) {
+        await set(
+          notifyDesktopHostsAccessChanged$,
+          {
+            owner: { orgId: owner.orgId, userId: device.ownerId },
+            deviceId: device.id,
+          },
+          signal,
+        );
+        signal.throwIfAborted();
+      }
+      await set(publishRemoteDevicesChangedSafely$, owner);
+      signal.throwIfAborted();
+      return true;
+    }
     const write = await set(decisionWrite$, row, decision, signal);
     signal.throwIfAborted();
     if (!write) {
       return false;
     }
-    const owner = { orgId: row.orgId, userId: row.userId };
-    const request = view.request;
     if (decision.choice === "approve") {
       switch (request.actionType) {
-        case "remote.access": {
-          if (!decision.duration) {
-            return false;
-          }
-          const devices = await set(
-            approveRemoteBatch$,
-            owner,
-            {
-              write,
-              threadId: row.chatThreadId,
-              items: JSON.stringify(request.arguments.items),
-              expiresIn: decision.duration,
-            },
-            signal,
-          );
-          signal.throwIfAborted();
-          if (!devices) {
-            return false;
-          }
-          for (const device of devices) {
-            await set(
-              notifyDesktopHostsAccessChanged$,
-              {
-                owner: { orgId: owner.orgId, userId: device.ownerId },
-                deviceId: device.id,
-              },
-              signal,
-            );
-            signal.throwIfAborted();
-          }
-          await set(publishRemoteDevicesChangedSafely$, owner);
-          signal.throwIfAborted();
-          return true;
-        }
         case "connector.account":
         case "connector.permission": {
           return decision.duration

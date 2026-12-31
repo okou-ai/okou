@@ -44,6 +44,7 @@ export const chatActionsContract = c.router({
     path: "/api/chat/actions/:actionId",
     headers: authHeadersSchema,
     pathParams,
+    query: object({ details: string().optional() }),
     responses: { 200: chatActionViewSchema, ...errors },
     summary: "Inspect an approval without authorizing it",
   },

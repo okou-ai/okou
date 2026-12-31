@@ -3,6 +3,7 @@ import {
   boolean,
   discriminatedUnion,
   enum as zEnum,
+  int,
   iso,
   literal,
   object,
@@ -152,11 +153,29 @@ export const chatActionSchema = discriminatedUnion("actionType", [
   attachment,
 ]);
 export type ChatAction = Infer<typeof chatActionSchema>;
+// Groups are a presentation of the server-verified scope. Decisions still
+// address the whole request, never a client-selected subset of rows.
+const detailGroup = object({
+  type: literal("group"),
+  icon: string().optional(),
+  title: string().min(1),
+  description: string().optional(),
+  items: array(
+    object({
+      label: string().min(1),
+      icon: string().optional(),
+      description: string().optional(),
+    }).strict(),
+  ).min(1),
+  previewCount: int().nonnegative(),
+}).strict();
+
 export const chatActionDialogSchema = object({
   connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),
   details: array(string()),
+  groups: array(detailGroup).optional(),
   reviewRequired: boolean(),
   actions: array(
     discriminatedUnion("id", [
