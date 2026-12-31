@@ -722,6 +722,9 @@ class ConversationHistoryModel(
             android.os.Trace.beginSection("entry:history")
             val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
             android.os.Trace.endSection()
+            ensureActive()
+            // Finish the first display on this dispatcher before publishing or retaining it.
+            transcript.savedConversation
             ConfirmedTimeline(thread, history, transcript, cost)
         }
 

@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.feature.conversation.R
 import android.os.Looper
@@ -151,6 +152,51 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         text(str(R.string.conversation_delivery_retry)).assertDoesNotExist()
         compose.onAllNodes(hasText("Pending isolated send")).assertCountEquals(1)
+    }
+
+    @Test
+    fun stoppedRunKeepsUnsavedOutputUntilTheTextIsConfirmed() {
+        val prompt =
+            testHistoryEvent(
+                eventId(1),
+                1,
+                type = "input.prompt",
+                payload = promptPayload("Start writing"),
+            )
+        val service = IsolatedConversationService(listOf(prompt))
+        val (model, _) = createIsolatedModel(service)
+        compose.setOkouContent {
+            ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+        }
+        onIdle { model.open(testConfirmedChat()) }
+        waitIdle { model.output.target.value != null }
+        onIdle {
+            val target = checkNotNull(model.output.target.value)
+            val delta =
+                SessionOutputDelta(
+                    CHAT_PERSONAL,
+                    HISTORY_RUN,
+                    eventId(2),
+                    "part",
+                    CHAT_DATE,
+                    0,
+                    "Partial reply",
+                )
+            model.output.receive(target, RunOutputSignal.Delta(delta))
+            service.events +=
+                testHistoryEvent(eventId(3), 3, type = "run.cancelled", payload = "null")
+            model.invalidate()
+        }
+        waitIdle { model.uiState.value.transcript?.execution == HistoryExecution.Cancelled }
+        awaitLabel("Partial reply").assertIsDisplayed()
+
+        onIdle {
+            service.events +=
+                testHistoryEvent(eventId(2), 4, payload = """{"content":"Saved reply"}""")
+            model.invalidate()
+        }
+        awaitLabel("Saved reply").assertIsDisplayed()
+        text("Partial reply").assertDoesNotExist()
     }
 
     private fun createIsolatedModel(

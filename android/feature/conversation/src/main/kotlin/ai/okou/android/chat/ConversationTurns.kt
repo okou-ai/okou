@@ -83,6 +83,31 @@ data class ConversationContent(
     val waitingToStart: Boolean,
 )
 
+private fun ConversationTurns.content(followupKey: String?) =
+    ConversationContent(
+        messages,
+        emptyList(),
+        completion?.copy(followupKey = followupKey),
+        waitingToStart = false,
+    )
+
+/** One settled transcript owns the rows and lookups derived from that exact revision. */
+internal class SavedConversation(transcript: HistoryTranscript) {
+    val content = conversationTurns(transcript.messages, emptySet()).content(transcript.followupKey)
+    val timeline =
+        conversationTimeline(
+            content.messages,
+            activity = null,
+            activeMessage = null,
+            replying = false,
+            completion = content.completion,
+            summarizeRun = null,
+        )
+    val usageAnchors =
+        if (transcript.terminatedRunIds.isEmpty()) emptyMap()
+        else runUsageAnchors(timeline, transcript.terminatedRunIds)
+}
+
 fun conversationContent(
     transcript: HistoryTranscript?,
     output: RunOutputState,
@@ -94,13 +119,7 @@ fun conversationContent(
     val retainedRunIds = output.runIdsFor(threadId)
     val liveRuns = transcript?.liveRunsIncluding(retainedRunIds).orEmpty().toSet()
     if (transcript?.pendingInputIds.isNullOrEmpty() && previews.isEmpty()) {
-        val turns = conversationTurns(confirmed, liveRuns)
-        return ConversationContent(
-            turns.messages,
-            emptyList(),
-            turns.completion?.copy(followupKey = transcript?.followupKey),
-            waitingToStart = false,
-        )
+        return conversationTurns(confirmed, liveRuns).content(transcript?.followupKey)
     }
     val observed = previews.associateBy { it.eventId }
     val local = observed.filterValues {

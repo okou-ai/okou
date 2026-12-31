@@ -9,6 +9,43 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConversationHistoryModelTest {
     @Test
+    fun revisitingDuringReplacementKeepsRowsAndUsageWithTheSelectedRevision() = runTest {
+        val cache = FakeConversationHistoryCache()
+        suspend fun save(thread: String, reply: String) {
+            val rows =
+                listOf(
+                    testHistoryEvent(reply, 1, thread),
+                    testHistoryEvent("end", 2, thread, "run.completed", "null"),
+                )
+            cache.saveHistory(testHistoryCheckpoint(rows), 100)
+        }
+        fun assertDisplay(state: ConversationUiState, reply: String) {
+            val saved = checkNotNull(state.transcript?.savedConversation)
+            assertEquals(listOf(ConversationCompletionKey, reply), saved.timeline.map { it.key })
+            assertEquals(mapOf(reply to HISTORY_RUN), saved.usageAnchors)
+        }
+
+        save(CHAT_PERSONAL, "original")
+        save(CHAT_IN_PROJECT, "other")
+        val service = TestHistoryService(rowsRead = { _, cursor -> emptyHistoryPage(cursor) })
+        withHistoryModel(service, cache) { model ->
+            assertDisplay(model.openReady(CHAT_PERSONAL), "original")
+            assertDisplay(model.openReady(CHAT_IN_PROJECT), "other")
+
+            // The stored prefix changed at the same cursor. Leave before projection resumes.
+            save(CHAT_PERSONAL, "replacement")
+            model.open(testConfirmedChat(CHAT_PERSONAL))
+            assertDisplay(model.state, "original")
+            model.open(testConfirmedChat(CHAT_IN_PROJECT))
+            runCurrent()
+            assertDisplay(model.state, "other")
+            assertDisplay(model.openReady(CHAT_PERSONAL), "replacement")
+            model.denyWarmRead(cache, CHAT_PERSONAL)
+            assertNull(model.state.transcript)
+        }
+    }
+
+    @Test
     fun onlyRecentAccessibleTimelinesAreRestoredImmediately() = runTest {
         val service = TestHistoryService()
         val cache = FakeConversationHistoryCache()
