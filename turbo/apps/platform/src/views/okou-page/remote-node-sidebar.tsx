@@ -256,7 +256,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
             <PanelBody
               contentClassName={cn(
                 "flex flex-col",
-                home ? "gap-5 px-4 pb-5 @lg:px-6" : "h-full overflow-hidden",
+                home ? "gap-5 px-4 pb-5" : "h-full overflow-hidden",
               )}
             >
               {home && (
