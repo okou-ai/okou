@@ -100,6 +100,7 @@ class CaptureScenario {
                 else ChatReplayFixture.eventsJson().toJsonResponse()
             }
             fixture.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
+            fixture.historyCatchUp = { """{"events":{},"notFoundThreads":[]}""".toJsonResponse() }
             fixture.historyThreadIds =
                 (1..32).map { ChatReplayFixture.uuid(100 + it) }.toSet() + CHAT_PERSONAL
             replace(app::chatService, fixture.service)
@@ -164,11 +165,15 @@ class CaptureScenario {
                                 ChatEntryProbe.rows = 0
                                 ChatEntryProbe.rowCpu = 0L
                                 ChatEntryProbe.viewport = 0
+                                ChatEntryProbe.detail = 0L
+                                ChatEntryProbe.detailCpu = 0L
                                 val choreographer = Choreographer.getInstance()
                                 choreographer.postFrameCallback { first ->
-                                    samples += "first $first ${System.nanoTime()}"
+                                    samples +=
+                                        "first $first ${System.nanoTime()} ${android.os.Debug.threadCpuTimeNanos()}"
                                     choreographer.postFrameCallback { second ->
-                                        samples += "second $second ${System.nanoTime()}"
+                                        samples +=
+                                            "second $second ${System.nanoTime()} ${android.os.Debug.threadCpuTimeNanos()}"
                                     }
                                 }
                             }
@@ -181,7 +186,7 @@ class CaptureScenario {
                 val x = currentX() ?: -1
                 val reply = ChatEntryProbe.reply?.takeIf { it.isAttached }
                 samples +=
-                    "draw $time $x ${ChatEntryProbe.rows} ${ChatEntryProbe.rowCpu} ${ChatEntryProbe.viewport} ${reply?.positionInRoot()?.x?.toInt() ?: -1} ${reply?.positionInRoot()?.y?.toInt() ?: -1}"
+                    "draw $time $x ${ChatEntryProbe.rows} ${ChatEntryProbe.rowCpu} ${ChatEntryProbe.viewport} ${reply?.positionInRoot()?.x?.toInt() ?: -1} ${reply?.positionInRoot()?.y?.toInt() ?: -1} ${android.os.Debug.threadCpuTimeNanos()} ${ChatEntryProbe.detail} ${ChatEntryProbe.detailCpu}"
             }
             instrumentation.runOnMainSync {
                 window.addOnFrameMetricsAvailableListener(metrics, handler)
@@ -196,12 +201,12 @@ class CaptureScenario {
                 }
             }
             val history = fixture.historyRows
-            repeat(22) { index ->
+            repeat(26) { index ->
                 val cold = index < 18 && index % 3 == 0
                 val title = if (index < 18) "Reading notes ${32 - index/3}" else "Personal chat"
                 val start = row(title)
                 val center = start.visibleCenter
-                val gate = CountDownLatch(if (cold) 1 else 0)
+                val gate = CountDownLatch(1)
                 fixture.historyRows = { request ->
                     Log.i(TAG, "history $index ${System.nanoTime()}")
                     check(gate.await(10, TimeUnit.SECONDS))
@@ -229,8 +234,13 @@ class CaptureScenario {
                 } finally {
                     gate.countDown()
                 }
-                loaded()
-                val button = back()
+                view.awaitFrame {
+                    val reply = ChatEntryProbe.reply
+                    currentX() == 0 &&
+                        reply != null &&
+                        reply.isAttached &&
+                        reply.positionInRoot().y in 0f..view.height.toFloat()
+                }
                 val copy = instrumentation.onMain {
                     Log.i(
                         TAG,
@@ -239,7 +249,7 @@ class CaptureScenario {
                     samples.toList()
                 }
                 Log.i(TAG, "action $index ${System.nanoTime()}")
-                button.click()
+                check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 returned()
                 check(row(title).visibleCenter == center)
                 Log.i(TAG, "end $index ${System.nanoTime()}")

@@ -107,6 +107,8 @@ object ChatEntryProbe {
     var rows = 0
     var rowCpu = 0L
     var viewport = 0
+    var detail = 0L
+    var detailCpu = 0L
     var seek = 0L
     var first = 0L
     var second = 0L
