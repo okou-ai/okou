@@ -53,7 +53,7 @@ struct ChatApprovalCard: View {
           MailDraftCard(store: approvals.mailDraft(id), loadsState: loadsState)
         case .batch(let id):
           MailDraftBatchEntry(
-            action: ChatMailDraftBatchAction(batchID: id, url: url),
+            batchID: id,
             approvals: approvals, loadsState: loadsState)
         }
       } else if let view, view.isConnectorAuthorization, view.status == "pending" {

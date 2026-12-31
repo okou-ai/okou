@@ -18,7 +18,7 @@ final class AccountAccessTests: XCTestCase {
     let commands = ChatCommands(client: client, sync: ChatSync(client: client))
     let root = ComposerConnectorStore(
       service: ChatComposerAccess(client: client), authorizationService: commands.connectorActions,
-      webURL: server.http.baseURL, graph: makeTestWorkspaceGraph(), threadID: API.threadID,
+      graph: makeTestWorkspaceGraph(), threadID: API.threadID,
       includesRemote: false, didFail: { _ in })
     addTeardownBlock { @MainActor in root.close() }
     await root.refresh()

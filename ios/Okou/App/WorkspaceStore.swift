@@ -136,7 +136,7 @@ final class WorkspaceStore {
   }
 
   lazy var modelStore = ChatModelStore(
-    client: client, webURL: webURL, resources: resources, readRetrySleep: readRetrySleep,
+    client: client, resources: resources, readRetrySleep: readRetrySleep,
     didFail: { [weak self] in self?.handle($0) })
   lazy var composerWorkflows = ComposerWorkflowSource(
     client: client, didFail: { [weak self] in self?.handle($0) })

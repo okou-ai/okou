@@ -40,7 +40,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 
 /**
  * One request in the transcript as iOS draws it: a summary card on one line budget ("status ·
@@ -198,16 +197,4 @@ fun ConversationApprovalText(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyLarge,
         )
     }
-}
-
-/** A muted line over a sheet's pinned actions, such as what happens after they are pressed. */
-@Composable
-fun ConversationApprovalNote(text: String) {
-    Text(
-        text,
-        Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodySmall,
-    )
 }

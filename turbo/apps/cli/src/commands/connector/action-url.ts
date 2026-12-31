@@ -49,26 +49,21 @@ export function resolveActionCallback(
   return { threadId, prompt: normalizedPrompt };
 }
 
-/** A diagnostic never mints requests for an unselected list of connectors. */
-export function connectorSetupAction(
-  _origin: string,
-  selector: string,
-  _connectionId?: string,
-): { command: string; url?: undefined } | { command?: undefined; url: string } {
-  const callback = connectorActionCallbackAvailable()
-    ? ` --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`
-    : "";
-  return { command: `okou connector search ${selector} --limit 1${callback}` };
-}
+type ConnectorSetup =
+  { command: string; url?: undefined } | { command?: undefined; url: string };
+
 export async function connectorSetupLink(
-  origin: string,
   selector: string,
   connectionId?: string,
   callbackPrompt?: string,
   approval?: ApprovalPresentation,
-) {
-  if (connectorActionCallbackAvailable() && callbackPrompt === undefined)
-    return connectorSetupAction(origin, selector, connectionId);
+): Promise<ConnectorSetup> {
+  // A diagnostic without a callback must not mint an approval.
+  if (connectorActionCallbackAvailable() && callbackPrompt === undefined) {
+    return {
+      command: `okou connector search ${selector} --limit 1 --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`,
+    };
+  }
   const callback = resolveActionCallback(callbackPrompt);
   const url = await requestChatAction(
     {
@@ -80,9 +75,10 @@ export async function connectorSetupLink(
   );
   return { url };
 }
+
 export function printConnectorSetup(
   label: string,
-  action: ReturnType<typeof connectorSetupAction>,
+  action: ConnectorSetup,
 ): void {
   console.log(
     action.command

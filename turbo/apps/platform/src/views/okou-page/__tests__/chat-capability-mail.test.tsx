@@ -1004,7 +1004,7 @@ test("Inline, table, and nested mail links keep their labels and open email deta
         `Bare: ${mailUrl(context, id(47))} done`,
         `请查看 ${mailUrl(context, id(48))}。然后确认内容。`,
         `\`${mailUrl(context, id(49))}\``,
-        `[Untrusted mail](https://mail.example.org/mail/drafts/${id(50)})`,
+        `[Untrusted mail](https://mail.example.org/actions/${id(50)})`,
       ]
         .join("\n\n")
         .replace("|\n\n|", "|\n|"),
@@ -1070,7 +1070,7 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(navigation).toStrictEqual({ defaultPrevented: false });
   expect(untrusted).toHaveAttribute(
     "href",
-    `https://mail.example.org/mail/drafts/${id(50)}`,
+    `https://mail.example.org/actions/${id(50)}`,
   );
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(location.pathname).toBe(chatPath);

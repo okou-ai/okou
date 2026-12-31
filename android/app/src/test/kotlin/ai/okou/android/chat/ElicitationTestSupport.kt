@@ -38,7 +38,6 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
     protected val switches = MutableStateFlow(FeatureSwitchSnapshot())
-    protected val inCard = inTag("elicitation-action-card")
     protected val inSheet = inTag("elicitation-action-sheet")
     protected val openableCard = hasTestTag("elicitation-action-card") and hasClickAction()
 
