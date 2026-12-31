@@ -49,7 +49,7 @@ export function queryModelOption(
   );
 }
 
-export function modelOption(
+function modelOption(
   label: ModelOptionLabel,
   container: ParentNode = document,
 ): HTMLElement {

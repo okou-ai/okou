@@ -51,7 +51,7 @@ function workHistoryToggleButtons(container: ParentNode): HTMLElement[] {
   );
 }
 
-export function queryWorkHistoryToggles(
+function queryWorkHistoryToggles(
   state: "collapsed" | "expanded",
   container: ParentNode = document.body,
 ): HTMLElement[] {
@@ -61,7 +61,7 @@ export function queryWorkHistoryToggles(
   });
 }
 
-export function queryWorkHistoryToggle(
+function queryWorkHistoryToggle(
   state: "collapsed" | "expanded",
   container: ParentNode = document.body,
 ): HTMLElement | null {
@@ -342,7 +342,7 @@ export function createChatRunFixtures(context: TestContext) {
         selectedModel,
         serviceTier:
           options.codexServiceTier === "fast" ? ("priority" as const) : null,
-        modelSettings: options.modelSettings ?? {},
+        modelSettings: {},
         selectedImageModel: null,
         updatedAt: null,
       });

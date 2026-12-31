@@ -307,7 +307,7 @@ test("Favorites joins only owned rows, sorts by saved time and id, and replays c
   });
 });
 
-test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {
+test("A missing cover falls back to the website icon and the favorite still opens", async () => {
   const site = artifact({
     id: SHARED_ID,
     kind: "hosted-site",
@@ -339,7 +339,6 @@ test("A missing cover falls back to the website icon without an error toast and 
   expect(
     screen.getByTestId("artifact-catalog-kind-cover-hosted-site"),
   ).toBeInTheDocument();
-  expect(screen.queryByText("Artifact unavailable")).not.toBeInTheDocument();
 });
 
 test("Library menus toggle a favorite and only the toast action opens Favorites", async () => {

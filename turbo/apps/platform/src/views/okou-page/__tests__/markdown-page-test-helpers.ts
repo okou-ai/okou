@@ -27,7 +27,7 @@ interface InstallMarkdownChatOptions {
   readonly rows: () => readonly ChatEventRow[];
 }
 
-export interface MarkdownChatFixture {
+interface MarkdownChatFixture {
   readonly path: string;
   readonly realtimeTopic: string;
   readonly threadId: string;

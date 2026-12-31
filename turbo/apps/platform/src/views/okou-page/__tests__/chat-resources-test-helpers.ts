@@ -31,7 +31,6 @@ export async function setupResources(
     readonly open?: boolean;
     readonly desktop?: boolean;
     readonly sourceUrl?: boolean;
-    readonly aliasUrl?: string;
     readonly mock?: () => void;
   } = {},
 ) {
@@ -39,7 +38,6 @@ export async function setupResources(
   const report = {
     ...artifactSummary(RESOURCE_ARTIFACT_ID, "file", "report.pdf"),
     ...(options.sourceUrl === false ? {} : { sourceUrl: REPORT_URL }),
-    ...(options.aliasUrl ? { aliasUrl: options.aliasUrl } : {}),
   };
   mockArtifactConversation(context, {
     catalog: [report],
@@ -66,8 +64,7 @@ export async function setupResources(
         id: "resources-old",
         role: "assistant",
         content:
-          "[Old title](https://example.test/guide?q=one#section) and [Report](https://files.example.test/report.pdf)" +
-          (options.aliasUrl ? ` [Hosted alias](${options.aliasUrl})` : ""),
+          "[Old title](https://example.test/guide?q=one#section) and [Report](https://files.example.test/report.pdf)",
         runId: "resources-run",
         createdAt: "2026-09-01T10:00:01Z",
       },

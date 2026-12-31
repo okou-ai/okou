@@ -41,7 +41,7 @@ export function setupSharedThreadPage(
   });
 }
 
-export function linksByName(
+function linksByName(
   name: string,
   container: ParentNode = document.body,
 ): HTMLElement[] {

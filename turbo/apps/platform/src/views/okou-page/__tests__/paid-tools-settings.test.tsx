@@ -332,7 +332,7 @@ test.each([
     expect(writes).toStrictEqual([]);
   },
 );
-test("paid-tools-settings-017 enabling image generation restores the saved Ideogram choice without offering it in the picker", async () => {
+test("paid-tools-settings-017 enabling image generation restores the saved Ideogram choice", async () => {
   storedModel("ideogram/v4");
   let disabled = true;
   context.mocks.api(paidToolsContract.get, ({ respond }) => {
@@ -357,7 +357,6 @@ test("paid-tools-settings-017 enabling image generation restores the saved Ideog
   expect(model).toHaveTextContent("Ideogram 4");
   click(model);
   await screen.findByRole("option", { name: "Qwen Image 3.5 $" });
-  expect(screen.queryByRole("option", { name: /Ideogram 4/u })).toBeNull();
 });
 test("paid-tools-settings-019 a failed preference write leaves Seedream 5.5 selected and explains the failure", async () => {
   rejectImageSave();

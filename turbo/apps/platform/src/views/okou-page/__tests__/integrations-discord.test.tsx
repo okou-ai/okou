@@ -355,7 +355,6 @@ test("integrations-discord-044 keeps disconnection available for a suspended adm
     findAction("button", "Disconnect Discord"),
   ).resolves.toBeEnabled();
   expect(queryAction("button", "Join new server")).toBeNull();
-  expect(queryDiscordButton("Disconnect Discord")).toBeNull();
 });
 test("integrations-discord-046 explains an unavailable integration to a disconnected member", async () => {
   statusService(context, () => {

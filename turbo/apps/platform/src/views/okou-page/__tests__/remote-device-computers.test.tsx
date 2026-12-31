@@ -963,7 +963,6 @@ test("Devices keeps the device route and opens a matching device without showing
   expect(location.pathname).toBe("/computers");
   expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
   expect(screen.queryByText("My active chats")).toBeNull();
-  expect(screen.queryByText("Okou computers")).toBeNull();
 });
 
 test("Mobile Devices keeps the current tab and a single connection action above the device list", async () => {

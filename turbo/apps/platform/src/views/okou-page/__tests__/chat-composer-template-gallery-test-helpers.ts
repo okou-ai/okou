@@ -6,7 +6,6 @@ import type {
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse } from "msw";
 import { expect } from "vitest";
 
 import {
@@ -23,8 +22,6 @@ interface TemplateChatCapture {
   readonly sentMessages: UserMessageDocument[];
   readonly selectedTemplates: GenerationTemplateRequest[];
   readonly runPrompts: string[];
-  readonly runClientThreadIds: (string | undefined)[];
-  readonly threadCreates: string[];
   readonly lifecycle: ReturnType<typeof mockChatLifecycle>;
 }
 
@@ -44,14 +41,6 @@ export async function openCreateTab(
     click(tab);
   }
   return await screen.findByRole("tabpanel", { name: task });
-}
-
-function presentationHtml(slideTitles: readonly string[]): string {
-  return `<!doctype html><html><body>${slideTitles
-    .map((title, index) => {
-      return `<section data-okou-slide data-slide-id="slide-${index + 1}"><h1 data-okou-editable="text">${title}</h1></section>`;
-    })
-    .join("")}</body></html>`;
 }
 
 export function templatePart(
@@ -106,10 +95,8 @@ export function createTemplateGalleryHelpers(context: TestContext) {
   const { mockBillingCapabilities, mockPersonalModelRoutes } =
     createChatComposerHelpers(context);
   function mockTemplateChat(options?: {
-    readonly threadId?: string;
     readonly tier?: string;
     readonly sendGate?: Promise<void>;
-    readonly onRunCreate?: () => void;
     readonly onSendRequest?: NonNullable<
       Parameters<typeof mockChatLifecycle>[1]
     >["onSendRequest"];
@@ -117,8 +104,6 @@ export function createTemplateGalleryHelpers(context: TestContext) {
     const sentMessages: UserMessageDocument[] = [];
     const selectedTemplates: GenerationTemplateRequest[] = [];
     const runPrompts: string[] = [];
-    const runClientThreadIds: (string | undefined)[] = [];
-    const threadCreates: string[] = [];
 
     mockPersonalModelRoutes();
     context.mocks.api(browserContract.get, ({ respond }) => {
@@ -134,16 +119,12 @@ export function createTemplateGalleryHelpers(context: TestContext) {
       options?.tier ?? "pro",
     );
     const lifecycle = mockChatLifecycle(context, {
-      threadId: options?.threadId ?? THREAD_ID,
+      threadId: THREAD_ID,
       selectedModel: "claude-sonnet-5",
       ...(options?.sendGate ? { sendGate: options.sendGate } : {}),
       onSendRequest: options?.onSendRequest,
-      onThreadCreate(body) {
-        threadCreates.push(body.clientThreadId ?? "server-selected");
-      },
       onRunCreate(body) {
         runPrompts.push(body.prompt ?? "");
-        runClientThreadIds.push(body.clientThreadId);
         if (body.userMessage) {
           sentMessages.push(body.userMessage);
           selectedTemplates.push(
@@ -152,7 +133,6 @@ export function createTemplateGalleryHelpers(context: TestContext) {
             }),
           );
         }
-        options?.onRunCreate?.();
       },
     });
 
@@ -160,25 +140,11 @@ export function createTemplateGalleryHelpers(context: TestContext) {
       sentMessages,
       selectedTemplates,
       runPrompts,
-      runClientThreadIds,
-      threadCreates,
       lifecycle,
     };
   }
 
-  function mockPresentationHtml(
-    embedUrl: string,
-    slideTitles: readonly string[],
-  ): void {
-    context.mocks.http.get(embedUrl, () => {
-      return new HttpResponse(presentationHtml(slideTitles), {
-        headers: { "Content-Type": "text/html" },
-      });
-    });
-  }
-
   return {
     mockTemplateChat,
-    mockPresentationHtml,
   };
 }

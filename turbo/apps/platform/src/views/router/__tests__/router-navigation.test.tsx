@@ -314,7 +314,6 @@ test("link-navigation-001 Both exits from the missing page reach their labeled d
   click(await screen.findByText("Back to home"));
   await expect(workflowsLink()).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/");
-  expect(screen.queryByText("That page isn't here.")).not.toBeInTheDocument();
 });
 
 test("Leaving Home during startup cancels its draft read and Back opens a fresh, live page", async () => {

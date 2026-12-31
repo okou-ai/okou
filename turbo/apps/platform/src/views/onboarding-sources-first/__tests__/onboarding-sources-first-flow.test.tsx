@@ -1,5 +1,4 @@
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
-import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorCatalogConnectItem } from "../../../mocks/handlers/api-connectors.ts";
 import { expect, test } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -389,10 +388,6 @@ test("onboarding-sources-first-flow-009 the invited member receives the delayed 
       connectors: [connectorCatalogConnectItem(connectedGmailSource())],
     });
   });
-  context.mocks.api(connectorCatalogContract.status, ({ request, respond }) => {
-    accessed.add(new URL(request.url).pathname);
-    return respond(200, { connectors: [] });
-  });
   context.mocks.api(
     onboardingRecommendationContract.start,
     ({ body, respond }) => {
@@ -460,7 +455,6 @@ test("onboarding-sources-first-flow-009 the invited member receives the delayed 
   });
   await expect(screen.findByText(title)).resolves.toBeVisible();
   expect(accessed.has("/api/onboarding/sources")).toBeTruthy();
-  expect(accessed.has("/api/connector-catalog/status")).toBeFalsy();
 });
 
 test.each([

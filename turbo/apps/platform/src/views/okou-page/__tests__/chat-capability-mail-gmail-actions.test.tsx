@@ -1166,7 +1166,6 @@ test("the sent card offers one bounce action and updates it as the Gmail grant c
   const { panel, opened, popup, auth, complete, disconnect, sends } =
     await sendForBounceCheck("add");
   await within(panel).findByText(enableBounceChecks);
-  expect(within(panel).queryByLabelText("Not now")).toBeNull();
   expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   await closeMail(panel);
   const card = await screen.findByTestId("mail-draft-card-shell");

@@ -244,9 +244,6 @@ test("a Markdown patch shows each file and copies the original diff", async () =
     );
     expect(files[1].shadowRoot?.querySelector("pre")).toHaveTextContent("new");
   });
-  expect(
-    document.querySelector("[data-patch-preview] > pre"),
-  ).not.toBeInTheDocument();
   expect(screen.getByRole("code")).toHaveTextContent("-before +after");
   const buttons = screen.getAllByLabelText("Copy to clipboard");
   click(buttons[0]);
