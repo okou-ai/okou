@@ -20,8 +20,8 @@ import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
   setupGlobalShortcut,
   type GlobalShortcutBindings,
+  type NumberedShortcutBinding,
 } from "../../lib/setup-global-shortcut.ts";
-import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 
@@ -253,34 +253,6 @@ const setupChatPageShortcutActions$ = command(
   },
 );
 
-function createEmojiShortcutBindings({
-  clearEmoji,
-  setEmoji,
-}: {
-  clearEmoji: () => void | Promise<void>;
-  setEmoji: (emoji: string) => void | Promise<void>;
-}): GlobalShortcutBindings {
-  return {
-    ...(Object.fromEntries(
-      CHAT_THREAD_EMOJI_OPTIONS.map((option, index) => {
-        return [
-          `ctrl+shift+${index + 1}`,
-          {
-            allowInEditableTarget: true,
-            run: async () => {
-              await setEmoji(option.emoji);
-            },
-          },
-        ];
-      }),
-    ) as GlobalShortcutBindings),
-    "ctrl+shift+0": {
-      allowInEditableTarget: true,
-      run: clearEmoji,
-    },
-  };
-}
-
 function createChatPageShortcutBindings({
   canCopyLink,
   canToggleThreadState,
@@ -308,7 +280,7 @@ function createChatPageShortcutBindings({
         await writeToClipboard(window.location.href);
       },
     },
-    "shift+f2": {
+    changeIcon: {
       allowInEditableTarget: true,
       run: openEmojiMenu,
     },
@@ -327,19 +299,36 @@ function createChatPageShortcutBindings({
       shouldHandle: canRenameOrArchiveThread,
       run: toggleThreadArchive,
     },
-    [COMPOSER_VOICE_INPUT_SHORTCUT]: {
+    voiceInput: {
       allowInEditableTarget: true,
       run: toggleVoiceInput,
     },
-    "mod+arrowup": {
+    scrollTop: {
       allowInEditableTarget: true,
       run: scrollTop,
     },
-    "mod+arrowdown": {
+    scrollBottom: {
       allowInEditableTarget: true,
       run: scrollBottom,
     },
-    ...createEmojiShortcutBindings({ clearEmoji, setEmoji }),
+    numbered: [
+      {
+        action: { group: "threadIcon", digit: 0 },
+        allowInEditableTarget: true,
+        run: clearEmoji,
+      },
+      ...CHAT_THREAD_EMOJI_OPTIONS.map(
+        (option, index): NumberedShortcutBinding => {
+          return {
+            action: { group: "threadIcon", digit: index + 1 },
+            allowInEditableTarget: true,
+            run: () => {
+              return setEmoji(option.emoji);
+            },
+          };
+        },
+      ),
+    ],
   };
 }
 
