@@ -25,7 +25,9 @@ class CaptureScenario {
                 val seq = 3L * (turns - n)
                 add(promptEventWire(UUID.randomUUID().toString(), seq + 1, "Question $n", id, run))
                 add(replyEventWire(UUID.randomUUID().toString(), seq + 2, "Answer $n", id, run))
-                add(completedEventWire(UUID.randomUUID().toString(), seq + 3, id, run))
+                // Match the completion label as well as the three visible replies.
+                val completion = UUID.randomUUID().toString().dropLast(1) + "a"
+                add(completedEventWire(completion, seq + 3, id, run))
             }
         }
     }

@@ -1964,7 +1964,7 @@ internal fun conversationTimelineLayout(
     completion: ConversationCompletion?,
     summarizeRun: String?,
 ): ConversationTimelineLayout {
-    android.os.Trace.beginSection("entry:layout")
+    android.os.Trace.beginSection(if (content.isEmpty()) "entry:empty-layout" else "entry:layout")
     val messages = content.asReversed()
     var completionIndex = -1
     var activityIndex = -1
@@ -2025,7 +2025,7 @@ fun runUsageAnchors(
     timeline: List<ConversationTimelineRow>,
     terminatedRuns: Set<String>,
 ): Map<Any, String> = buildMap {
-    android.os.Trace.beginSection("entry:usage")
+    android.os.Trace.beginSection(if (timeline.isEmpty()) "entry:empty-usage" else "entry:usage")
     val anchored = hashSetOf<String>()
     for (row in timeline) {
         if (row is ConversationActivityRow) continue

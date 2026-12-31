@@ -657,6 +657,7 @@ class ConversationHistoryModel(
     ) {
         val retained = confirmed?.history
         val pending = dirty[threadId]
+        android.os.Trace.beginAsyncSection("entry:restore", attempt.toInt())
         val saved =
             try {
                 cache.restoreHistory(threadId, retained, pending)
@@ -666,6 +667,8 @@ class ConversationHistoryModel(
                 requireCurrentRead(ticket, attempt)
                 Log.w("ConversationHistory", "Could not read the conversation history cache")
                 pending?.history
+            } finally {
+                android.os.Trace.endAsyncSection("entry:restore", attempt.toInt())
             }
         requireCurrentRead(ticket, attempt)
         if (saved == null || saved === retained) return

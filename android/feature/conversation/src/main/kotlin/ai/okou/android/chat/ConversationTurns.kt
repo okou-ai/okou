@@ -192,7 +192,7 @@ fun conversationTurns(
     liveRunIds: Set<String>,
     previews: Map<String, ConversationLocalMessage> = emptyMap(),
 ): ConversationTurns {
-    android.os.Trace.beginSection("entry:groups")
+    android.os.Trace.beginSection(if (messages.isEmpty()) "entry:empty-groups" else "entry:groups")
     val turns = mutableListOf<MutableList<HistoryMessage>>()
     for (message in messages) {
         val last = turns.lastOrNull()
