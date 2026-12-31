@@ -70,6 +70,9 @@
     "total": "총 토큰 수"
   },
   "appShell": {
+    "closeMainTab": "탭 닫기",
+    "homeTab": "홈",
+    "mainTabs": "기본 탭",
     "panelStart": {
       "allArtifacts": "모든 아티팩트",
       "gitChanges": "Git 변경 사항",
@@ -89,6 +92,7 @@
       "me": "나",
       "navigation": "기본 탐색"
     },
+    "reopenTab": "닫은 탭 다시 열기",
     "shortcutHelp": {
       "close": "단축키 닫기",
       "description": "이 페이지에서 사용 가능한 단축키",

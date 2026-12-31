@@ -71,6 +71,9 @@
     "total": "Total de tokens"
   },
   "appShell": {
+    "closeMainTab": "Fechar aba",
+    "homeTab": "Início",
+    "mainTabs": "Abas principais",
     "panelStart": {
       "allArtifacts": "Todos os artefatos",
       "gitChanges": "Alterações do Git",
@@ -90,6 +93,7 @@
       "me": "Eu",
       "navigation": "Navegação principal"
     },
+    "reopenTab": "Reabrir aba fechada",
     "shortcutHelp": {
       "close": "Fechar atalhos de teclado",
       "description": "Atalhos disponíveis nesta página",

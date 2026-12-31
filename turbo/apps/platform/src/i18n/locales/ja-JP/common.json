@@ -70,6 +70,9 @@
     "total": "合計トークン数"
   },
   "appShell": {
+    "closeMainTab": "タブを閉じる",
+    "homeTab": "ホーム",
+    "mainTabs": "メインタブ",
     "panelStart": {
       "allArtifacts": "すべてのアーティファクト",
       "gitChanges": "Git の変更",
@@ -89,6 +92,7 @@
       "me": "自分",
       "navigation": "メインナビゲーション"
     },
+    "reopenTab": "閉じたタブを再度開く",
     "shortcutHelp": {
       "close": "キーボードショートカットを閉じる",
       "description": "このページで利用可能なショートカット",

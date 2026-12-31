@@ -70,6 +70,9 @@
     "total": "Token 总数"
   },
   "appShell": {
+    "closeMainTab": "关闭标签页",
+    "homeTab": "首页",
+    "mainTabs": "主内容区标签页",
     "panelStart": {
       "allArtifacts": "全部成果",
       "gitChanges": "Git 变更",
@@ -89,6 +92,7 @@
       "me": "我",
       "navigation": "主导航"
     },
+    "reopenTab": "重新打开关闭的标签页",
     "shortcutHelp": {
       "close": "关闭快捷键面板",
       "description": "当前页面可用的快捷键",

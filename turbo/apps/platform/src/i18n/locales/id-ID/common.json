@@ -70,6 +70,9 @@
     "total": "Total token"
   },
   "appShell": {
+    "closeMainTab": "Tutup tab",
+    "homeTab": "Beranda",
+    "mainTabs": "Tab utama",
     "panelStart": {
       "allArtifacts": "Semua artefak",
       "gitChanges": "Perubahan Git",
@@ -89,6 +92,7 @@
       "me": "Saya",
       "navigation": "Navigasi utama"
     },
+    "reopenTab": "Buka kembali tab yang ditutup",
     "shortcutHelp": {
       "close": "Tutup pintasan keyboard",
       "description": "Pintasan yang tersedia di halaman ini",

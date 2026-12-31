@@ -71,6 +71,9 @@
     "total": "Total des tokens"
   },
   "appShell": {
+    "closeMainTab": "Fermer l’onglet",
+    "homeTab": "Accueil",
+    "mainTabs": "Onglets principaux",
     "panelStart": {
       "allArtifacts": "Tous les artéfacts",
       "gitChanges": "Modifications Git",
@@ -90,6 +93,7 @@
       "me": "Moi",
       "navigation": "Navigation principale"
     },
+    "reopenTab": "Rouvrir l’onglet fermé",
     "shortcutHelp": {
       "close": "Fermer les raccourcis clavier",
       "description": "Raccourcis disponibles sur cette page",

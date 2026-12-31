@@ -70,6 +70,9 @@
     "total": "Total tokens"
   },
   "appShell": {
+    "closeMainTab": "Close tab",
+    "homeTab": "Home",
+    "mainTabs": "Main tabs",
     "panelStart": {
       "allArtifacts": "All artifacts",
       "gitChanges": "Git changes",
@@ -89,6 +92,7 @@
       "me": "Me",
       "navigation": "Main navigation"
     },
+    "reopenTab": "Reopen closed tab",
     "shortcutHelp": {
       "close": "Close keyboard shortcuts",
       "description": "Available shortcuts on this page",

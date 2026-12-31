@@ -3,6 +3,7 @@ import { desktopWorkspaceMode$ } from "../okou-page/workspace-sidebar-mode.ts";
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
+import { focusAfterTabClose } from "../view-router.ts";
 import { onDomEventFn } from "../utils.ts";
 import {
   authenticatedSessionKey$,
@@ -390,22 +391,7 @@ export const closePanelTab$ = command(
     const session = get(authenticatedSessionKey$);
     const selected = get(activePanelTab$)?.id === id;
     const folded = get(panelCollapsed$);
-    // When the last pair becomes a single view the entire strip disappears.
-    // Move keyboard focus before React removes its owner.
-    const list = trigger.closest('[role="tablist"]');
-    if (list && trigger.matches(":focus-visible")) {
-      const tabs = Array.from(
-        list.querySelectorAll<HTMLElement>('[role="tab"]'),
-      );
-      const index = tabs.findIndex((item) => {
-        return item.dataset.tabId === id;
-      });
-      const target =
-        tabs.length > 2
-          ? (tabs[index + 1] ?? tabs[index - 1])
-          : list.closest<HTMLElement>('[data-sidebar-layout-owner="panel"]');
-      target?.focus({ preventScroll: true });
-    }
+    focusAfterTabClose(id, trigger);
     if (selected) {
       const next = new URLSearchParams(neighbor?.query);
       if (neighbor && folded) {

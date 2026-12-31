@@ -70,6 +70,9 @@
     "total": "Token insgesamt"
   },
   "appShell": {
+    "closeMainTab": "Tab schließen",
+    "homeTab": "Startseite",
+    "mainTabs": "Haupttabs",
     "panelStart": {
       "allArtifacts": "Alle Artefakte",
       "gitChanges": "Git-Änderungen",
@@ -89,6 +92,7 @@
       "me": "Ich",
       "navigation": "Hauptnavigation"
     },
+    "reopenTab": "Geschlossenen Tab wieder öffnen",
     "shortcutHelp": {
       "close": "Tastaturkürzel schließen",
       "description": "Verfügbare Tastaturkürzel für diese Seite",
