@@ -67,29 +67,32 @@ export function operation(source) {
     return "point";
 }
 
-// A label argument is one JSON string. Only look up a unique, already
-// disclosed accessible name. Never use a selector supplied by the page.
-export function findLabel(expression, nodes) {
+// Only resolve a unique, already disclosed name. An exact text lookup may
+// address a list option; it never authorizes a page-wide selector or script.
+export function findByName(expression, controls, options) {
   if (
     typeof expression !== "string" ||
     !expression.startsWith("((root) => {") ||
-    !expression.endsWith("})(document)") ||
-    !expression.includes("'aria-labelledby'")
+    !expression.endsWith("})(document)")
   )
     return;
-  const match =
-    /const matches = \(s\) => !!s && s\.includes\(("(?:[^"\\]|\\.)*")\);/.exec(
-      expression,
-    );
+  const labelLookup = expression.includes("'aria-labelledby'");
+  if (!labelLookup && !expression.includes("matches(get(el, 'textContent'))"))
+    return;
   const exact =
     /const matches = \(s\) => !!s && s\.trim\(\) === ("(?:[^"\\]|\\.)*");/.exec(
       expression,
     );
-  if (!match && !exact) return;
-  const label = JSON.parse((match ?? exact)[1]);
+  const partial =
+    labelLookup &&
+    /const matches = \(s\) => !!s && s\.includes\(("(?:[^"\\]|\\.)*")\);/.exec(
+      expression,
+    );
+  if (!exact && !partial) return;
+  const label = JSON.parse((exact ?? partial)[1]);
   if (!label) return;
   let id;
-  for (const [node, name] of nodes) {
+  for (const [node, name] of labelLookup ? controls : options) {
     if (exact ? name?.trim() !== label : !name?.includes(label)) continue;
     if (id !== undefined) throw new Error("Ambiguous label");
     id = node;
