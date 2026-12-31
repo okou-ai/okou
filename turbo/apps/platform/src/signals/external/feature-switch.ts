@@ -89,6 +89,9 @@ export const artifactOpenInGoogleDrive$ = computed((get) => {
     FeatureSwitchKey.ArtifactOpenInGoogleDrive
   ];
 });
+export const artifactMentionRanking$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ArtifactMentionRanking];
+});
 export const unifiedBuildHome$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.UnifiedBuildHome];
 });

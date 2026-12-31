@@ -114,6 +114,7 @@ internal fun ViewModelStore.workspaceConversation(
                         chats.uiState,
                         owner.remoteDeviceDirectory,
                         owner.artifacts,
+                        entries.featureSwitches,
                         changes,
                         authorized = authorized,
                         sessionFailure = onFailure,

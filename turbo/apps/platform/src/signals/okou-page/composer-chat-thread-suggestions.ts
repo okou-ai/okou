@@ -1,5 +1,7 @@
 import type { EventDrivenChatThread } from "@okouai/core/chat-thread-event-replay";
+import type { Project } from "@okouai/api-contracts/validators/projects";
 import { localArtifacts$ } from "../artifacts-page/owned-artifacts.ts";
+import { artifactMentionRanking$ } from "../external/feature-switch.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { projects$ } from "../projects/projects.ts";
 import { computed, type Computed } from "ccstate";
@@ -28,39 +30,55 @@ function* titledChatThreads(threads: Iterable<EventDrivenChatThread>) {
 
 export function createArtifactSuggestions(
   range$: Computed<ChatThreadSuggestionRange | null>,
+  activeProject$: Computed<Project | null>,
+  threadId: string | undefined,
 ) {
+  // Keep the order stable across keystrokes within the same chat and project.
+  const candidates$ = computed(async (get) => {
+    const local = await get(localArtifacts$);
+    const ranked = get(artifactMentionRanking$);
+    const projectId = ranked ? get(activeProject$)?.id : undefined;
+    const candidates = local.flatMap(({ artifact }) => {
+      const { id, title, sourceChatThread, category, updatedAt } = artifact;
+      if (!sourceChatThread || artifact.kind === "shared-thread") {
+        return [];
+      }
+      if (
+        ranked &&
+        category !== "presentation" &&
+        category !== "website" &&
+        category !== "document" &&
+        category !== "spreadsheet"
+      ) {
+        return [];
+      }
+      const scope =
+        sourceChatThread.id === threadId
+          ? 0
+          : projectId && artifact.chatReference?.projectId === projectId
+            ? 1
+            : 2;
+      return [{ id, title, sourceChatThread, scope, updatedAt }];
+    });
+    if (ranked) {
+      candidates.sort((a, b) => {
+        return a.scope - b.scope || b.updatedAt.localeCompare(a.updatedAt);
+      });
+    }
+    return candidates;
+  });
+
   return computed(async (get): Promise<ComposerChatThreadSuggestion[]> => {
     const keyword = get(range$)?.query.trim() ?? null;
     if (keyword === null || keyword.length > 500) {
       return [];
     }
-    const local = await get(localArtifacts$);
-    const term = keyword.toLowerCase();
-    return local
-      .flatMap(({ artifact }) => {
-        if (
-          !artifact.sourceChatThread ||
-          artifact.kind === "shared-thread" ||
-          !artifact.title.toLowerCase().includes(term)
-        ) {
-          return [];
-        }
-        return [
-          {
-            kind: "artifact" as const,
-            id: artifact.id,
-            title: artifact.title,
-            sourceChatThread: artifact.sourceChatThread,
-          },
-        ];
-      })
-      .sort((a, b) => {
-        return (
-          Number(b.title.toLowerCase().startsWith(term)) -
-          Number(a.title.toLowerCase().startsWith(term))
-        );
-      })
-      .slice(0, SUGGESTIONS_PER_SOURCE);
+    const candidates = await get(candidates$);
+    return rankMentionMatches(candidates, keyword, SUGGESTIONS_PER_SOURCE).map(
+      ({ id, title, sourceChatThread }) => {
+        return { kind: "artifact", id, title, sourceChatThread };
+      },
+    );
   });
 }
 
