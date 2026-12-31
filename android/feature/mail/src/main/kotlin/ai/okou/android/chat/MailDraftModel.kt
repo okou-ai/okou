@@ -2447,18 +2447,22 @@ class MailDraftModel(
         summary: MailReviewDraft? = null,
     ) {
         val existing = mutable.value[id]
-        // A revised summary does not replace the user's retry of a timed-out body.
-        if (status == MailDraftStatus.DRAFT && existing?.error == Error.GmailReadTimeout) return
+        val updatedDraft = existing?.draft?.withStatus(status, knownReview = summary?.gmailReview)
+        val changed =
+            summary != null && updatedDraft != null && updatedDraft.toReviewDraft() != summary
+        // A header that dismissed a confirmation can invalidate cached details. Keep a timed-out
+        // first load and any manual retry intact until the detail read settles.
+        if (status == MailDraftStatus.DRAFT && !existing.allowsPassiveRefresh) {
+            if (changed) refreshFromSync(id, targeted = true)
+            return
+        }
         val reading = id in draftReads
         if (reading) cancelRead(id)
-        val draft = existing?.draft
-        if (draft == null) {
+        if (updatedDraft == null) {
             // Replace obsolete reads and unknown outcomes, but keep a manual read retry available.
             if (reading || existing?.error.isUnconfirmed) refresh(id)
             return
         }
-        val updatedDraft = draft.withStatus(status, knownReview = summary?.gmailReview)
-        val changed = summary != null && updatedDraft.toReviewDraft() != summary
         // A different review cannot make the old body safe to send or discard.
         val usable = updatedDraft.takeUnless { changed && status == MailDraftStatus.DRAFT }
         put(id, existing.copy(draft = usable, error = error))

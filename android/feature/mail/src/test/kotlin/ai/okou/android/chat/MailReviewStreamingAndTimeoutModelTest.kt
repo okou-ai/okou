@@ -119,6 +119,40 @@ class MailReviewStreamingAndTimeoutModelTest {
     }
 
     @Test
+    fun changedRecipientsThatDismissBatchConfirmationRefreshThePausedDetail() = mailTest {
+        val ids = listOf(firstMailId)
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        model.observeDraftsResumed(ids, refresh = false)
+        fixture.readFailure = gmailTimeoutFailure()
+        refreshIdle(firstMailId)
+        model.pauseDrafts(ids)
+
+        val original = fixture[firstMailId]
+        model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(firstMailId to original.toReviewDraft()),
+        )
+        val dialog = checkNotNull(model.batchReviews.value.getValue(mailBatchId).dialog)
+        val revised = original.copy(to = listOf("updated@example.com"))
+        fixture[firstMailId] = revised
+        fixture.readFailure = null
+        idle { fixture.emitDraftChange(secondMailId) }
+        assertNull(model.batchReviews.value.getValue(mailBatchId).dialog)
+        assertEquals(revised.toReviewDraft(), model.memberReview(firstMailId)?.summary)
+        idle { model.confirmBatch(mailBatchId, dialog) }
+        assertTrue(fixture.batchSends.isEmpty())
+        assertTrue(fixture.sends.isEmpty())
+        assertEquals(2, fixture.reads.size)
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(firstMailId))
+
+        idle { model.observeDraftsResumed(ids, refresh = true) }
+        assertEquals(3, fixture.reads.size)
+        assertEditable(firstMailId, revised)
+    }
+
+    @Test
     fun repeatingTheSameBatchChangeCannotRetryANewGmailTimeout() = mailTest {
         activateWithBatch(firstMailId, reviewingBatch = true)
         fixture.readFailure = gmailTimeoutFailure()
