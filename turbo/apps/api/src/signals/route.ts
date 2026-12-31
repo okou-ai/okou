@@ -53,6 +53,7 @@ import { nodeTunnelRoutes } from "./routes/node-tunnel";
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
 import { runConnectorAccountRoutes } from "./routes/run-connector-accounts";
+import { retiredIosApprovalRoutes } from "./routes/retired-ios-approvals";
 import { chatActionsRoutes } from "./routes/chat-actions";
 import { remoteDevicesRoutes } from "./routes/remote-devices";
 import { workspacesRoutes } from "./routes/workspaces";
@@ -379,6 +380,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
   ...chatActionsRoutes,
+  ...retiredIosApprovalRoutes,
   ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,

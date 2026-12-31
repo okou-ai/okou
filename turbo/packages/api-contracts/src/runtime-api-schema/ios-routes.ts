@@ -1,3 +1,7 @@
+import {
+  retiredIosApprovals,
+  retiredIosWalletPolls,
+} from "../contracts/retired-ios-approvals";
 import { chatActionsContract } from "../contracts/chat-actions";
 import { array } from "zod";
 import { builtinTemplatesContract } from "../contracts/builtin-templates";
@@ -775,15 +779,25 @@ export const iosClientContracts: readonly {
   },
 ];
 
-export const iosRouteBindings: readonly RuntimeApiRouteBinding[] =
-  iosClientContracts.map(({ id, route }) => {
-    return {
-      id,
-      owner: "ios",
-      // The global compatibility middleware can answer 426 before route matching.
-      route: {
-        ...route,
-        responses: { ...route.responses, 426: iosUpgradeRequiredSchema },
-      },
-    };
-  });
+function iosBinding({
+  id,
+  route,
+}: (typeof iosClientContracts)[number]): RuntimeApiRouteBinding {
+  return {
+    id,
+    owner: "ios",
+    // The global compatibility middleware can answer 426 before route matching.
+    route: {
+      ...route,
+      responses: { ...route.responses, 426: iosUpgradeRequiredSchema },
+    },
+  };
+}
+
+// Only current operations feed Swift fixtures and call-site validation.
+export const iosRouteBindings = iosClientContracts.map(iosBinding);
+export const installedIosRouteBindings = [
+  ...iosRouteBindings,
+  ...retiredIosApprovals.map(iosBinding),
+  ...retiredIosWalletPolls.map(iosBinding),
+];
