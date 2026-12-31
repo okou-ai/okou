@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runPhaseTimingContract } from "@okouai/api-contracts/contracts/run-phase-timing";
@@ -420,10 +419,7 @@ async function setupNativeRunMember(
       : []),
   ]);
 
-  async function launchChatRun(args: {
-    readonly prompt: string;
-    readonly userMessage?: UserMessageInputDocument;
-  }) {
+  async function launchChatRun(args: { readonly prompt: string }) {
     const beforeCount = runner.acceptedCount();
     const clientEventId = randomUUID();
     signIn(actor);
@@ -435,7 +431,7 @@ async function setupNativeRunMember(
           hasTextContent: true,
           clientEventId,
           model: CLAUDE_MODEL,
-          userMessage: args.userMessage ?? {
+          userMessage: {
             version: 1,
             parts: [{ type: "text", text: args.prompt }],
           },
@@ -503,17 +499,8 @@ async function setupNativeRunMember(
   };
 }
 
-function captureDirectAxiomIngest(
-  options: {
-    readonly targetDataset?: string;
-    readonly respond?: (
-      dataset: string,
-      events: readonly Record<string, unknown>[],
-    ) => Response | Promise<Response>;
-  } = {},
-) {
+function captureDirectAxiomIngest(respond?: () => Response) {
   const deliveries: {
-    readonly dataset: string;
     readonly events: readonly Record<string, unknown>[];
   }[] = [];
 
@@ -524,14 +511,11 @@ function captureDirectAxiomIngest(
           ? decodeURIComponent(params.dataset)
           : "";
       const parsed = axiomEventsBodySchema.parse(await request.json());
-      if (
-        options.targetDataset === undefined ||
-        dataset === options.targetDataset
-      ) {
-        deliveries.push({ dataset, events: parsed });
+      if (dataset === "web-logs") {
+        deliveries.push({ events: parsed });
       }
-      if (options.respond) {
-        return await options.respond(dataset, parsed);
+      if (respond) {
+        return respond();
       }
       return HttpResponse.json({
         ingested: parsed.length,
@@ -550,9 +534,7 @@ describe("Axiom telemetry and run observation transport", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      const deliveries = captureDirectAxiomIngest({
-        targetDataset: "web-logs",
-      });
+      const deliveries = captureDirectAxiomIngest();
 
       const launched = await setup.launchChatRun({
         prompt: "Write a market report with three-point phase marks",
@@ -652,9 +634,7 @@ describe("Axiom telemetry and run observation transport", () => {
           [FeatureSwitchKey.ArtifactThreePointTiming]: false,
         },
       });
-      const deliveries = captureDirectAxiomIngest({
-        targetDataset: "web-logs",
-      });
+      const deliveries = captureDirectAxiomIngest();
 
       const launched = await setup.launchChatRun({
         prompt: "Create a report after opting out of three-point timing",
@@ -707,14 +687,11 @@ describe("Axiom telemetry and run observation transport", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
-      const deliveries = captureDirectAxiomIngest({
-        targetDataset: "web-logs",
-        respond: () => {
-          return HttpResponse.json(
-            { message: "telemetry provider temporarily unavailable" },
-            { status: 503 },
-          );
-        },
+      const deliveries = captureDirectAxiomIngest(() => {
+        return HttpResponse.json(
+          { message: "telemetry provider temporarily unavailable" },
+          { status: 503 },
+        );
       });
 
       const launched = await setup.launchChatRun({

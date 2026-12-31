@@ -37,15 +37,14 @@ function decrypt(key: Buffer, bytes: Buffer): Buffer {
 }
 
 /** The CDN serves one object for its download query token. */
-function serveCdnDownload(query: string, body: Buffer): CdnRequest[] {
-  const requests: CdnRequest[] = [];
+function serveCdnDownload(query: string, body: Buffer) {
+  const requests: Omit<CdnRequest, "body">[] = [];
   server.use(
     http.get(`${CDN_ORIGIN}/c2c/download`, ({ request }) => {
       const url = new URL(request.url);
       requests.push({
         url,
         authorization: request.headers.get("authorization"),
-        body: Buffer.alloc(0),
       });
       if (url.searchParams.get("encrypted_query_param") !== query) {
         return new HttpResponse(null, { status: 404 });

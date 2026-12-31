@@ -92,7 +92,6 @@ describe("model provider backend configuration", () => {
     }) => {
       const catalog = getModelProviderCodexCatalogForModel(model, preset);
 
-      expect(catalog?.models).toHaveLength(1);
       expect(catalog?.models).toStrictEqual([
         expect.objectContaining({
           slug: preset,
@@ -128,9 +127,8 @@ describe("model provider backend configuration", () => {
 describe("model selection for Anthropic-native providers", () => {
   it("claude-code-oauth-token maps ANTHROPIC_MODEL via env bindings", () => {
     const envBindings = getModelProviderEnvBindings("claude-code-oauth-token");
-    expect(envBindings).toBeDefined();
-    expect(envBindings!["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("$secret");
-    expect(envBindings!["ANTHROPIC_MODEL"]).toBe("$model");
+    expect(envBindings?.CLAUDE_CODE_OAUTH_TOKEN).toBe("$secret");
+    expect(envBindings?.ANTHROPIC_MODEL).toBe("$model");
   });
 });
 
@@ -592,10 +590,9 @@ describe("Auto concrete provider (openrouter-codex)", () => {
     "%s maps OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODEL",
     (type) => {
       const envBindings = getModelProviderEnvBindings(type);
-      expect(envBindings).toBeDefined();
-      expect(envBindings!["OPENAI_API_KEY"]).toBe("$secret");
-      expect(envBindings!["OPENAI_BASE_URL"]).toMatch(/^https:\/\//);
-      expect(envBindings!["OPENAI_MODEL"]).toBe("$model");
+      expect(envBindings?.OPENAI_API_KEY).toBe("$secret");
+      expect(envBindings?.OPENAI_BASE_URL).toMatch(/^https:\/\//);
+      expect(envBindings?.OPENAI_MODEL).toBe("$model");
     },
   );
 

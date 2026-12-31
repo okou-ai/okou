@@ -110,7 +110,7 @@ describe("standalone Node server shutdown", () => {
     await nextEvent("pong", controller.signal);
 
     socket.write(
-      "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Shutdown-Probe: true\r\nConnection: keep-alive\r\n\r\n",
+      "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n",
     );
     child.send("finish");
 
