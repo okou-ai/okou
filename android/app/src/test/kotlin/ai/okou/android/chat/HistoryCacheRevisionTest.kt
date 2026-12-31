@@ -297,13 +297,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val base = lease.baseline()
             expectFailure<SQLException> { model.denyWarmRead(base) }
         }
-        suspend fun sessionAndCloseStore(
-            store: ChatCacheStore,
-            block: suspend (ChatCacheStore.Lease, HistoryModel) -> Unit,
-        ) = store.useCache {
-            withHistoryModel(svc, openLease(store)) { model, lease -> block(lease, model) }
-        }
-        sessionAndCloseStore(chatCacheStoreWithDriver(dir, driver.sqlite)) { lease, model ->
+        withHistoryModel(svc, chatCacheStoreWithDriver(dir, driver.sqlite)) { model, lease ->
             val anchor = lease.saveWithAnchor(testHistory(1..2))
             completeOnExit(resume) {
                 assertEquals(anchor, model.anchor())
@@ -331,7 +325,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 assertSqlDenial(lease, model)
             }
         }
-        sessionAndCloseStore(testChatCacheStore(dir)) { next, offline ->
+        withHistoryModel(svc, testChatCacheStore(dir)) { offline, next ->
             svc.failOffline()
             offline.assertOpenFailsEmpty()
             assertNull(next.baseline().cursor)
@@ -339,7 +333,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             offline.refreshPhase()
         }
         testChatCacheStore(dir).useCache { store ->
-            openLease(store).use { assertEquals(checkpoint().cursor, it.cp()?.cursor) }
+            store.open(identity) { true }.use { assertEquals(checkpoint().cursor, it.cp()?.cursor) }
         }
     }
 
@@ -421,10 +415,9 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
             suspend TestScope.(HistoryDriver, ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
         val driver = HistoryDriver()
-        chatCacheStoreWithDriver(temporary.newFolder(), driver.sqlite).useCache { store ->
-            withHistoryModel(service, openLease(store)) { model, lease ->
-                block(driver, lease, service, model)
-            }
+        val store = chatCacheStoreWithDriver(temporary.newFolder(), driver.sqlite)
+        withHistoryModel(service, store) { model, lease ->
+            block(driver, lease, service, model)
         }
     }
 

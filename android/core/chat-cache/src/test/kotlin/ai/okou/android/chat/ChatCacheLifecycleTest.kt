@@ -47,13 +47,16 @@ internal class ChatCacheLifecycleTest : ChatStorageFixture() {
     fun startupReadIsScopedAndDoesNotReplaceTheActiveLease() = runTest {
         val checkpoint = tail(chatEventWire())
         testChatCacheStore(root).useCache { store ->
+            val savedEpoch =
+                store
+                    .open(identity) { true }
+                    .use { lease ->
+                        assertNull(store.readStartupChats(identity))
+                        checkNotNull(lease.saveWithEpoch(checkpoint, 1234))
+                    }
+            store.close()
             store.withLease { lease ->
-                assertNull(store.readStartupChats(identity))
-                assertTrue(lease.save(checkpoint, 1234))
-            }
-        }
-        testChatCacheStore(root).useCache { store ->
-            store.withLease { lease ->
+                assertNotEquals(savedEpoch, lease.databaseEpoch)
                 val saved = checkNotNull(store.readStartupChats(identity))
                 assertEquals(CachedChats(checkpoint, 1234, lease.databaseEpoch), saved)
                 listOf(

@@ -86,7 +86,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
     @Test
     fun failedDiskWriteKeepsConfirmedMessagesAndRetriesWithoutADataLossFallback() = runTest {
         val root = temporary.newFile()
-        withHistoryModel(lease = openLease(cache(root))) { model, lease ->
+        withHistoryModel(store = testChatCacheStore(root)) { model, lease ->
             val unsaved = model.openReady()
             assertNull(lease.loadHistory(CHAT_PERSONAL))
             val actual = unsaved.transcript!!.messages.single().blocks.single().text
