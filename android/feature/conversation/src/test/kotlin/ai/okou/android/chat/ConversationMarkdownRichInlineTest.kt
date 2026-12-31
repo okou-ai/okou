@@ -30,9 +30,17 @@ class ConversationMarkdownRichInlineTest {
 
     @Test
     fun singleAndMultilineDisclosuresKeepTheSameFormattingCopyAndFindTargets() {
-        val body = "**校验值** 3 < 5 and `</details>`"
+        assertDisclosureBody("**校验值** 3 < 5 and `</details>`", "校验值 3 < 5 and </details>")
+        assertDisclosureBody("**Build\nready**", "Build ready")
+        assertDisclosureBody("`Build\nready</details>`", "Build ready</details>")
+        val url = "https://example.com/app"
+        assertDisclosureBody("[Build\nready]($url)", "Build ready", url)
+    }
+
+    private fun assertDisclosureBody(body: String, visible: String, link: String? = null) {
         val formatted = (markdownBlocks(body).single() as MarkdownBlock.Paragraph).text
-        val expected = listOf("Check", "校验值 3 < 5 and </details>", "After")
+        val copied = if (link == null) visible else "$visible ($link)"
+        val expected = listOf("Check", visible, "After")
         val targets = expected.mapIndexed { index, text -> MarkdownFindPassage(index, text) }
         val sections =
             listOf(
@@ -44,8 +52,15 @@ class ConversationMarkdownRichInlineTest {
         for (section in sections) {
             val source = "$section\n**After**"
             val blocks = markdownBlocks(source, interactiveLinks = true, foldSections = true)
-            assertEquals(source, formatted, (blocks[1] as MarkdownBlock.Paragraph).text)
-            assertCopy(expected.joinToString("\n\n"), source)
+            val text = (blocks[1] as MarkdownBlock.Paragraph).text
+            if (link == null) assertEquals(source, formatted, text)
+            else {
+                val target =
+                    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).single()
+                assertEquals(source, link, target.item)
+                assertEquals(source, visible, text.text.substring(target.start, target.end))
+            }
+            assertCopy("Check\n\n$copied\n\nAfter", source)
             assertEquals(source, targets, passages(source))
         }
     }

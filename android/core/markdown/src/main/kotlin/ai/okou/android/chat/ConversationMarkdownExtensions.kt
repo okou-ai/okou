@@ -111,7 +111,7 @@ internal class CachedCjkMarkdownParsers(
                 "~~" in source -> cjkEmphasisAndStrike
                 else -> cjkEmphasis
             }
-        fun readDocument(): Node {
+        while (true) {
             val document = parser.parse(source)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
@@ -120,14 +120,13 @@ internal class CachedCjkMarkdownParsers(
             if (parseHtml) normalizeSafeInlineHtml(document)
             // Count only rendered blocks, then number notes only in accepted Markdown.
             val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
-            if (disclosures != null) document.resolveDisclosures(source, disclosures)
+            if (disclosures != null) {
+                document.resolveDisclosures(source, disclosures)
+                if (disclosures.prepareReparse()) continue
+            }
             if (definitions != null) document.resolveFootnotes(definitions)
             return document
         }
-
-        val document = readDocument()
-        // Apply all confirmed boundaries together, keeping the original source and offsets.
-        return if (disclosures?.needsReparse == true) readDocument() else document
     }
 }
 

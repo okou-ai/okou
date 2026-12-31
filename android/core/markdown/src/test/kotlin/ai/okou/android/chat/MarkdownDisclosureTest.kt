@@ -57,6 +57,60 @@ class MarkdownDisclosureTest {
     }
 
     @Test
+    fun aLinkStartingBesideTheSummaryKeepsItsContinuationAndSearchOffsets() {
+        val source =
+            "<details><summary>APK</summary>[Build\r\nready](https://example.com/app)</details>\r\nAfter"
+        val document = parseSearchMarkdown(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("https://example.com/app", (summary.next.firstChild as Link).destination)
+        val offset = source.indexOf("ready")
+        val range = offset until offset + 5
+        assertEquals("1", document.workspaceSearchReadingBlock(range)?.first)
+        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
+        assertEquals("Build ready", excerpt.text)
+        assertEquals(listOf(6..10), excerpt.ranges)
+        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+    }
+
+    @Test
+    fun aMultilineCodeSpanStartingBesideTheSummaryKeepsItsLiteralCloser() {
+        val source = "<details><summary>APK</summary>`Build\nready</details>`\n</details>\nAfter"
+        val summary = parseHistoryMarkdownDocument(source).firstChild as MarkdownSummary
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("Build ready</details>", (summary.next.firstChild as Code).literal)
+        assertEquals("After", (summary.next.next.firstChild as Text).literal)
+    }
+
+    @Test
+    fun aRejectedSummaryLineCannotCreateImagesOrFootnoteReferences() {
+        val start = "<details><summary>Example</summary>![Image](sample.png)[^a]"
+        val unfinishedFence = "<details><summary>Code</summary>```html"
+        for (example in listOf(start, "$start</details>Extra", "$unfinishedFence\n$start")) {
+            val source = "$example\nLater\n\n[^a]: Example note"
+            val document = parseHistoryMarkdownDocument(source)
+            assertTrue(example, document.markdownImages().none())
+            assertTrue(example, document.footnoteReferences().none())
+            val lines =
+                generateSequence(document.firstChild) { it.next }.filterIsInstance<HtmlBlock>()
+            assertEquals(example, lines.joinToString("\n") { it.literal })
+            assertEquals("Later", (document.lastChild.firstChild as Text).literal)
+        }
+    }
+
+    @Test
+    fun aTagInRejectedMultilineCodeCannotChangeTheNextSectionsPairing() {
+        val example = "<details><summary>Example</summary>`one <details>\ntwo` </details> Extra"
+        val section = "<details><summary>Next</summary>![Image](sample.png)[^a]</details>"
+        val document = parseHistoryMarkdownDocument("$example\n$section\n\n[^a]: Note")
+        val summary = document.markdownBlockAt("2") as MarkdownSummary
+        assertEquals("Next", summary.label.literal)
+        assertEquals(1, summary.disclosure.bodySize)
+        assertEquals("sample.png", document.markdownImages().single().destination)
+        assertEquals("a", document.footnoteReferences().single().label)
+    }
+
+    @Test
     fun aBodyStartingOnTheSummaryLineKeepsItsSourceAndFollowingBlocks() {
         val source =
             "<details><summary>Build</summary>**First**[^a]\n\nSecond\n</details>\n" +
