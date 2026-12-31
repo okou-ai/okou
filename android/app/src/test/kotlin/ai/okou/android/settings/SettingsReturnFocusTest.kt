@@ -21,6 +21,8 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -95,6 +97,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     private fun withSettingsSession(
         includeExternalEditor: Boolean = false,
         pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
+        windowFocused: (() -> Boolean)? = null,
         block:
             (
                 focus: () -> FocusManager,
@@ -124,7 +127,18 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 val sessionState by session.uiState.collectAsStateWithLifecycle()
                 val account by session.account.collectAsStateWithLifecycle(initialValue = null)
                 val presentedGeneration = sessionState.generation
-                CompositionLocalProvider(LocalInputModeManager provides input) {
+                val window = LocalWindowInfo.current
+                val hostWindow =
+                    if (windowFocused == null) window
+                    else
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = windowFocused()
+                        }
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalWindowInfo provides hostWindow,
+                ) {
                     OkouTheme(dark = false) {
                         val root: @Composable () -> Unit = {
                             SessionRoot(
@@ -235,20 +249,20 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun personalInstructionsReturnsFocusInTheModeActiveWhenSettingsRegainsWindowFocus() {
         InstructionsApiFixture().use { instructions ->
             app.instructionsService = instructions.service
-            withSettingsSession { focus, setMode, _, _ ->
+            var windowFocused by mutableStateOf(true)
+            withSettingsSession(windowFocused = { windowFocused }) { focus, setMode, _, _ ->
                 val label = "Personal instructions"
-                val window = compose.activity.window.decorView
                 for ((openMode, returnMode) in modeCombinations) {
                     activateRow(focus, openMode, setMode, compose.settingsRow(label))
                     waitTag("instructions_editor")
                     // Keep the host window unfocused across dismissal and the input mode change.
-                    onIdle { window.dispatchWindowFocusChanged(false) }
+                    onIdle { windowFocused = false }
                     text("Cancel").performClick()
                     waitGone(hasTestTag("personal_instructions"))
                     text(label).assertIsNotFocused()
                     onIdle { setMode(returnMode) }
                     text(label).assertIsNotFocused()
-                    onIdle { window.dispatchWindowFocusChanged(true) }
+                    onIdle { windowFocused = true }
                     assertReturnFocus(label, returnMode, setMode)
                 }
             }
