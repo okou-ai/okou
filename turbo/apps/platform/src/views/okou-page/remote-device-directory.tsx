@@ -1065,9 +1065,8 @@ function DeleteDeviceButton({
   );
 }
 
-function useViewerLink() {
+function useViewerLink(deviceId: string) {
   const withDefaultPanelPin = useGet(withDefaultPanelPin$);
-  const mac = useGet(thisMac$);
   const open = useSet(openDirectoryViewer$);
   return (
     type: "terminal" | "desktop",
@@ -1078,15 +1077,17 @@ function useViewerLink() {
       new URLSearchParams({
         ...directoryParams,
         ...(keywords ? { keywords } : {}),
-        pnl_type: type,
+        pnl_type: "node",
+        pnl_tool: type,
+        pnl_deviceId: deviceId,
         pnl_connectionId: connectionId,
       }),
     );
     return {
       options: { searchParams },
       onClick(event: MouseEvent<HTMLAnchorElement>) {
-        if (mac !== undefined && shouldHandleLinkClick(event)) {
-          // A copied URL still requires confirmation on the receiving Mac.
+        if (shouldHandleLinkClick(event)) {
+          // A copied URL alone cannot grant input control.
           event.preventDefault();
           open(searchParams);
         }
@@ -1097,7 +1098,7 @@ function useViewerLink() {
 
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
-  const viewerLink = useViewerLink();
+  const viewerLink = useViewerLink(device.id);
   const desktop = device.connections.find((item) => {
     return item.supportsRemoteDesktop;
   });
@@ -1506,7 +1507,8 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("keywords", keywords);
   }
   if (paired) {
-    params.set("pnl_type", "dashboard");
+    params.set("pnl_type", "node");
+    params.set("pnl_deviceId", device.id);
     params.set("pnl_connectionId", paired.id);
   }
 
@@ -1574,7 +1576,7 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const viewerLink = useViewerLink();
+  const viewerLink = useViewerLink(device.id);
   return (
     <>
       {(paired || device.services) && (

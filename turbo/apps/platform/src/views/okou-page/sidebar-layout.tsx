@@ -594,7 +594,7 @@ function useWorkspacePanel(): WorkspacePanel {
     return {
       open: true,
       fullscreen: directoryFullscreen,
-      content: <DirectoryPanel type={directory} onClose={close} />,
+      content: <DirectoryPanel onClose={close} />,
     };
   }
   if (start) {
@@ -652,8 +652,8 @@ function useWorkspacePanel(): WorkspacePanel {
       fullscreen: nodeFullscreen,
       content: (
         <RemoteNodeSidebar
-          key={node.connectionId}
-          connectionId={node.connectionId}
+          key={JSON.stringify([node.deviceId, node.connectionId])}
+          target={node}
           onClose={close}
         />
       ),

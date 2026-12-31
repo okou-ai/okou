@@ -17,7 +17,6 @@ import {
 } from "@okouai/ui";
 import {
   AppWindow,
-  Bot,
   ChevronDown,
   FileText,
   Folder,
@@ -29,7 +28,6 @@ import {
   PanelRight,
   Paperclip,
   Pin,
-  Terminal,
   X,
   Zap,
 } from "lucide-react";
@@ -51,14 +49,10 @@ const icons = {
   artifacts: Folder,
   attachment: Paperclip,
   image: Image,
-  device: Monitor,
-  dashboard: Monitor,
-  desktop: Monitor,
+  node: Monitor,
   computers: Monitor,
   queue: Monitor,
-  terminal: Terminal,
-  agent: Bot,
-  project: Folder,
+
   mail: Mail,
   mails: Mail,
   "mail-batch": Mail,

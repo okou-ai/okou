@@ -17,7 +17,7 @@ import {
   catalogCategories,
   ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS,
 } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { openThreadRemote$ } from "../chat-page/panel-coordinator.ts";
+
 import { panelParams } from "../chat-page/panel-location.ts";
 import { prepareNarrowPanelScroll$ } from "../chat-page/chat-layout.ts";
 import {
@@ -330,8 +330,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 type Resource =
-  | { type: "device"; deviceId: string }
-  | { type: "dashboard"; connectionId: string }
+  | { type: "node"; deviceId: string; connectionId?: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
@@ -345,10 +344,6 @@ export const openDirectoryResource$ = command(
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
-      set(openThreadRemote$, undefined, resource);
-      return;
-    }
     set(prepareNarrowPanelScroll$);
     set(navigatePanel$, panelParams(resource));
   },
@@ -368,5 +363,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "device" || type === "sharedThread" ? type : null;
+  return type === "sharedThread" ? type : null;
 });

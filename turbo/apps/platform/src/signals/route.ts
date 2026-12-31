@@ -1,5 +1,5 @@
 import { createViewRouter } from "./view-router.ts";
-import { panelPath, isNodeTab } from "./panel-routes.ts";
+import { panelPath } from "./panel-routes.ts";
 import {
   workflowAsSkills$,
   workspaceModeEnabled$,
@@ -317,7 +317,7 @@ function pinPanel(params: URLSearchParams) {
 }
 
 function isDevicePanel(type: string | null) {
-  return type === "device" || isNodeTab(type);
+  return type === "node";
 }
 
 // Switching tabs or devices keeps the panel's current pin. Only opening
@@ -338,15 +338,39 @@ export const withDefaultPanelPin$ = computed((get) => {
     if (devicePin !== undefined && isDevicePanel(type)) {
       return devicePin ? pinPanel(params) : params;
     }
-    const pinned = type === "chat" || (isNodeTab(type) && type !== "dashboard");
+    const pinned =
+      type === "chat" ||
+      (type === "node" &&
+        params.has("pnl_tool") &&
+        params.get("pnl_tool") !== "dashboard");
     return pinned ? pinPanel(params) : params;
   };
 });
 
+export const toggleNodeFullscreen$ = command(({ get, set }) => {
+  const params = new URLSearchParams(get(panelRouteParams$));
+  if (params.get("pnl_type") !== "node") {
+    return;
+  }
+  if (params.get("pnl_fullscreen") === "1") {
+    params.delete("pnl_fullscreen");
+  } else {
+    params.set("pnl_fullscreen", "1");
+  }
+  set(replacePanel$, params);
+});
+
+function sameDevicePanel(current: URLSearchParams, next: URLSearchParams) {
+  return current.get("pnl_type") === "node" && next.get("pnl_type") === "node";
+}
 export const navigatePanel$ = command(
   ({ get, set }, params: URLSearchParams, mode?: "restore" | "close") => {
     if (mode === "close") {
       set(closeTab$, params);
+      return;
+    }
+    if (mode !== "restore" && sameDevicePanel(get(panelRouteParams$), params)) {
+      set(updatePanelSearchParams$, params);
       return;
     }
     set(
@@ -364,6 +388,13 @@ export const updatePanelSearchParams$ = command(
     if (params.get("pnl_type") !== current.get("pnl_type")) {
       set(replacePanel$, get(withDefaultPanelPin$)(params));
       return;
+    }
+    if (
+      sameDevicePanel(current, params) &&
+      current.get("pnl_fullscreen") === "1"
+    ) {
+      params = new URLSearchParams(params);
+      params.set("pnl_fullscreen", "1");
     }
     set(
       replacePanel$,

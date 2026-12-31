@@ -4,6 +4,8 @@ import {
   serveArtifactDirectory,
 } from "../../../mocks/artifact-snapshot.ts";
 import { openDB } from "idb";
+import { project } from "./project-editor-fixtures.ts";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { mockConnectorDirectory } from "./connector-directory-fixture.ts";
 import {
   permissionRow,
@@ -278,7 +280,7 @@ test("The original rail and chat list stay in place when the sidebar beta is dis
 });
 
 test("New chat keeps the unpinned panel and the current sidebar in the link and on click", async () => {
-  const query = "?sb_type=chats&pnl_type=device&pnl_deviceId=" + spareId;
+  const query = "?sb_type=chats&pnl_type=node&pnl_deviceId=" + spareId;
   await openWorkspace(threadPath + query + "&view=all#notes");
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   const link = await findFastControl("link", /^New chat/);
@@ -296,7 +298,7 @@ test("New chat keeps the unpinned panel and the current sidebar in the link and 
 });
 
 test("Sending the first message keeps the unpinned panel beside the new chat", async () => {
-  const query = "?sb_type=chats&pnl_type=device&pnl_deviceId=" + spareId;
+  const query = "?sb_type=chats&pnl_type=node&pnl_deviceId=" + spareId;
   await openWorkspace("/" + query);
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   await fillComposer(await findComposerEditor(), "Plan the launch");
@@ -951,14 +953,14 @@ test("Devices open the paired dashboard by connection ID and leave an unpaired d
   await expect(
     within(panel()).findByRole("heading", { name: "Spare Mac" }),
   ).resolves.toBeInTheDocument();
-  expect(query().get("pnl_type")).toBe("device");
+  expect(query().get("pnl_type")).toBe("node");
   click(await button("Pin panel"));
   click(await button("Build Mac"));
   expect(query().get("pnl_connectionId")).toBe(connectionId);
-  expect(query().get("pnl_type")).toBe("dashboard");
+  expect(query().get("pnl_type")).toBe("node");
   expect(query().get("pnl_pinned")).toBe("1");
   click(await button("Spare Mac"));
-  expect(query().get("pnl_type")).toBe("device");
+  expect(query().get("pnl_type")).toBe("node");
   expect(query().get("pnl_pinned")).toBe("1");
   expect(location.pathname).toBe(threadPath);
   await expect(findComposerEditor()).resolves.toHaveTextContent(
@@ -1030,18 +1032,26 @@ test("The device sidebar shows an unlock indicator only for active control and r
   await screen.findByRole("tooltip", { name: "Always allowed" });
 });
 
-test("Device tabs keep the latest pin choice in both directions", async () => {
+test("The device breadcrumb keeps the latest pin choice in both directions", async () => {
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [{ ...project("Docs"), connectionId, path: "/tmp/docs" }],
+      latestEventId: null,
+      latestSeqId: 0,
+    });
+  });
   await openWorkspace(threadPath + "?sb_type=devices");
   click(await button("Build Mac"));
   const pin = await button("Pin panel");
   expect(pin).toHaveAttribute("aria-pressed", "false");
-  click(await findFastControl("tab", "Projects"));
-  expect(query().get("pnl_type")).toBe("project");
+  click(await button("Dashboard"));
+  click(await findFastControl("menuitem", "Projects"));
+  expect(query().get("pnl_tool")).toBe("project");
   expect(pin).toHaveAttribute("aria-pressed", "false");
 
   click(pin);
-  click(await findFastControl("tab", "Build Mac · Dashboard"));
-  expect(query().get("pnl_type")).toBe("dashboard");
+  click(await findFastControl("button", "Build Mac", panel()));
+  expect(query().get("pnl_type")).toBe("node");
   expect(pin).toHaveAttribute("aria-pressed", "true");
   expect(query().get("pnl_pinned")).toBe("1");
 });
@@ -1051,13 +1061,13 @@ test("Searching from a pinned dashboard switches computers without changing the 
   const otherConnection = crypto.randomUUID();
   const page = workspacePage(
     threadPath +
-      "?sb_type=devices&sb_search=Build&pnl_type=dashboard&pnl_pinned=1&pnl_connectionId=" +
+      "?sb_type=devices&sb_search=Build&pnl_type=node&pnl_pinned=1&pnl_connectionId=" +
       connectionId,
     true,
     [pairedDevice("Studio Mac", otherConnection)],
   );
   await setupPage(page);
-  const title = await findFastControl("tab", "Build Mac · Dashboard");
+  const title = await findFastControl("button", "Build Mac", panel());
   click(title);
   const search = await screen.findByRole("combobox", {
     name: "Search devices",
@@ -1078,8 +1088,8 @@ test("Searching from a pinned dashboard switches computers without changing the 
   await user.unhover(match);
   await user.keyboard("{Enter}");
   await expect(
-    findFastControl("tab", "Studio Mac · Dashboard"),
-  ).resolves.toHaveAttribute("aria-selected", "true");
+    findFastControl("button", "Studio Mac", panel()),
+  ).resolves.toBeInTheDocument();
   expect(query().get("pnl_connectionId")).toBe(otherConnection);
   expect(query().get("pnl_pinned")).toBe("1");
   expect(query().get("sb_search")).toBe("Build");
@@ -1089,11 +1099,11 @@ test("Searching from a pinned dashboard switches computers without changing the 
   expect(query().get("pnl_pinned")).toBe("1");
 });
 
-test("The device arrow switches from Projects to a different dashboard and skips offline devices", async () => {
+test("Returning from Projects clears its selection before switching devices and skips offline devices", async () => {
   const user = userEvent.setup();
   const page = workspacePage(
     threadPath +
-      "?pnl_type=project&pnl_connectionId=" +
+      "?pnl_type=node&pnl_tool=project&pnl_connectionId=" +
       connectionId +
       "&pnl_projectId=" +
       crypto.randomUUID(),
@@ -1107,7 +1117,9 @@ test("The device arrow switches from Projects to a different dashboard and skips
     createRemoteDeviceApprovalHelpers(context).mockResourceHost();
   disconnect();
   await setupPage(page);
-  click(await button("Search devices"));
+  click(await findFastControl("button", "Build Mac", panel()));
+  await findFastControl("button", "Dashboard");
+  click(await findFastControl("button", "Build Mac", panel()));
   const search = await screen.findByRole("combobox", {
     name: "Search devices",
   });
@@ -1116,20 +1128,21 @@ test("The device arrow switches from Projects to a different dashboard and skips
     screen.findByRole("option", { name: /Office laptop/ }),
   ).resolves.toHaveAttribute("aria-disabled", "true");
   await user.keyboard("{Enter}");
-  expect(query().get("pnl_type")).toBe("project");
+  expect(query().get("pnl_connectionId")).toBe(connectionId);
+  expect(query().has("pnl_projectId")).toBeFalsy();
   await user.keyboard("{Escape}");
-  click(await button("Search devices"));
+  click(await findFastControl("button", "Build Mac", panel()));
   click(await screen.findByRole("option", { name: /Studio laptop/ }));
   await expect(
-    findFastControl("tab", "Studio laptop · Dashboard"),
-  ).resolves.toHaveAttribute("aria-selected", "true");
-  expect(query().get("pnl_type")).toBe("dashboard");
+    findFastControl("button", "Studio laptop", panel()),
+  ).resolves.toBeInTheDocument();
+  expect(query().get("pnl_type")).toBe("node");
   expect(query().has("pnl_projectId")).toBeFalsy();
   expect(query().has("pnl_pinned")).toBeFalsy();
 });
 
 test("New chat dismisses the temporary sidebar and keeps its directory and panel", async () => {
-  const query = "?sb_type=devices&pnl_type=device&pnl_deviceId=" + spareId;
+  const query = "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId;
   await openWorkspace(threadPath + query);
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   click(await button("Show sidebar"));
@@ -1166,7 +1179,7 @@ test("The sidebar can be reopened without the rail, including over a split chat 
 test("A directory link restores the search and filter independently of the fullscreen panel", async () => {
   await openWorkspace(
     threadPath +
-      "?sb_type=devices&sb_search=Spare&sb_filter=offline&pnl_type=device&pnl_deviceId=" +
+      "?sb_type=devices&sb_search=Spare&sb_filter=offline&pnl_type=node&pnl_deviceId=" +
       spareId +
       "&pnl_fullscreen=1&pnl_pinned=1",
   );
@@ -1306,7 +1319,7 @@ test("An explicit shared chat opens a summary before leaving the workspace", asy
 
 test("Only pinning lets a device follow a different chat", async () => {
   await openWorkspace(
-    threadPath + "?sb_type=devices&pnl_type=device&pnl_deviceId=" + spareId,
+    threadPath + "?sb_type=devices&pnl_type=node&pnl_deviceId=" + spareId,
   );
   const pin = "Pin panel";
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
@@ -1505,7 +1518,7 @@ test("A permission draft survives an account change and a revoked saved rule ret
 test("Permissions open from a row and leave the pinned device and sidebar search intact", async () => {
   const page = workspacePage(
     threadPath +
-      "?sb_type=connectors&sb_search=gm&pnl_type=device&pnl_deviceId=" +
+      "?sb_type=connectors&sb_search=gm&pnl_type=node&pnl_deviceId=" +
       spareId +
       "&pnl_pinned=1",
   );
@@ -1707,7 +1720,7 @@ test("The same device can be renamed from its sidebar menu while its details are
   await expect(
     screen.findByRole("dialog", { name: "Rename device" }),
   ).resolves.toBeInTheDocument();
-  expect(query().get("pnl_type")).toBe("device");
+  expect(query().get("pnl_type")).toBe("node");
 });
 
 async function openArtifactsForDeletion() {
@@ -2275,17 +2288,22 @@ test("Pinning two artifacts keeps their own URLs, order and close actions", asyn
 test("Command-Shift brackets follow the panel tabs and open the ends of the folded list", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   desktop();
-  await openWorkspace(threadPath + "?sb_type=devices");
+  await openWorkspace(threadPath + "?sb_type=artifacts");
+  click(await button("Review summary"));
+  await within(panel()).findByRole("heading", { name: "Review summary" });
+  click(await button("Pin panel"));
+  click(await button("Device"));
   click(await button("Spare Mac"));
   await within(panel()).findByRole("heading", { name: "Spare Mac" });
   click(await button("Pin panel"));
   click(await button("Build Mac"));
-  await findFastControl("tab", "Build Mac · Dashboard", panel());
+  await findFastControl("button", "Dashboard", panel());
   click(await button("Artifact"));
   click(await button("Release.txt"));
   await within(panel()).findByText("Ship the build");
   click(await button("Pin panel"));
   await findFastControl("tab", "Build Mac", panel());
+  expect(queryFastControl("tab", "Spare Mac", panel())).toBeNull();
 
   const previous = { key: "{", metaKey: true, shiftKey: true };
   const next = { key: "}", metaKey: true, shiftKey: true };
@@ -2293,7 +2311,7 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   await fill(editor, "Keep this draft");
   editor.focus();
   fireEvent.keyDown(editor, previous);
-  await findFastControl("tab", "Build Mac · Dashboard", panel());
+  await findFastControl("button", "Dashboard", panel());
   expect(editor).toHaveFocus();
   fireEvent.keyDown(editor, next);
   await within(panel()).findByText("Ship the build");
@@ -2302,7 +2320,7 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   click(await button("Toggle right panel"));
   await expect(button("Panel tabs")).resolves.toHaveTextContent("3");
   fireEvent.keyDown(document, previous);
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await within(panel()).findByRole("heading", { name: "Review summary" });
   expect(query().has("pnl_collapsed")).toBeFalsy();
   click(await button("Toggle right panel"));
   await button("Panel tabs");
@@ -2314,7 +2332,7 @@ test("Command-Shift brackets follow the panel tabs and open the ends of the fold
   expect(editor).toHaveTextContent("Keep this draft");
 
   fireEvent.keyDown(document, next);
-  await within(panel()).findByRole("heading", { name: "Spare Mac" });
+  await within(panel()).findByRole("heading", { name: "Review summary" });
   fireEvent.keyDown(document, previous);
   await within(panel()).findByText("Ship the build");
 });

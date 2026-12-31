@@ -241,7 +241,7 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
   const filter = useGet(directoryFilter$);
   const paired = device.connections[0];
   const host = useDeviceHost(paired);
-  const showDetails = useSet(openDirectoryResource$);
+  const openDevice = useSet(openDirectoryResource$);
   const params = useGet(panelSearchParams$);
   const collapsed = useGet(panelCollapsed$);
   const row = useDeviceRow(device, now());
@@ -283,11 +283,12 @@ function DeviceRow({ device }: { readonly device: RemoteDirectoryDevice }) {
           params.get("pnl_connectionId") === paired?.id)
       }
       onClick={() => {
-        if (offline) {
-          showDetails({ type: "device", deviceId: device.id });
-        } else {
-          showDetails({ type: "dashboard", connectionId: paired.id });
-        }
+        openDevice({
+          type: "node",
+          deviceId: device.id,
+          connectionId:
+            device.connections.length === 1 ? paired?.id : undefined,
+        });
       }}
     />
   );

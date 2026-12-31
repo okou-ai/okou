@@ -8,13 +8,8 @@ import {
   type PanelTab,
 } from "../external/panel-tab-store.ts";
 import { sharedThreadPreview$ } from "../okou-page/workspace-directory-panel.ts";
-import {
-  isNodeTab,
-  isPanel,
-  panelPath,
-  type PanelType,
-} from "../panel-routes.ts";
-import { computerCatalog$ } from "../remote-device-directory.ts";
+import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter } from "../route.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
 import {
@@ -27,6 +22,9 @@ import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
 function tabId(params: URLSearchParams) {
   const path = panelPath(params);
+  if (path?.type === "node") {
+    return "node";
+  }
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
     path?.type === "mail"
@@ -57,14 +55,11 @@ export const activePanelTabId$ = computed((get) => {
 
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
-    if (isNodeTab(type)) {
-      return $.remoteDevices.usage.computer;
-    }
     switch (type) {
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
-      case "device": {
+      case "node": {
         return $.remoteDevices.usage.computer;
       }
       case "sharedThread": {
@@ -139,9 +134,9 @@ const panelTitle$ = computed(async (get) => {
     const thread = get(currentRightThread$);
     return thread ? get(thread.threadMeta$)?.title : undefined;
   }
-  if (type === "device" || isNodeTab(type)) {
+  if (type === "node") {
     const id = params.get("pnl_connectionId");
-    return (await get(computerCatalog$)).find((device) => {
+    return (await get(remoteDeviceDirectory$)).find((device) => {
       return (
         device.id === params.get("pnl_deviceId") ||
         device.connections.some((connection) => {
@@ -177,7 +172,9 @@ export const panelTabs$ = computed(async (get) => {
   if (saved.status === "rejected") {
     throw saved.reason;
   }
-  const tabs: PanelTab[] = [...saved.value];
+  const tabs: PanelTab[] = saved.value.filter((tab) => {
+    return isPanel(tab.icon);
+  });
   if (!current) {
     return { tabs, active: null };
   }
