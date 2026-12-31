@@ -76,6 +76,21 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(saved.phase, .idle)
   }
 
+  func testFinishingARecordingLeavesEarlierClipsInTheDraftPlayer() {
+    let earlier = UUID().uuidString.lowercased()
+    let outgoing = VoiceComposerFixture.voiceClipID
+    var draft = ComposerDraftSignals.Content()
+    draft.document.appendVoiceClip(earlier)
+    draft.document.appendVoiceClip(outgoing)
+    let current = ComposerDraftPresentation(
+      draft: draft, editorBlocks: [], status: ComposerDraftStatus(),
+      attachments: AttachmentDraftStore.Content(), voicePhase: .processing,
+      audioUpload: .uploaded(outgoing), voiceHasError: false, showsMicrophone: true,
+      hasContent: true, canSend: false, canEditVoice: true)
+    XCTAssertEqual(current.voiceClipIDs, [earlier])
+    XCTAssertEqual(current.draft.document.voiceClipIDs, [earlier, outgoing])
+  }
+
   func testVoiceTimingUsesRecordedSamplesInsteadOfThePreviewAssetsDuration() async throws {
     let service = VoiceComposerFixture()
     let session = try await mount(service)

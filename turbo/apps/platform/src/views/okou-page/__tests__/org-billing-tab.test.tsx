@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -383,6 +384,51 @@ test("org-billing-tab-054 The billing overview omits invoice details", async () 
   expect(summary).not.toHaveTextContent("100% Free Forever");
   expect(summary).not.toHaveTextContent("Subtotal");
   expect(summary).not.toHaveTextContent("$11,360.00");
+});
+
+test("a quote for a dismissed purchase cannot replace a newly opened dialog", async () => {
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  setBilling(context, () => {
+    return billing("team", {
+      concurrencyPurchaseReviewAvailable: true,
+      concurrencyUnitAmountCents: 4200,
+    });
+  });
+  context.mocks.api(
+    billingConcurrencyCheckoutContract.preview,
+    async ({ respond, body, withSignal }) => {
+      requested.resolve();
+      await withSignal(release.promise);
+      return respond(200, {
+        currentQuantity: 0,
+        targetQuantity: body.quantity,
+        immediateAmountCents: 2100,
+        nextRecurringAmountCents: 4200,
+        currency: "usd",
+      });
+    },
+  );
+  await openWorkspace(context);
+  click(await action("Increase active limit"));
+  const name = "Increase active limit";
+  const buy = await screen.findByRole("dialog", { name });
+  click(await action("Review purchase", buy));
+  await requested.promise;
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name })).toBeNull();
+  });
+  click(await action("Increase active limit"));
+  const next = await screen.findByRole("dialog", { name });
+  release.resolve();
+  await waitFor(() => {
+    expect(findAction("Review purchase", next)).toBeEnabled();
+  });
+  expect(next).toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Review cloud computer purchase" }),
+  ).toBeNull();
 });
 
 test("org-billing-tab-031 Five slots have distinct quoted and payable amounts", async () => {

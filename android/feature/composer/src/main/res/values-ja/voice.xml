@@ -13,6 +13,7 @@
     <string name="voice_release_draft">離して下書きに保存</string>
     <string name="voice_release_send">離して音声を送信</string>
     <string name="voice_save_draft">下書きに保存</string>
+    <string name="voice_send_failed">ボイスメッセージを送信できませんでした。</string>
     <string name="voice_send_recording">録音を送信</string>
     <string name="voice_time_left">残り %1$s</string>
     <string name="voice_time_recorded">録音時間 %1$s</string>

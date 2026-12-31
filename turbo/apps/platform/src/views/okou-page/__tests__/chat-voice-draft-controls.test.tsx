@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
+import { setupSentryLogger } from "../../../lib/sentry.ts";
 import {
   click,
   setupPage,
@@ -30,6 +31,7 @@ import {
   completedConversation,
 } from "./chat-capability-test-helpers.ts";
 import { artifactReferencePath } from "@okouai/api-contracts/contracts/artifact-references";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
   ATTACHMENT_THREAD_ID,
@@ -43,6 +45,38 @@ const context = testContext();
 
 vi.hoisted(() => {
   window.location.href = "https://app.okou.ai/";
+});
+
+test("denying microphone permission releases the Opus encoder before the next recording", async () => {
+  const closed = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({
+    opus: true,
+    microphoneDenied: true,
+    onEncoderClose: closed,
+  });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  await waitFor(() => {
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+  await expect(findEnabledControl("Voice input")).resolves.toBeEnabled();
+});
+
+test("stopping releases the microphone even when the last audio chunk cannot be stored", async () => {
+  context.mocks.sentry();
+  setupSentryLogger();
+  const stopped = vi.fn<() => void>();
+  context.mocks.browser.voiceInput({ rms: 0.2, onTrackStop: stopped });
+  await setupPage({ context, path: "/" });
+  click(await findEnabledControl("Voice input"));
+  const stop = await findEnabledControl("Send recording");
+  const failed = vi.fn<() => void>();
+  context.mocks.browser.failNextIndexedDbAdd(failed);
+  click(stop);
+  await waitFor(() => {
+    expect(failed).toHaveBeenCalledOnce();
+    expect(stopped).toHaveBeenCalledWith();
+  });
 });
 
 test("chat-capability-voice-draft-loading-001 the tray opens with the microphone, the first real PCM buffer enables Send recording and neither buffer is lost", async () => {
@@ -512,6 +546,51 @@ test.each(["click", "shortcut"] as const)(
         },
       ]);
     });
+  },
+);
+
+test.each(["accepted", "rejected"] as const)(
+  "the voice bubble releases the composer before the send receipt (%s)",
+  async (outcome) => {
+    const receipt = context.mocks.deferred<void>();
+    createChatRunFixtures(context).installRunChat({
+      chatEvents: completedConversation("Ready for a recording."),
+      sendGate: receipt.promise,
+    });
+    if (outcome === "rejected") {
+      context.mocks.api(
+        chatEventsContract.send,
+        async ({ respond, withSignal }) => {
+          await withSignal(receipt.promise);
+          return respond(400, {
+            error: { code: "BAD_REQUEST", message: "Request rejected" },
+          });
+        },
+      );
+    }
+    context.mocks.browser.voiceInput({ rms: 0.2 });
+    mockVoiceUploads(["b0000000-0000-4000-a000-000000000626"]);
+    await setupPage({ context, path: RUN_PATH });
+    await screen.findByText("Ready for a recording.");
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    await fill(editor, "Listen to this.");
+    click(await findEnabledButton("Voice input"));
+    click(await findEnabledButton("Send recording"));
+    try {
+      await screen.findByText("Thinking...");
+      await findAction("button", "Play voice message");
+      expect(editor).toHaveTextContent(/^$/u);
+      expect(queryControl("Voice input")).toBeEnabled();
+      await fill(editor, "Next question");
+      expect(queryControl("Send")).toBeDisabled();
+    } finally {
+      receipt.resolve();
+    }
+    await findEnabledButton(
+      outcome === "rejected" ? "Retry sending message" : "Send",
+    );
+    expect(editor).toHaveTextContent("Next question");
+    expect(queryControl("Remove voice draft")).toBeUndefined();
   },
 );
 

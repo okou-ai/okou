@@ -26,7 +26,6 @@ import {
 } from "./tool-panel.ts";
 import { panelRouter, panelSearchParams$ } from "../route.ts";
 import { syncGitPanel$, folderKey } from "../projects/project-git.ts";
-import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import {
@@ -121,9 +120,6 @@ const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (kind === "skill") {
     await set(setupWorkflowDetail$, signal);
     return;
-  }
-  if (kind === "queue") {
-    set(resetQueueQuantity$);
   }
   if (get(threadMailLocation$)) {
     set(setupMailPanel$, signal);

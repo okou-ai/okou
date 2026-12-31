@@ -2099,8 +2099,9 @@ test("A permission draft survives an account change and a revoked saved rule ret
   expect(allow("read")).toHaveAttribute("aria-pressed", "true");
   click(allow("write"));
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
+  // A member-wide permissions notice can accompany unrelated account edits.
   server.renamed = true;
-  window.dispatchEvent(new Event("online"));
+  context.mocks.ably.trigger("connectorPermissionUpdated");
   await screen.findByText("Renamed identity");
   expect(allow("write")).toHaveAttribute("aria-pressed", "true");
   server.revoked = true;
@@ -2112,6 +2113,35 @@ test("A permission draft survives an account change and a revoked saved rule ret
     );
   });
   expect(grantReads).toBe(0);
+});
+
+test("a member permission notice refreshes the open drawer after a sync 404", async () => {
+  const page = workspacePage(threadPath + "?sb_type=connectors");
+  const { saved } = memberPolicies(
+    context,
+    permissionMetadataFixture("gmail", "Gmail", ["read"]),
+    [{ permission: "read", action: "allow", expiresAt: null }],
+  );
+  mockGatedConnectorSync(context);
+  await setupPage(page);
+  click(await button("More options for Gmail"));
+  click(await findFastControl("menuitem", "Permissions"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Gmail permissions",
+  });
+  await within(dialog).findByRole("group", { name: "read" });
+  expect(policyButton(permissionRow(dialog, "read"), "Allow")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  saved.delete("read");
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(policyButton(permissionRow(dialog, "read"), "Deny")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });
 
 test("Permissions open from a row and leave the device and sidebar search intact", async () => {

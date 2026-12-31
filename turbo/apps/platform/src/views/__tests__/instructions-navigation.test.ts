@@ -207,6 +207,41 @@ test("my-okou-005 A CLI update announced during editing preserves the draft unti
   expect(screen.queryByText("Unsaved changes")).toBeNull();
 });
 
+test("leaving Instructions retires a pending save before the member edits the draft again", async () => {
+  documentService();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    instructionsContract.update,
+    async ({ request, body, respond }) => {
+      started.resolve(request.signal);
+      await release.promise;
+      return respond(200, {
+        orgId: "org_default",
+        userId: "member-personal",
+        content: body.content,
+        version: "new-revision",
+        updatedAt: "2026-07-15T09:10:00.000Z",
+      });
+    },
+  );
+  await openInstructions();
+  await fill(getInstructionsEditor(), "First edit");
+  click(action("Save"));
+  const signal = await started.promise;
+  const panel = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Chat", panel));
+  await waitFor(() => {
+    expect(signal.aborted).toBeTruthy();
+  });
+  const editor = await reopen(panel);
+  await fill(editor, "Later edit");
+  release.resolve();
+  await dismiss();
+  await expect(reopen()).resolves.toHaveTextContent("Later edit");
+  expect(action("Save")).toBeEnabled();
+});
+
 test("my-okou-007 A personal draft survives leaving its section and dismissing Settings", async () => {
   await startWorkspaceInstructions();
   await screen.findByText("Alpha saved instructions");

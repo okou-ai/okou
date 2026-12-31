@@ -1122,11 +1122,16 @@ export const quoteMedia$ = command(
     const thread =
       left?.threadId === threadId ? left : get(currentRightThread$);
     if (thread?.threadId === threadId) {
-      set(thread.composer.draft.addQuotedMedia$, {
-        ...media,
-        ...(thumbnail && isSafeMediaUrl(thumbnail) ? { thumbnail } : {}),
-      });
+      const saved = set(
+        thread.composer.draft.addQuotedMedia$,
+        {
+          ...media,
+          ...(thumbnail && isSafeMediaUrl(thumbnail) ? { thumbnail } : {}),
+        },
+        signal,
+      );
       thread.composer.editor.editor.commands.focus();
+      await saved;
     }
   },
 );

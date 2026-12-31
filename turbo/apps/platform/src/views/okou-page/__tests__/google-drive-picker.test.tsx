@@ -1096,6 +1096,42 @@ function downloadPrompt(requestId: string) {
   };
 }
 
+test("a replacement session can review a new file without inheriting the prior question", async () => {
+  configureMemberPicker();
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
+  context.mocks.api(googleDrivePickerContract.download, ({ respond }) => {
+    return respond(403, downloadPrompt(crypto.randomUUID()));
+  });
+  const user = { id: "picker-owner", fullName: "Picker owner" };
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    auth: { user, session: { id: "original", token: "first" } },
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await selectPersonalFile();
+  const question = await screen.findByRole("dialog", {
+    name: "Upload from Google Drive",
+  });
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "replacement", token: "second" });
+    clerk.stateChanged();
+  });
+  await waitFor(() => {
+    expect(question).not.toBeInTheDocument();
+  });
+  // The previous selection made this the remembered account.
+  await clickUploadFromDrive();
+  const picker = await findGooglePicker();
+  click(await findFastControl("button", "Select Planning brief", picker));
+  const fresh = await screen.findByRole("dialog", {
+    name: "Upload from Google Drive",
+  });
+  expect(within(fresh).getByText("Planning brief")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+});
+
 test.each(["dismiss", "deny"] as const)(
   "Picker keeps the next file's approval independent after %s",
   async (action) => {

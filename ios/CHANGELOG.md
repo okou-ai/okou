@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.155.4](https://github.com/okou-ai/okou/compare/ios-v0.155.3...ios-v0.155.4) (2026-12-31)
+
+
+### Refactoring
+
+* retire the personal device sync feature switch ([#61796](https://github.com/okou-ai/okou/issues/61796)) ([96ea30a](https://github.com/okou-ai/okou/commit/96ea30ad8e96457e3e8025944427d1cb6e56209b))
+
 ## [0.155.3](https://github.com/okou-ai/okou/compare/ios-v0.155.2...ios-v0.155.3) (2026-12-31)
 
 
