@@ -77,13 +77,17 @@ internal class CachedCjkMarkdownParsers(
             if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
         }
 
-    fun parse(source: String, links: ConversationMarkdownLinks? = null): Node {
+    fun parse(
+        source: String,
+        links: ConversationMarkdownLinks? = null,
+        allowDisclosures: Boolean = true,
+    ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
         val disclosures =
-            if (parseHtml && source.contains("<details", ignoreCase = true))
-                DisclosureBlockFactory()
+            if (allowDisclosures && parseHtml && source.contains("<details", ignoreCase = true))
+                DisclosureBlockFactory(source)
             else null
         val mathTableEscapes = parseMath && "\\|" in source
         val parseNotes = supportsFootnotes && "[^" in source
@@ -123,8 +127,8 @@ internal class CachedCjkMarkdownParsers(
             // Count only rendered blocks, then number notes only in accepted Markdown.
             val definitions = if (parseNotes) document.detachFootnoteDefinitions() else null
             if (disclosures != null) {
-                document.resolveDisclosures(source, disclosures)
-                val replay = disclosures.prepareReparse(source)
+                document.resolveDisclosures(disclosures)
+                val replay = disclosures.prepareReparse()
                 if (replay != null) {
                     input = replay
                     continue
@@ -172,6 +176,10 @@ private val optionsPreviewMarkdownParsers =
 fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.parse(source)
 
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
+
+// Inspect the original paragraph without discovering disclosure boundaries recursively.
+internal fun parseDisclosureListContext(source: String): Node =
+    workspaceSearchMarkdownParsers.parse(source, allowDisclosures = false)
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)

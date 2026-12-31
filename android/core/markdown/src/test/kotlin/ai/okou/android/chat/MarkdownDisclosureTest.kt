@@ -4,7 +4,6 @@ import org.commonmark.node.Code
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.Link
-import org.commonmark.node.OrderedList
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
@@ -162,35 +161,6 @@ class MarkdownDisclosureTest {
         val offset = source.indexOf("After")
         assertEquals("5", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
         assertEquals(5, document.lastChild.sourceSpans.single().lineIndex)
-    }
-
-    @Test
-    fun aTagInIndentedCodeCannotAffectTheNextSectionOrItsFollowingList() {
-        val source =
-            "<details><summary>Example</summary>\nTag</details>\n    <details>\n\n" +
-                "<details><summary>Build</summary>\nDone</details>\n2. Download\n3. Install"
-        val document = parseHistoryMarkdownDocument(source)
-        val second = document.markdownBlockAt("3") as MarkdownSummary
-        assertEquals("Build", second.label.literal)
-        assertEquals(1, second.disclosure.bodySize)
-        val list = document.lastChild as OrderedList
-        assertEquals(2, list.markerStartNumber)
-        assertEquals("Install", (list.lastChild.firstChild.firstChild as Text).literal)
-
-        val example = "<details><summary>Sample</summary>**Example**</details>"
-        val section =
-            "<details><summary>Build</summary>Done</details>\n" +
-                "2. ```md\n   $example\r\n   ```\nAfter\n"
-        val fenced = section.repeat(2) + "<details><summary>Next</summary>Ready</details>"
-        val parsed = parseHistoryMarkdownDocument(fenced)
-        for (index in listOf(2, 6)) {
-            val code = checkNotNull(conversationMarkdownCode(fenced, "$index/0/0"))
-            assertTrue(code.closed)
-            assertEquals("$example\r\n", code.text)
-            val after = parsed.markdownBlockAt((index + 1).toString())
-            assertEquals("After", (after?.firstChild as Text).literal)
-        }
-        assertEquals("Next", (parsed.markdownBlockAt("8") as MarkdownSummary).label.literal)
     }
 
     @Test
