@@ -22,6 +22,15 @@ public struct ChatPermissionBatchSnapshot: Sendable {
   }
 
   public let groups: [Group]
+  // Pin the exact connector/permission pairs when the review is built. A temporary
+  // grant expiring while the sheet is open cannot enlarge the user's selection.
+  fileprivate let requested: Set<ChatPermissionBatchAction.Item>
+
+  init(groups: [Group]) {
+    self.groups = groups
+    requested = Set(groups.flatMap { group in group.items.filter { !group.allows($0) } })
+  }
+
   public var complete: Bool {
     !groups.isEmpty
       && groups.allSatisfy { group in
@@ -38,27 +47,31 @@ public struct ChatPermissionBatchSnapshot: Sendable {
 
 /// Reviews and applies the member's permission rules for the requested connectors.
 public struct ChatBatchPermissions: Sendable {
-  private let client: APIClient
-  public init(client: APIClient) { self.client = client }
+  private let permissions: ChatPermissions
+  public init(client: APIClient, sync: ChatSync? = nil) {
+    permissions = ChatPermissions(client: client, sync: sync)
+  }
 
   public func load(
-    _ action: ChatPermissionBatchAction
+    _ action: ChatPermissionBatchAction, forDisplay access: ChatComposerAccess? = nil
   ) async throws -> ChatPermissionBatchSnapshot {
-    try ChatPermissions(client: client).validateMember(action.member)
-    return try await ChatPermissionBatchSnapshot(groups: loadGroups(action))
+    try permissions.validateMember(action.member)
+    let directory =
+      access?.client.member == action.member ? try await access?.localConnectors() : nil
+    return try await ChatPermissionBatchSnapshot(groups: loadGroups(action, directory: directory))
   }
 
   private func loadGroups(
-    _ action: ChatPermissionBatchAction, reviewing reviewed: ChatPermissionBatchSnapshot? = nil
+    _ action: ChatPermissionBatchAction, reviewing reviewed: ChatPermissionBatchSnapshot? = nil,
+    directory: MemberConnectorDirectory? = nil
   ) async throws -> [ChatPermissionBatchSnapshot.Group] {
-    let permissions = ChatPermissions(client: client)
     let slugs = Set(action.items.map(\.connectorSlug))
     return try await withThrowingTaskGroup(
       of: ChatPermissionBatchSnapshot.Group.self
     ) { tasks in
       for slug in slugs {
         tasks.addTask {
-          async let rules = permissions.connectorGrants(slug: slug)
+          async let rules = permissions.connectorGrants(slug: slug, directory: directory)
           let metadata: ChatPermissionMetadata?
           if let reviewed {
             metadata = reviewed.groups.first { $0.connectorSlug == slug }?.metadata
@@ -77,7 +90,7 @@ public struct ChatBatchPermissions: Sendable {
   }
 
   public func validateContext(_ action: ChatPermissionBatchAction) async throws {
-    try await ChatPermissions(client: client).validateContext(
+    try await permissions.validateContext(
       member: action.member, callbackThreadID: action.callbackPrompt == nil ? nil : action.threadID)
   }
 
@@ -89,16 +102,19 @@ public struct ChatBatchPermissions: Sendable {
     // Fresh rules preserve existing expirations. The write endpoint validates its current catalog.
     let current = try await ChatPermissionBatchSnapshot(
       groups: loadGroups(action, reviewing: reviewed))
-    guard current.complete else {
+    guard reviewed.complete, current.complete else {
       throw ChatError.invalidContract("These permissions are no longer available.")
+    }
+    // Validate the entire batch before the first write, including later connectors.
+    guard current.requested.isSubset(of: reviewed.requested) else {
+      throw ChatError.invalidContract("Some permissions are no longer allowed. Review again.")
     }
     try Task.checkCancellation()
     if current.allAllowed { return current }
-    let permissions = ChatPermissions(client: client)
     var groups: [ChatPermissionBatchSnapshot.Group] = []
     // A write can partially succeed across connectors. The owner reads back on failure.
     for group in current.groups {
-      let missing = group.items.filter { !group.allows($0) }
+      let missing = group.items.filter { current.requested.contains($0) }
       if missing.isEmpty {
         groups.append(group)
         continue

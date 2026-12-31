@@ -7,6 +7,7 @@ import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import android.util.Log
@@ -281,7 +282,7 @@ internal class ProjectListOwner(
                 val acknowledged = failure == null
                 if (failure != null) {
                     requireCurrent()
-                    if (failure !is ApiFailure.Http || failure.status != 404) onFailure(failure)
+                    if (failure.isWorkspaceSessionFailure()) onFailure(failure)
                     requireCurrent()
                     if (organization !== pending) return@launch
                     if (failure.rejectsProjectMutation()) {
@@ -518,7 +519,9 @@ internal class ProjectListOwner(
                     if (error is ApiFailure.Http && error.status == 404) {
                         // A missing source chat and a revoked share both return 404.
                         if (request.connectionId != null) refreshComputers?.invoke()
-                    } else onFailure(error)
+                    } else if (error.isWorkspaceSessionFailure()) {
+                        onFailure(error)
+                    }
                     requireCurrent()
                     val observed = if (uncertain) observeCreationAfterFailure(request.id) else null
                     if (createRequest !== request) return@launch
@@ -557,7 +560,7 @@ internal class ProjectListOwner(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: ApiFailure) {
-            if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+            if (error.isWorkspaceSessionFailure()) onFailure(error)
             requireCurrent()
             null
         }
@@ -660,7 +663,7 @@ internal class ProjectListOwner(
                         service.deleteProject(id, eventId)
                     }
                 requireCurrent()
-                if (failure != null && (failure !is ApiFailure.Http || failure.status != 404)) {
+                if (failure != null && failure.isWorkspaceSessionFailure()) {
                     onFailure(failure)
                     requireCurrent()
                 }
@@ -838,7 +841,7 @@ internal class ProjectListOwner(
                         throw cancelled
                     } catch (error: Exception) {
                         requireCurrent()
-                        if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                        if (error.isWorkspaceSessionFailure()) onFailure(error)
                         requireCurrent()
                         // A normal sync can settle the write while the response is pending.
                         if (projectRename === rename) {
@@ -931,7 +934,10 @@ internal class ProjectListOwner(
                     val acknowledgedRenames =
                         if (renameReceipts.isEmpty()) emptySet()
                         else renameReceipts.values.mapTo(hashSetOf()) { it.eventId }
+                    var acknowledgedCreates = emptySet<String>()
                     suspend fun fetch(): ProjectSync.Result {
+                        // A create can finish during retry backoff or while this read is in flight.
+                        acknowledgedCreates = createReceipts.keys.toSet()
                         projectsInvalidated = false
                         return projectSync.synchronize(checkpoint)
                     }
@@ -951,6 +957,11 @@ internal class ProjectListOwner(
                             (selected !== candidate &&
                                 hasProjectReceipt(eventId, candidate.checkpoint))
 
+                    // A nonzero snapshot can cover both creation and deletion without naming
+                    // the Project. Only a catch-up started after acknowledgement proves absence.
+                    if (selected.checkpoint.archive.latestSeqId > 0) {
+                        createReceipts.keys.removeAll(acknowledgedCreates)
+                    }
                     if (createReceipts.isNotEmpty()) {
                         val affected =
                             selected.checkpoint.events.mapTo(hashSetOf()) { it.projectId }
@@ -1009,7 +1020,7 @@ internal class ProjectListOwner(
                     // A missing Projects collection does not revoke the workspace session.
                     val collectionMissing = error is ApiFailure.Http && error.status == 404
                     if (current()) {
-                        if (!collectionMissing) onFailure(error)
+                        if (error.isWorkspaceSessionFailure()) onFailure(error)
                         if (current()) {
                             val snapshot = state
                             val failed =

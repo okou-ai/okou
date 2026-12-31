@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 import { expect, onTestFinished } from "vitest";
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
+import { mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
+import { deliverSignedStripeEvent } from "./signed-stripe-event";
+import { stripeGet } from "./stripe-requests";
 
 /** A real Stripe subscription lifecycle; it issues no invoice or credit grant. */
 export function publicPlanLifecycle(
@@ -13,7 +16,9 @@ export function publicPlanLifecycle(
   actor: ApiTestUser,
   tier: "pro" | "team" = "pro",
   existing?: { readonly customerId: string; readonly subscriptionId: string },
+  options?: { readonly stripeTransport?: "http" },
 ) {
+  const useHttp = options?.stripeTransport === "http";
   // #52077: a workspace owns one Stripe customer from creation.
   const customerId =
     existing?.customerId ??
@@ -23,6 +28,25 @@ export function publicPlanLifecycle(
   let subscriptionId = existing?.subscriptionId ?? `sub_plan_${randomUUID()}`;
   let created = existing !== undefined;
   let canceled = false;
+  function configurePriceEnv() {
+    mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
+    mockEnv("OKOU_PRICE_TEAM", "price_bdd_team");
+    mockEnv("OKOU_PRICE_CONCURRENCY", "price_bdd_concurrency");
+  }
+  async function postEvent(event: Readonly<Record<string, unknown>>) {
+    if (useHttp) {
+      configurePriceEnv();
+      stripeGet(`customers/${customerId}`, {
+        id: customerId,
+        metadata: { orgId: actor.orgId },
+      });
+      await deliverSignedStripeEvent(context.signal, event, 200);
+      return;
+    }
+    const webhooks = createWebhookCallbackApi(context);
+    webhooks.configureStripeBillingEnv();
+    await webhooks.postStripeEvent(event, [200]);
+  }
   function mockClerkOrgLimit() {
     if (!actor.orgId) {
       return;
@@ -60,58 +84,50 @@ export function publicPlanLifecycle(
       return;
     }
     mockClerkOrgLimit();
-    const webhooks = createWebhookCallbackApi(context);
-    webhooks.configureStripeBillingEnv();
-    await webhooks.postStripeEvent(
-      {
-        id: `evt_${randomUUID()}`,
-        type: "customer.subscription.deleted",
-        created: Math.floor(now() / 1000),
-        data: {
-          object: {
-            id: subscriptionId,
-            customer: customerId,
-            status: "canceled",
-            metadata: {},
-          },
+    await postEvent({
+      id: `evt_${randomUUID()}`,
+      type: "customer.subscription.deleted",
+      created: Math.floor(now() / 1000),
+      data: {
+        object: {
+          id: subscriptionId,
+          customer: customerId,
+          status: "canceled",
+          metadata: {},
         },
       },
-      [200],
-    );
+    });
   });
   return {
     async update(
       status: "active" | "trialing" | "past_due" | "canceled",
       metadata: Readonly<Record<string, string>> = {},
     ) {
-      const webhooks = createWebhookCallbackApi(context);
-      webhooks.configureStripeBillingEnv();
       // Stripe cancellation is terminal: its deletion event releases the old
       // subscription before the customer subscribes again under a new identity.
       if (canceled && status !== "canceled") {
-        await webhooks.postStripeEvent(
-          {
-            id: `evt_${randomUUID()}`,
-            type: "customer.subscription.deleted",
-            created: Math.floor(now() / 1000),
-            data: {
-              object: {
-                id: subscriptionId,
-                customer: customerId,
-                status: "canceled",
-                metadata: {},
-              },
+        await postEvent({
+          id: `evt_${randomUUID()}`,
+          type: "customer.subscription.deleted",
+          created: Math.floor(now() / 1000),
+          data: {
+            object: {
+              id: subscriptionId,
+              customer: customerId,
+              status: "canceled",
+              metadata: {},
             },
           },
-          [200],
-        );
+        });
         subscriptionId = `sub_plan_${randomUUID()}`;
         created = false;
       }
-      context.mocks.stripe.customers.retrieve.mockResolvedValue({
-        id: customerId,
-        metadata: { orgId: actor.orgId },
-      });
+      if (!useHttp) {
+        context.mocks.stripe.customers.retrieve.mockResolvedValue({
+          id: customerId,
+          metadata: { orgId: actor.orgId },
+        });
+      }
       mockClerkOrgLimit();
       const subscription = {
         id: subscriptionId,
@@ -133,26 +149,20 @@ export function publicPlanLifecycle(
         },
       };
       if (!created) {
-        await webhooks.postStripeEvent(
-          {
-            id: `evt_${randomUUID()}`,
-            type: "customer.subscription.created",
-            created: Math.floor(now() / 1000),
-            data: { object: { ...subscription, status: "active" } },
-          },
-          [200],
-        );
+        await postEvent({
+          id: `evt_${randomUUID()}`,
+          type: "customer.subscription.created",
+          created: Math.floor(now() / 1000),
+          data: { object: { ...subscription, status: "active" } },
+        });
         created = true;
       }
-      await webhooks.postStripeEvent(
-        {
-          id: `evt_${randomUUID()}`,
-          type: "customer.subscription.updated",
-          created: Math.floor(now() / 1000),
-          data: { object: subscription },
-        },
-        [200],
-      );
+      await postEvent({
+        id: `evt_${randomUUID()}`,
+        type: "customer.subscription.updated",
+        created: Math.floor(now() / 1000),
+        data: { object: subscription },
+      });
       canceled = status === "canceled";
       await expect(
         createRunsApi(context).readBillingStatus(actor),

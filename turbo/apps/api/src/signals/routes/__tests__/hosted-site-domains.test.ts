@@ -149,6 +149,13 @@ function installDns() {
   };
 }
 
+function flattenApex(dns: ReturnType<typeof installDns>, hostname: string) {
+  dns.set(TARGET, "A", ["192.0.2.1", "192.0.2.2"]);
+  dns.set(hostname, "A", ["192.0.2.2", "192.0.2.1"]);
+  dns.set(TARGET, "AAAA", ["2001:db8::1"]);
+  dns.set(hostname, "AAAA", ["2001:db8::1"]);
+}
+
 /** Cloudflare for SaaS: custom hostnames, fallback origin, Worker route and ingress probe. */
 function installProvider(
   options: { readonly preexisting?: readonly string[] } = {},
@@ -156,6 +163,7 @@ function installProvider(
   const hostnames = new Map<string, ProviderHostname>();
   const created: string[] = [];
   const deleted: string[] = [];
+  const patches: unknown[] = [];
   let certificate = "pending_validation";
   let status = "pending";
   const base = `https://api.cloudflare.com/client/v4/zones/${ZONE_ID}`;
@@ -163,7 +171,12 @@ function installProvider(
     return {
       ...hostname,
       status,
-      ssl: { ...hostname.ssl, status: certificate },
+      ssl: {
+        ...hostname.ssl,
+        status: certificate,
+        type: "dv",
+        settings: { min_tls_version: "1.2", tls_1_3: "on" },
+      },
     };
   };
   const envelope = (result: unknown) => {
@@ -215,6 +228,15 @@ function installProvider(
             { status: 404 },
           );
     }),
+    http.patch(`${base}/custom_hostnames/:id`, async ({ params, request }) => {
+      const hostname = hostnames.get(String(params.id));
+      if (!hostname) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      patches.push(await request.json());
+      status = "pending";
+      return envelope(current(hostname));
+    }),
     http.delete(`${base}/custom_hostnames/:id`, ({ params }) => {
       hostnames.delete(String(params.id));
       deleted.push(String(params.id));
@@ -231,6 +253,10 @@ function installProvider(
   return {
     created,
     deleted,
+    patches,
+    move() {
+      status = "moved";
+    },
     activate() {
       certificate = "active";
       status = "active";
@@ -561,6 +587,233 @@ describe("hosted site custom domains", () => {
     expect(domainOf(verified.body, domain.id).ready).toBeTruthy();
   });
 
+  it("revalidates a moved hostname only after its owner restores the flattened apex", async () => {
+    const { owner, site } = await paidOwnerWithSite();
+    const dns = installDns();
+    const provider = installProvider();
+    provider.activate();
+    const hostname = `${site.publicSlug}.net`;
+    const { domain, ownership } = await addDomain(owner, site.siteId, hostname);
+    dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+    flattenApex(dns, hostname);
+    const verify = async () => {
+      const response = await accept(
+        verifyDomain(owner, site.siteId, domain),
+        [200],
+      );
+      return domainOf(response.body, domain.id);
+    };
+    expect((await verify()).ready).toBeTruthy();
+    provider.move();
+    dns.set(hostname, "AAAA", ["2001:db8::1", "2001:db8::2"]);
+    const away = await verify();
+    expect(away.ready).toBeFalsy();
+    expect(away.verification?.checks.dns.status).toBe("pending");
+    expect(away.verification?.recordChecks[1]?.status).toBe("pending");
+
+    flattenApex(dns, hostname);
+    dns.set(ownership.name, "TXT", []);
+    const missingTxt = await verify();
+    expect(missingTxt.verification).toMatchObject({
+      checks: { ownership: { status: "failed" } },
+      recordChecks: [
+        { type: "TXT", status: "failed" },
+        { type: "CNAME", status: "not_checked" },
+      ],
+    });
+    expect(provider.patches).toStrictEqual([]);
+
+    dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+    const pending = await verify();
+    expect(provider.patches).toStrictEqual([
+      {
+        ssl: {
+          method: "http",
+          type: "dv",
+          settings: { min_tls_version: "1.2", tls_1_3: "on" },
+        },
+      },
+    ]);
+    expect(pending.ready).toBeFalsy();
+    expect(pending.verification).toMatchObject({
+      automatic: { status: "checking" },
+      checks: {
+        dns: { status: "passed" },
+        provider: { status: "pending" },
+        route: { status: "not_checked" },
+      },
+    });
+    provider.activate();
+    expect((await verify()).ready).toBeTruthy();
+    expect(provider.patches).toHaveLength(1);
+    expect(provider.created).toStrictEqual([hostname]);
+  });
+
+  it("retains the verified TXT answer when a flattened address lookup fails", async () => {
+    const { owner, site } = await paidOwnerWithSite();
+    const dns = installDns();
+    installProvider().activate();
+    const hostname = `${site.publicSlug}.net`;
+    const { domain, ownership } = await addDomain(owner, site.siteId, hostname);
+    dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+    flattenApex(dns, hostname);
+    server.use(
+      http.get("https://cloudflare-dns.com/dns-query", ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        if (
+          searchParams.get("name") === hostname &&
+          searchParams.get("type") === "AAAA"
+        ) {
+          return HttpResponse.json({ Status: 2 });
+        }
+      }),
+    );
+    const verified = await accept(
+      verifyDomain(owner, site.siteId, domain),
+      [200],
+    );
+    expect(domainOf(verified.body, domain.id)).toMatchObject({
+      ready: false,
+      verification: {
+        status: "unavailable",
+        recordChecks: [
+          { type: "TXT", status: "passed", observedValues: [ownership.value] },
+          { type: "CNAME", status: "unavailable" },
+        ],
+      },
+    });
+    await accept(
+      domainsApi().selectSiteDomain({
+        headers: signIn(owner),
+        params: { siteId: site.siteId },
+        body: { domainId: domain.id, expectedRevision: verified.body.revision },
+      }),
+      [409],
+    );
+  });
+
+  it.each([404, 503])(
+    "blocks selection when Cloudflare cannot restart validation of a previously verified hostname (%i)",
+    async (status) => {
+      const { owner, site } = await paidOwnerWithSite();
+      const dns = installDns();
+      const provider = installProvider();
+      provider.activate();
+      const hostname = `www.${site.publicSlug}.net`;
+      const { domain, ownership } = await addDomain(
+        owner,
+        site.siteId,
+        hostname,
+      );
+      dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+      dns.set(hostname, "CNAME", [TARGET]);
+      const initial = await accept(
+        verifyDomain(owner, site.siteId, domain),
+        [200],
+      );
+      expect(domainOf(initial.body, domain.id).ready).toBeTruthy();
+      provider.move();
+      const path = `https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/custom_hostnames/:id`;
+      const unavailable = () => {
+        return new HttpResponse(null, { status });
+      };
+      server.use(
+        status === 404
+          ? http.get(path, unavailable)
+          : http.patch(path, unavailable),
+      );
+      const moved = await accept(
+        verifyDomain(owner, site.siteId, domain),
+        [200],
+      );
+      const updated = domainOf(moved.body, domain.id);
+      expect(updated.ready).toBeFalsy();
+      expect(updated.verification?.checks.provider).toMatchObject({
+        status: "failed",
+        message: expect.stringContaining(
+          status === 404 ? "reconnect" : "Verify",
+        ),
+      });
+      expect(provider.created).toStrictEqual([hostname]);
+      await accept(
+        domainsApi().selectSiteDomain({
+          headers: signIn(owner),
+          params: { siteId: site.siteId },
+          body: { domainId: domain.id, expectedRevision: moved.body.revision },
+        }),
+        [409],
+      );
+    },
+  );
+
+  it.each(["subdomain", "wrong CNAME", "empty answers"] as const)(
+    "keeps DNS pending when address equality cannot prove flattening (%s)",
+    async (scenario) => {
+      const { owner, site } = await paidOwnerWithSite();
+      const dns = installDns();
+      installProvider().activate();
+      const hostname = `${scenario === "subdomain" ? "www." : ""}${site.publicSlug}.net`;
+      const { domain, ownership } = await addDomain(
+        owner,
+        site.siteId,
+        hostname,
+      );
+      dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+      if (scenario !== "empty answers") {
+        flattenApex(dns, hostname);
+      }
+      if (scenario === "wrong CNAME") {
+        dns.set(hostname, "CNAME", ["elsewhere.example.net."]);
+      }
+      const verified = await accept(
+        verifyDomain(owner, site.siteId, domain),
+        [200],
+      );
+      expect(domainOf(verified.body, domain.id)).toMatchObject({
+        ready: false,
+        verification: {
+          checks: {
+            dns: { status: "pending" },
+            route: { status: "not_checked" },
+          },
+        },
+      });
+    },
+  );
+
+  it("requires a matching website proof even for a flattened apex with active HTTPS", async () => {
+    const { owner, site } = await paidOwnerWithSite();
+    const dns = installDns();
+    installProvider().activate();
+    const hostname = `${site.publicSlug}.net`;
+    const { domain, ownership } = await addDomain(owner, site.siteId, hostname);
+    dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
+    flattenApex(dns, hostname);
+    server.use(
+      http.get(`https://${TARGET}/.okou/domain-verification`, () => {
+        return HttpResponse.json(
+          { proof: null },
+          { headers: { [HOSTED_DOMAIN_PROBE_HEADER]: "1" } },
+        );
+      }),
+    );
+    const verified = await accept(
+      verifyDomain(owner, site.siteId, domain),
+      [200],
+    );
+    expect(
+      domainOf(verified.body, domain.id).verification?.checks.route.status,
+    ).toBe("pending");
+    await accept(
+      domainsApi().selectSiteDomain({
+        headers: signIn(owner),
+        params: { siteId: site.siteId },
+        body: { domainId: domain.id, expectedRevision: verified.body.revision },
+      }),
+      [409],
+    );
+  });
+
   it("hosted-site-domains-011 neither adopts nor deletes a provider hostname Okou did not create", async () => {
     const { owner, site } = await paidOwnerWithSite();
     const dns = installDns();
@@ -619,7 +872,9 @@ describe("hosted site custom domains", () => {
     return {};
   }
 
-  async function privateCustomDomainSite() {
+  async function privateCustomDomainSite(
+    routing: "cname" | "flattened" = "cname",
+  ) {
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_TARGET", TARGET);
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_ZONE_ID", ZONE_ID);
     mockEnv("HOSTED_SITE_CUSTOM_DOMAIN_API_TOKEN", `token-${randomUUID()}`);
@@ -636,7 +891,10 @@ describe("hosted site custom domains", () => {
     const dns = installDns();
     const provider = installProvider();
     provider.activate();
-    const hostname = `${site.publicSlug}.customer-example.net`;
+    const hostname =
+      routing === "flattened"
+        ? `${site.publicSlug}.net`
+        : `${site.publicSlug}.customer-example.net`;
     const connect = async () => {
       const added = await accept(
         domains.addSiteDomain({
@@ -659,7 +917,11 @@ describe("hosted site custom domains", () => {
         throw new Error("Expected a TXT ownership record");
       }
       dns.set(ownership.name, "TXT", [`"${ownership.value}"`]);
-      dns.set(hostname, "CNAME", [`${TARGET}.`]);
+      if (routing === "flattened") {
+        flattenApex(dns, hostname);
+      } else {
+        dns.set(hostname, "CNAME", [`${TARGET}.`]);
+      }
       const verified = await accept(
         domains.verifySiteDomain({
           headers: signIn(owner),
@@ -756,6 +1018,41 @@ describe("hosted site custom domains", () => {
       sessionAccess,
     };
   }
+
+  it("selects a flattened apex and still requires sign-in for the private site", async () => {
+    const { domain, site, origin, domains } =
+      await privateCustomDomainSite("flattened");
+    expect(domain.verification?.recordChecks).toMatchObject([
+      { type: "TXT", status: "passed" },
+      {
+        type: "CNAME",
+        name: domain.hostname,
+        value: TARGET,
+        status: "passed",
+        observedValues: ["192.0.2.1", "192.0.2.2", "2001:db8::1"],
+      },
+    ]);
+    const resolved = await accept(
+      domains.resolveCustomDomain({ params: { hostname: domain.hostname } }),
+      [200],
+    );
+    expect(resolved.body?.siteId).toBe(site.siteId);
+    const access = setupApp({ context, routes: hostedSiteAccessRoutes })(
+      hostContract,
+    );
+    const response = await accept(
+      access.siteAccess({
+        headers: anonymous(),
+        params: { siteId: site.siteId },
+        query: { origin },
+      }),
+      [200],
+    );
+    expect(response.body).toMatchObject({
+      allowed: false,
+      decision: "authenticate",
+    });
+  });
 
   it("hosted-site-domains-010 (1/2) trusts only the exact custom origin for a private website session", async () => {
     const { origin, authorizeSession, customOriginSession, sessionAccess } =

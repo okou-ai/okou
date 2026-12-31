@@ -8,6 +8,7 @@ import { sidebarActiveThreadIds$ } from "./chat-thread-indicators.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { currentLeftThread$, unloadRightThread$ } from "./chat-thread-panes.ts";
 import {
+  canOpenSideChat$,
   loadLeftThread$,
   loadRightThread$,
 } from "./chat-thread-pane-navigation.ts";
@@ -59,7 +60,7 @@ export interface SidebarChatThreadItemSignals {
 
 // One sidebar title is edited in place at a time: the blur that leaves one
 // field commits it before a double-click can open the next.
-const inlineRenameThreadId$ = state<string | null>(null);
+const inlineRenameOwner$ = state<symbol | null>(null);
 
 type InlineRenameSignals = Pick<
   SidebarChatThreadItemSignals,
@@ -74,29 +75,32 @@ function createInlineRenameSignals(
   threadId: string,
   rootSignal: AbortSignal,
 ): InlineRenameSignals {
+  // The same chat can appear in both the main list and Recents. Only the
+  // instance that received the double-click owns the inline editor.
+  const owner = Symbol(threadId);
   const commitInlineRename$ = command(
     async ({ get, set }, value: string, signal: AbortSignal) => {
       signal.throwIfAborted();
       // Escape ends the edit before focus leaves the field, and a committed
       // field still unmounts afterwards; only the first of these owns it.
-      if (get(inlineRenameThreadId$) !== threadId) {
+      if (get(inlineRenameOwner$) !== owner) {
         return;
       }
-      set(inlineRenameThreadId$, null);
+      set(inlineRenameOwner$, null);
       await set(renameChatThreadFromInput$, { threadId, input: value }, signal);
     },
   );
 
   return {
     inlineRenaming$: computed((get): boolean => {
-      return get(inlineRenameThreadId$) === threadId;
+      return get(inlineRenameOwner$) === owner;
     }),
     startInlineRename$: command(({ set }) => {
-      set(inlineRenameThreadId$, threadId);
+      set(inlineRenameOwner$, owner);
     }),
     commitInlineRename$,
     cancelInlineRename$: command(({ set }) => {
-      set(inlineRenameThreadId$, null);
+      set(inlineRenameOwner$, null);
     }),
     // Opens with the title selected, so typing replaces it and the arrow keys
     // keep it.
@@ -135,12 +139,10 @@ interface SidebarChatThreadItemSignalsRegistry {
 
 function createThreadSelectionCommand(threadId: string) {
   return command(({ get, set }, pane: SidebarChatThreadTargetPane) => {
-    const mainThreadId = get(pathParams$)?.threadId;
-    if (typeof mainThreadId !== "string") {
-      return false;
-    }
-
     if (pane === "panel") {
+      if (!get(canOpenSideChat$)) {
+        return false;
+      }
       const currentLeftId = get(currentLeftThread$)?.threadId ?? null;
       const currentRightId = get(sideChatId$);
       if (threadId === currentLeftId) {
@@ -155,6 +157,8 @@ function createThreadSelectionCommand(threadId: string) {
       } else {
         set(loadRightThread$, threadId);
       }
+    } else if (typeof get(pathParams$)?.threadId !== "string") {
+      return false;
     } else if (get(currentLeftThread$)?.threadId !== threadId) {
       set(loadLeftThread$, threadId);
     }

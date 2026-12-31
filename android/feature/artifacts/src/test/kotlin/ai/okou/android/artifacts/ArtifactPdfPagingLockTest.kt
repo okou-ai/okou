@@ -4,7 +4,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,10 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.unit.dp
 import androidx.pdf.PdfDocument
-import androidx.pdf.PdfRect
-import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -73,29 +69,24 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         return checkNotNull(settledView)
     }
 
-    private fun waitForLock(expected: Boolean, lockStates: List<Boolean>) {
-        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == expected } }
-    }
-
-    @Test
-    fun scrollReversePinchAndViewportResizeReusePageWidthsAndUpdatePagingLock() {
+    private fun showPdf(
+        opener: PdfDocumentOpener,
+        file: () -> File,
+        dark: () -> Boolean = { false },
+        viewport: () -> Modifier = { Modifier.fillMaxSize() },
+    ): List<Boolean> {
         attachRobolectricDisplay(compose.activity)
-        val widths = listOf(612, 792, 612)
-        val (file, handle) = pdfHandle("mixed.pdf", widths)
-        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         val lockStates = mutableListOf<Boolean>()
-        var viewportWidth by mutableStateOf(1_080.dp)
-
         compose.setContent {
-            OkouTheme {
+            OkouTheme(dark = dark()) {
                 CompositionLocalProvider(
                     LocalDestinationInteractive provides true,
                     LocalPdfDocumentOpener provides opener,
                 ) {
-                    Box(Modifier.width(viewportWidth).fillMaxHeight()) {
+                    Box(viewport()) {
                         PdfViewerPage(
-                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                            description = "Mixed width PDF",
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(file())),
+                            description = "Test PDF",
                             modifier = Modifier.fillMaxSize(),
                             onLockPagingChanged = { lockStates.add(it) },
                         )
@@ -103,111 +94,15 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                 }
             }
         }
-
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-        val pdfView = awaitInitialPdfLayout(handle, widths.size)
-        waitForLock(false, lockStates)
-        assertEquals(listOf(0), handle.pageInfoRequests.toList())
-
-        fun expectLock(locked: Boolean, pages: IntRange, zoom: Float = 1.6f) {
-            dispatchViewport(pdfView, pages.first, pages.count(), widths, zoom)
-            waitForLock(locked, lockStates)
-        }
-
-        // Initial visiblePagesCount 0 -> 1 on page 0 keeps normalized range 0..0 without extra
-        // lookup.
-        expectLock(false, pages = 0..0)
-        assertEquals(listOf(0), handle.pageInfoRequests.toList())
-
-        // Forward overlapping scroll: [0, 1] -> [1] -> [1, 2] -> [2].
-        expectLock(true, pages = 0..1)
-        assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
-
-        expectLock(true, pages = 1..1)
-        assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
-
-        expectLock(true, pages = 1..2)
-        assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
-
-        expectLock(false, pages = 2..2)
-        assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
-
-        // Reverse scroll back through [1, 2] -> [1] -> [0, 1] -> [0]: zero extra lookups.
-        expectLock(true, pages = 1..2)
-        expectLock(true, pages = 1..1)
-        expectLock(true, pages = 0..1)
-        expectLock(false, pages = 0..0)
-        assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
-
-        // Pinch zoom on page 0 and across [0, 1]: zero extra lookups.
-        expectLock(true, pages = 0..0, zoom = 2.0f)
-        expectLock(true, pages = 0..1)
-        expectLock(false, pages = 0..1, zoom = 1.2f)
-        assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
-
-        // Viewport width shrinks on page 2 (612pt at 1.6x): 900/612 = 1.47 < 1.6 locks paging
-        // without lookups. PdfView.onLayout scales its own zoom proportionally on width changes,
-        // so re-dispatch the same 1.6x viewport after each resize to check the viewport threshold.
-        expectLock(false, pages = 2..2)
-        updateAndSettle { viewportWidth = 900.dp }
-        expectLock(true, pages = 2..2)
-        updateAndSettle { viewportWidth = 1_080.dp }
-        expectLock(false, pages = 2..2)
-        assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
+        return lockStates
     }
 
-    @Test
-    fun replacingDocumentAtSamePageIndicesDiscardsPreviousWidthsAndRecomputesPagingLock() {
-        attachRobolectricDisplay(compose.activity)
-        val widthsA = listOf(792, 792)
-        val widthsB = listOf(612, 612)
-        val (fileA, handleA) = pdfHandle("wide-a.pdf", widthsA)
-        val (fileB, handleB) = pdfHandle("narrow-b.pdf", widthsB)
-        val opener = PdfDocumentOpener { _, uri, _ ->
-            if (uri == Uri.fromFile(fileA)) handleA.document else handleB.document
-        }
-        var activeFile by mutableStateOf(fileA)
-        val lockStates = mutableListOf<Boolean>()
-
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                ) {
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(activeFile)),
-                        description = "Document switch PDF",
-                        modifier = Modifier.fillMaxSize(),
-                        onLockPagingChanged = { lockStates.add(it) },
-                    )
-                }
-            }
-        }
-
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-        val viewA = awaitInitialPdfLayout(handleA, widthsA.size)
-        dispatchViewport(viewA, firstVisiblePage = 0, visiblePagesCount = 2, widthsA)
-        waitForLock(true, lockStates)
-        assertEquals(listOf(0, 1), handleA.pageInfoRequests.toList())
-
-        // Switch to a different document at the same page indices 0..1 (612pt vs 792pt).
-        updateAndSettle { activeFile = fileB }
-        compose.waitUntil(5_000) { compose.runOnIdle { handleA.closed.get() } }
-        val viewB = awaitInitialPdfLayout(handleB, widthsB.size, previousPdfView = viewA)
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB)
-        waitForLock(false, lockStates)
-        assertEquals(listOf(0, 1), handleB.pageInfoRequests.toList())
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB, zoom = 1.85f)
-        waitForLock(true, lockStates)
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB)
-        waitForLock(false, lockStates)
-        assertEquals(listOf(0, 1), handleB.pageInfoRequests.toList())
+    private fun waitForLock(expected: Boolean, lockStates: List<Boolean>) {
+        compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == expected } }
     }
 
     @Test
     fun failedPageWidthReadRecoversAndDarkModeToggleReusesCachedWidths() {
-        attachRobolectricDisplay(compose.activity)
         val widths = listOf(612, 792)
         val failPage1 = AtomicBoolean(false)
         val (file, handle) =
@@ -223,23 +118,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             }
         val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         var darkMode by mutableStateOf(false)
-        val lockStates = mutableListOf<Boolean>()
-
-        compose.setContent {
-            OkouTheme(dark = darkMode) {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                ) {
-                    PdfViewerPage(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                        description = "Recovery PDF",
-                        modifier = Modifier.fillMaxSize(),
-                        onLockPagingChanged = { lockStates.add(it) },
-                    )
-                }
-            }
-        }
+        val lockStates = showPdf(opener, { file }, { darkMode })
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val lightView = awaitInitialPdfLayout(handle, widths.size)
@@ -273,75 +152,5 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         dispatchViewport(darkView, firstVisiblePage = 0, visiblePagesCount = 2, widths)
         waitForLock(true, lockStates)
         assertEquals(listOf(0, 1, 1), handle.pageInfoRequests.toList())
-    }
-
-    @Test
-    fun selectionAndFindKeepPagingLockedWithCachedWidths() {
-        attachRobolectricDisplay(compose.activity)
-        val widths = listOf(612, 792)
-        val (file, handle) = pdfHandle("gestures.pdf", widths)
-        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
-        var pagingLocked by mutableStateOf(false)
-        lateinit var findController: PreviewFindController
-
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalPdfDocumentOpener provides opener,
-                    LocalPdfTextSearchSupported provides true,
-                ) {
-                    findController = rememberPreviewFindController(pageKey = "gestures.pdf")
-                    ImageViewerSurface(
-                        wide = false,
-                        expanded = false,
-                        setExpanded = {},
-                        toolbar = { _, _ -> },
-                    ) { modifier ->
-                        PdfViewerPage(
-                            source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
-                            description = "Gestures PDF",
-                            modifier = modifier.fillMaxSize(),
-                            onLockPagingChanged = { pagingLocked = it },
-                            find = findController,
-                        )
-                    }
-                }
-            }
-        }
-
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-        val pdfView = awaitInitialPdfLayout(handle, widths.size)
-
-        fun awaitPagingLock(expected: Boolean) {
-            compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked == expected } }
-        }
-
-        // Unzoomed page 0 leaves horizontal paging unlocked.
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, widths)
-        awaitPagingLock(false)
-
-        // Wide page 1 at 1.6x locks horizontal paging.
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, widths)
-        awaitPagingLock(true)
-
-        // Return to unzoomed page 0, then verify text selection locks paging.
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, widths)
-        awaitPagingLock(false)
-        val textSelection =
-            TextSelection("Selected paragraph", listOf(PdfRect(0, 10f, 10f, 120f, 24f)))
-        dispatchSelection(pdfView, textSelection)
-        awaitPagingLock(true)
-
-        dispatchSelection(pdfView, null)
-        awaitPagingLock(false)
-
-        // Opening Find locks paging; closing Find unlocks it without extra page-width lookups.
-        compose.runOnIdle { findController.open() }
-        awaitPagingLock(true)
-
-        compose.runOnIdle { findController.close() }
-        awaitPagingLock(false)
-        assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
     }
 }

@@ -1,4 +1,5 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -64,10 +65,13 @@ function installArtifactConversation(
   return file;
 }
 
-async function preview() {
+async function preview({ openInDrive = false } = {}) {
   await setupPage({
     context,
     path,
+    featureSwitches: {
+      [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: openInDrive,
+    },
     host: "app.okou.ai",
   });
   const link = await screen.findByText("Review the file");
@@ -81,6 +85,7 @@ async function options(dialog: HTMLElement) {
 }
 const slidesUrl = "https://docs.google.com/presentation/d/cargo-route/edit";
 const docsUrl = "https://docs.google.com/document/d/cargo-note/edit";
+const originalUrl = "https://drive.google.com/file/d/shipping-original/view";
 const providerUrl = "https://accounts.example.test/authorize/cargo";
 const noScope = {
   error: {
@@ -100,7 +105,10 @@ const documentResult = {
   webViewLink: docsUrl,
 } as const;
 
-function authorization(intent: "add" | "reconnect") {
+function authorization(
+  intent: "add" | "reconnect",
+  connectorSlug = "google-drive",
+) {
   const attempt = crypto.randomUUID();
   const popup = Object.assign(context.mocks.browser.authWindow(), {
     location: { href: "about:blank" },
@@ -111,11 +119,16 @@ function authorization(intent: "add" | "reconnect") {
   const pendingReceipt = context.mocks.deferred<void>();
   const target = {
     kind: "builtin" as const,
-    connectorSlug: "google-drive" as const,
+    connectorSlug,
   };
   context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
     return params.connectorSlug === target.connectorSlug
-      ? respond(200, { connector: googleDriveCatalogItem("not-connected") })
+      ? respond(200, {
+          connector: {
+            ...googleDriveCatalogItem("not-connected"),
+            slug: connectorSlug,
+          },
+        })
       : respond(404, {
           error: { code: "NOT_FOUND", message: "Unknown connector" },
         });
@@ -209,6 +222,66 @@ function googleNoteUpload() {
   );
 }
 
+test("with the switch off a saved original remains a disabled status", async () => {
+  installArtifactConversation("shipping.pdf", {
+    status: "synced",
+    id: "shipping-original",
+    name: "shipping.pdf",
+    originalUploaded: true,
+    webViewLink: originalUrl,
+  });
+  const menu = await options(await preview());
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", menu),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a previously uploaded original opens in Drive from the download menu", async () => {
+  installArtifactConversation("shipping.pdf", {
+    status: "synced",
+    id: "shipping-original",
+    name: "shipping.pdf",
+    originalUploaded: true,
+    webViewLink: originalUrl,
+  });
+  const menu = await options(await preview({ openInDrive: true }));
+  const open = await findNamedMenuItem("Open in Google Drive", menu);
+  expect(open).toHaveAttribute("href", originalUrl);
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(open).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a saved document opens its editable copy and original separately", async () => {
+  installArtifactConversation("shipping.txt", {
+    status: "synced",
+    ...documentResult,
+    originalUploaded: true,
+    originalWebViewLink: originalUrl,
+  });
+  const menu = await options(await preview({ openInDrive: true }));
+  await expect(
+    findNamedMenuItem("Open in Google Docs", menu),
+  ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Open in Google Drive", menu),
+  ).resolves.toHaveAttribute("href", originalUrl);
+});
+
+test("a Docs link alone only opens the editable copy when both files are saved", async () => {
+  installArtifactConversation("shipping.txt", {
+    status: "synced",
+    ...documentResult,
+    originalUploaded: true,
+  });
+  const menu = await options(await preview({ openInDrive: true }));
+  await expect(
+    findNamedMenuItem("Open in Google Docs", menu),
+  ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", menu),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
+});
+
 test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a plain confirmation", async () => {
   const file = installArtifactConversation("receipt.pdf", {
     status: "not_synced",
@@ -233,12 +306,16 @@ test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a 
           });
     },
   );
-  const menu = await options(await preview());
+  const panel = await preview({ openInDrive: true });
+  const menu = await options(panel);
   click(await findNamedMenuItem("Upload to Google Drive", menu));
   const success = await screen.findByText("Synced to Google Drive");
   const toast = success.closest<HTMLElement>("[data-sonner-toast]")!;
   expect(toast).toBeInTheDocument();
   expect(within(toast).queryByText("View it")).toBeNull();
+  await expect(
+    findNamedMenuItem("Synced to Google Drive", await options(panel)),
+  ).resolves.toHaveAttribute("aria-disabled", "true");
 });
 
 test("a full Drive keeps the newly authorized account available for retry without reporting an exception", async () => {
@@ -507,9 +584,9 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
     ({ body, respond }) => {
       return body.connectionId === account && body.mode === "original"
         ? respond(200, {
-            id: "package",
+            id: "shipping-original",
             name: file.filename,
-            webViewLink: null,
+            webViewLink: originalUrl,
           })
         : respond(403, {
             error: {
@@ -697,9 +774,13 @@ test.each([
 test("chat-navigation-artifact-drive-017 the repaired Drive account receives both versions from one preview", async () => {
   const file = installArtifactConversation("shipping-note.txt", {
     status: "disconnected",
-    recovery: { action: "reconnect", connectionId: account },
+    recovery: {
+      action: "reconnect",
+      connectionId: account,
+      connectorSlug: "google-workspace-drive-mcp",
+    },
   });
-  const grant = authorization("reconnect");
+  const grant = authorization("reconnect", "google-workspace-drive-mcp");
   const files: string[] = [];
   context.mocks.api(
     artifactGoogleDriveContract.uploadFromChat,
@@ -725,12 +806,12 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
         id: "shipping-original",
         name: file.filename,
         mimeType: "text/plain",
-        webViewLink: "https://drive.google.com/open?id=shipping-original",
+        webViewLink: originalUrl,
       });
     },
   );
 
-  const panel = await preview();
+  const panel = await preview({ openInDrive: true });
   await choose(panel, "Upload to Google Docs");
   await grant.announcePendingAuthorization();
   expect(grant.popup.location.href).toBe(providerUrl);
@@ -749,4 +830,160 @@ test("chat-navigation-artifact-drive-017 the repaired Drive account receives bot
   await expect(
     findNamedMenuItem("Open in Google Docs", afterUpload),
   ).resolves.toHaveAttribute("href", docsUrl);
+  await expect(
+    findNamedMenuItem("Open in Google Drive", afterUpload),
+  ).resolves.toHaveAttribute("href", originalUrl);
+});
+
+const reviewError = Object.freeze({
+  code: "GOOGLE_DRIVE_REVIEW_REQUIRED",
+  message: "Review this Google Drive action to continue.",
+});
+
+test("Drive waits for the Google choice and resumes only the selected file and account", async () => {
+  const file = installArtifactConversation("receipt.pdf", {
+    status: "not_synced",
+  });
+  const requestId = crypto.randomUUID();
+  const saved: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      saved.push(body);
+      if (body.answer) {
+        return respond(200, {
+          id: "receipt",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        approval: {
+          requestId,
+          email: "work@example.test",
+          toolName: "create_file",
+          payload: {
+            v: 1,
+            source: "google-workspace-drive-mcp",
+            message: "Save this file to Google Drive?",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Upload to Google Drive",
+  });
+  expect(within(dialog).getByText("work@example.test")).toBeInTheDocument();
+  expect(saved).toHaveLength(1);
+  click(await findFastControl("button", "Allow once", dialog));
+  await screen.findByText("Synced to Google Drive");
+  const first = {
+    chatThreadId: ATTACHMENT_THREAD_ID,
+    mode: "original",
+    connectionId: account,
+  };
+  expect(saved).toStrictEqual([
+    first,
+    { ...first, answer: { requestId, choice: "ALLOW_ONCE" } },
+  ]);
+});
+
+test("large files wait for confirmation of a separate matching Drive connection", async () => {
+  const file = installArtifactConversation("report.pdf", {
+    status: "not_synced",
+  });
+  const regular = crypto.randomUUID();
+  const saved: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      saved.push(body);
+      if (body.authorizedConnectionId === regular) {
+        return respond(200, {
+          id: "report",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        oauth: {
+          action: "confirm",
+          email: "work@example.test",
+          connectionId: regular,
+        },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Upload to Google Drive",
+  });
+  expect(within(dialog).getByText("work@example.test")).toBeInTheDocument();
+  expect(saved).toHaveLength(1);
+  click(await findFastControl("button", "Upload to Google Drive", dialog));
+  await screen.findByText("Synced to Google Drive");
+  expect(saved).toHaveLength(2);
+  expect(saved[1]).toMatchObject({
+    connectionId: account,
+    authorizedConnectionId: regular,
+  });
+});
+
+test("a large upload asks before linking the ordinary account and retains the selected MCP destination", async () => {
+  const workspace = crypto.randomUUID();
+  const file = installArtifactConversation(
+    "report.pdf",
+    { status: "not_synced" },
+    workspace,
+  );
+  const auth = authorization("add");
+  const attempts: unknown[] = [];
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond, body }) => {
+      attempts.push(body);
+      if (body.authorizedConnectionId) {
+        return respond(200, {
+          id: "report",
+          name: file.filename,
+          webViewLink: null,
+        });
+      }
+      return respond(403, {
+        error: reviewError,
+        oauth: { action: "connect", email: "work@example.test" },
+      });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Connect Google Drive",
+  });
+  expect(auth.browser.calls).toHaveLength(0);
+  click(await findFastControl("button", "Connect Google Drive", dialog));
+  await waitFor(() => {
+    expect(auth.popup.location.href).toBe(providerUrl);
+  });
+  expect(attempts).toHaveLength(1);
+  auth.complete();
+  await screen.findByText("Synced to Google Drive");
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toMatchObject({
+    connectionId: workspace,
+    authorizedConnectionId: account,
+  });
 });

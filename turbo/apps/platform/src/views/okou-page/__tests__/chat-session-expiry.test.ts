@@ -31,9 +31,11 @@ import {
   findEnabledButton,
   RUN_PATH,
   RUN_THREAD_ID,
+  sendText,
 } from "./chat-run-test-fixtures.ts";
 import {
   continuityThread,
+  draftPlainText,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
 import { createChatLifecycleHelpers } from "./chat-lifecycle-test-helpers.ts";
@@ -125,7 +127,23 @@ test.each([
   },
 );
 
-test.each(["user", "workspace", "session", "sign-out"] as const)(
+function changeClerkSession(change: "user" | "workspace" | "sign-out") {
+  const clerk = context.mocks.clerk();
+  if (change === "workspace") {
+    clerk.organization({
+      activeOrg: { id: "org_other", name: "Another workspace" },
+    });
+  } else if (change === "sign-out") {
+    clerk.user(null, null);
+  } else {
+    clerk.user(
+      { id: "another-user", fullName: "Test User" },
+      { id: "another-session", token: "changed" },
+    );
+  }
+}
+
+test.each(["user", "workspace", "sign-out"] as const)(
   "a changed %s during a token refresh cannot receive the original read",
   async (change) => {
     conversation();
@@ -148,25 +166,8 @@ test.each(["user", "workspace", "session", "sign-out"] as const)(
     );
     const page = await startPage({ context, path: RUN_PATH });
     await refreshing.promise;
-    const clerk = context.mocks.clerk();
-    if (change === "workspace") {
-      clerk.organization({
-        activeOrg: { id: "org_other", name: "Another workspace" },
-      });
-    } else if (change === "sign-out") {
-      clerk.user(null, null);
-    } else {
-      clerk.user(
-        {
-          id: change === "user" ? "another-user" : "test-user-123",
-          fullName: "Test User",
-        },
-        {
-          token: "changed",
-          id: change === "session" ? "another-session" : "test-session-id",
-        },
-      );
-    }
+    changeClerkSession(change);
+    context.mocks.clerk().stateChanged();
     token.resolve("changed");
     await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
     expect(seen).toStrictEqual(["Bearer test-token"]);
@@ -404,6 +405,7 @@ test.each(["renewed", "missing"])(
       context.mocks.clerk().organization({
         activeOrg: { id: "org_other", name: "Another workspace" },
       });
+      context.mocks.clerk().stateChanged();
       if (outcome === "renewed") {
         refresh.resolve("renewed");
       } else {
@@ -463,14 +465,19 @@ test("expired indicators wait past unrelated Clerk updates for a renewed token",
   expect(reports).toHaveLength(1);
 });
 
+function conversationWithPush() {
+  vi.stubEnv("VITE_VAPID_PUBLIC_KEY_PREVIEW", "AQID");
+  createChatLifecycleHelpers(context).mockPushBrowserSupport();
+  conversation();
+  const { reports } = context.mocks.sentry();
+  setupSentryLogger();
+  return reports;
+}
+
 test.each([true, false])(
-  "overlapping send and push registration stay failed without replay (marked expiry: %s)",
+  "overlapping send and push failures never replay with unchanged credentials (marked expiry: %s)",
   async (expired) => {
-    vi.stubEnv("VITE_VAPID_PUBLIC_KEY_PREVIEW", "AQID");
-    createChatLifecycleHelpers(context).mockPushBrowserSupport();
-    conversation();
-    const { reports } = context.mocks.sentry();
-    setupSentryLogger();
+    const reports = conversationWithPush();
     const writes: string[] = [];
     const both = context.mocks.deferred<void>();
     for (const route of [
@@ -507,6 +514,135 @@ test.each([true, false])(
       expect(reports).toHaveLength(expected + 1);
     });
     expect(editor).toHaveTextContent("Next draft");
+  },
+);
+
+test.each(["user", "workspace"] as const)(
+  "a delayed push permission grant cannot register for a different %s",
+  async (change) => {
+    const reports = conversationWithPush();
+    const permission = context.mocks.deferred<NotificationPermission>();
+    vi.mocked(Notification.requestPermission).mockReturnValue(
+      permission.promise,
+    );
+    const registrations: string[] = [];
+    context.mocks.api(
+      pushSubscriptionsContract.register,
+      ({ body, respond }) => {
+        registrations.push(body.endpoint);
+        return respond(201, { success: true });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Start before the notification prompt closes");
+    await screen.findByText("Thinking...");
+    expect(Notification.requestPermission).toHaveBeenCalledOnce();
+
+    // Clerk can expose the new member before the page finishes switching.
+    changeClerkSession(change);
+    await act(() => {
+      vi.spyOn(Notification, "permission", "get").mockReturnValue("granted");
+      permission.resolve("granted");
+    });
+    expect(registrations).toStrictEqual([]);
+    expect(reports).toStrictEqual([]);
+  },
+);
+
+test("a push denial after sign-out leaves the sent message intact without reporting an error", async () => {
+  const reports = conversationWithPush();
+  const pending = context.mocks.deferred<void>();
+  const signedOut = context.mocks.deferred<void>();
+  context.mocks.api(pushSubscriptionsContract.register, async ({ respond }) => {
+    pending.resolve();
+    await signedOut.promise;
+    return respond(401, {
+      error: { code: "UNAUTHORIZED", message: "Not authenticated" },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH });
+  await sendText("Check delivery");
+  await pending.promise;
+  await screen.findByText("Thinking...");
+  await act(() => {
+    context.mocks.clerk().sessionSignedOut(true);
+    signedOut.resolve();
+  });
+  expect(screen.getByText("Check delivery")).toBeInTheDocument();
+  expect(reports).toStrictEqual([]);
+});
+
+test.each([true, false])(
+  "only marked push expiry can replay alongside a failed draft save (push expiry marked: %s)",
+  async (pushExpired) => {
+    const reports = conversationWithPush();
+    const releasePush = context.mocks.deferred<void>();
+    const pushTokens: (string | null)[] = [];
+    const subscriptions = new Set<string>();
+    const saves: { text: string; token: string | null }[] = [];
+    context.mocks.http.post(
+      "*" + pushSubscriptionsContract.register.path,
+      async ({ request }) => {
+        subscriptions.add(await request.text());
+        pushTokens.push(request.headers.get("authorization"));
+        if (pushTokens.length > 1) {
+          return HttpResponse.json({ success: true }, { status: 201 });
+        }
+        await releasePush.promise;
+        return denied(pushExpired);
+      },
+    );
+    context.mocks.http.patch(
+      "*" + chatThreadByIdContract.patch.path,
+      async ({ request }) => {
+        const { draftUserMessage } = chatThreadByIdContract.patch.body.parse(
+          await request.json(),
+        );
+        // Let the first message save and clear before failing the next draft.
+        if (pushTokens.length > 0 && draftUserMessage !== null) {
+          saves.push({
+            text: draftPlainText(draftUserMessage),
+            token: request.headers.get("authorization"),
+          });
+          if (saves.length === 1) {
+            mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+            return denied();
+          }
+        }
+        return new HttpResponse(null, { status: 204 });
+      },
+    );
+    await setupPage({ context, path: RUN_PATH });
+    await sendText("Start the review");
+    await waitFor(() => {
+      expect(pushTokens).toStrictEqual(["Bearer test-token"]);
+    });
+    const editor = await findComposerEditor();
+    await fill(editor, "Follow-up notes");
+    const unauthorized = { error: { status: 401 } };
+    await waitFor(() => {
+      expect(reports).toMatchObject([unauthorized]);
+    });
+    expect(editor).toHaveTextContent("Follow-up notes");
+    releasePush.resolve();
+
+    await fill(editor, "Revised follow-up notes");
+    await waitFor(() => {
+      expect(saves).toStrictEqual([
+        { text: "Follow-up notes", token: "Bearer test-token" },
+        { text: "Revised follow-up notes", token: "Bearer renewed" },
+      ]);
+      expect(reports).toMatchObject(
+        pushExpired ? [unauthorized] : [unauthorized, unauthorized],
+      );
+      expect(pushTokens).toStrictEqual(
+        pushExpired
+          ? ["Bearer test-token", "Bearer renewed"]
+          : ["Bearer test-token"],
+      );
+    });
+    expect(editor).toHaveTextContent("Revised follow-up notes");
+    expect(subscriptions.size).toBe(1);
   },
 );
 

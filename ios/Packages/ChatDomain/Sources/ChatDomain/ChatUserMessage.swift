@@ -39,10 +39,14 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
     return visible
   }
 
+  /// A template chosen for the message leads it and has a card of its own. One named inside a
+  /// sentence stays there, or the sentence would lose its word.
+  public var leadingTemplates: [Part] { Array(bodyParts.prefix { $0.type == "template" }) }
+
   /// Voice recordings render in one player outside the bubble. A voice-only
   /// message omits a whitespace-only body bubble.
   public var transcriptBodyParts: [Part] {
-    let body = bodyParts
+    let body = Array(bodyParts.dropFirst(leadingTemplates.count))
     guard parts.contains(where: { $0.type == "voice" && $0.clips?.isEmpty == false }) else {
       return body
     }
@@ -50,7 +54,11 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
   }
 
   /// Context annotations and model metadata never become user-authored text.
-  public var displayText: String { bodyParts.map(\.displayText).joined() }
+  public var displayText: String {
+    let written = bodyParts.dropFirst(leadingTemplates.count)
+    // A message can be its template alone; it still needs a name wherever it is listed.
+    return (written.isEmpty ? bodyParts[...] : written).map(\.displayText).joined()
+  }
 
   public var model: Model? {
     guard let part = parts.first(where: { $0.type == "model" }),
@@ -135,6 +143,15 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       public let fileId: String
     }
     public let clips: [VoiceClip]?
+    private let template: MessageJSON?
+    /// The reference as the draft held it, to find the template in the catalogue.
+    public var templateReference: MessageJSON? {
+      guard type == "template" else { return nil }
+      var fields: [String: MessageJSON] = ["type": .string(type)]
+      fields["titleSnapshot"] = titleSnapshot.map(MessageJSON.string)
+      fields["template"] = template
+      return .object(fields)
+    }
     public var voiceAttachments: [ChatMessageAttachment] {
       guard type == "voice", let clips else { return [] }
       return clips.map {
@@ -150,7 +167,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
         workflowId
       case automationBrief, eventId, range, quote, source, selectedModel, serviceTier,
         annotatedFileId
-      case workspaceId, path, entryKind, name, scope
+      case workspaceId, path, entryKind, name, scope, template
       case storedNote = "note"
     }
 
@@ -205,6 +222,7 @@ public struct ChatUserMessage: Decodable, Equatable, Sendable {
       selectedModel: String? = nil, serviceTier: String? = nil
     ) {
       self.clips = nil
+      self.template = nil
       self.type = type
       self.text = text
       self.titleSnapshot = titleSnapshot

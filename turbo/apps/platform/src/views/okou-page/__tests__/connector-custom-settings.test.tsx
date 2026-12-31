@@ -1,3 +1,4 @@
+import { mockReview } from "./chat-action-fixture.ts";
 import {
   customConnectorByIdContract,
   customConnectorsContract,
@@ -9,6 +10,8 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { desktop } from "./desktop-chat-test-helpers.ts";
+import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import {
   click,
   fill,
@@ -41,6 +44,13 @@ import { findAction } from "./connector-integrations-test-helpers.ts";
 const context = testContext();
 
 const path = "/connectors?scope=custom";
+
+function connectionRequest(connectorSlug: string, connectionId?: string) {
+  return mockReview(context, {
+    actionType: "connector.connect",
+    arguments: { connectorSlug, ...(connectionId ? { connectionId } : {}) },
+  });
+}
 
 test("connectors-custom-003 switching HTTP authentication preserves its draft before creating a public connector", async () => {
   mockCustomConnectorStory(context);
@@ -89,7 +99,7 @@ test("connectors-custom-011 renaming the connected API preserves its prefix unti
   click(await findFastControl("button", "Save", form));
   await screen.findByText("Acme Billing API");
   const card = getConnectorCard("Acme Billing API");
-  expect(card).toHaveTextContent("Connected");
+  expect(card).toHaveTextContent("Manage accounts");
   expect(card).toHaveTextContent("https://api.acme.test/v1/");
   click(await findFastControl("button", "More options"));
   click(await screen.findByText("Delete", { selector: '[role="menuitem"]' }));
@@ -461,7 +471,7 @@ test("connectors-custom-017 connected filters retain a service whose nondefault 
   await expect(
     findFastControl("button", "Connect Empty MCP", unused),
   ).resolves.toBeEnabled();
-  expect(getConnectorCard("Acme MCP")).toHaveTextContent("Connected");
+  expect(getConnectorCard("Acme MCP")).toHaveTextContent("Manage accounts");
   click(await findFastControl("radio", /^Connected/));
   await waitFor(() => {
     return expect(screen.queryByText("Empty MCP")).toBeNull();
@@ -646,7 +656,7 @@ test("custom-default-reconnect-003 replacing the default secret keeps the health
   });
   await setupPage({
     context,
-    path: "/connectors/" + connector.slug + "/connect",
+    path: connectionRequest(connector.slug),
   });
   click(await findFastControl("button", "Reconnect"));
   const dialog = await screen.findByRole("dialog");
@@ -692,7 +702,7 @@ test("an exact custom reconnect link keeps the manual form open after a sibling 
   );
   await setupPage({
     context,
-    path: `/connectors/custom:${connector.id}/reconnect/${selected.id}`,
+    path: connectionRequest("custom:" + connector.id, selected.id),
   });
   await screen.findByText("Work credentials");
   click(await findFastControl("button", "Reconnect"));
@@ -712,8 +722,7 @@ test("an exact custom reconnect link keeps the manual form open after a sibling 
   });
 });
 
-const provider = "https://provider.example.test/consent/local",
-  oauthPath = "/connectors/_harbor-records/connect";
+const provider = "https://provider.example.test/consent/local";
 function providerSetup() {
   return customConnector({
     slug: "_harbor-records",
@@ -749,12 +758,11 @@ test("custom-default-reconnect-009 a saved account without a default explains wh
     return [orphan];
   });
   const changed = accountChanges();
-  await setupPage({ context, path: oauthPath });
-  await connect();
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   await expect(
-    screen.findByText(/saved accounts.*no default|no default.*saved account/i),
-  ).resolves.toBeVisible();
-  expect(popup.closed).toBeTruthy();
+    screen.findByText("Manage accounts", { selector: "a" }),
+  ).resolves.toHaveAttribute("href", "/connectors");
+  expect(queryFastControl("button", "Connect")).toBeNull();
   expect(popup.location.href).toBe("about:blank");
   expect(changed.has(definition.id)).toBeFalsy();
 });
@@ -782,7 +790,7 @@ test("custom authorization remains retryable when neither window can be isolated
     });
   }
   vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValue(second);
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   await connect();
   const dialog = await screen.findByRole("dialog", {
     name: "Continue connecting Harbor Records",
@@ -821,7 +829,7 @@ test("custom-default-reconnect-006 closing the provider tab after a blocked popu
       });
     },
   );
-  await setupPage({ context, path: oauthPath });
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
   const pages = captureAuthorizationTabs();
   vi.spyOn(window, "open").mockReturnValueOnce(null);
   await connect();
@@ -850,6 +858,62 @@ test("custom-default-reconnect-006 closing the provider tab after a blocked popu
     await tab.close();
   }
   await expect(findFastControl("button", "Connect")).resolves.toBeEnabled();
+});
+
+test("Desktop confirms a custom connector in the system browser and reloads the approved account", async () => {
+  const connector = providerSetup();
+  const account = customConnectorAccount(connector.id, { authMethod: "oauth" });
+  const attemptId = crypto.randomUUID();
+  const ticket = "x".repeat(43);
+  const open = vi
+    .fn<(id: string, url: string) => Promise<string>>()
+    .mockResolvedValue(ticket);
+  desktop(undefined, undefined, {
+    open,
+    cancel: vi.fn<(id: string) => void>(),
+  });
+  const popup = context.mocks.browser.open(null);
+  const completions = mockOAuthCompletions(context);
+  mockCustomConnectorStory(context, [{ connector }]);
+  mockSavedConnectorAccounts(context, () => {
+    return completions.has(attemptId) ? [account] : [];
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(account.id);
+      return respond(200, account);
+    },
+  );
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ request, params, respond }) => {
+      expect(params.id).toBe(connector.id);
+      expect(request.headers.get("X-Okou-Connector-Return")).toBe("desktop");
+      return respond(200, {
+        result: "authorization",
+        oauthAttemptId: attemptId,
+        authorizationUrl: provider,
+      });
+    },
+  );
+  context.mocks.api(
+    connectorOAuthCompletionContract.complete,
+    ({ body, respond }) => {
+      expect(body).toStrictEqual({ kind: "return", attemptId, ticket });
+      completions.set(attemptId, account.id);
+      return respond(200, {
+        status: "success",
+        username: "tester",
+        customConnectorId: connector.id,
+      });
+    },
+  );
+  await setupPage({ context, path: connectionRequest("_harbor-records") });
+  await connect();
+  await screen.findByText("Harbor Records connected");
+  expect(open).toHaveBeenCalledWith(attemptId, provider);
+  expect(popup.calls).toStrictEqual([]);
 });
 
 test("A directed Acme sign-in opens provider consent directly and links the approved account", async () => {
@@ -897,7 +961,7 @@ test("A directed Acme sign-in opens provider consent directly and links the appr
   });
   await setupPage({
     context,
-    path: "/connectors/_acme-consent/connect?agentId=" + crypto.randomUUID(),
+    path: connectionRequest("_acme-consent"),
   });
   const pages = captureAuthorizationTabs();
   await connect();
@@ -956,7 +1020,7 @@ test.each([
       return payload;
     });
     const changed = accountChanges();
-    await setupPage({ context, path: oauthPath });
+    await setupPage({ context, path: connectionRequest("_harbor-records") });
     const tabs = captureAuthorizationTabs();
     saving = true;
     await connect();
@@ -1054,7 +1118,7 @@ test("Preserve the feishu managed default connection lifecycle", async () => {
   );
   const authWindow = context.mocks.browser.authWindow();
   context.mocks.browser.open(authWindow);
-  await setupPage({ context, path: "/connectors/_managed-workspace/connect" });
+  await setupPage({ context, path: connectionRequest("_managed-workspace") });
   await expect(
     screen.findByRole("heading", { name: "Managed workspace connected" }),
   ).resolves.toBeInTheDocument();
@@ -1123,7 +1187,7 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
 
   await setupPage({
     context,
-    path: `/connectors/custom:${connector.id}/reconnect/${MANAGED_CONNECTION_ID}`,
+    path: connectionRequest("custom:" + connector.id, MANAGED_CONNECTION_ID),
   });
   await expect(
     screen.findByRole("heading", { name: "Managed workspace" }),
@@ -1211,3 +1275,51 @@ test("The custom account manager opens consent for the selected account directly
   ).not.toBeInTheDocument();
   popup.close();
 });
+
+test.each(["http", "mcp"])(
+  "A %s connector with no fields connects without an empty dialog",
+  async (kind) => {
+    const props = {
+      authMode: "none" as const,
+      fields: [],
+      headerInjections: [],
+      queryInjections: [],
+      account: undefined,
+    };
+    const connector =
+      kind === "http" ? customConnector(props) : mcpCustomConnector(props);
+    const account = customConnectorAccount(connector.id);
+    context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+      return respond(200, { connectors: [connector] });
+    });
+    const saved = context.mocks.deferred<unknown>();
+    mockSavedConnectorAccounts(context, () => {
+      return saved.settled() ? [account] : [];
+    });
+    context.mocks.api(
+      customConnectorValuesContract.set,
+      ({ body, respond }) => {
+        saved.resolve(body);
+        return respond(200, { ...connector, connectionId: account.id });
+      },
+    );
+    await setupPage({ context, path });
+    await screen.findByText(connector.displayName);
+    click(
+      await findFastControl(
+        "button",
+        "Connect " + connector.displayName,
+        getConnectorCard(connector.displayName),
+      ),
+    );
+    await expect(saved.promise).resolves.toStrictEqual({
+      account: { intent: "add" },
+      values: [],
+    });
+    expect(
+      screen.queryByRole("dialog", {
+        name: "Connect " + connector.displayName,
+      }),
+    ).toBeNull();
+  },
+);

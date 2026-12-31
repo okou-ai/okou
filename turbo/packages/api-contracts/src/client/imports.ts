@@ -116,6 +116,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "artifact-sync",
+    contracts: ["artifactSyncContract"],
+    bindings: [],
+  },
+  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
     bindings: [],
@@ -228,6 +233,37 @@ export const clientContractImportManifest = [
     module: "builtin-templates",
     contracts: ["builtinTemplatesContract"],
     bindings: [],
+  },
+  {
+    module: "chat-actions",
+    contracts: ["chatActionsContract"],
+    bindings: [
+      {
+        name: "approvalPresentationSchema",
+        source: "validators/chat-actions",
+        imported: "approvalPresentationSchema",
+      },
+      {
+        name: "chatActionDecisionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDecisionSchema",
+      },
+      {
+        name: "chatActionDialogSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionDialogSchema",
+      },
+      {
+        name: "chatActionSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionSchema",
+      },
+      {
+        name: "chatActionViewSchema",
+        source: "validators/chat-actions",
+        imported: "chatActionViewSchema",
+      },
+    ],
   },
   {
     module: "chat-connector-access",
@@ -589,6 +625,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+    bindings: [],
+  },
+  {
     module: "connectors",
     contracts: [
       "builtinConnectorAutomaticContract",
@@ -619,6 +660,7 @@ export const clientContractImportManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronChatActionReceiptsContract",
       "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
@@ -1450,7 +1492,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "realtime",
-    contracts: ["platformRealtimeTokenContract", "runnerRealtimeTokenContract"],
+    contracts: ["platformRealtimeTokenContract"],
     bindings: [
       {
         name: "artifactChangedPayloadSchema",
@@ -1522,6 +1564,11 @@ export const clientContractImportManifest = [
   {
     module: "registry-resources",
     contracts: ["registryResourceDownloadContract"],
+    bindings: [],
+  },
+  {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
     bindings: [],
   },
   {

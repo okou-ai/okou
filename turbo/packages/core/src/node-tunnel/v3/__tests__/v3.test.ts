@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { frameJson } from "../../__tests__/test-node";
 import { connectNodeTunnelV3 } from "../client";
 import { ByteStreamChannel } from "../mux";
 import { startTunnelSession } from "../../session";
@@ -11,14 +12,6 @@ function makeEd25519EndpointId(): string {
   const { publicKey } = generateKeyPairSync("ed25519");
   const spki = publicKey.export({ format: "der", type: "spki" });
   return spki.subarray(spki.length - 32).toString("hex");
-}
-
-function frameJson(value: unknown): Uint8Array {
-  const body = encoder.encode(JSON.stringify(value));
-  const out = new Uint8Array(4 + body.byteLength);
-  new DataView(out.buffer).setUint32(0, body.byteLength, false);
-  out.set(body, 4);
-  return out;
 }
 
 it("only accepts a clean FIN between complete control records", async () => {

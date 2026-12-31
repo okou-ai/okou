@@ -24,7 +24,7 @@ import {
 } from "../../../../../signals/desktop-computer.ts";
 import { PreferenceCardRow } from "../preference-card-row.tsx";
 
-function useMacStatus(mac: DesktopComputer) {
+export function useMacStatus(mac: DesktopComputer) {
   const { t } = useTranslation();
   if (!mac.permissionsReady) {
     return t(($) => {
@@ -65,47 +65,12 @@ function useMacStatus(mac: DesktopComputer) {
   }
 }
 
-function dot(mac: DesktopComputer) {
+export function macStatusDot(mac: DesktopComputer) {
   return !mac.permissionsReady || mac.status === "error"
     ? "bg-amber-500"
     : mac.status === "online"
       ? "bg-emerald-500"
       : "bg-muted-foreground";
-}
-
-function MacMenuItems({ mac }: { readonly mac: DesktopComputer }) {
-  const { t } = useTranslation();
-  const open = useSet(openMacPanel$);
-  const online = mac.status === "online";
-  return (
-    <>
-      <DropdownMenuItem
-        disabled={
-          mac.busy ||
-          !mac.permissionsReady ||
-          ["disabled", "connecting", "stopping"].includes(mac.status)
-        }
-        onClick={() => {
-          open(online ? "offline" : "online");
-        }}
-      >
-        {t(($) => {
-          return online ? $.thisMac.goOffline : $.thisMac.goOnline;
-        })}
-      </DropdownMenuItem>
-      {mac.canCheckForUpdates && (
-        <DropdownMenuItem
-          onClick={() => {
-            open("updates");
-          }}
-        >
-          {t(($) => {
-            return $.thisMac.updates;
-          })}
-        </DropdownMenuItem>
-      )}
-    </>
-  );
 }
 
 function MacActions({ mac }: { readonly mac: DesktopComputer }) {
@@ -136,26 +101,36 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
           open("settings");
         }}
       >
-        <Settings size={16} />
+        <Settings />
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-sm"
-              aria-label={t(($) => {
-                return $.settings.shared.moreOptions;
+      {mac.canCheckForUpdates && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="quiet"
+                size="icon-sm"
+                aria-label={t(($) => {
+                  return $.settings.shared.moreOptions;
+                })}
+              />
+            }
+          >
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => {
+                open("updates");
+              }}
+            >
+              {t(($) => {
+                return $.thisMac.updates;
               })}
-            />
-          }
-        >
-          <MoreHorizontal size={16} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <MacMenuItems mac={mac} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </>
   );
 }
@@ -214,7 +189,7 @@ function MacStatus({ mac }: { readonly mac: DesktopComputer }) {
   const open = useSet(openMacPanel$);
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className={cn("size-1.5 rounded-full", dot(mac))} />
+      <span className={cn("size-1.5 rounded-full", macStatusDot(mac))} />
       {status}
       <span>·</span>
       <span>
@@ -257,7 +232,7 @@ export function ThisMacSection() {
       <PreferenceCardRow
         icon={Laptop}
         title={
-          <div className="truncate" title={mac.name}>
+          <div className="truncate mac-window:select-text" title={mac.name}>
             {mac.name}
           </div>
         }

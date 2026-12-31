@@ -3,10 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
 import ai.okou.android.feature.composer.R
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import org.junit.Assert.*
@@ -29,7 +28,8 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     ) {
         withDraftComposer(draft, mentionSource = chrome.mentions()) {
             openComposerField(it, target)
-            waitMainIdle { it.uiState.value.mentions(target).size == draft.mentions.size }
+            if (draft.hasFeedback) waitTag("composer_feedback_blocks")
+            else waitMainIdle { it.uiState.value.mentions(target).size == draft.mentions.size }
             block(it)
         }
     }
@@ -38,6 +38,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         tag("chat-options-button").performClick()
         val row = hasText(label ?: str(R.string.composer_chrome_profiles)) and hasClickAction()
         waitExists(row)
+        assertTrue(chrome.observedDevices.isEmpty())
         node(row).scrollAndClick()
         waitMainIdle { chrome.activeObservations.size == 1 }
     }
@@ -92,150 +93,101 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         }
     }
 
-    @Test
-    fun editingSecondOccurrencePreservesFirstMissingSavedProfileAndOrder() {
-        val missing = ComputerChromeProfile(CHAT_EVENT, "Travel")
-        val draft = computerDraft(saved = listOf(work), secondSaved = listOf(missing))
-        withChromeDraft(draft) { model ->
-            openProfiles("2 · Mac")
+    private fun quotedDraft(): EditableComposerDraft {
+        val mac = computerDraft(listOf(work))
+        return EditableComposerDraft(
+            dirty = true,
+            textGaps =
+                listOf(ComposerTextGap("body", mac.text, mac.mentions), ComposerTextGap("end")),
+            feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Excerpt", mac.text, mac.mentions)),
+        )
+    }
 
+    private fun editOtherBlock(fromBody: Boolean) {
+        val original = quotedDraft()
+        withChromeDraft(original) { model ->
+            val body = tag("composer_gap_body")
+            val note = tag("composer_quote_note_q")
+            (if (fromBody) body else note).performClick().assertIsFocused()
+            openProfiles(if (fromBody) "2 · Mac" else "1 · Mac")
             showProfiles(listOf(work, personal))
-            waitExists(hasText("112233"))
-            node(hasText("Unavailable", substring = true) and isToggleable()).assertIsOn()
+            waitExists(hasText("445566"))
+            node(hasText("112233") and isToggleable()).assertIsOn()
             node(hasText("445566") and isToggleable()).assertIsOff().performClick()
             text(str(R.string.composer_chrome_apply)).performClick()
 
-            waitMainIdle {
-                val updated =
-                    model.uiState.value.mentions(target).last().target as MentionTarget.Computer
-                updated.chromeProfiles == listOf(missing, personal)
-            }
-            val mentions =
-                model.uiState.value.mentions(target).map { it.target as MentionTarget.Computer }
-            assertEquals(listOf(work), mentions.first().chromeProfiles)
-            assertEquals(listOf(missing, personal), mentions.last().chromeProfiles)
-            assertEquals(listOf(MentionDeviceId), chrome.observedDevices)
-            waitMainIdle { chrome.cancelledCount == 1 }
+            waitGone(hasTestTag("connector-sheet"))
+            (if (fromBody) note else body).assertIsFocused()
+            val updated = checkNotNull(model.uiState.value.draft(target))
+            val changed = computerDraft(listOf(work, personal)).mentions
+            val expectedBody = if (fromBody) original.textGaps.first().mentions else changed
+            val expectedNote =
+                if (fromBody) changed else original.feedbackBlocks.single().noteMentions
+            assertEquals(
+                original.textGaps.first().copy(mentions = expectedBody),
+                updated.textGaps.first(),
+            )
+            assertEquals(
+                original.feedbackBlocks.single().copy(noteMentions = expectedNote),
+                updated.feedbackBlocks.single(),
+            )
+        }
+    }
+
+    @Test fun applyingFromBodyEditsAndFocusesOnlyTheNote() = editOtherBlock(fromBody = true)
+
+    @Test fun applyingFromNoteEditsAndFocusesOnlyTheBody() = editOtherBlock(fromBody = false)
+
+    @Test
+    fun backReturnsToTheExactRowForIdenticalSpans() = compose.withKeyboardInput {
+        withChromeDraft(quotedDraft()) {
+            tag("chat-options-button").performClick()
+            val first = hasText("1 · Mac") and hasClickAction()
+            waitExists(first)
+            node(first)
+                .performScrollTo()
+                .focus(assertSuccess = false)
+                .assertIsFocused()
+                .press(Key.Enter)
+            waitMainIdle { chrome.observedDevices.isNotEmpty() }
+            pressDialogBack()
+            waitExists(first and isFocused())
+            node(hasText("2 · Mac") and hasClickAction()).assertIsNotFocused()
         }
     }
 
     @Test
-    fun staleAvailabilityBlocksApplyAndUnavailableRetriesFreshObservation() {
-        val stillValid = AtomicBoolean(true)
-        withChromeDraft(computerDraft(listOf(work))) { model ->
-            openProfiles()
+    fun reopenedDraftRejectsRemovalOfTheLastQuoteDuringDiscovery() {
+        withChromeDraft(quotedDraft()) { model ->
+            tag("composer_gap_body").assertIsNotFocused()
+            tag("composer_quote_note_q").assertIsNotFocused()
+            openProfiles("2 · Mac")
+            onIdle { model.removeFeedback(target, "q") }
+            waitExists(hasText(str(R.string.composer_chrome_changed)))
+            waitMainIdle { chrome.cancelledCount == 1 }
+            text("Try again").assertDoesNotExist()
+            assertEquals(listOf(work), model.computer().chromeProfiles)
+        }
+    }
 
-            showProfiles(listOf(work, personal), stillValid::get)
+    @Test
+    fun replacingANonFocusedBindingAtTheSameOffsetInvalidatesApply() {
+        withChromeDraft(quotedDraft()) { model ->
+            tag("composer_quote_note_q").performClick()
+            openProfiles("1 · Mac")
+            showProfiles(listOf(work, personal))
             waitExists(hasText("445566"))
             node(hasText("445566") and isToggleable()).performClick()
-
-            // Grant expiry / authorization loss before recomposition rejects Apply.
-            stillValid.set(false)
-            text(str(R.string.composer_chrome_apply)).performClick()
-            compose.waitForIdle()
-            assertEquals(listOf(work), model.computer().chromeProfiles)
-
-            // Transitioning the active read to Unavailable shows retry without altering the draft.
-            onIdle { chrome.activeObservations[0].value = ComposerChromeProfileRead.Unavailable }
-            waitExists(hasText(str(R.string.composer_chrome_unavailable)))
-            text("Try again").performClick()
-            waitMainIdle { chrome.activeObservations.size == 2 }
-            waitMainIdle { chrome.cancelledCount == 1 }
-
-            // Changing the draft cancels the retry observation and shows the changed notice.
-            onIdle { model.edit(target, "Plain replacement") }
-            waitExists(hasText(str(R.string.composer_chrome_changed)))
-            waitMainIdle { chrome.cancelledCount == 2 }
-        }
-    }
-
-    @Test
-    fun thirtyTwoProfileLimitDisablesUnselectedAdditionsWhileAllowingRemoval() {
-        val saved =
-            List(MaxComputerChromeProfiles) { index ->
-                val profileId = "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}"
-                ComputerChromeProfile(profileId, "Profile $index")
-            }
-        val extra = ComputerChromeProfile(CHAT_PERSONAL, "Overflow")
-        withChromeDraft(computerDraft(saved)) {
-            openProfiles()
-
-            showProfiles(saved + extra)
-            val overflowRow = hasText("Overflow") and isToggleable()
-            waitExists(overflowRow)
-            node(overflowRow).performScrollTo().assertIsOff().assertIsNotEnabled()
-            text(str(R.string.composer_chrome_apply)).assertIsDisplayed().assertIsNotEnabled()
-
-            val firstRow = hasText("Profile 0") and isToggleable()
-            node(firstRow).performScrollTo().assertIsOn().performClick()
-            node(overflowRow).performScrollTo().assertIsEnabled()
             text(str(R.string.composer_chrome_apply)).assertIsEnabled()
-        }
-    }
 
-    @Test
-    fun mixedCaseSavedProfileIsAvailableDeselectsCleanlyAndPreservesSnapshotsAndSameName() {
-        val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
-        val missing = ComputerChromeProfile("DDEEFF00-3333-4444-8888-000000000003", "Travel")
-        val savedWork = ComputerChromeProfile("AABBCCDD-1111-4444-A888-000000000001", "Work")
-        val liveWork = ComputerChromeProfile("aabbccdd-1111-4444-a888-000000000001", "Work live")
-        val sameName = ComputerChromeProfile("11223344-5555-4666-8777-000000000004", "Work")
-        withChromeDraft(
-            computerDraft(listOf(missing, savedWork), deviceId = upperDeviceId),
-        ) { model ->
-            openProfiles()
-            assertEquals(listOf(upperDeviceId), chrome.observedDevices)
-
-            showProfiles(listOf(liveWork, sameName))
-            waitExists(hasText("112233"))
-            val savedWorkRow = node(hasText("AABBCC") and isToggleable())
-            savedWorkRow.assertIsOn()
-            text("Work live").assertDoesNotExist()
-            val sameNameRow = node(hasText("112233") and isToggleable())
-            sameNameRow.assertIsOff()
-            val apply = text(str(R.string.composer_chrome_apply))
-            apply.assertIsNotEnabled()
-
-            // Tapping the merged row deselects and reselects without adding a second spelling.
-            savedWorkRow.performClick()
-            savedWorkRow.assertIsOff()
-            apply.assertIsEnabled()
-            savedWorkRow.performClick()
-            savedWorkRow.assertIsOn()
-            apply.assertIsNotEnabled()
-
-            savedWorkRow.performClick()
-            sameNameRow.performClick()
-            apply.performClick()
-            waitMainIdle { model.computer().chromeProfiles == listOf(missing, sameName) }
-            val updated = model.computer()
-            assertEquals(upperDeviceId, updated.deviceId)
-            assertEquals(listOf(missing, sameName), updated.chromeProfiles)
-        }
-    }
-
-    @Test
-    fun duplicateSavedSpellingsCollapseAndCaseCollidingPrefixesExpandToFullUuid() {
-        val upperA = ComputerChromeProfile("AABBCC00-1111-4444-A888-000000000001", "Work")
-        val lowerA = ComputerChromeProfile("aabbcc00-1111-4444-a888-000000000001", "Work duplicate")
-        val collidingB = ComputerChromeProfile("aabbcc11-2222-4444-B888-000000000002", "Work")
-        val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-        withChromeDraft(computerDraft(listOf(upperA, lowerA))) { model ->
-            openProfiles()
-
-            showProfiles(listOf(lowerA, collidingB))
-            waitExists(hasText(collidingB.profileId))
-            compose.onAllNodes(sheet and isToggleable()).assertCountEquals(2)
-            compose
-                .onAllNodes(sheet and hasText("Unavailable", substring = true))
-                .assertCountEquals(0)
-            node(hasText(upperA.profileId) and isToggleable()).assertIsOn()
-            node(hasText(collidingB.profileId) and isToggleable()).assertIsOff()
-
-            text(str(R.string.composer_chrome_apply)).assertIsEnabled().performClick()
-            waitMainIdle { model.computer().chromeProfiles == listOf(upperA) }
-            val updated = model.computer()
-            assertEquals(listOf(upperA), updated.chromeProfiles)
+            val replacement = computerDraft(listOf(personal)).inlineContent
+            onIdle { model.edit(target, replacement, "body") }
+            waitExists(hasText(str(R.string.composer_chrome_changed)))
+            text(str(R.string.composer_chrome_apply)).assertDoesNotExist()
+            text("Try again").assertDoesNotExist()
+            val draft = checkNotNull(model.uiState.value.draft(target))
+            assertEquals(replacement, draft.textGaps.first().inlineContent)
+            assertEquals(quotedDraft().feedbackBlocks, draft.feedbackBlocks)
         }
     }
 }

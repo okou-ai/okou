@@ -1,9 +1,15 @@
 import { command, computed } from "ccstate";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { httpError } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { connectors } from "@okouai/db/runtime/connector";
+import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
+import { alias } from "drizzle-orm/pg-core";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
+import { nowDate } from "../../lib/time";
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
@@ -31,8 +37,8 @@ const driveFeatures$ = createUserFeatureSwitchContext(organizationAuthContext$);
 // calls run in the host, so the Run firewall alone cannot enforce this split.
 export const driveArtifactRestriction$ = computed(async (get) => {
   if (
-    get(organizationAuthContext$).tokenType !== "agent" ||
-    !workspaceMcpOnly(await get(driveFeatures$), DRIVE_MCP)
+    get(organizationAuthContext$).tokenType === "session" ||
+    !workspaceMcpOnly(await get(driveFeatures$))
   ) {
     return null;
   }
@@ -43,24 +49,44 @@ export const driveArtifactRestriction$ = computed(async (get) => {
   );
 });
 
+type DriveSlug = "google-drive" | typeof DRIVE_MCP;
+
+// Only called for credentials loaded with the exact Drive slug and account ID.
+export function driveTokenEnvironmentName(slug: string) {
+  return slug === DRIVE_MCP ? "GOOGLE_DRIVE_MCP_TOKEN" : "GOOGLE_DRIVE_TOKEN";
+}
+
 export type DriveConnectorAccountResolution =
-  | { readonly type: "resolved"; readonly connectorId: string }
-  | { readonly type: "connect" }
+  | {
+      readonly type: "resolved";
+      readonly connectorId: string;
+      readonly connectorSlug: DriveSlug;
+    }
+  | { readonly type: "connect"; readonly connectorSlug?: typeof DRIVE_MCP }
   | { readonly type: "unavailable" };
 
 export const chatGoogleDriveAccount$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly orgId: string;
       readonly userId: string;
       readonly threadId: string;
+      readonly featureSwitchContext?: FeatureSwitchContext;
       readonly connectionId?: string;
       readonly runId?: string;
     },
     signal: AbortSignal,
   ): Promise<DriveConnectorAccountResolution> => {
     const { orgId, userId, threadId, runId } = args;
+    const auth = get(organizationAuthContext$);
+    const allowDriveMcp =
+      !runId &&
+      auth.tokenType === "session" &&
+      auth.userId === userId &&
+      auth.orgId === orgId &&
+      args.featureSwitchContext !== undefined &&
+      workspaceMcpOnly(args.featureSwitchContext);
     const rows = await set(writeDb$)
       .select()
       .from(
@@ -68,24 +94,122 @@ export const chatGoogleDriveAccount$ = command(
           runId
             ? { kind: "run", runId, orgId, userId }
             : { kind: "chat", chatThreadId: threadId, orgId, userId },
-          "google-drive",
+          allowDriveMcp ? DRIVE_MCP : "google-drive",
         ).as("drive_chat_accounts"),
       );
     signal.throwIfAborted();
     if (!rows.length) {
       return !runId && (await set(ownedGoogleDriveThreadContext$, args, signal))
-        ? { type: "connect" }
+        ? {
+            type: "connect",
+            ...(allowDriveMcp ? { connectorSlug: DRIVE_MCP } : {}),
+          }
         : { type: "unavailable" };
     }
-    const [current] = chatConnectorExecutionFromRows(rows).selections;
-    if (
-      rows[0]?.chatThreadId !== threadId ||
-      !current ||
-      (args.connectionId && args.connectionId !== current.connectionId)
-    ) {
-      return { type: "unavailable" };
-    }
-    return { type: "resolved", connectorId: current.connectionId };
+    return resolveChatDriveAccount(rows, args, allowDriveMcp);
+  },
+);
+
+function resolveChatDriveAccount(
+  rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
+  args: { readonly threadId: string; readonly connectionId?: string },
+  allowDriveMcp: boolean,
+): DriveConnectorAccountResolution {
+  const connectorSlug = allowDriveMcp ? DRIVE_MCP : "google-drive";
+  const [current] = chatConnectorExecutionFromRows(rows).selections;
+  const pinned = rows[0]?.selectedConnectionId;
+  if (
+    rows[0]?.chatThreadId !== args.threadId ||
+    !current ||
+    (pinned && pinned !== current.connectionId) ||
+    (args.connectionId && args.connectionId !== current.connectionId)
+  ) {
+    return { type: "unavailable" };
+  }
+  return {
+    type: "resolved",
+    connectorId: current.connectionId,
+    connectorSlug,
+  };
+}
+
+// A signed-in member's explicit Save is scoped to this file. An explicit
+// deny in either connector still wins, including for resumable uploads.
+interface DriveMember {
+  readonly orgId: string;
+  readonly userId: string;
+}
+export const driveActionDenied$ = command(
+  async (
+    { set },
+    owner: DriveMember,
+    operation: "save" | "download" | "status",
+    signal: AbortSignal,
+  ) => {
+    const [denial] = await set(writeDb$)
+      .select({ id: grants.id })
+      .from(grants)
+      .where(
+        and(
+          eq(grants.orgId, owner.orgId),
+          eq(grants.userId, owner.userId),
+          inArray(grants.connectorSlug, [DRIVE_MCP, "google-drive"]),
+          eq(grants.action, "deny"),
+          or(isNull(grants.expiresAt), gt(grants.expiresAt, nowDate())),
+          inArray(grants.permission, [
+            "files.read",
+            ...(operation === "download"
+              ? ["download_file_content", "files.get", "files.export"]
+              : ["search_files"]),
+            ...(operation === "save" ? ["create_file", "files.write"] : []),
+          ]),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return Boolean(denial);
+  },
+);
+
+// Only the Google subject and issuer identify the same account across grants.
+// In particular a different default or a matching email is not sufficient.
+export const matchingDriveOAuth$ = command(
+  async (
+    { set },
+    owner: DriveMember,
+    connectionId: string,
+    signal: AbortSignal,
+  ) => {
+    const source = alias(connectors, "source_drive");
+    const [row] = await set(writeDb$)
+      .select({
+        connectionId: connectors.id,
+        allowed: memberConnectorAccountAllowedSql(),
+        needsReconnect: connectors.needsReconnect,
+      })
+      .from(source)
+      .leftJoin(
+        connectors,
+        and(
+          eq(connectors.orgId, source.orgId),
+          eq(connectors.userId, source.userId),
+          eq(connectors.connectorSlug, "google-drive"),
+          eq(connectors.authMethod, "oauth"),
+          eq(connectors.externalId, source.externalId),
+          eq(connectors.externalIssuer, source.externalIssuer),
+        ),
+      )
+      .where(
+        and(
+          eq(source.orgId, owner.orgId),
+          eq(source.userId, owner.userId),
+          eq(source.id, connectionId),
+          eq(source.connectorSlug, DRIVE_MCP),
+          isNotNull(source.externalId),
+        ),
+      );
+    signal.throwIfAborted();
+    return row;
   },
 );
 
@@ -119,7 +243,7 @@ export const ownedGoogleDriveThreadContext$ = command(
 export interface OwnedGoogleDriveArtifact {
   readonly runId: string | null;
   readonly threadId: string | null;
-  readonly source: string;
+  readonly source: "private-file" | "web" | "hosted";
   readonly externalId: string;
   readonly filename: string | null;
   readonly contentType: string | null;
@@ -249,17 +373,21 @@ const ownedDriveFileById$ = command(
     if (!file?.storageKey || !file.filename) {
       return null;
     }
-    const url =
-      args.sourceUrl ??
-      (await set(
-        resolveFileUrl$,
-        { id: file.id, storageKey: file.storageKey, filename: file.filename },
-        signal,
-      ));
+    // An owned private file already has an identity. Its public-facing URL
+    // would require reading the reference store just to recover that same ID.
+    const isPrivate = file.storageKey.startsWith("private-artifacts/");
+    const url = isPrivate
+      ? null
+      : (args.sourceUrl ??
+        (await set(
+          resolveFileUrl$,
+          { id: file.id, storageKey: file.storageKey, filename: file.filename },
+          signal,
+        )));
     return {
       runId: null,
       threadId: args.threadId,
-      source: "web",
+      source: isPrivate ? "private-file" : "web",
       externalId: file.id,
       filename: file.filename,
       contentType: file.contentType,

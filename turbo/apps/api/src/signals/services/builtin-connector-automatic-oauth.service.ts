@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import type { ConnectorProviderQuery } from "./connector-oauth-return.service";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
@@ -80,7 +81,7 @@ import {
   insertConnectorOAuthState$,
   type StoredBuiltinOAuthState,
 } from "./connector-oauth-state.service";
-import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimes$ } from "./connector-runtime-wakeup.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -329,7 +330,7 @@ const publishAutomaticConnectionSignals$ = command(
         connectorSlug: args.connectorSlug,
       }),
       set(
-        publishConnectorRuntimeSyncWakeups$,
+        wakeConnectorRuntimes$,
         {
           scope: { orgId: args.orgId, userId: args.userId },
           targets: [{ kind: "builtin", connectorSlug: args.connectorSlug }],
@@ -784,8 +785,8 @@ export const completeBuiltinConnectorAutomatic$ = command(
   ): Promise<CompletedBuiltinAutomaticOAuth> => {
     const { stored } = callback;
     const nativeAppReturn = connectorHttpsReturn(stored);
-    // COMMIT may finish after cancellation; publish its wakeup before the
-    // route observes the cancelled request.
+    // A commit can finish after cancellation. Wake the affected runtimes
+    // before the route observes the cancelled request.
     const contract = await set(
       currentBuiltinAutomaticContract$,
       {
@@ -846,6 +847,7 @@ const markReconnect$ = command(
       })
       .where(eq(connectors.id, connectorId))
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
           "audit_event_id",
         ),
@@ -904,6 +906,7 @@ const publishRefreshedAutomaticCredential$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,

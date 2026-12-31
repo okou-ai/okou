@@ -93,6 +93,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 "crates/ably-subscriber/src/connection/transport.rs",
                 ".github/workflows/android-node.yml",
                 ".github/workflows/android-release-apk.yml",
+                ".github/actions/validate-android-wrapper/action.yml",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
                 ".github/scripts/artifacts/build-okou-android-aab.sh",
                 ".github/scripts/artifacts/sign-okou-android-aab.sh",

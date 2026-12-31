@@ -1,9 +1,10 @@
+import { bindConnectionAction$ } from "./chat-action-binding";
 import type { ConnectorOAuthBinding } from "@okouai/db/jsonb-contracts/connector-oauth";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import {
-  connectorStartUrl,
+  connectorStartUrl$,
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
 } from "./connector-native-return";
@@ -118,7 +119,7 @@ import {
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
+import { wakeConnectorRuntimesBestEffort$ } from "./connector-runtime-wakeup.service";
 import {
   publishCustomConnectorChanged$,
   type CapturedConnectorClientInvalidationAbort,
@@ -1124,6 +1125,18 @@ const persistCustomConnectorOAuthStart$ = command(
     if (result.oauthStateId === null) {
       throw new Error("Failed to create connector OAuth state");
     }
+    await set(
+      bindConnectionAction$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        customConnectorId: connector.id,
+        accountMutation: args.account,
+      },
+      result.oauthStateId,
+      signal,
+    );
+    signal.throwIfAborted();
     return {
       kind: "ready" as const,
       oauthAttemptId: result.oauthStateId,
@@ -1213,10 +1226,9 @@ const commitAutomaticNoAuthConnection$ = command(
     }
     await Promise.all([
       set(publishCustomConnectorChanged$, args, connector.id),
-      set(publishBestEffortConnectorRuntimeWakeups$, {
+      set(wakeConnectorRuntimesBestEffort$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],
-        dbMode: "write",
       }),
     ]);
     signal.throwIfAborted();
@@ -1391,7 +1403,8 @@ export const startCustomConnectorOAuth2$ = command(
     }
     return {
       result: "authorization" as const,
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         mutationStart.oauthAttemptId,
         prepared.authorizationUrl,
         args.completionBinding,
@@ -1573,7 +1586,8 @@ const startStaticMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         persisted.oauthAttemptId,
         authorizationUrl,
         args.completionBinding,
@@ -1699,7 +1713,8 @@ export const startCustomConnectorMcpOAuthReauthorization$ = command(
       return mcpOAuthReauthorizationUnavailable("account");
     }
     return {
-      authorizationUrl: connectorStartUrl(
+      authorizationUrl: await set(
+        connectorStartUrl$,
         persisted.oauthAttemptId,
         prepared.authorizationUrl,
         args.completionBinding,

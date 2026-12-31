@@ -2,10 +2,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.httpError
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class CreditUsagePagingTest : SettingsLayoutFixture() {
@@ -19,18 +20,14 @@ internal class CreditUsagePagingTest : SettingsLayoutFixture() {
         try {
             compose.setContent {
                 OkouTheme {
-                    val scroll = rememberScrollState()
-                    SettingsPage(scroll) {
-                        CreditUsagePage(
-                            workspaceName = "Acme",
-                            model = model,
-                            timezone = "UTC",
-                            showTeamTab = false,
-                            orgMembers = emptyList(),
-                            scroll = scroll,
-                            onOpenChat = {},
-                        )
-                    }
+                    CreditUsagePage(
+                        workspaceName = "Acme",
+                        model = model,
+                        timezone = "UTC",
+                        showTeamTab = false,
+                        orgMembers = emptyList(),
+                        onOpenChat = {},
+                    )
                 }
             }
 
@@ -41,46 +38,69 @@ internal class CreditUsagePagingTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun refreshKeepsTheVisibleThreadInPlaceAndOnlyScrollingToTheTailLoadsPageFour() =
+    fun scrollingAppendsOncePerTailAndKeepsTheVisibleThreadOnRefresh() =
         withUsagePage { records, model ->
-            compose.runOnIdle { assertEquals(listOf(1), records.requests) }
-            text("Thread 20").performScrollTo()
-            compose.runOnIdle { assertEquals(listOf(1, 2), records.requests) }
-            text("Thread 40").performScrollTo()
-            val reading = text("Thread 35").performScrollTo().assertIsDisplayed()
-            val top = reading.getUnclippedBoundsInRoot().top
+            val list = compose.onNode(hasScrollToIndexAction())
+            text("Thread 1").assertIsDisplayed()
+            text("Thread 20").assertDoesNotExist()
+            for (tail in listOf(20, 40, 60, 65)) {
+                list.performScrollToKey("thread:thread-$tail")
+                text("Thread $tail").assertIsDisplayed()
+            }
+            text("Thread 1").assertDoesNotExist()
             compose.runOnIdle {
-                assertEquals(listOf(1, 2, 3), records.requests)
-                records.requests.clear()
+                assertEquals(listOf(1, 2, 3, 4), records.requests)
+                assertEquals(65, model.state.value.myData.value!!.rows.size)
+            }
+            list.performScrollToKey("thread:thread-27")
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 36f)) }
+            val anchor = text("Thread 27", useUnmergedTree = true)
+            val before = anchor.getUnclippedBoundsInRoot().top
+            compose.runOnIdle {
+                records.threads = (-4..65).toList()
                 model.refreshIfVisible()
             }
-            assertEquals(top, reading.assertIsDisplayed().getUnclippedBoundsInRoot().top)
-
-            val release = CompletableDeferred<Unit>()
-            compose.runOnIdle {
-                assertEquals(listOf(1, 2, 3), records.requests)
-                records.requests.clear()
-                records.threads = (0..65).toList()
-                records.beforeResponse = { if (it == 2) release.await() }
-                model.refreshIfVisible()
-            }
-            assertEquals(top, reading.assertIsDisplayed().getUnclippedBoundsInRoot().top)
-            compose.runOnIdle {
-                assertEquals(listOf(1, 2), records.requests)
-                release.complete(Unit)
-            }
-            text("Thread 0").assertExists()
-            assertEquals(top, reading.assertIsDisplayed().getUnclippedBoundsInRoot().top)
-            compose.runOnIdle { assertEquals(listOf(1, 2, 3), records.requests) }
-
-            text("Thread 59").performScrollTo()
-            text("Thread 65").performScrollTo().assertIsDisplayed()
-            compose.runOnIdle { assertEquals(listOf(1, 2, 3, 4), records.requests) }
+            assertEquals(before, anchor.getUnclippedBoundsInRoot().top)
+            compose.runOnIdle { assertEquals(70, model.state.value.myData.value!!.rows.size) }
+            list.performScrollToKey("thread:thread--4")
+            text("Thread -4").assertIsDisplayed()
         }
 
     @Test
+    fun failedAppendRetainsRowsUntilRefreshAllowsPagingAgain() {
+        val release = CompletableDeferred<Unit>()
+        withUsagePage(
+            configure = {
+                beforeResponse = { page ->
+                    if (page == 2) {
+                        release.await()
+                        throw httpError(400)
+                    }
+                }
+            },
+        ) { records, model ->
+            val list = compose.onNode(hasScrollToIndexAction())
+            list.performScrollToKey("thread:thread-20")
+            desc("Loading more usage").performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { release.complete(Unit) }
+            text("Couldn’t load more").performScrollTo().assertIsDisplayed()
+            text("Thread 20").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf(1, 2), records.requests)
+                records.beforeResponse = {}
+                model.refreshIfVisible()
+            }
+            text("Couldn’t load more").assertDoesNotExist()
+            list.performScrollToKey("thread:thread-30")
+            text("Thread 30").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(listOf(1, 2, 1, 2), records.requests) }
+        }
+    }
+
+    @Test
     fun losingAccessDuringRefreshClosesTheOpenThreadBreakdown() = withUsagePage { records, model ->
-        text("Thread 20").performScrollTo().performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey("thread:thread-20")
+        text("Thread 20").performClick()
         text("Open chat").assertIsDisplayed()
         compose.runOnIdle {
             records.requests.clear()
@@ -90,153 +110,5 @@ internal class CreditUsagePagingTest : SettingsLayoutFixture() {
         text("Open chat").assertDoesNotExist()
         text("Thread 20").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(1, 2), records.requests) }
-    }
-
-    @Test
-    fun pureAppendsScaleBreakdownWorkLinearlyOn65RowScrollAndDeferProviderDetailsUntilOpened() {
-        val fixture = countingRowsFixture(rowCount = 65, searchRowNumber = 35)
-        withUsagePage(configure = fixture.configure) { records, _ ->
-            compose.runOnIdle {
-                assertEquals(listOf(1), records.requests)
-                assertEquals(20, fixture.breakdowns.sumOf { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-            text("Thread 20").performScrollTo()
-            compose.runOnIdle {
-                assertEquals(listOf(1, 2), records.requests)
-                assertEquals(40, fixture.breakdowns.sumOf { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-            text("Thread 40").performScrollTo()
-            compose.runOnIdle {
-                assertEquals(listOf(1, 2, 3), records.requests)
-                assertEquals(60, fixture.breakdowns.sumOf { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-            text("Thread 60").performScrollTo()
-            text("Thread 65").performScrollTo().assertIsDisplayed()
-            compose.runOnIdle {
-                assertEquals(listOf(1, 2, 3, 4), records.requests)
-                assertEquals(List(65) { 1 }, fixture.breakdowns.map { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-
-            text("Thread 35").performScrollTo().performClick()
-            fun sheetNode(label: String) =
-                compose.onNode(hasText(label) and hasAnyAncestor(isDialog()))
-            sheetNode("GPT-5").assertIsDisplayed()
-            sheetNode("Data Search").assertIsDisplayed()
-            sheetNode("Open chat").assertIsDisplayed()
-            compose.runOnIdle {
-                assertEquals(1, fixture.modelProviders[34].iterations)
-                assertEquals(1, fixture.modelProviders.sumOf { it.iterations })
-                assertEquals(2, fixture.breakdowns[34].iterations)
-                assertEquals(66, fixture.breakdowns.sumOf { it.iterations })
-            }
-        }
-    }
-
-    @Test
-    fun pureAppendsScaleBreakdownWorkLinearlyAcross200Rows() {
-        val fixture = countingRowsFixture(rowCount = 200)
-        withUsagePage(configure = fixture.configure) { records, model ->
-            compose.runOnIdle {
-                assertEquals(listOf(1), records.requests)
-                assertEquals(20, fixture.breakdowns.sumOf { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-            repeat(9) { step ->
-                compose.runOnIdle { model.loadMore() }
-                compose.runOnIdle {
-                    val loaded = (step + 2) * CreditUsageSettings.DEFAULT_PAGE_SIZE
-                    assertEquals(loaded, fixture.breakdowns.sumOf { it.iterations })
-                    assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-                }
-            }
-            compose.runOnIdle {
-                assertEquals((1..10).toList(), records.requests)
-                assertEquals(List(200) { 1 }, fixture.breakdowns.map { it.iterations })
-                assertEquals(0, fixture.modelProviders.sumOf { it.iterations })
-            }
-        }
-    }
-
-    private class CountingRowsFixture(
-        val breakdowns: List<CountingUsageList<CreditUsageKindBreakdown>>,
-        val modelProviders: List<CountingUsageList<CreditUsageProviderBreakdown>>,
-        val configure: UsageRecords.() -> Unit,
-    )
-
-    private fun countingRowsFixture(
-        rowCount: Int,
-        searchRowNumber: Int? = null,
-    ): CountingRowsFixture {
-        val breakdowns = mutableListOf<CountingUsageList<CreditUsageKindBreakdown>>()
-        val modelProviders = mutableListOf<CountingUsageList<CreditUsageProviderBreakdown>>()
-        val rows =
-            (1..rowCount).map { id ->
-                val providers =
-                    CountingUsageList(
-                        listOf(
-                            CreditUsageProviderBreakdown(
-                                provider = "gpt-5",
-                                displayName = "GPT-5",
-                                credits = 5.0,
-                                usageKinds =
-                                    listOf(
-                                        CreditUsageKindCount("model/gpt-5/tokens.input", 3.0),
-                                        CreditUsageKindCount("model/gpt-5/tokens.output", 2.0),
-                                    ),
-                            ),
-                        ),
-                    )
-                modelProviders += providers
-                val items = buildList {
-                    add(CreditUsageKindBreakdown(CreditUsageKind.MODEL, 5.0, providers))
-                    if (id == searchRowNumber) {
-                        add(
-                            CreditUsageKindBreakdown(
-                                kind = CreditUsageKind.OTHER,
-                                credits = 1.5,
-                                providers =
-                                    listOf(
-                                        CreditUsageProviderBreakdown(
-                                            provider = "exa",
-                                            displayName = null,
-                                            credits = 1.5,
-                                            usageKinds =
-                                                listOf(CreditUsageKindCount("web-search", 1.5)),
-                                        ),
-                                    ),
-                            ),
-                        )
-                    }
-                }
-                val countedBreakdown = CountingUsageList(items)
-                breakdowns += countedBreakdown
-                CreditUsageRecordRow(
-                    threadId = "thread-$id",
-                    title = "Thread $id",
-                    credits = items.sumOf { it.credits },
-                    tokens = 10.0,
-                    breakdown = countedBreakdown,
-                    lastActivityAt = "2026-12-13T10:00:00Z",
-                )
-            }
-        val totalCredits = rows.sumOf { it.credits }
-        return CountingRowsFixture(
-            breakdowns = breakdowns,
-            modelProviders = modelProviders,
-            configure = {
-                respond = { _, _, page, pageSize ->
-                    CreditUsageRecordPage(
-                        period = null,
-                        rows = rows.drop((page - 1) * pageSize).take(pageSize),
-                        totalCredits = totalCredits,
-                        pagination = CreditUsagePagination(page, pageSize, rows.size),
-                    )
-                }
-            },
-        )
     }
 }

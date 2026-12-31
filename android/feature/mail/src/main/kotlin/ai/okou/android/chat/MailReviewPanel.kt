@@ -18,6 +18,7 @@ import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalLinkRow
@@ -625,7 +626,8 @@ fun MailReviewPanel(
     val batchMemberReviews by
         remember(allBatchMemberReviews, batchLink?.id) {
             derivedStateOf(structuralEqualityPolicy()) {
-                batchLink?.let { allBatchMemberReviews.value[it.id] }.orEmpty()
+                batchLink?.let { allBatchMemberReviews.value[it.id] }
+                    ?: BatchMemberReviewMap.empty()
             }
         }
     val memberEntries by
@@ -635,26 +637,16 @@ fun MailReviewPanel(
                 else allState.value.filterKeys { it in memberById }
             }
         }
-    fun memberReview(mailId: String): BatchMemberReview? =
-        if (mailId !in memberById) null
-        else resolveBatchRowReview(batchMemberReviews[mailId], memberEntries[mailId])
+    val reviewIndex =
+        remember(members, memberEntries) {
+            BatchReviewIndex(members, memberById, memberEntries)
+        }
+    val rows = reviewIndex.snapshot(batchMemberReviews, selectedIds, filter)
     val allCount = members.size
-    val (draftCount, sentCount) =
-        remember(members, batchMemberReviews, memberEntries) {
-            var drafts = 0
-            var sent = 0
-            for (row in members) {
-                val item = memberReview(row.mailDraftId)
-                if (row.matchesFilter(MailBatchFilter.Drafts, item)) drafts++
-                if (row.matchesFilter(MailBatchFilter.Sent, item)) sent++
-            }
-            drafts to sent
-        }
-    val filteredMembers =
-        remember(members, filter, batchMemberReviews, memberEntries) {
-            if (filter == MailBatchFilter.All) members
-            else members.filter { it.matchesFilter(filter, memberReview(it.mailDraftId)) }
-        }
+    val draftCount = rows.draftCount
+    val sentCount = rows.sentCount
+    val selectedCount = rows.selectedCount
+    val filteredMembers = rows.filteredMembers
     val pageCount = (filteredMembers.size + MailBatchPageSize - 1) / MailBatchPageSize
     val page = requestedPage.coerceAtMost((pageCount - 1).coerceAtLeast(0))
     val pageStart = page * MailBatchPageSize
@@ -680,25 +672,6 @@ fun MailReviewPanel(
     val bulkAction = batchLink?.let { batchActions[it.id] }
     val bulkBusy = bulkAction?.busy == true
     val bulkResult = bulkAction?.result
-    val readyIds =
-        remember(members, batchMemberReviews, memberEntries) {
-            buildSet {
-                for (row in members) {
-                    if (
-                        row.canWriteBatchMember(
-                            memberReview(row.mailDraftId),
-                            MailDraftModel.Write.Send,
-                        )
-                    ) {
-                        add(row.mailDraftId)
-                    }
-                }
-            }
-        }
-    val selectedDrafts =
-        remember(members, selectedIds, batchMemberReviews, memberEntries) {
-            members.selectedBatchDrafts(selectedIds) { memberReview(it) }
-        }
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
     val effectiveStatus = member.effectiveStatus(draft)
@@ -882,7 +855,6 @@ fun MailReviewPanel(
                         actions =
                             if (draftCount > 0 || bulkBusy) {
                                 {
-                                    val selectedCount = selectedDrafts.size
                                     val sendCount =
                                         if (bulkAction?.active == MailDraftModel.Write.Send)
                                             bulkAction.total
@@ -917,7 +889,7 @@ fun MailReviewPanel(
                                                 model.openBatchConfirmation(
                                                     batchLink.id,
                                                     MailDraftModel.Write.Delete,
-                                                    selectedDrafts,
+                                                    rows.selectedDrafts(),
                                                 )
                                             },
                                             enabled = canAct,
@@ -932,7 +904,7 @@ fun MailReviewPanel(
                                                 model.openBatchConfirmation(
                                                     batchLink.id,
                                                     MailDraftModel.Write.Send,
-                                                    selectedDrafts,
+                                                    rows.selectedDrafts(),
                                                 )
                                             },
                                             enabled = canAct,
@@ -1098,17 +1070,14 @@ fun MailReviewPanel(
                     }
                 }
                 if (filter != MailBatchFilter.Sent && draftCount > 0) {
-                    val filterReadyIds = filteredMembers.mapNotNull { row ->
-                        row.mailDraftId.takeIf { it in readyIds }
-                    }
-                    val selectedInFilter = filterReadyIds.count { it in selectedIds }
+                    // Every sendable row is a draft, so All and Drafts have the same targets.
                     val selectAllState =
                         when {
-                            filterReadyIds.isEmpty() || selectedInFilter == 0 -> ToggleableState.Off
-                            selectedInFilter == filterReadyIds.size -> ToggleableState.On
+                            selectedCount == 0 -> ToggleableState.Off
+                            selectedCount == rows.readyCount -> ToggleableState.On
                             else -> ToggleableState.Indeterminate
                         }
-                    val selectAllEnabled = filterReadyIds.isNotEmpty() && !bulkBusy
+                    val selectAllEnabled = rows.readyCount > 0 && !bulkBusy
                     SettingsGroup {
                         Row(
                             Modifier.fillMaxWidth()
@@ -1122,7 +1091,7 @@ fun MailReviewPanel(
                                     onClick = {
                                         model.toggleBatchSelectAll(
                                             batchLink.id,
-                                            filterReadyIds,
+                                            rows.readyIds(),
                                             selectAll = selectAllState != ToggleableState.On,
                                         )
                                     },
@@ -1153,12 +1122,12 @@ fun MailReviewPanel(
                                         if (selectAllEnabled) colors.onSurface
                                         else colors.onSurface.copy(alpha = 0.38f),
                                 )
-                                if (selectedDrafts.isNotEmpty()) {
+                                if (selectedCount > 0) {
                                     Text(
                                         pluralStringResource(
                                             MailR.plurals.mail_review_selected_count,
-                                            selectedDrafts.size,
-                                            selectedDrafts.size,
+                                            selectedCount,
+                                            selectedCount,
                                         ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color =
@@ -1195,16 +1164,7 @@ fun MailReviewPanel(
                     )
                 }
                 if (filteredMembers.isEmpty()) {
-                    val noDraftsLeft =
-                        filter == MailBatchFilter.Drafts &&
-                            members.isNotEmpty() &&
-                            members.all { row ->
-                                val status =
-                                    row.effectiveReviewStatus(
-                                        memberReview(row.mailDraftId)?.summary,
-                                    )
-                                status == MailDraftStatus.SENT || status == MailDraftStatus.DELETED
-                            }
+                    val noDraftsLeft = filter == MailBatchFilter.Drafts && rows.allTerminal
                     MailReviewNotice(
                         if (noDraftsLeft) MailR.string.mail_review_filter_no_drafts
                         else MailR.string.mail_review_filter_empty,
@@ -1217,7 +1177,7 @@ fun MailReviewPanel(
                                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                             val mailId = rowMember.mailDraftId
                             key(mailId) {
-                                val item = memberReview(mailId)
+                                val item = rows.review(mailId)
                                 val available = rowMember.isAvailable && item?.unavailable != true
                                 val rowEffectiveStatus =
                                     rowMember.effectiveReviewStatus(item?.summary)
@@ -1225,7 +1185,8 @@ fun MailReviewPanel(
                                     available &&
                                         rowEffectiveStatus != MailDraftStatus.SENT &&
                                         rowEffectiveStatus != MailDraftStatus.DELETED
-                                val ready = mailId in readyIds
+                                val ready =
+                                    rowMember.canWriteBatchMember(item, MailDraftModel.Write.Send)
                                 val checked = (ready || item?.busy == true) && mailId in selectedIds
                                 val selectedRow = returnRow == mailId
                                 val rowFocus = remember(mailId) { FocusRequester() }
@@ -1306,7 +1267,7 @@ fun MailReviewPanel(
                     }
             } else if (batchEntry?.failed == true) {
                 MailReviewNotice(
-                    if (batchEntry.unavailable) UiR.string.conversation_action_unavailable_title
+                    if (batchEntry.unavailable) CardsR.string.conversation_action_unavailable_title
                     else MailR.string.mail_review_batch_read_failed,
                 )
             } else {
@@ -1337,7 +1298,7 @@ fun MailReviewPanel(
         if (id == null && batchLink != null) {
             val count = dialog.ids.size
             val preview = (dialog as? MailBatchDialog.Confirmation)?.drafts
-            val confirmValid = !bulkBusy && preview == selectedDrafts
+            val confirmValid = !bulkBusy && preview != null && preview == rows.selectedDrafts()
             if (dialog.action == MailDraftModel.Write.Send) {
                 OkouConfirmationDialog(
                     title =
@@ -1360,7 +1321,7 @@ fun MailReviewPanel(
                             preview == null ||
                                 dialog.ids.any { mailId ->
                                     memberById[mailId]?.isAvailable != true ||
-                                        memberReview(mailId)?.unavailable == true
+                                        rows.review(mailId)?.unavailable == true
                                 }
                         ) {
                             Text(stringResource(MailR.string.mail_review_unavailable))
@@ -1692,7 +1653,7 @@ private fun MailDraftDetails(
         MailReviewNotice(MailR.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
-        val checkLabel = stringResource(UiR.string.conversation_action_check_status)
+        val checkLabel = stringResource(CardsR.string.conversation_action_check_status)
         val checkingLabel = stringResource(UiR.string.chat_project_checking)
         OkouActionButton(
             label = if (checking) checkingLabel else checkLabel,
@@ -1845,20 +1806,6 @@ private fun openMailDialer(context: Context, url: String): Boolean =
     } catch (_: SecurityException) {
         false
     }
-
-private fun MailDraftBatchMember.matchesFilter(
-    filter: MailBatchFilter,
-    item: BatchMemberReview?,
-): Boolean {
-    val effective = effectiveReviewStatus(item?.summary)
-    return when (filter) {
-        MailBatchFilter.All -> true
-        MailBatchFilter.Drafts ->
-            isAvailable && item?.unavailable != true && effective == MailDraftStatus.DRAFT
-        MailBatchFilter.Sent ->
-            isAvailable && item?.unavailable != true && effective == MailDraftStatus.SENT
-    }
-}
 
 @StringRes
 private fun mailBatchRowStatusLabel(

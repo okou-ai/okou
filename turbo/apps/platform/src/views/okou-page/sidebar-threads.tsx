@@ -1,6 +1,10 @@
-import { desktopMenu } from "./desktop-menu.ts";
+import { useMainTabLink } from "./use-main-tab-link.ts";
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
+import { SidebarList, SidebarRow } from "./sidebar-list.tsx";
+import { inSelection } from "../../lib/desktop-menu.ts";
 import { markChatThreadRead$ } from "../../signals/chat-page/chat-thread-mark-read.ts";
 import { ProjectGitSummary } from "../projects/project-git.tsx";
+import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
   draggingProjectThread$,
@@ -41,6 +45,8 @@ import {
   Pencil,
   Ellipsis,
   MessageSquareDot,
+  MessageSquare,
+  PanelRightOpen,
   Pin,
   PinOff,
   Archive,
@@ -61,6 +67,7 @@ import {
   Button,
   Input,
   DropdownMenu,
+  useDropdownMenuAtPointer,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -82,7 +89,7 @@ import {
 } from "@okouai/ui/components/ui/dialog";
 import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { forkChatThread$ } from "../../signals/chat-page/chat-thread-fork.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -98,8 +105,10 @@ import {
 } from "../../signals/chat-page/sidebar-chat-thread-scroll.ts";
 import type { SidebarChatThreadItemSignals } from "../../signals/chat-page/sidebar-chat-thread-item.ts";
 import { HoverScrollTitle } from "./hover-scroll-title.tsx";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { ForYouChatListRow, OkouChatListRow } from "./sidebar-okou-row.tsx";
 import { useTitleReveal } from "./use-title-reveal.ts";
+import { canOpenSideChat$ } from "../../signals/chat-page/chat-thread-pane-navigation.ts";
 import { currentChatThreadId$ } from "../../signals/chat-thread-list.ts";
 import {
   chatThreadFilter$,
@@ -122,16 +131,10 @@ import {
 } from "../../signals/okou-page/sidebar-state.ts";
 import { setThreadListNumberShortcutRoot$ } from "../../signals/okou-page/thread-list-number-shortcuts.ts";
 import { ThreadNumberShortcutHint } from "./thread-number-shortcut-hint.tsx";
-import { Link } from "../router/link.tsx";
 import { OverlayScrollArea } from "./sidebar-scroll.tsx";
 import { ThreadPinMoveMenuItems } from "./sidebar-thread-reorder.tsx";
 import { ChatThreadMenuShortcut } from "./chat-thread-menu-shortcut.tsx";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
-
-// The row glyphs draw at 17px, which the shared button base (`[&_svg]:size-4`)
-// would otherwise clamp to 16px. Dimming stays on the individual glyphs so the
-// state indicators keep their own contrast.
-const CHAT_THREAD_ROW_ICON_CLASS = "[&_svg]:size-[17px]";
+import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
 
 // Labels never wrap: the menu grows past its minimum when a label shares its
 // row with a long shortcut such as Ctrl+Shift+X.
@@ -163,24 +166,66 @@ function ChatThreadListPaneIcon({
   );
 }
 
-function ChatThreadMarkUnreadMenuItem({
+function ChatThreadSidePanelMenuItem({
   signals,
-}: {
-  signals: SidebarChatThreadItemSignals;
-}) {
+}: Pick<ChatThreadMenuProps, "signals">) {
+  const { t } = useTranslation();
+  const canOpen = useGet(canOpenSideChat$);
+  const highlighted = useGet(signals.highlighted$);
+  const select = useSet(signals.select$);
+  if (!canOpen || highlighted) {
+    return null;
+  }
+  return (
+    <DropdownMenuItem
+      onClick={() => {
+        select("panel");
+      }}
+    >
+      <PanelRightOpen size={16} />
+      {t(($) => {
+        return $.chat.sidebar.openInSidePanel;
+      })}
+    </DropdownMenuItem>
+  );
+}
+
+function ChatThreadReadMenuItem({
+  signals,
+}: Pick<ChatThreadMenuProps, "signals">) {
   const { t } = useTranslation();
   const muted = useGet(signals.muted$);
+  const unread = useLastResolved(signals.unread$);
   const markUnread = useSet(signals.markUnread$);
-  const pageSignal = useGet(pageSignal$);
+  const markRead = useSet(markChatThreadRead$);
+  const viewSignal = useViewSignal();
   // A muted chat never shows as unread, so the action would change nothing.
   if (muted) {
     return null;
   }
 
+  if (window.okouDesktop?.contextMenu && unread) {
+    return (
+      <DropdownMenuItem
+        onClick={() => {
+          detach(
+            markRead({ threadId: signals.threadId }, viewSignal),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        <MessageSquare size={16} />
+        {t(($) => {
+          return $.chat.sidebar.markRead;
+        })}
+      </DropdownMenuItem>
+    );
+  }
+
   return (
     <DropdownMenuItem
       onClick={() => {
-        detach(markUnread(pageSignal), Reason.DomCallback);
+        detach(markUnread(viewSignal), Reason.DomCallback);
       }}
     >
       <MessageSquareDot size={16} />
@@ -196,6 +241,7 @@ function ChatThreadArchiveMenuItem({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const archived = useGet(signals.archived$);
   const toggleArchived = useSet(signals.toggleArchived$);
@@ -211,18 +257,14 @@ function ChatThreadArchiveMenuItem({
   return (
     <DropdownMenuItem
       aria-label={label}
-      aria-keyshortcuts={
-        GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.ariaKeyShortcuts
-      }
+      aria-keyshortcuts={shortcuts.toggleArchive.ariaKeyShortcuts}
       onClick={() => {
         detach(toggleArchived(rootSignal), Reason.DomCallback);
       }}
     >
       {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
       {label}
-      <ChatThreadMenuShortcut
-        shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding}
-      />
+      <ChatThreadMenuShortcut shortcut={shortcuts.toggleArchive.binding} />
     </DropdownMenuItem>
   );
 }
@@ -274,10 +316,11 @@ function ChatThreadPinMenuItems({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const isPinned = useGet(signals.pinned$);
   const togglePinned = useSet(signals.togglePinned$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const label = isPinned
     ? t(($) => {
         return $.chat.sidebar.unpin;
@@ -289,18 +332,14 @@ function ChatThreadPinMenuItems({
     <>
       <DropdownMenuItem
         aria-label={label}
-        aria-keyshortcuts={
-          GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.ariaKeyShortcuts
-        }
+        aria-keyshortcuts={shortcuts.toggleChatPin.ariaKeyShortcuts}
         onClick={() => {
-          detach(togglePinned(pageSignal), Reason.DomCallback);
+          detach(togglePinned(viewSignal), Reason.DomCallback);
         }}
       >
         {isPinned ? <PinOff size={16} /> : <Pin size={16} />}
         {label}
-        <ChatThreadMenuShortcut
-          shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.binding}
-        />
+        <ChatThreadMenuShortcut shortcut={shortcuts.toggleChatPin.binding} />
       </DropdownMenuItem>
       <ThreadPinMoveMenuItems signals={signals} />
     </>
@@ -312,9 +351,10 @@ function ChatThreadRenameMenuItem({
 }: {
   signals: SidebarChatThreadItemSignals;
 }) {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const openRename = useSet(signals.openRename$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const label = t(($) => {
     return $.chat.actions.rename;
   });
@@ -322,16 +362,14 @@ function ChatThreadRenameMenuItem({
   return (
     <DropdownMenuItem
       aria-label={label}
-      aria-keyshortcuts={GLOBAL_KEYBOARD_SHORTCUTS.rename.ariaKeyShortcuts}
+      aria-keyshortcuts={shortcuts.rename.ariaKeyShortcuts}
       onClick={() => {
-        detach(openRename(pageSignal), Reason.DomCallback);
+        detach(openRename(viewSignal), Reason.DomCallback);
       }}
     >
       <Pencil size={16} />
       {label}
-      <ChatThreadMenuShortcut
-        shortcut={GLOBAL_KEYBOARD_SHORTCUTS.rename.binding}
-      />
+      <ChatThreadMenuShortcut shortcut={shortcuts.rename.binding} />
     </DropdownMenuItem>
   );
 }
@@ -359,13 +397,12 @@ function ChatThreadMenuButton({
       {...props}
       type="button"
       variant="quiet"
-      size="icon-2xs"
+      size="icon-sm"
+      iconSize="md"
       className={cn(
-        `group/thread-menu pointer-events-auto absolute left-1 top-1 rounded-md ${touch ? "min-h-11 min-w-11" : ""} ${
-          hasRestingIndicator
-            ? ""
-            : "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
-        } ${CHAT_THREAD_ROW_ICON_CLASS}`,
+        "group/thread-menu pointer-events-auto shrink-0",
+        touch && "min-h-11 min-w-11 pointer-coarse:before:inset-0",
+        !hasRestingIndicator && SIDEBAR_MENU_REVEAL_CLASS,
         className,
       )}
       aria-label={t(($) => {
@@ -403,7 +440,7 @@ function ChatThreadMenuGlyph({
           <span
             aria-hidden="true"
             data-testid="chat-thread-state-indicator"
-            className="flex items-center justify-center md:group-hover:hidden group-focus-visible/thread-menu:hidden md:group-data-[popup-open]/thread-menu:hidden"
+            className="flex items-center justify-center md:group-hover:hidden group-focus-visible/thread-menu:hidden md:group-data-[popup-open]/thread-menu:hidden [&_svg]:size-[17px]!"
           >
             {showStateIndicator ? (
               <ChatThreadStateIndicator
@@ -414,13 +451,10 @@ function ChatThreadMenuGlyph({
               <Pin size={17} className="opacity-70" />
             )}
           </span>
-          <Ellipsis
-            size={17}
-            className="hidden opacity-70 md:group-hover:block group-focus-visible/thread-menu:block md:group-data-[popup-open]/thread-menu:block"
-          />
+          <Ellipsis className="hidden md:group-hover:block group-focus-visible/thread-menu:block md:group-data-[popup-open]/thread-menu:block" />
         </>
       ) : (
-        <Ellipsis size={17} className="opacity-70" />
+        <Ellipsis />
       )}
     </span>
   );
@@ -459,19 +493,22 @@ function ChatThreadMenuItems({
   const requestDelete = useSet(signals.requestDelete$);
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
 
   return (
     <>
+      {window.okouDesktop?.contextMenu && (
+        <ChatThreadSidePanelMenuItem signals={signals} />
+      )}
       <ChatThreadPinMenuItems signals={signals} />
-      <ChatThreadMarkUnreadMenuItem signals={signals} />
+      <ChatThreadReadMenuItem signals={signals} />
       <ChatThreadMuteMenuItem signals={signals} />
       <ChatThreadArchiveMenuSection signals={signals} />
       <DropdownMenuItem
         onClick={() => {
           detach(
-            fork(signals.threadId, pageSignal, rootSignal),
+            fork(signals.threadId, viewSignal, rootSignal),
             Reason.DomCallback,
           );
         }}
@@ -510,10 +547,14 @@ function ChatThreadMenuItems({
 function ChatThreadMenuPopup({
   signals,
   touch = false,
-}: Pick<ChatThreadMenuProps, "signals" | "touch">) {
+  anchor,
+}: Pick<ChatThreadMenuProps, "signals" | "touch"> & {
+  anchor: ComponentProps<typeof DropdownMenuContent>["anchor"];
+}) {
   return (
     <DropdownMenuContent
-      align="end"
+      anchor={anchor}
+      align={anchor ? "start" : "end"}
       className={chatThreadMenuContentClassName(touch)}
       data-chat-thread-menu-thread-id={signals.threadId}
     >
@@ -522,14 +563,22 @@ function ChatThreadMenuPopup({
   );
 }
 
+interface ThreadMenuRow {
+  readonly kind: "thread";
+  readonly key: string;
+  readonly signals: SidebarChatThreadItemSignals;
+}
+
 // A trigger supplies only its stable key. Resolve the current row so an open
 // menu follows renames and folds and cannot target a recycled virtual slot.
 function SidebarRowMenu({
   rows,
   touch,
+  menu,
   children,
 }: {
-  rows: readonly SidebarChatThreadRow[];
+  menu: ReturnType<typeof useDropdownMenuAtPointer>;
+  rows: readonly (SidebarChatThreadRow | ThreadMenuRow)[];
   touch: boolean;
   children: ReactNode;
 }) {
@@ -539,7 +588,13 @@ function SidebarRowMenu({
   return (
     <TooltipProvider delay={200}>
       <DropdownMenu
-        onOpenChange={(open, { trigger }) => {
+        handle={menu.handle}
+        onOpenChange={(open, { trigger, reason }) => {
+          // Keep the closing animation at the pointer. Button and keyboard
+          // opens always start back at their own trigger.
+          if (open && reason !== "imperative-action") {
+            menu.resetAnchor();
+          }
           const threadId = trigger?.closest<HTMLElement>(
             "[data-sidebar-chat-thread-row-id]",
           )?.dataset.sidebarChatThreadRowId;
@@ -561,6 +616,7 @@ function SidebarRowMenu({
               {row?.kind === "thread" && (
                 <ChatThreadMenuPopup
                   key={row.key}
+                  anchor={menu.anchor}
                   signals={row.signals}
                   touch={touch}
                 />
@@ -590,77 +646,27 @@ function ChatThreadItemStateText({
   );
 }
 
-function useDesktopThreadMenu(
-  signals: SidebarChatThreadItemSignals,
-  isUnread: boolean,
+function openThreadContextMenu(
+  event: React.MouseEvent,
+  menu: ReturnType<typeof useDropdownMenuAtPointer>,
 ) {
-  const isHighlighted = useGet(signals.highlighted$);
-  const select = useSet(signals.select$);
-  const startInlineRename = useSet(signals.startInlineRename$);
-  const pageSignal = useGet(pageSignal$);
-  const rootSignal = useGet(rootSignal$);
-  const pinned = useGet(signals.pinned$);
-  const muted = useGet(signals.muted$);
-  const archived = useGet(signals.archived$);
-  const pin = useSet(signals.togglePinned$);
-  const mute = useSet(signals.toggleMuted$);
-  const archive = useSet(signals.toggleArchived$);
-  const markUnread = useSet(signals.markUnread$);
-  const markRead = useSet(markChatThreadRead$);
-  const requestDelete = useSet(signals.requestDelete$);
-  const move = useSet(openProjectMembership$);
-  const fork = useSet(forkChatThread$);
-
-  return (event: React.MouseEvent) => {
-    const { threadId } = signals;
-    desktopMenu(
-      event,
-      [
-        {
-          side: isHighlighted
-            ? undefined
-            : () => {
-                select("panel");
-              },
-        },
-        {
-          [pinned ? "unpin" : "pin"]: () => {
-            return pin(pageSignal);
-          },
-          [isUnread ? "markRead" : "markUnread"]: muted
-            ? undefined
-            : () => {
-                return isUnread
-                  ? markRead({ threadId }, pageSignal)
-                  : markUnread(pageSignal);
-              },
-          [muted ? "unmute" : "mute"]: () => {
-            return mute(rootSignal);
-          },
-        },
-        {
-          fork: () => {
-            return fork(threadId, pageSignal, rootSignal);
-          },
-          rename: () => {
-            startInlineRename();
-          },
-          move: () => {
-            move(threadId);
-          },
-        },
-        {
-          [archived ? "unarchive" : "archive"]: () => {
-            return archive(rootSignal);
-          },
-          delete: () => {
-            requestDelete();
-          },
-        },
-      ],
-      pageSignal,
-    );
-  };
+  if (
+    !window.okouDesktop?.contextMenu ||
+    event.defaultPrevented ||
+    !(event.target instanceof Element) ||
+    inSelection(event.nativeEvent)
+  ) {
+    return;
+  }
+  const row = event.target.closest("[data-sidebar-chat-thread-row-id]");
+  const trigger = row?.querySelector<HTMLButtonElement>(
+    'button[aria-haspopup="menu"]',
+  );
+  if (!trigger || row?.querySelector("input")) {
+    return;
+  }
+  event.preventDefault();
+  menu.openAt(trigger, event);
 }
 
 function ChatThreadItemLink({
@@ -679,6 +685,7 @@ function ChatThreadItemLink({
   const isUnread = useLastResolved(signals.unread$) ?? false;
   const select = useSet(signals.select$);
   const renaming = useGet(signals.inlineRenaming$);
+  const openTab = useMainTabLink({ type: "chat", threadId: signals.threadId });
   const startInlineRename = useSet(signals.startInlineRename$);
 
   const draggingThread = useGet(draggingProjectThread$);
@@ -686,11 +693,10 @@ function ChatThreadItemLink({
   const endDrag = useSet(endProjectThreadDrag$);
   const draggable = !touch && !renaming;
   const titleReveal = useTitleReveal();
-  const menu = useDesktopThreadMenu(signals, isUnread);
   return (
-    <Link
+    <SidebarRow
       {...titleReveal}
-      onContextMenu={renaming ? undefined : menu}
+      selected={isHighlighted}
       pathname="/chats/:threadId"
       options={{
         pathParams: { threadId: signals.threadId },
@@ -709,7 +715,8 @@ function ChatThreadItemLink({
       }}
       onDragEnd={endDrag}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        openTab(e);
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) {
           return;
         }
         if (select(e.altKey ? "panel" : "main")) {
@@ -724,13 +731,12 @@ function ChatThreadItemLink({
         }
         startInlineRename();
       }}
-      className={`col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid items-center rounded-lg text-left leading-5 motion-safe:transition-colors motion-safe:duration-[180ms] motion-safe:ease-[cubic-bezier(0.2,0,0,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${touch ? "h-14 pl-3 text-base" : "h-8 pl-2 text-sm"} ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${draggingThread?.id === signals.threadId ? "opacity-40" : ""} ${
-        isHighlighted
-          ? "bg-state-selected text-sidebar-foreground font-medium"
-          : isUnread
-            ? "text-sidebar-foreground font-medium hover:bg-state-hover"
-            : "text-sidebar-foreground hover:bg-state-hover"
-      }`}
+      className={cn(
+        "col-span-2 col-start-1 row-start-1 grid grid-cols-subgrid leading-5 motion-safe:ease-[cubic-bezier(0.2,0,0,1)]",
+        touch ? "h-14 pl-3 text-base" : "cursor-default",
+        draggingThread?.id === signals.threadId && "opacity-40",
+        isUnread && "font-medium",
+      )}
     >
       <span
         className={cn(
@@ -760,7 +766,7 @@ function ChatThreadItemLink({
       >
         <ThreadNumberShortcutHint shortcutNumber={shortcutNumber} />
       </span>
-    </Link>
+    </SidebarRow>
   );
 }
 
@@ -904,6 +910,42 @@ export function ChatThreadItem({
   );
 }
 
+// Recents reuses the chat row and menu without joining the virtual list's
+// shortcut order, project drop targets or keyboard navigation.
+export function RecentChatThreadRows({
+  items,
+}: {
+  items: readonly SidebarChatThreadItemSignals[];
+}) {
+  const menu = useDropdownMenuAtPointer();
+  const layoutRef = useSet(useGet(chatListBindings$).layoutRef$);
+  const rows = items.map((signals): ThreadMenuRow => {
+    return { kind: "thread", key: threadRowKey(signals.threadId), signals };
+  });
+  return (
+    <SidebarRowMenu rows={rows} touch={false} menu={menu}>
+      <SidebarList
+        role="list"
+        onContextMenu={(event) => {
+          openThreadContextMenu(event, menu);
+        }}
+      >
+        {rows.map(({ key, signals }, index) => {
+          return (
+            <div key={key} ref={layoutRef} role="listitem">
+              <ChatThreadItem
+                signals={signals}
+                rowIndex={index}
+                shortcutNumber={undefined}
+              />
+            </div>
+          );
+        })}
+      </SidebarList>
+    </SidebarRowMenu>
+  );
+}
+
 function ChatThreadRenameDialog() {
   const renameDialogOpen = useGet(renameDialogOpen$);
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
@@ -930,14 +972,14 @@ function ChatThreadRenameDialogBody() {
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
   const setRenameDialogInput = useSet(setRenameDialogInput$);
   const submitRename = useSet(submitThreadRename$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function closeRenameDialog() {
     closeRenameChatThreadDialog();
   }
 
   function handleRename() {
-    detach(submitRename(pageSignal), Reason.DomCallback);
+    detach(submitRename(viewSignal), Reason.DomCallback);
   }
 
   return (
@@ -1058,10 +1100,10 @@ function DeleteChatThreadDialog() {
 function DeleteChatThreadDialogBody() {
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
   const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function confirmDelete() {
-    detach(confirmDeleteChatThread(pageSignal), Reason.DomCallback);
+    detach(confirmDeleteChatThread(viewSignal), Reason.DomCallback);
   }
 
   function cancelDelete() {
@@ -1087,10 +1129,10 @@ export function ChatThreadDialogs() {
 
 function useSelectChatThreadFilter() {
   const selectFilter = useSet(selectChatThreadFilter$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (filter: ChatThreadFilter) => {
-    detach(selectFilter(filter, pageSignal), Reason.DomCallback);
+    detach(selectFilter(filter, viewSignal), Reason.DomCallback);
   };
 }
 
@@ -1252,10 +1294,10 @@ function useMarkAllReadMenuAction() {
   const [markReadLoadable, markWorkspaceThreadsRead] = useLoadableSet(
     markWorkspaceThreadsRead$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   function onSelect() {
-    detach(markWorkspaceThreadsRead(pageSignal), Reason.DomCallback);
+    detach(markWorkspaceThreadsRead(viewSignal), Reason.DomCallback);
   }
 
   return {
@@ -1285,6 +1327,7 @@ function MarkAllReadMenuItem({
 }
 
 function ChatThreadFilterMenuItems() {
+  const shortcuts = useGet(shortcuts$);
   const { t } = useTranslation();
   const filter = useGet(chatThreadFilter$);
   const { unarchivedLabel, allLabel } = useChatListFilterOptions();
@@ -1310,15 +1353,13 @@ function ChatThreadFilterMenuItems() {
         <DropdownMenuRadioItem
           value="unread"
           closeOnClick
-          aria-keyshortcuts={
-            GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.ariaKeyShortcuts
-          }
+          aria-keyshortcuts={shortcuts.toggleUnreadOnly.ariaKeyShortcuts}
         >
           {t(($) => {
             return $.chat.sidebar.unreadOnly;
           })}
           <ChatThreadMenuShortcut
-            shortcut={GLOBAL_KEYBOARD_SHORTCUTS.toggleUnreadOnly.binding}
+            shortcut={shortcuts.toggleUnreadOnly.binding}
           />
           <DropdownMenuRadioItemIndicator className="ml-0" />
         </DropdownMenuRadioItem>
@@ -1400,7 +1441,7 @@ export function useChatThreadsFilterLabel(): string | null {
 
 function ChatThreadsSkeleton() {
   return (
-    <>
+    <SidebarList>
       {["w-3/4", "w-1/2", "w-2/3"].map((w) => {
         return (
           <div
@@ -1412,7 +1453,7 @@ function ChatThreadsSkeleton() {
           </div>
         );
       })}
-    </>
+    </SidebarList>
   );
 }
 
@@ -1472,11 +1513,7 @@ function UnreadChatThreadsContent({
   const searchOpen = useGet(threeColumnSearchOpen$);
 
   if (rows.state === "loading") {
-    return (
-      <div className="flex flex-col gap-1">
-        <ChatThreadsSkeleton />
-      </div>
-    );
+    return <ChatThreadsSkeleton />;
   }
   if (rows.state === "hasError") {
     return null;
@@ -1519,11 +1556,7 @@ function AllChatThreadsContent({
   const listLoadable = useLastLoadable(scrollSignals.list$);
 
   if (listLoadable.state === "loading") {
-    return (
-      <div className="flex flex-col gap-1">
-        <ChatThreadsSkeleton />
-      </div>
-    );
+    return <ChatThreadsSkeleton />;
   }
   if (listLoadable.state === "hasError") {
     return null;
@@ -1583,13 +1616,13 @@ function ResolvedAgentChatThreadsContent({
   scrollSignals: SidebarChatThreadScrollSignals;
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <SidebarList>
       <CurrentChatThreadScrollMarker
         listSignals={listSignals}
         scrollSignals={scrollSignals}
       />
       <ChatThreads listSignals={listSignals} />
-    </div>
+    </SidebarList>
   );
 }
 
@@ -1616,7 +1649,7 @@ function ChatThreadsViewport({
   });
 
   return (
-    <div {...drop.props} className="mt-1 flex min-h-0 flex-1 flex-col">
+    <div {...drop.props} className="flex min-h-0 flex-1 flex-col">
       <OverlayScrollArea
         scrollSignals={scrollSignals}
         viewportClassName={
@@ -1672,19 +1705,18 @@ export function ChatThreadsSection({
   scrollSignals: SidebarChatThreadScrollSignals;
   contentClassName: string;
 }) {
+  const unified = useGet(desktopWorkspaceMode$);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {/* Okou's entry leads the list and stays outside its scroll viewport,
-          whose virtual rows start at the viewport's top. */}
-      <div className={cn("flex flex-col gap-1 empty:hidden", contentClassName)}>
-        <OkouChatListRow />
+    <SidebarList className="min-h-0 flex-1">
+      <SidebarList className={cn("empty:hidden", contentClassName)}>
+        {!unified && <OkouChatListRow />}
         <ForYouChatListRow />
-      </div>
+      </SidebarList>
       <ChatThreadsContent
         scrollSignals={scrollSignals}
         contentClassName={contentClassName}
       />
-    </div>
+    </SidebarList>
   );
 }
 
@@ -1758,14 +1790,14 @@ function ChatThreadListRowFrame({
       data-project-row-id={row.projectId ?? undefined}
       data-project-drop-target={drop.targeted ? "" : undefined}
       className={cn(
-        "w-full pb-1",
+        "w-full",
         row.projectId !== null && row.kind !== "project" && "pl-6",
         drop.targeted && "bg-state-hover",
         drop.targeted && row.projectId === null && "rounded-lg",
         drop.targeted && row.kind === "project" && "rounded-t-lg",
         drop.targeted && row.projectEnd && "rounded-b-lg",
       )}
-      style={rowHeight === null ? undefined : { height: rowHeight }}
+      style={{ height: rowHeight ?? CHAT_THREAD_VIRTUAL_ROW_HEIGHT }}
     >
       {children}
     </div>
@@ -1907,6 +1939,7 @@ function ChatThreadListRowsView({
   const [moving, move] = useLoadableSet(moveDraggedProjectThread$);
   const signal = useGet(rootSignal$);
   const dragEventsRef = useSet(projectThreadDragEventsRef$);
+  const menu = useDropdownMenuAtPointer();
   function moveHere(projectId: string | null) {
     detach(move(projectId, signal), Reason.DomCallback);
   }
@@ -1922,8 +1955,11 @@ function ChatThreadListRowsView({
         : { height };
 
   return (
-    <SidebarRowMenu rows={rows} touch={touch}>
+    <SidebarRowMenu rows={rows} touch={touch} menu={menu}>
       <div
+        onContextMenu={(event) => {
+          openThreadContextMenu(event, menu);
+        }}
         ref={motionHostRef ?? (touch ? undefined : dragEventsRef)}
         className={cn(
           "w-full [overflow-anchor:none]",

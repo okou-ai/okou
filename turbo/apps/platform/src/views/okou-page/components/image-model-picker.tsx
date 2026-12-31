@@ -1,14 +1,22 @@
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
-import { Check, ChevronDown, PowerOff, Sparkles } from "lucide-react";
+import { Check, Image, PowerOff, Sparkles } from "lucide-react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, PopoverItem } from "@okouai/ui";
-import { ComposerImageDrawer } from "../composer-image-drawer.tsx";
+import {
+  ComposerOptionsDrawer,
+  type ComposerOptionLayout,
+} from "../composer-options-drawer.tsx";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 import {
   IMAGE_MODEL_PRICE_TIER,
   isImageModelRestrictedForPlan,
 } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { imageModelPickerOptions } from "@okouai/api-contracts/contracts/image-models";
+import {
+  imageModelPickerOptions,
+  imageModelPreferenceId,
+  isQwenImageModel,
+  qwenImageModel,
+} from "@okouai/api-contracts/contracts/image-models";
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
@@ -23,6 +31,7 @@ import {
   DialogTitle,
 } from "@okouai/ui/components/ui/dialog";
 import {
+  DropdownChevron,
   Select,
   SelectContent,
   SelectItem,
@@ -41,7 +50,7 @@ import {
 import { isOrgAdmin$ } from "../../../signals/org.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
-import { ImageModelLogo } from "./image-model-logo.tsx";
+import { hasImageModelLogo, ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
 import { getMediaModelPriceTierLabel } from "./settings/provider-ui-config.ts";
 
@@ -84,7 +93,11 @@ function ImageModelUpgradeDialog({
   );
 }
 
-function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
+function useImageModelOptions(
+  current: ImageModel | null,
+  enabled: boolean,
+  qwen35: boolean,
+) {
   const { t } = useTranslation();
   const descriptions: Partial<Record<ImageModel, string>> = enabled
     ? {
@@ -100,7 +113,7 @@ function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
         "recraft/recraft-v4.1-vector": t(($) => {
           return $.settings.paidTools.imageModel.recraft;
         }),
-        "alibaba/qwen-image-3/text-to-image": t(($) => {
+        [qwenImageModel(qwen35)]: t(($) => {
           return $.settings.paidTools.imageModel.qwen;
         }),
         "black-forest-labs/flux-3-1-image": t(($) => {
@@ -108,7 +121,7 @@ function useImageModelOptions(current: ImageModel | null, enabled: boolean) {
         }),
       }
     : {};
-  return imageModelPickerOptions(current).map((option) => {
+  return imageModelPickerOptions(current, qwen35).map((option) => {
     return {
       ...option,
       description: descriptions[option.value],
@@ -264,11 +277,8 @@ function ImageModelDrawer({
   readonly onSelect: (value: ImageModel | "off") => void;
 }) {
   const valueLabel = off ? offLabel : current && imageModelLabel(current);
-  const vendor = options.find((option) => {
-    return option.value === current;
-  })?.vendor;
   return (
-    <ComposerImageDrawer
+    <ComposerOptionsDrawer
       label={label}
       trigger={
         <button
@@ -276,22 +286,15 @@ function ImageModelDrawer({
           disabled={unavailable}
           aria-label={label}
           aria-description={valueLabel ?? undefined}
-          className="@container/model flex h-8 min-w-8 max-w-40 flex-1 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
+          className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-sm hover:bg-state-hover data-popup-open:bg-state-hover disabled:opacity-50"
         >
-          {!off && vendor && (
-            <span className="@min-[4rem]/model:hidden">
-              <ImageModelLogo vendor={vendor} />
-            </span>
-          )}
-          <span
-            className={cn(
-              "truncate",
-              !off && vendor && "hidden @min-[4rem]/model:block",
-            )}
-          >
-            {valueLabel}
-          </span>
-          <ChevronDown aria-hidden className="size-3 shrink-0 opacity-70" />
+          <Image
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <span className="mr-auto shrink-0">{label}</span>
+          <span className="truncate text-muted-foreground">{valueLabel}</span>
+          <DropdownChevron />
         </button>
       }
     >
@@ -340,13 +343,14 @@ function ImageModelDrawer({
           </DrawerPrimitive.Close>
         </div>
       </div>
-    </ComposerImageDrawer>
+    </ComposerOptionsDrawer>
   );
 }
 
 interface ImageModelPickerProps {
+  /** Without it the picker sits in a settings row, led by the vendor's mark. */
   readonly composer?: {
-    readonly mobile: boolean;
+    readonly layout: ComposerOptionLayout;
     readonly off: boolean;
     readonly nativeFallback?: boolean;
     readonly onTurnOff: () => void;
@@ -402,7 +406,7 @@ function useImageModelSelection({
       showUpgrade();
       return;
     }
-    onSelect(model);
+    onSelect(imageModelPreferenceId(model));
   };
   return { current, unavailable, isRestricted, handleChange, setUpgrading };
 }
@@ -466,6 +470,20 @@ function ImageModelOffSelectItem({
   );
 }
 
+const IMAGE_MODEL_TRIGGER_CLASS = {
+  inline: "h-8 w-auto max-w-40 gap-1.5 px-2 text-xs text-muted-foreground",
+  popover: "h-auto min-h-11 gap-3 px-2 text-muted-foreground",
+  drawer: undefined,
+  settings:
+    "h-8 w-auto max-w-full gap-2 px-2 text-[13px] data-popup-open:bg-state-hover",
+} satisfies Record<ComposerOptionLayout | "settings", string | undefined>;
+
+/** A saved model can come from a vendor the picker has no mark for. */
+function CurrentImageModelLogo({ model }: { readonly model: ImageModel }) {
+  const { vendor } = IMAGE_MODEL_CONFIGS[model];
+  return hasImageModelLogo(vendor) ? <ImageModelLogo vendor={vendor} /> : null;
+}
+
 function ImageModelSelect({
   composer,
   label,
@@ -494,6 +512,9 @@ function ImageModelSelect({
     details?: SelectPrimitive.Root.ChangeEventDetails,
   ) => void;
 }) {
+  const layout = composer?.layout;
+  const placement = layout ?? "settings";
+  const inPopover = layout === "popover";
   const valueLabel = composer?.off
     ? offCopy.label
     : current && imageModelLabel(current);
@@ -510,25 +531,22 @@ function ImageModelSelect({
     >
       <SelectTrigger
         aria-label={label}
-        variant={composer ? "default" : "neutral"}
-        className={
-          // A narrow composer gives the task's line to its parameters, so the
-          // name truncates only when that line runs out; inline at the width
-          // rule it keeps its 160px cap.
-          composer
-            ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
-            : undefined
-        }
+        compactIcon={layout !== "popover"}
+        aria-description={composer ? (valueLabel ?? undefined) : undefined}
+        className={cn(
+          "min-w-0 border-transparent bg-transparent hover:bg-state-hover",
+          IMAGE_MODEL_TRIGGER_CLASS[placement],
+        )}
       >
-        <SelectValue>
-          {composer ? (
-            // Give long names their own ellipsis in the narrow footer.
-            <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-              {valueLabel}
-            </span>
-          ) : (
-            valueLabel
-          )}
+        {inPopover && (
+          <>
+            <Image aria-hidden className="size-4 shrink-0" />
+            <span className="shrink-0 text-foreground">{label}</span>
+          </>
+        )}
+        {!composer && current && <CurrentImageModelLogo model={current} />}
+        <SelectValue className={inPopover ? "text-right" : undefined}>
+          {valueLabel}
         </SelectValue>
       </SelectTrigger>
       {/* Select keeps hidden options for typeahead. Unmount the list while
@@ -541,7 +559,7 @@ function ImageModelSelect({
               "max-h-[min(28rem,var(--available-height))] sm:min-w-[max(22rem,var(--anchor-width))]",
           )}
           side={composer ? "top" : "bottom"}
-          align={composer ? "start" : "center"}
+          align="start"
         >
           {options.map((option) => {
             return (
@@ -567,19 +585,23 @@ function ImageModelSelect({
 
 export function ImageModelPicker(props: ImageModelPickerProps) {
   const { composer, label, upgrade } = props;
-  const { current, unavailable, isRestricted, handleChange, setUpgrading } =
-    useImageModelSelection(props);
-  const upgrading = useGet(upgrade.open$);
   const features = useLastResolved(featureSwitches$);
+  const qwen35 = features?.[FeatureSwitchKey.QwenImage35] === true;
+  const { current, unavailable, isRestricted, handleChange, setUpgrading } =
+    useImageModelSelection({
+      ...props,
+      preferred: isQwenImageModel(props.preferred)
+        ? qwenImageModel(qwen35)
+        : props.preferred,
+    });
+  const upgrading = useGet(upgrade.open$);
   const showGuidance = features?.[FeatureSwitchKey.ImageModelGuidance] === true;
-  const showNativeCopy =
-    features?.[FeatureSwitchKey.ImageGenerationNativeCopy] === true;
   const nativeFallback = composer?.nativeFallback === true;
-  const offCopy = useImageModelOffCopy(showNativeCopy, nativeFallback);
-  const options = useImageModelOptions(current, showGuidance);
+  const offCopy = useImageModelOffCopy(showGuidance, nativeFallback);
+  const options = useImageModelOptions(current, showGuidance, qwen35);
   return (
     <>
-      {composer?.mobile ? (
+      {composer?.layout === "drawer" ? (
         <ImageModelDrawer
           label={label}
           offLabel={offCopy.label}
@@ -602,12 +624,15 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           current={current}
           unavailable={unavailable}
           upgrading={upgrading}
-          wideMenu={showGuidance || (Boolean(composer) && showNativeCopy)}
+          wideMenu={showGuidance}
           isRestricted={isRestricted}
           onSelect={handleChange}
         />
       )}
-      <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
+      {/* On desktop the inline picker already owns the shared upgrade dialog. */}
+      {composer?.layout !== "popover" && (
+        <ImageModelUpgradeDialog open={upgrading} onOpenChange={setUpgrading} />
+      )}
     </>
   );
 }

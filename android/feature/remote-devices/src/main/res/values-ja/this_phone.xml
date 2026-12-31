@@ -2,7 +2,6 @@
 <resources>
     <string name="phone_title">このスマートフォン</string>
     <string name="phone_local_name">%1$s · この端末</string>
-    <string name="phone_quota_included">%1$d / %2$d · この端末を含む</string>
     <string name="phone_entry">この端末をオンラインにする</string>
     <string name="phone_start">オンラインにする</string>
     <string name="phone_stop">オフラインにする</string>
@@ -20,7 +19,7 @@
     <string name="phone_until">%1$s にオフラインになります</string>
     <string name="phone_count">現在の接続数</string>
     <string name="phone_start_title">この端末をオンラインにする</string>
-    <string name="phone_first">初回の接続でデバイス枠を 1 つ使用します。エージェントがこの端末にアクセスするには別途許可が必要です。</string>
+    <string name="phone_first">エージェントがこの端末にアクセスするには別途許可が必要です。</string>
     <string name="phone_background">アプリを切り替えたり画面をロックしたりしても、Okou はバックグラウンドで動作します。</string>
     <string name="phone_handlers">追加したフォルダにのみアクセスできます。ローカルネットワークはまだ利用できません。</string>
     <string name="phone_files">ファイルアクセス</string>
@@ -55,10 +54,10 @@
     <string name="phone_files_different">元のフォルダを選び直してアクセスを復元してください。</string>
     <string name="phone_files_error">フォルダにアクセスできません。もう一度お試しください。</string>
     <string name="phone_files_read_failed">フォルダを読み込めませんでした</string>
-    <string name="phone_slot">引き続きデバイス枠を 1 つ使用しています。「%1$s」で枠を空けられます。</string>
+    <string name="phone_linked">この端末はまだリンクされています。%1$s</string>
     <string name="phone_unlink">リンクを解除</string>
     <string name="phone_unlink_title">「%1$s」のリンクを解除しますか？</string>
-    <string name="phone_unlink_body">リモートアクセスが停止し、コンピューターの一覧からこの端末が削除されます。削除が確認されると枠が空きます。</string>
+    <string name="phone_unlink_body">リモートアクセスが停止し、コンピューターの一覧からこの端末が削除されます。</string>
     <string name="phone_unlink_failed">削除を確認できません。接続を確認して再試行してください。</string>
     <string name="phone_cleanup_failed">このスマートフォンに保存された連携情報を削除できませんでした。もう一度お試しください。</string>
     <string name="phone_no_background">バックグラウンド動作には通知の表示が必要です。設定で通知を許可するか、アプリ内でのみ接続してください。</string>
@@ -68,8 +67,7 @@
     <string name="phone_pause_note">アクセスを一時停止しています。再開しても終了時刻は変わりません。</string>
     <string name="phone_expired">セッションは自動的に終了しました。</string>
     <string name="phone_storage">リンク情報を読み取れません。再試行してください。</string>
-    <string name="phone_corrupt">リンク情報が壊れています。解除すると、この端末の記録だけが消去されます。枠を空けるには、コンピューターの一覧から元の端末を削除してください。</string>
-    <string name="phone_limit">デバイス枠に空きがありません。先に別のデバイスを削除してください。</string>
+    <string name="phone_corrupt">リンク情報が壊れています。解除すると、この端末の記録だけが消去されます。</string>
     <string name="phone_upgrade">Okou を更新してから接続してください。</string>
     <string name="phone_sign_in">もう一度ログインしてから接続してください。</string>
     <string name="phone_denied">この端末をオンラインにする権限がありません。</string>

@@ -8,6 +8,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,6 +54,7 @@ sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(m
         val code: String?,
         val serverMessage: String?,
         val retryAfterSeconds: Long?,
+        val sessionTokenExpired: Boolean = false,
     ) : ApiFailure("API request failed with HTTP $status")
 
     class Network(cause: IOException) : ApiFailure("API transport failed", cause) {
@@ -232,7 +234,8 @@ class ApiTransport(
                 try {
                     requestWithToken(token, request)
                 } catch (error: ApiFailure.Http) {
-                    if (!renewOnUnauthorized || error.status != 401) throw error
+                    val canRenew = renewOnUnauthorized || error.sessionTokenExpired
+                    if (!canRenew || error.status != 401) throw error
                     checkAccess()
                     val replacement =
                         try {
@@ -282,11 +285,23 @@ class ApiTransport(
             parsed?.first,
             parsed?.second,
             retryAfter(error.retryAfter),
+            error.sessionTokenExpired,
         )
     }
 
     override fun close() {
         if (closed.compareAndSet(false, true)) http.closeTransport()
+    }
+
+    /** Wait for callbacks before shutting down the server. Call off the UI and OkHttp threads. */
+    fun closeAndAwaitTermination(timeout: Duration) {
+        close()
+        val executor = http.dispatcher.executorService
+        check(executor.awaitTermination(timeout.inWholeNanoseconds, TimeUnit.NANOSECONDS)) {
+            "HTTP dispatcher did not terminate within $timeout"
+        }
+        // A finishing call can return its connection after the asynchronous eviction in close().
+        http.connectionPool.evictAll()
     }
 
     private fun parseHttpError(value: String?): Pair<String, String>? {

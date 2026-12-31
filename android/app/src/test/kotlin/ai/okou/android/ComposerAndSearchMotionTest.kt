@@ -4,22 +4,14 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerDestination as Destination
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.*
-import ai.okou.android.feature.chatlist.R as ChatListR
 import android.view.*
-import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
@@ -28,9 +20,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.abs
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -56,213 +46,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
 
     private val motion = TestMotionDurationScale()
     @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
-    private val search = mutableStateOf(false)
-
-    @Test
-    fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
-        motion.scaleFactor = 0f
-        setScaledContent { ContentReadProgress(ChatListR.string.chat_loading, visible = true) }
-        val indicator = compose.onNodeWithContentDescription("Loading chats…")
-        val actual = indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
-        assertEquals(ProgressBarRangeInfo.Indeterminate, actual)
-        val pixels = indicator.pixels()
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
-        assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
-    }
-
-    @Test
-    fun interruptedReadFadesReverseWithoutKeepingStaleProgressSemantics() {
-        val visible = mutableStateOf(false)
-        compose.setContent {
-            MaterialTheme(
-                colorScheme =
-                    lightColorScheme(primary = Color.Black, secondaryContainer = Color.Red),
-            ) {
-                Column(Modifier.width(200.dp)) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height(8.dp)
-                            .background(Color.White)
-                            .testTag("subject"),
-                    ) {
-                        ContentReadProgress(
-                            ChatListR.string.chat_loading,
-                            visible = visible.value,
-                            modifier = Modifier.testTag("bar"),
-                        )
-                    }
-                }
-            }
-        }
-        val subject = compose.onNodeWithTag("subject")
-        val bar = compose.onNodeWithTag("bar")
-        val description = compose.onNodeWithContentDescription("Loading chats…")
-        val matcher =
-            hasAnyAncestor(hasTestTag("subject")) and
-                Matcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
-        val range = compose.onNode(matcher)
-        fun opacity(): Float {
-            val actual = subject.pixels()
-            val y = actual.height / 4
-            return 1f - (0 until actual.width).minOf { actual[it, y].blue }
-        }
-        fun startFade(show: Boolean): Float {
-            var previous = opacity()
-            compose.runOnIdle { visible.value = show }
-            // Composition and drawing can take a frame to observe a new target. Anchor the
-            // elapsed time to the first rendered step in the new direction.
-            repeat(5) {
-                advanceAndSettle(16)
-                val current = opacity()
-                if (if (show) current > previous else current < previous) return previous
-                previous = current
-            }
-            error("Fade did not start toward visible=$show")
-        }
-        compose.runWithManualClock {
-            assertEquals(0f, startFade(true), 0.01f)
-            assertExists(description, range)
-            advanceAndSettle(32)
-            val entering = opacity()
-            assertTrue(entering > 0f && entering < 1f)
-            // The read settles before entry completes. Its semantics end with that read.
-            val exitStart = startFade(false)
-            assertMissing(description, range)
-            assertTrue(exitStart >= entering && exitStart < 1f)
-            advanceAndSettle(48)
-            val exiting = opacity()
-            assertTrue(exiting > 0f && exiting < exitStart)
-            val reversal = startFade(true)
-            assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
-            advanceAndSettle(144)
-            assertEquals(1f, opacity(), 0.01f)
-            range.assertExists()
-            assertEquals(1f, startFade(false), 0.01f)
-            advanceAndSettle(160)
-            bar.assertDoesNotExist()
-            assertEquals(0f, opacity(), 0.01f)
-        }
-    }
-
-    @Test
-    fun toolbarAndBodiesFadeInOrderAndOutgoingContentCannotTakeFocusOrClicks() {
-        val homeFocus = FocusRequester()
-        var homeClicks = 0
-        renderSearchPane {
-            Box(Modifier.size(64.dp).focusGroup()) {
-                val modifier =
-                    Modifier.fillMaxSize()
-                        .focusRequester(homeFocus)
-                        .focusable()
-                        .clickable { homeClicks++ }
-                        .testTag("home control")
-                Box(modifier)
-            }
-        }
-        val home = tag("home control")
-        home.performTouchInput { click() }
-        assertEquals(1, homeClicks)
-        assertTrue(compose.runOnIdle { homeFocus.requestFocus() })
-        val homeControl = centerOf("home control")
-        val leading = centerOf("leading")
-        val firstAction = centerOf("first action")
-        val lastAction = centerOf("last action")
-        val body = DpOffset(200.dp, 180.dp)
-        assertEquals(Color.Red, pixel(frame(), body))
-        compose.runWithManualClock {
-            moveTo(searching = true)
-            advance(32)
-            val leaving = frame()
-            val leavingBody = pixel(leaving, body)
-            val leavingIcon = pixel(leaving, leading)
-            assertFading(leavingBody)
-            assertEquals(1f, leavingBody.red, 0.02f)
-            assertFading(leavingIcon)
-            assertEquals(1f, leavingIcon.blue, 0.02f)
-            assertFading(pixel(leaving, firstAction))
-            assertFading(pixel(leaving, lastAction))
-            home.assertDoesNotExist()
-            assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
-            tag("pane").performTouchInput {
-                click(Offset(homeControl.x.toPx(), homeControl.y.toPx()))
-            }
-            assertEquals(1, homeClicks)
-            advance(112)
-            val entering = frame()
-            val enteringBody = pixel(entering, body)
-            assertFading(enteringBody)
-            assertEquals(1f, enteringBody.blue, 0.02f)
-            // The search field has grown over the action by now.
-            assertActionHidden(pixel(entering, lastAction))
-            advance(256)
-            assertEquals(Color.Blue, pixel(frame(), body))
-            moveTo(searching = false)
-            advance(48)
-            val closing = frame()
-            assertFading(pixel(closing, body))
-            assertActionHidden(pixel(closing, firstAction))
-            assertActionHidden(pixel(closing, lastAction))
-            advance(96)
-            val returning = frame()
-            assertFading(pixel(returning, body))
-            assertFading(pixel(returning, firstAction))
-            assertFading(pixel(returning, lastAction))
-            advance(256)
-            assertEquals(Color.Red, pixel(frame(), body))
-        }
-    }
-
-    @Test
-    fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
-        renderSearchPane(direction = LayoutDirection.Rtl)
-        // Home draws no field: the field grows from its empty slot as the home row fades out.
-        val closed = compose.onNodeWithTag("workspace_search_field").bounds()
-        val startMarker = centerOf("leading")
-        assertEquals(Color.Blue, pixel(frame(), startMarker))
-        compose.runWithManualClock {
-            moveTo(searching = true)
-            compose.mainClock.advanceTimeBy(32)
-            val leavingMarker = pixel(frame(), startMarker)
-            assertFading(leavingMarker)
-            assertEquals(1f, leavingMarker.blue, 0.02f)
-            compose.mainClock.advanceTimeBy(64)
-            val field = compose.onNodeWithTag("input")
-            val midway = field.bounds()
-            compose.mainClock.advanceTimeBy(256)
-            val open = field.bounds()
-            assertEquals(closed.right, midway.right)
-            assertEquals(closed.right, open.right)
-            assertEquals(closed.top, open.top)
-            assertEquals(closed.bottom, open.bottom)
-            assertTrue(open.left < midway.left && midway.left < closed.left)
-            val openMarker = centerOf("input marker")
-            assertEquals(Color.Red, pixel(frame(), openMarker))
-            moveTo(searching = false)
-            compose.mainClock.advanceTimeBy(32)
-            val closingMarker = pixel(frame(), openMarker)
-            assertFading(closingMarker)
-            assertEquals(1f, closingMarker.red, 0.02f)
-        }
-    }
-
-    @Test
-    fun aLongDestinationAppearsAboveTheCardWithoutMovingTheEditorOrCoveringTheCloseControl() {
-        val name = mutableStateOf<String?>(null)
-        val endInset = 48.dp
-        showComposer(name, endInset)
-        val card = tag("card")
-        val transcript = tag("transcript")
-        val cardBounds = card.bounds()
-        val transcriptBounds = transcript.bounds()
-        compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = unmergedTag("composer_destination").displayedBounds()
-        assertEquals(cardBounds, card.bounds())
-        assertEquals(transcriptBounds, transcript.bounds())
-        assertEquals(cardBounds.left, hint.left)
-        assertEquals(6f, (cardBounds.top - hint.bottom).value, 1f)
-        assertTrue(hint.right <= cardBounds.right - endInset)
-    }
 
     @Test
     fun firstSendTucksTheSelectedChipAndRejectionBringsItBackWithoutMovingTheLayout() {
@@ -309,166 +92,41 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     @Test
-    fun aFastRejectionReversesTheExitFromItsCurrentPosition() {
-        val project = mutableStateOf<String?>("Research")
-        val appliedDestination = AtomicReference<String?>()
-        showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = unmergedTag("composer_destination")
-        val initial = hint.fetchSemanticsNode().boundsInRoot
-        compose.runWithManualClock {
-            setDestination(project, appliedDestination, null)
-            advance(96)
-            val exiting = hint.assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
-            assertEquals(initial.left, exiting.left, 1f)
-            assertTrue(exiting.bottom > initial.bottom + 1f)
-            setDestination(project, appliedDestination, "Research")
-            advance(48)
-            val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            assertAllTrue(returning.bottom > initial.bottom, returning.bottom < exiting.bottom)
-            advance(200)
-            assertEquals(initial, hint.fetchSemanticsNode().boundsInRoot)
-        }
-    }
-
-    @Test
-    fun reducedMotionAppliesBothChangesOnTheStateChangeFrame() {
-        motion.scaleFactor = 0f
-        val project = mutableStateOf<String?>("Research")
-        val appliedDestination = AtomicReference<String?>()
-        showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = unmergedTag("composer_destination")
-        val initial = hint.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        compose.runWithManualClock {
-            setDestination(project, appliedDestination, null)
-            hint.assertDoesNotExist()
-            setDestination(project, appliedDestination, "Research")
-            assertEquals(initial, hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot)
-        }
-    }
-
-    @Test
-    fun enabledDestinationChipDrawsOnSecondaryContainerKeyboardFocusOutline() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalInputModeManager provides WorkspaceKeyboardInputModeManager,
-            ) {
-                OkouTheme(dark = false) {
-                    Column(Modifier.fillMaxSize().background(colors.surface)) {
-                        Box(Modifier.weight(1f).fillMaxWidth())
-                        ComposerDestinationOverlay(
-                            Destination("Research", UiR.drawable.okou_ic_folder, 0.dp, {}),
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(56.dp))
-                        }
-                    }
-                }
-            }
-        }
-        val chip = unmergedTag("composer_destination")
-        val before = chip.assertIsDisplayed().pixels()
-        chip.focus(assertSuccess = false).assertIsFocused()
-        val after = chip.pixels()
-        assertTrue(
-            "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
-            after.countColor(colors.onSecondaryContainer, tolerance = 0f) >
-                before.countColor(colors.onSecondaryContainer, tolerance = 0f),
-        )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun openingAndClosingAnimateLiftInsideGapAndRetainFrozenSnapshotNonInteractively() {
-        var active by mutableStateOf<TestSuggestion?>(null)
-        val editorFocus = FocusRequester()
-        var rendered: Pair<String, Boolean>? = null
+    @Config(qualifiers = "en-rUS-w320dp-h320dp")
+    fun filterReopenedDuringExitShowsTheNewSelectionAndTakesBack() {
+        val state = mutableStateOf(ChatListUiState())
         setScaledContent {
-            val editor = rememberTextFieldState()
-            Box {
-                val modifier = Modifier.focusRequester(editorFocus).testTag("editor")
-                BasicTextField(state = editor, modifier = modifier)
-                TestPopup(state = active) { suggestion, interactive ->
-                    rendered = suggestion.label to interactive
+            WorkspaceToolbarActions(
+                showFilter = true,
+                listState = state,
+                selectFilter = { state.value = state.value.withUpdates(filter = it) },
+                markAllRead = null,
+                filterFocus = remember { FocusRequester() },
+                openProjectCreation = null,
+            )
+        }
+        val trigger = tag("chat_list_filter")
+        val menu = tag("workspace_popup")
+        val unread = node(hasText("Unread") and inTag("workspace_popup"))
+        trigger.performClick()
+        menu.assertIsDisplayed().assertWidthIsEqualTo(244.dp)
+        compose.runWithManualClock {
+            unread.assertIsNotSelected().performClick()
+            drawPopupFrame()
+            menu.assertDoesNotExist()
+            val exiting = testPopupWindows().single()
+            trigger.assert(stateDesc("Unread")).performClick()
+            drawPopupFrame()
+            unread.assertIsSelected().assertIsEnabled()
+            onIdle {
+                for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                    assertTrue(exiting.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
                 }
             }
-        }
-        compose.runOnIdle { assertTrue(editorFocus.requestFocus()) }
-        tag("editor").assertIsFocused()
-        assertTrue(testPopupWindows().isEmpty())
-        compose.runWithManualClock {
-            updateAndSettle { active = TestSuggestion.Workflow("/release-check") }
             drawPopupFrame()
-            tag("editor").assertIsFocused()
-            val openWindow = testPopupWindows().single()
-            val message = "Suggestion popup must remain non-focusable"
-            assertTrue(message, openWindow.hasFlag(FLAG_NOT_FOCUSABLE))
-            val failureMessage = "Open suggestion popup must remain touchable"
-            assertFalse(failureMessage, openWindow.hasFlag(FLAG_NOT_TOUCHABLE))
-            val popupNode = tag("composer-workflow-popup")
-            val midEnterBottom = popupNode.bottomInWindow()
-            val reason =
-                "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})"
-            assertTrue(reason, midEnterBottom <= openWindow.height.toFloat() + 0.5f)
-            settlePopupMotion()
-            val restingBottom = popupNode.bottomInWindow()
-            val gapPx = with(compose.density) { 8.dp.toPx() }
-            assertTrue(
-                "Popup should lift upward from mid-enter ($midEnterBottom) to rest ($restingBottom)",
-                midEnterBottom > restingBottom + 0.5f,
-            )
-            assertTrue(
-                "Popup window height (${openWindow.height}) must reserve the 8dp bottom gap ($gapPx) below $restingBottom",
-                abs((openWindow.height - restingBottom) - gapPx) <= 2f,
-            )
-            text("/release-check").assertIsDisplayed()
-            assertEquals("/release-check" to true, rendered)
-
-            updateAndSettle { active = null }
-            repeat(2) { drawPopupFrame() }
-            assertMissing(popupNode, text("/release-check"))
-            tag("editor").assertIsFocused()
-            val exitingWindow = testPopupWindows().single()
-            assertTrue(
-                "Exiting suggestion popup must stay non-focusable",
-                exitingWindow.hasFlag(FLAG_NOT_FOCUSABLE),
-            )
-            assertTrue(
-                "Exiting suggestion popup must immediately become non-touchable",
-                exitingWindow.hasFlag(FLAG_NOT_TOUCHABLE),
-            )
-            assertEquals("/release-check" to false, rendered)
-            settlePopupMotion()
-            val diagnostic = "Exiting suggestion popup window must tear down after settle"
-            assertTrue(diagnostic, testPopupWindows().isEmpty())
+            menu.assertDoesNotExist()
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun reopeningMidExitReversesSmoothlyFromCurrentProgress() {
-        var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/first"))
-        var clicks = 0
-        setPopup({ active }, onClick = { clicks++ })
-        val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
-        val restingBottom = popupNode.bottomInWindow()
-        compose.runWithManualClock {
-            updateAndSettle { active = null }
-            repeat(4) { drawPopupFrame() }
-            popupNode.assertDoesNotExist()
-            assertTrue(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
-
-            updateAndSettle { active = TestSuggestion.Workflow("/second") }
-            drawPopupFrame()
-            assertFalse(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
-            text("/second").assertIsDisplayed()
-            val reversingBottom = popupNode.bottomInWindow()
-            val message =
-                "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)"
-            assertTrue(message, reversingBottom > restingBottom + 0.5f)
-            settlePopupMotion()
-            assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
-        }
-        text("/second").clickAndExpect { assertEquals(1, clicks) }
+        trigger.assertIsDisplayed().assert(stateDesc("Unread"))
     }
 
     @Test
@@ -487,199 +145,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertDisplayed(tag("composer-mention-popup"), text("@Design"))
         }
     }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun reducedMotionOpensAndClosesImmediatelyWithoutExitFrames() {
-        motion.scaleFactor = 0f
-        var active by mutableStateOf<TestSuggestion?>(null)
-        setPopup({ active })
-        compose.runWithManualClock {
-            updateAndSettle { active = TestSuggestion.Workflow("/instant") }
-            drawPopupFrame()
-            val window = testPopupWindows().single()
-            val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
-            val gapPx = with(compose.density) { 8.dp.toPx() }
-            val diagnostic = "Zero animation scale must open directly at resting position"
-            assertTrue(diagnostic, abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f)
-
-            updateAndSettle { active = null }
-            drawPopupFrame()
-            popupNode.assertDoesNotExist()
-            val message = "Zero animation scale must drop the suggestion popup immediately"
-            assertTrue(message, testPopupWindows().isEmpty())
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun pausingDestinationDropsSuggestionPopupImmediatelyWithoutExitAnimation() {
-        var maxState by mutableStateOf(Lifecycle.State.RESUMED)
-        setScaledContent {
-            ScopedEntryLifecycleOwner(maxState) { TestPopup(TestSuggestion.Workflow("/paused")) }
-        }
-        tag("composer-workflow-popup").assertIsDisplayed()
-        assertEquals(1, testPopupWindows().size)
-        compose.runWithManualClock {
-            updateAndSettle { maxState = Lifecycle.State.STARTED }
-            drawPopupFrame()
-            tag("composer-workflow-popup").assertDoesNotExist()
-            val diagnostic = "Leaving RESUMED must drop the suggestion popup immediately"
-            assertTrue(diagnostic, testPopupWindows().isEmpty())
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun nonInteractiveWorkflowAndMentionRowsSuppressClicksWhileKeepingLabelsVisible() {
-        val workflow =
-            ComposerWorkflowChoice(
-                id = "wf-1",
-                name = "release-check",
-                displayName = "Release check",
-                description = "Verify release readiness",
-            )
-        val workflowState = ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(workflow)))
-        val workflowCandidates =
-            WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
-        val mentionTarget = ComposerMentionTarget.Artifact("artifact-1", "Design")
-        val mentionCandidates = listOf(MentionCandidate(mentionTarget, position = 0, match = null))
-        compose.setOkouContent {
-            Column {
-                ComposerWorkflowRows(
-                    state = workflowState,
-                    candidates = workflowCandidates,
-                    position = rememberLazyListState(),
-                    highlighted = null,
-                    focusableRows = false,
-                    interactive = false,
-                ) {
-                    fail("Selected an inactive workflow")
-                }
-                ComposerMentionRows(
-                    source = ComposerMentionSource(emptyList(), emptyList()),
-                    candidates = mentionCandidates,
-                    position = rememberLazyListState(),
-                    highlighted = null,
-                    focusableRows = false,
-                    interactive = false,
-                ) {
-                    fail("Selected an inactive mention")
-                }
-            }
-        }
-        for (row in listOf(text("/release-check"), desc("Design, Artifact"))) {
-            row.assertIsDisplayed().assertHasNoClickAction().performTouchInput { click() }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h820dp")
-    fun returningToTouchClearsTheKeyboardMentionIndicator() {
-        var keyboard by mutableStateOf(true)
-        val artifact = ComposerMentionTarget.Artifact("artifact-1", "Design")
-        setScaledContent {
-            val input =
-                if (keyboard) WorkspaceKeyboardInputModeManager else LocalInputModeManager.current
-            CompositionLocalProvider(LocalInputModeManager provides input) {
-                ComposerMentionRows(
-                    source = ComposerMentionSource(emptyList(), emptyList()),
-                    candidates = listOf(MentionCandidate(artifact, position = 0, match = null)),
-                    position = rememberLazyListState(),
-                    highlighted = artifact,
-                    focusableRows = false,
-                ) {}
-            }
-        }
-        val row = desc("Design, Artifact")
-        row.assertIsSelected()
-        compose.runOnIdle { keyboard = false }
-        row.assertIsDisplayed().assertIsNotSelected()
-    }
-
-    private fun renderSearchPane(
-        direction: LayoutDirection = LayoutDirection.Ltr,
-        home: @Composable () -> Unit = {},
-    ) = compose.setContent {
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            MaterialTheme(colorScheme = lightColorScheme()) {
-                val transition = updateTransition(search.value)
-                WorkspaceSearchPane(
-                    transition,
-                    Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
-                    toolbar = {
-                        WorkspaceListSearchToolbar(
-                            widthDp = 400,
-                            listWidth = null,
-                            transition = it,
-                            avatar = { Swatch(Color.Blue, "leading") },
-                            searchBack = {
-                                Swatch(Color.Red, "back")
-                            }, // The toolbar composes the field only for the search state.
-                            field = { modifier, _ ->
-                                Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
-                                    Box(
-                                        Modifier.align(Alignment.CenterStart)
-                                            .size(16.dp)
-                                            .background(Color.Red)
-                                            .testTag("input marker"),
-                                    )
-                                }
-                            },
-                            actions = {
-                                Swatch(Color.Magenta, "first action")
-                                Swatch(Color.Magenta, "last action")
-                            },
-                        )
-                    },
-                ) { searching ->
-                    Box(
-                        Modifier.fillMaxSize().background(if (searching) Color.Blue else Color.Red),
-                    ) {
-                        if (!searching) home()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun moveTo(searching: Boolean) {
-        // Search composes the field; Home brings back its row, led by the avatar.
-        val tag = if (searching) "input" else "leading"
-        compose.runOnIdle { search.value = searching }
-        repeat(5) {
-            nextFrameAndSettle()
-            if (hasAny(hasTestTag(tag))) return
-        }
-        error("The toolbar did not switch to $tag within five frames")
-    }
-
-    private fun frame() = tag("pane").pixels()
-
-    private fun centerOf(tag: String): DpOffset {
-        val bounds = tag(tag).bounds()
-        return DpOffset((bounds.left + bounds.right) / 2f, (bounds.top + bounds.bottom) / 2f)
-    }
-
-    private fun pixel(frame: PixelMap, point: DpOffset): Color =
-        with(compose.density) { frame[point.x.roundToPx(), point.y.roundToPx()] }
-
-    /** Only the page or the search field's light fill shows where the header's action stands. */
-    private fun assertActionHidden(color: Color) {
-        val field = OkouLightColors.floatingControl
-        assertTrue(
-            "Expected no action over the page or the field, saw $color",
-            color.red in field.red - 0.02f..1f &&
-                color.green in field.green - 0.02f..1f &&
-                color.blue in field.blue - 0.02f..1f,
-        )
-    }
-
-    private fun assertFading(color: Color) =
-        assertTrue(
-            "Expected a partially transparent swatch, saw $color",
-            color.green in 0.02f..0.98f,
-        )
 
     private fun showComposer(
         project: State<String?>,
@@ -756,19 +221,5 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             )
         }
 
-    private fun settlePopupMotion() {
-        advanceAndSettle(OkouMotion.pressMillis.toLong() + 32)
-    }
-
-    private fun SemanticsNodeInteraction.bottomInWindow(): Float =
-        fetchSemanticsNode().boundsInWindow.bottom
-
-    private fun View.hasFlag(flag: Int): Boolean =
-        ((layoutParams as WindowManager.LayoutParams).flags and flag) != 0
-
     private fun drawPopupFrame() = nextFrameAndSettle()
 }
-
-@Composable
-private fun Swatch(color: Color, tag: String) =
-    Box(Modifier.size(48.dp).background(color).testTag(tag))

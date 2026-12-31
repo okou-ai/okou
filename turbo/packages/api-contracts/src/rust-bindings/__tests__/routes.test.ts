@@ -51,6 +51,12 @@ const expectedBindings = [
     rustConstName: "SUGGESTIONS",
   },
   {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/subscription-usage",
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUBSCRIPTION_USAGE",
+  },
+  {
     method: "GET",
     path: "/api/runners/runs/:runId/steerable-inputs/next",
     rustModulePath: [
@@ -98,12 +104,6 @@ const expectedBindings = [
     path: "/api/runners/heartbeat",
     rustModulePath: ["runners", "heartbeat"],
     rustConstName: "HEARTBEAT",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/realtime/token",
-    rustModulePath: ["runners", "realtime", "token"],
-    rustConstName: "CREATE",
   },
   {
     method: "POST",

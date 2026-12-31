@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.16.11](https://github.com/okou-ai/okou/compare/runner-network-v0.16.10...runner-network-v0.16.11) (2026-12-31)
+
+## [0.16.10](https://github.com/okou-ai/okou/compare/runner-network-v0.16.9...runner-network-v0.16.10) (2026-12-30)
+
+## [0.16.9](https://github.com/okou-ai/okou/compare/runner-network-v0.16.8...runner-network-v0.16.9) (2026-12-30)
+
+## [0.16.8](https://github.com/okou-ai/okou/compare/runner-network-v0.16.7...runner-network-v0.16.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
+## [0.16.7](https://github.com/okou-ai/okou/compare/runner-network-v0.16.6...runner-network-v0.16.7) (2026-12-29)
+
+## [0.16.6](https://github.com/okou-ai/okou/compare/runner-network-v0.16.5...runner-network-v0.16.6) (2026-12-29)
+
+
+### Performance Improvements
+
+* **runner:** measure host cleanup before home handoff ([#60888](https://github.com/okou-ai/okou/issues/60888)) ([75edc46](https://github.com/okou-ai/okou/commit/75edc46db5b56fafe5e9afa45a760af02427f1cc))
+
 ## [0.16.5](https://github.com/okou-ai/okou/compare/runner-network-v0.16.4...runner-network-v0.16.5) (2026-12-28)
 
 ## [0.16.4](https://github.com/okou-ai/okou/compare/runner-network-v0.16.3...runner-network-v0.16.4) (2026-12-28)

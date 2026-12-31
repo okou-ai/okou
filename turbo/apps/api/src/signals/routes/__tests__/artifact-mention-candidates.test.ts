@@ -1,3 +1,4 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
@@ -13,7 +14,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { joinAll } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
@@ -40,7 +40,7 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
-const { bdd, chat, chatCallbacks } = fixture;
+const { bdd, chatCallbacks } = fixture;
 const host = createHostBddApi(context);
 const routes = Object.freeze([
   ...artifactMentionCandidatesRoutes,
@@ -87,23 +87,6 @@ async function move(
     }),
     [200],
   );
-}
-
-function candidates(
-  actor: ApiTestUser | null,
-  threadId: string,
-  query: { keyword?: string; cursor?: string; limit?: number } = {},
-) {
-  if (!actor) {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-  }
-  return client()(artifactMentionCandidatesContract).list({
-    headers: actor ? fixture.sessionHeaders(actor) : {},
-    params: { id: threadId },
-    query,
-  });
 }
 
 async function createSourceRuns() {
@@ -165,6 +148,7 @@ async function search(actor: ApiTestUser, keyword?: string) {
   const result = await accept(
     client()(artifactMentionCandidatesContract).search({
       headers: fixture.sessionHeaders(actor),
+      extraHeaders: { "X-Client-Type": "iOS", "X-Client-Version": "0.139.0" },
       query: { keyword },
     }),
     [200],
@@ -178,54 +162,32 @@ describe("Artifact candidates and catalog notifications", () => {
     mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
   });
 
-  it("finds personal and project artifacts without a destination Chat and isolates accounts", async () => {
-    const { actor, firstRun, secondRun } = await createSourceRuns();
-    const scope = await project(actor, "Work", firstRun.threadId);
-    await publish(firstRun.token, "Plan_100%");
-    await publish(secondRun.token, "Annual plan");
-
-    await expect(search(actor, "pLaN")).resolves.toMatchObject([
-      { title: "Plan_100%", sourceChatThread: { id: firstRun.threadId } },
-      { title: "Annual plan", sourceChatThread: { id: secondRun.threadId } },
-    ]);
-    await expect(search(actor, "_100%")).resolves.toMatchObject([
-      { title: "Plan_100%" },
-    ]);
-    await expect(search(actor, "%")).resolves.toHaveLength(1);
-    await expect(search(actor, "Work")).resolves.toStrictEqual([]);
-    await move(actor, firstRun.threadId, null);
-    await move(actor, secondRun.threadId, scope.id);
-    await expect(search(actor)).resolves.toHaveLength(2);
-
-    const teammate = bdd.user({ orgId: actor.orgId });
-    await expect(search(teammate)).resolves.toStrictEqual([]);
-    const otherWorkspace = bdd.user({
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: actor.userId,
-    });
-    await expect(search(otherWorkspace)).resolves.toStrictEqual([]);
+  it("returns an empty candidate list to installed iOS even with a matching artifact", async () => {
+    const { actor, firstRun } = await createSourceRuns();
+    await publish(firstRun.token, "Plan");
+    await expect(search(actor, "plan")).resolves.toStrictEqual([]);
+    await expect(search(actor)).resolves.toStrictEqual([]);
   });
 
-  it("verifies the Chat owner and workspace", async () => {
-    const orgId = createUniqueStaffOrgIdFixture();
-    const actor = bdd.user({ orgId });
-    const anchor = await chat.createThread(actor, { model: null });
-    const empty = await accept(candidates(actor, anchor.id), [200]);
-    expect(empty.body).toStrictEqual({
-      projectId: null,
-      artifacts: [],
-      nextCursor: null,
+  it("keeps the legacy catalog available to run agents but denies them mention search", async () => {
+    const { firstRun } = await createSourceRuns();
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
     });
-    await accept(candidates(null, anchor.id), [401]);
-    await accept(candidates(actor, randomUUID()), [404]);
-    await accept(candidates(actor, "not-a-chat-id"), [404]);
-    const teammate = bdd.user({ orgId });
-    await accept(candidates(teammate, anchor.id), [404]);
-    const otherWorkspace = bdd.user({
-      orgId: createUniqueStaffOrgIdFixture(),
-      userId: actor.userId,
-    });
-    await accept(candidates(otherWorkspace, anchor.id), [404]);
+    const headers = { authorization: `Bearer ${firstRun.token}` };
+    const catalog = await accept(
+      client()(artifactCatalogContract).list({ headers, query: {} }),
+      [200],
+    );
+    expect(catalog.body).toStrictEqual({ artifacts: [], nextCursor: null });
+    const mentions = await accept(
+      client()(artifactMentionCandidatesContract).search({
+        headers,
+        query: {},
+      }),
+      [403],
+    );
+    expect(mentions.body.error.code).toBe("FORBIDDEN");
   });
 
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
@@ -262,24 +224,13 @@ describe("Artifact candidates and catalog notifications", () => {
       });
     }
     const published = await publish(original.token, "Original title", site);
-    const legacy = await accept(
-      candidates(actor, later.threadId, { keyword: "Original" }),
-      [200],
-    );
-    expect(legacy.body).toStrictEqual({
-      projectId: null,
-      artifacts: [],
-      nextCursor: null,
-    });
     async function sourceArtifacts() {
-      const result = await accept(
-        client()(artifactCatalogContract).list({
-          headers: fixture.sessionHeaders(actor),
-          query: { chatThreadId: original.threadId, direction: "desc" },
-        }),
-        [200],
+      const result = await readPersonalArtifacts(
+        context,
+        fixture.sessionHeaders(actor),
+        { chatThreadId: original.threadId },
       );
-      return result.body.artifacts;
+      return result.artifacts;
     }
     const [initial] = await sourceArtifacts();
     if (!initial) {
@@ -306,7 +257,6 @@ describe("Artifact candidates and catalog notifications", () => {
       {
         id: initial.id,
         title: "Renamed title",
-        sourceChatThread: { id: original.threadId },
       },
     ]);
     await accept(

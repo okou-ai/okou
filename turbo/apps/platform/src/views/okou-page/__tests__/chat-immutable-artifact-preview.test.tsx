@@ -1,3 +1,5 @@
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactSnapshot } from "../../../mocks/artifact-snapshot.ts";
 import {
   artifactCatalogContract,
   chatArtifactCatalogChangedEvent,
@@ -104,8 +106,11 @@ async function setupPublication(
       sent.resolve(body);
     },
   });
-  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
-    return respond(200, { artifacts: [...catalog], nextCursor: null });
+  context.mocks.api(artifactSyncContract.read, ({ respond }) => {
+    return respond(
+      200,
+      artifactSnapshot([...catalog], NAVIGATION_ARTIFACT_THREAD_ID),
+    );
   });
   context.mocks.api(artifactCatalogContract.get, ({ params, respond }) => {
     if (params.artifactId === ARTIFACT_ID && oldDetailUnavailable) {
@@ -187,9 +192,6 @@ async function setupPublication(
       }
       const sidebar = await screen.findByTestId("artifact-sidebar");
       await within(sidebar).findByText(PASSAGE);
-      if (entry === "catalog") {
-        await closeResources();
-      }
       return sidebar;
     },
     publishUnrelated: async () => {
@@ -343,9 +345,6 @@ test.each([
     await expect(
       within(sidebar).findByText(/preview unavailable\./i),
     ).resolves.toBeInTheDocument();
-    if (entry === "catalog") {
-      await closeResources();
-    }
 
     publication.restoreTransport();
     await closePreview();
@@ -402,7 +401,6 @@ test("Reopening a failed public catalog preview retries the same immutable file"
   await expect(
     within(sidebar).findByText(/preview unavailable\./i),
   ).resolves.toBeInTheDocument();
-  await closeResources();
 
   publication.restoreTransport();
   await closePreview();

@@ -22,6 +22,8 @@ final class AttachmentFlowFixture: Sendable {
     var accepted: [(message: PersistedMessage, body: Data)] = []
     var draft = ComposerDraft()
     var draftReceipts: [DraftSnapshot] = []
+    var replacements: [DraftSnapshot] = []
+    var edits: [DraftSnapshot] = []
     var composerDrafts: [String: ComposerDraft] = [:]
   }
   let state = AttachmentFlowState()
@@ -37,7 +39,6 @@ final class AttachmentFlowFixture: Sendable {
     draftCommit: @escaping @Sendable () async -> Void = {},
     workflows: ChatHTTPFixture.Handler? = nil,
     projectSkills: ChatHTTPFixture.Handler? = nil,
-    voiceInput: ChatHTTPFixture.Handler? = nil,
     attachment: ChatAttachment? = nil,
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
@@ -62,10 +63,6 @@ final class AttachmentFlowFixture: Sendable {
         return response
       }
       switch path {
-      case "/api/voice-io/quota", "/api/voice-io/transcribe/segment",
-        "/api/voice-io/polish/segments":
-        guard let voiceInput else { throw URLError(.unsupportedURL) }
-        return try await voiceInput(request)
       case "/api/chat-threads/snapshot", "/api/chat-threads/events", "/api/indicators":
         return try await Self.navigationResponse(
           request, path: path, threadList: threadList, state: state)
@@ -230,8 +227,11 @@ final class AttachmentFlowFixture: Sendable {
       if clearing {
         XCTAssertNil(change.draftUserMessage)
         value.draftReceipts.append(base)
+      } else if sent == .string("replaceIfUnchanged") {
+        value.replacements.append(base)
       } else {
         XCTAssertEqual(sent, .bool(false))
+        value.edits.append(base)
       }
       guard base == value.draft.sync else { return try draftReceipt(value.draft, refresh: true) }
       change.sync = try liveDraft(

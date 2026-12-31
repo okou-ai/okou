@@ -1,7 +1,14 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
-import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import {
+  PanelBody,
+  PanelFooter,
+  Button,
+  Skeleton,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import {
   ChevronDown,
@@ -33,6 +40,7 @@ import {
   deviceLink,
   matchesRemoteDevice,
   RemoteDeviceLoadError,
+  SavedComputers,
   RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
 
@@ -223,9 +231,15 @@ function DeviceList({
   };
   return (
     <section>
-      {load.state === "hasError" && <RemoteDeviceLoadError />}
+      {load.state === "hasError" && (
+        <SavedComputers error={load.error} term={term}>
+          <RemoteDeviceLoadError />
+        </SavedComputers>
+      )}
       {load.state === "loading" && !devices && (
-        <Skeleton className="h-20 w-full" />
+        <SavedComputers term={term}>
+          <Skeleton className="h-20 w-full" />
+        </SavedComputers>
       )}
       {load.state === "hasData" && !matches.length && (
         <p className="p-2 text-sm text-muted-foreground">
@@ -234,7 +248,7 @@ function DeviceList({
           })}
         </p>
       )}
-      {matches.length > 0 && (
+      {load.state !== "hasError" && matches.length > 0 && (
         <div className="min-w-0">
           <ComputerGroups devices={matches} surface="panel" searching={!!term}>
             {renderDevice}
@@ -258,7 +272,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
     return $.remoteDevices.find;
   });
   return (
-    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+    <PanelBody scrollable={false} ref={mount} className="flex flex-col">
       {showGuide && (
         <ComputerUseDownloadDialog
           open
@@ -272,7 +286,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
       <PageScrollArea className="overscroll-contain px-4 pb-3">
         <DeviceList thread={thread} search={search} />
       </PageScrollArea>
-      <footer className="flex shrink-0 flex-wrap gap-1 border-t border-divider p-2">
+      <PanelFooter className="flex flex-wrap gap-1 border-t border-divider p-2">
         <Button
           variant="quiet"
           size="sm"
@@ -285,7 +299,7 @@ export function ComputersPanel({ thread }: { readonly thread: ToolPanel }) {
             return $.remoteDevices.addNode;
           })}
         </Button>
-      </footer>
-    </div>
+      </PanelFooter>
+    </PanelBody>
   );
 }

@@ -304,6 +304,7 @@ function DiscordSuccessState({
       />
       <div className="flex w-full flex-col gap-3">
         <a
+          data-mac-app-link=""
           href={`discord://-/${destination}`}
           className={cn(buttonVariants({ size: "default" }), "w-full gap-2")}
         >

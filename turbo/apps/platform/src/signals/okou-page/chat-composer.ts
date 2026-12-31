@@ -7,7 +7,6 @@ import type {
 import { createDocumentTemplateSignals } from "./document-template-preview.ts";
 import { command, computed, state } from "ccstate";
 import { record, string } from "zod";
-import { presentationColorThemes$ } from "../external/feature-switch.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { jsonParseOr, onRef } from "../utils.ts";
 import {
@@ -41,13 +40,11 @@ export interface ComposerHolidayWebsitePreview {
   readonly examplePrompt: string;
   readonly referencePrompt: string;
   readonly iframeAllow?: string;
-  readonly fromPage?: boolean;
 }
 
 export type ComposerWebsitePreview =
   | (BuiltinWebsiteTemplateItem & {
-      readonly examplePrompt?: string;
-      readonly fromPage?: boolean;
+      readonly examplePrompt: string;
     })
   | ComposerHolidayWebsitePreview;
 
@@ -269,24 +266,13 @@ function readPresentationTemplateThemes(
 }
 
 function createPresentationTemplateThemeSignals() {
-  const sessionThemes$ = state<Readonly<Record<string, string>>>({});
   const presentationTemplateThemeIdBySlug$ = computed((get) => {
-    if (!get(presentationColorThemes$)) {
-      return get(sessionThemes$);
-    }
     return readPresentationTemplateThemes(
       get(presentationTemplateThemesStorage.get$),
     );
   });
   const setPresentationTemplateTheme$ = command(
     ({ get, set }, slug: string, themeId: string) => {
-      if (!get(presentationColorThemes$)) {
-        if (get(sessionThemes$)[slug] === themeId) {
-          return;
-        }
-        set(sessionThemes$, { ...get(sessionThemes$), [slug]: themeId });
-        return;
-      }
       const current = readPresentationTemplateThemes(
         set(presentationTemplateThemesStorage.readFresh$),
       );

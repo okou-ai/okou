@@ -3,9 +3,9 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLinkPosition
@@ -40,10 +40,8 @@ import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
-import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
-import ai.okou.android.workflows.WorkflowDraftOutcome
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -68,38 +66,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal data class WorkspaceConversationSession(
-    val awaitingCreatedChat: Boolean,
-    val pendingNewChat: ComposerTarget?,
-    val newChat: WorkspaceTarget.NewChat?,
-    val wideWelcome: Boolean,
-    val newTarget: ComposerTarget?,
-    val activeComposerKey: String?,
-    val createdId: String?,
-    val provisionalId: String?,
-    val detailConversationId: String?,
-    val provisionalChat: ConfirmedChat?,
+    val targets: WorkspaceConversationTargets,
     val needsChatList: Boolean,
     val returnsToForYou: Boolean,
-    val controlThreadId: String?,
     val runControlModel: RunControlsModel?,
     val runHistory: ConversationHistoryModel?,
-    val conversationMissing: Boolean,
-    val actionableThread: ConfirmedChat?,
-    val detailPaneVisible: Boolean,
-    val visibleConversationId: String?,
     val openedShare: ConversationShareVisit?,
     val activeShare: ConversationShareVisit?,
     val shareVisit: ConversationShareVisit?,
     val replyShare: ConversationShareVisit?,
     val shareChromeConversation: String?,
-    val modelVisible: Boolean,
-    val firstSendFeedbackTarget: String?,
     val conversationSnackbar: SnackbarHostState,
     val forkReady: Boolean,
     val firstSendFailure: FeedbackReceipt<Int>?,
     val findHistory: State<HistoryConversationUiState>?,
     val conversationReadVisit: State<ConversationReadSession?>?,
-    val copyFeedbackThreadId: String?,
     val selectedDestination: DraftSendDestination?,
     val awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
 )
@@ -124,6 +105,7 @@ internal fun rememberConversationPreviews(
 internal fun WorkspaceConversationSession.runPresentation(
     input: State<ComposerState>?,
 ): ConversationRunControls? {
+    val controlThreadId = targets.controlThreadId
     if (runControlModel == null || runHistory == null || controlThreadId == null) return null
     val recoveryInProgress by
         remember(input, controlThreadId) {
@@ -177,12 +159,13 @@ internal fun WorkspaceState.isInputVisible(
 internal fun rememberWorkspaceConversationSession(
     state: WorkspaceState,
 ): WorkspaceConversationSession {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chats = models.chats
     val history = models.history
-    val threadsState = models.threadsState
+    val threadsState = inputs.threadsState
     val composer = models.composer
-    val composerInput = models.composerInput
+    val composerInput = inputs.composerInput
     val controls = models.controls
     val chatArtifacts = models.chatArtifacts
     val navigation = state.navigation
@@ -197,8 +180,6 @@ internal fun rememberWorkspaceConversationSession(
     val showList = state.showList
     val workspaceReady = state.workspaceReady
 
-    val thread = selection.thread
-    val awaitingCreatedChat = selection.awaitingCreatedChat
     val pendingNewChat by
         remember(composerInput, target) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -207,22 +188,14 @@ internal fun rememberWorkspaceConversationSession(
                 }
             }
         }
-    val newChat = target as? WorkspaceTarget.NewChat
-    val wideWelcome = listWidth != null && target == WorkspaceTarget.List && composer != null
-    val newTarget = resolveDraftTarget(target, listWidth != null, composer != null)
-    val activeComposerKey = resolveActiveComposerKey(target, newTarget)
-    val submission by
-        remember(composerInput, newChat, newTarget, chats) {
+    val firstSend by
+        remember(composerInput, target, chats) {
             derivedStateOf(structuralEqualityPolicy()) {
-                newTarget
-                    ?.takeIf { newChat != null && chats != null }
-                    ?.let { composerInput?.value?.entry(it) }
-                    ?.let { it.pending?.threadId to it.createdThreadId }
+                if (target !is WorkspaceTarget.NewChat || chats == null) null
+                else composerInput?.value?.firstSendFor(target)
             }
         }
-    val (pendingId, createdId) = submission ?: (null to null)
-    val provisionalId = pendingId ?: createdId
-    val detailConversationId = activeChatId ?: provisionalId
+    val provisionalId = firstSend?.threadId
     val provisionalChat =
         remember(threadsState, provisionalId) {
                 derivedStateOf(structuralEqualityPolicy()) {
@@ -245,15 +218,8 @@ internal fun rememberWorkspaceConversationSession(
         navigation.forYouReturnThread != null &&
             navigation.forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id
     val controlThreadId =
-        if (hub.showingDirectWorkflow || showingDirectConnector || hub.hubShowingDirectoryDetail) {
-            null
-        } else {
-            when (target) {
-                is WorkspaceTarget.Chat ->
-                    target.id.takeIf { thread != null || awaitingCreatedChat }
-                is WorkspaceTarget.NewChat -> createdId
-                else -> null
-            }
+        resolveControlThreadId(target, selection, firstSend).takeUnless {
+            hub.showingDirectWorkflow || showingDirectConnector || hub.hubShowingDirectoryDetail
         }
     val runControlModel = controls.takeIf {
         settings == null &&
@@ -277,29 +243,55 @@ internal fun rememberWorkspaceConversationSession(
                 } == true
             }
         }
-    val actionableThread = thread.takeUnless { conversationMissing }
-    val detailPaneVisible = state.detailPaneVisible
-    val visibleConversationId =
-        (actionableThread?.id
-                ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
-            ?.takeIf { detailPaneVisible }
+    val targets =
+        WorkspaceConversationTargets(
+            destination = target,
+            wide = listWidth != null,
+            hasComposer = composer != null,
+            selection = selection,
+            pendingNewChat = pendingNewChat,
+            firstSend = firstSend,
+            provisionalChat = provisionalChat,
+            controlThreadId = controlThreadId,
+            conversationMissing = conversationMissing,
+            detailPaneVisible = state.detailPaneVisible,
+        )
+    val visibleConversationId = targets.visibleConversationId
     val openedShare = models.sharing?.visit?.collectAsStateWithLifecycle()?.value
     val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
     val shareVisit = activeShare?.takeIf { it.replyId == null }
     val replyShare = activeShare?.takeIf { it.replyId != null }
     val shareChromeConversation = visibleConversationId?.takeIf {
-        workspaceReady && actionableThread?.id == it
+        workspaceReady && targets.actionableThread?.id == it
     }
-    val modelVisible = visibleConversationId != null || (detailPaneVisible && newTarget != null)
-    // The original draft owns feedback even while its provisional transcript is displayed.
-    val firstSendFeedbackTarget = newTarget?.key?.takeIf { detailPaneVisible && createdId == null }
+    val firstSendFeedbackTarget = targets.firstSendFeedbackTarget
     // The workspace outlives the startup chat and composer models that authorization replaces.
     val conversationSnackbar =
-        remember(models.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
+        remember(inputs.snackbar, firstSendFeedbackTarget) { SnackbarHostState() }
     val draftsLoaded by
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) { composerInput?.value?.journal != null }
         }
+    if (
+        composer != null &&
+            targets.wideWelcome &&
+            targets.detailPaneVisible &&
+            !state.hasPendingNotification
+    ) {
+        // Widening the list opens New Message without going through the toolbar button.
+        LaunchedEffect(composer, draftsLoaded) {
+            if (state.navigation.target != WorkspaceTarget.List || !state.detailPaneVisible) {
+                return@LaunchedEffect
+            }
+            val home = WorkspaceTarget.NewChat(null)
+            val input = composer.uiState.value
+            val send = input.firstSendFor(home)
+            // A pending send still owns this editor. An accepted chat has its own draft.
+            // Queue beginNew before early edits if the journal is still loading.
+            if (input.journal == null || send?.accepted == true) composer.beginNew(null)
+            else if (send != null) state.navigation = state.navigation.copy(target = home)
+        }
+    }
     val firstSendFailure =
         if (composer != null && firstSendFeedbackTarget != null) {
             key(composer, firstSendFeedbackTarget) {
@@ -318,8 +310,8 @@ internal fun rememberWorkspaceConversationSession(
                 history,
                 read,
                 chatArtifacts,
-                models.actionOrgId,
-                models.actionUserId,
+                inputs.actionOrgId,
+                inputs.actionUserId,
             )
             read
         } else null
@@ -327,7 +319,7 @@ internal fun rememberWorkspaceConversationSession(
         if (
             history != null &&
                 activeChatId != null &&
-                !awaitingCreatedChat &&
+                !selection.awaitingCreatedChat &&
                 (visibleConversationId != null || codeVisible || waitingForFindHistory)
         ) {
             val read = checkNotNull(navigationHistory)
@@ -339,8 +331,7 @@ internal fun rememberWorkspaceConversationSession(
         } else null
     val suspendedReadVisit = if (codeVisible) conversationReadVisit?.value else null
     LaunchedEffect(suspendedReadVisit) { suspendedReadVisit?.showRunActivity(null) }
-    val copyFeedbackThreadId =
-        visibleConversationId ?: provisionalId?.takeIf { detailPaneVisible && !conversationMissing }
+    val newTarget = targets.draft
     val selectedDestination by
         remember(composerInput, newTarget) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -354,38 +345,21 @@ internal fun rememberWorkspaceConversationSession(
             }
         }
     return WorkspaceConversationSession(
-        awaitingCreatedChat = awaitingCreatedChat,
-        pendingNewChat = pendingNewChat,
-        newChat = newChat,
-        wideWelcome = wideWelcome,
-        newTarget = newTarget,
-        activeComposerKey = activeComposerKey,
-        createdId = createdId,
-        provisionalId = provisionalId,
-        detailConversationId = detailConversationId,
-        provisionalChat = provisionalChat,
+        targets = targets,
         needsChatList = needsChatList,
         returnsToForYou = returnsToForYou,
-        controlThreadId = controlThreadId,
         runControlModel = runControlModel,
         runHistory = runHistory,
-        conversationMissing = conversationMissing,
-        actionableThread = actionableThread,
-        detailPaneVisible = detailPaneVisible,
-        visibleConversationId = visibleConversationId,
         openedShare = openedShare,
         activeShare = activeShare,
         shareVisit = shareVisit,
         replyShare = replyShare,
         shareChromeConversation = shareChromeConversation,
-        modelVisible = modelVisible,
-        firstSendFeedbackTarget = firstSendFeedbackTarget,
         conversationSnackbar = conversationSnackbar,
         forkReady = workspaceReady && draftsLoaded,
         firstSendFailure = firstSendFailure,
         findHistory = findHistory,
         conversationReadVisit = conversationReadVisit,
-        copyFeedbackThreadId = copyFeedbackThreadId,
         selectedDestination = selectedDestination,
         awaitingProjectChildrenState = awaitingProjectChildrenState,
     )
@@ -547,7 +521,8 @@ internal fun WorkspaceNavigationEffects(
     pendingNotification: WorkspaceNotificationTap?,
     pendingAppEntry: WorkspaceAppEntry? = null,
 ) {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
@@ -561,6 +536,7 @@ internal fun WorkspaceNavigationEffects(
     val artifacts = models.artifacts
     val chatArtifacts = models.chatArtifacts
     val forYou = models.forYou
+    val targets = session.targets
     val target = state.target
     val activeChatId = state.activeChatId
     val selection = state.selection
@@ -570,6 +546,7 @@ internal fun WorkspaceNavigationEffects(
     val findVisible = state.findVisible
     val linkedFrom = state.linkedFrom
     val chatFromWorkflows = state.chatFromWorkflows
+    val workflowDrafts = models.workflowDrafts
     val draftHandoff = state.draftHandoff
     val inlineArtifactLink = state.inlineArtifactLink
     val resourcesId = state.resourcesId
@@ -579,9 +556,9 @@ internal fun WorkspaceNavigationEffects(
     val visibleThread = state.visibleThread
     val settings = state.navigation.settings
     val selectedForYouCard by
-        remember(models.forYouState) { derivedStateOf { models.forYouState?.value?.selectedId } }
+        remember(inputs.forYouState) { derivedStateOf { inputs.forYouState?.value?.selectedId } }
     val forYouChat by
-        remember(models.forYouState) { derivedStateOf { models.forYouState?.value?.openChat } }
+        remember(inputs.forYouState) { derivedStateOf { inputs.forYouState?.value?.openChat } }
 
     if (
         settings == SettingsDestination.OpenSourceLicenseDetail &&
@@ -686,7 +663,7 @@ internal fun WorkspaceNavigationEffects(
         val requestedChat = forYouChat
         if (forYou != null && requestedChat != null && forYouVisible) {
             forYou.takeOpenChat(requestedChat)
-            val destination = models.threadsState.value.visibleChat(requestedChat)
+            val destination = inputs.threadsState.value.visibleChat(requestedChat)
             if (destination != null) {
                 conversationActions.openChat(destination)
                 state.navigation = state.navigation.copy(forYouReturnThread = destination.id)
@@ -851,14 +828,14 @@ internal fun WorkspaceNavigationEffects(
         }
     }
     LaunchedEffect(
-        workflows,
+        workflowDrafts,
         state.workspaceReady,
         draftHandoff?.requestId,
         draftHandoff?.outcome,
     ) {
         if (!state.workspaceReady || draftHandoff == null) return@LaunchedEffect
-        val result = workflows?.consumeDraftHandoff(draftHandoff.requestId) ?: return@LaunchedEffect
-        if (result.outcome == WorkflowDraftOutcome.Failed) {
+        val result = workflowDrafts?.consume(draftHandoff.requestId) ?: return@LaunchedEffect
+        if (result.outcome != ComposerPrefillResult.Ready) {
             state.workflowDraftError =
                 WorkflowDraftError(result.workflowId, R.string.workflow_draft_unavailable)
             actions.clearWorkflowDraftReturn(result.draftReturn)
@@ -868,8 +845,7 @@ internal fun WorkspaceNavigationEffects(
             actions.finishWorkflowArtifactSource(restore = false)
             actions.replaceWorkflowReturns(emptyList())
         }
-        val originNavigation = result.origin as WorkspaceNavigation
-        originNavigation.artifacts
+        result.origin.artifacts
             ?.takeIf { it.sourceId != null }
             ?.let { source ->
                 (source.searchResultId ?: state.artifactPage.selectedId)?.let { id ->
@@ -883,7 +859,7 @@ internal fun WorkspaceNavigationEffects(
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         chrome.conversations.open(ComposerTarget().key)
-        state.workflowOrigin = originNavigation
+        state.workflowOrigin = result.origin
         chrome.restoreModelAccountsFailureId = null
         chrome.restoreConversationActionsThreadId = null
         state.navigation =
@@ -907,7 +883,7 @@ internal fun WorkspaceNavigationEffects(
         target,
         selection,
         state.listWidth,
-        session.pendingNewChat,
+        targets.pendingNewChat,
         hub.showingDirectWorkflow,
         hub.hubShowingDirectoryDetail,
         linkedFrom,
@@ -919,7 +895,7 @@ internal fun WorkspaceNavigationEffects(
                 !hub.showingDirectWorkflow &&
                 !hub.hubShowingDirectoryDetail
         ) {
-            val pending = session.pendingNewChat
+            val pending = targets.pendingNewChat
             if (hub.artifactSource != null) {
                 if (thread != null) models.history?.open(thread)
                 else if (selection.missingFromReadyList) {
@@ -932,7 +908,7 @@ internal fun WorkspaceNavigationEffects(
             } else if (thread != null) {
                 models.history?.open(thread)
             } else if (
-                !session.awaitingCreatedChat &&
+                !selection.awaitingCreatedChat &&
                     selection.missingFromReadyList &&
                     state.navigation.target == target
             ) {
@@ -970,51 +946,42 @@ internal fun WorkspaceNavigationEffects(
         }
     }
     LaunchedEffect(
-        session.newChat,
-        session.provisionalId,
-        session.provisionalChat,
-        session.createdId,
+        targets.firstSend,
+        targets.provisionalChat,
+        hub.workspaceActive,
         state.hasPendingNotification,
     ) {
-        val newChat = session.newChat
-        val provisionalId = session.provisionalId
-        if (newChat != null && state.navigation.target == newChat && provisionalId != null) {
-            if (incomingShare != null && composer?.uiState?.value?.canReceiveShare == true) {
-                return@LaunchedEffect
-            }
-            if (state.hasPendingNotification) return@LaunchedEffect
-            val draftTarget = ComposerTarget(projectId = newChat.projectId)
-            val live = composer?.uiState?.value?.entry(draftTarget) ?: return@LaunchedEffect
-            if ((live.pending?.threadId ?: live.createdThreadId) != provisionalId) {
-                return@LaunchedEffect
-            }
-            chrome.conversations.open(provisionalId)
-            val draftKey = draftTarget.key
-            val provisionalChat = session.provisionalChat
-            if (provisionalChat != null) {
-                if (session.createdId != null && live.createdThreadId == session.createdId) {
-                    chrome.conversations.handOffComposer(draftKey, session.createdId)
-                    conversationActions.openChat(
-                        provisionalChat,
-                        keepAttachmentVisit =
-                            chatArtifacts?.previewVisit?.threadId == provisionalId ||
-                                (state.navigation.chatArtifactLink == null &&
-                                    attachmentFocusMessage(state.navigation.chatArtifactFocusKey) !=
-                                        null),
-                    )
-                } else {
-                    authorizedHistory?.open(provisionalChat)
-                }
-            }
+        // Settings keeps the underlying draft target. Resume the handoff on return.
+        if (!state.hub.workspaceActive || state.hasPendingNotification) return@LaunchedEffect
+        val live = state.models.composer?.uiState?.value ?: return@LaunchedEffect
+        if (incomingShare != null && live.canReceiveShare) return@LaunchedEffect
+        // Navigation and the receipt can both change between composition and this effect.
+        val send = targets.liveFirstSend(state.target, live) ?: return@LaunchedEffect
+        chrome.conversations.open(send.threadId)
+        val listed = targets.provisionalChat ?: return@LaunchedEffect
+        if (!send.accepted) {
+            authorizedHistory?.open(listed)
+            return@LaunchedEffect
         }
+        val chat =
+            state.models.chats?.uiState?.value?.threads?.visibleChat(send.threadId)
+                ?: return@LaunchedEffect
+        chrome.conversations.handOffComposer(send.draft.key, send.threadId)
+        conversationActions.openChat(
+            chat,
+            keepAttachmentVisit =
+                chatArtifacts?.previewVisit?.threadId == send.threadId ||
+                    (state.navigation.chatArtifactLink == null &&
+                        attachmentFocusMessage(state.navigation.chatArtifactFocusKey) != null),
+        )
     }
     LaunchedEffect(
         inlineArtifactLink,
         draftPreviewVisit,
-        session.conversationMissing,
+        targets.conversationMissing,
         hub.workspaceActive,
     ) {
-        if (hub.workspaceActive && session.conversationMissing) {
+        if (hub.workspaceActive && targets.conversationMissing) {
             if (state.navigation.chatAutomations) {
                 state.navigation.chatResourcesId?.let { workflows?.forgetChatAutomations(it) }
                 conversationActions.closeResources()
@@ -1028,19 +995,19 @@ internal fun WorkspaceNavigationEffects(
             models.sharing?.close(session.openedShare)
         }
     }
-    DisposableEffect(models.defaultModel, session.modelVisible) {
-        models.defaultModel?.showConversation(session.modelVisible)
+    DisposableEffect(models.defaultModel, targets.modelVisible) {
+        models.defaultModel?.showConversation(targets.modelVisible)
         onDispose { models.defaultModel?.showConversation(false) }
     }
-    DisposableEffect(models.recovery, session.visibleConversationId != null) {
-        models.recovery?.showConversation(session.visibleConversationId != null)
+    val visibleConversationId = targets.visibleConversationId
+    DisposableEffect(models.recovery, visibleConversationId != null) {
+        models.recovery?.showConversation(visibleConversationId != null)
         onDispose { models.recovery?.showConversation(false) }
     }
-    DisposableEffect(composer, session.firstSendFeedbackTarget) {
-        composer?.showFirstSendFeedbackFor(session.firstSendFeedbackTarget)
+    DisposableEffect(composer, targets.firstSendFeedbackTarget) {
+        composer?.showFirstSendFeedbackFor(targets.firstSendFeedbackTarget)
         onDispose { composer?.showFirstSendFeedbackFor(null) }
     }
-    val visibleConversationId = session.visibleConversationId
     if (visibleConversationId != null) {
         DisposableEffect(visibleConversationId) {
             onDispose {
@@ -1051,8 +1018,8 @@ internal fun WorkspaceNavigationEffects(
             }
         }
     }
-    DisposableEffect(chrome.copyFeedback, session.copyFeedbackThreadId) {
-        chrome.copyFeedback.showFor(session.copyFeedbackThreadId)
+    DisposableEffect(chrome.copyFeedback, targets.copyFeedbackThreadId) {
+        chrome.copyFeedback.showFor(targets.copyFeedbackThreadId)
         onDispose { chrome.copyFeedback.showFor(null) }
     }
     DisposableEffect(models.controls, visibleConversationId) {
@@ -1095,7 +1062,8 @@ internal fun rememberWorkspaceBackNavigation(
     state: WorkspaceState,
     session: WorkspaceConversationSession,
 ): WorkspaceBackNavigation {
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val chrome = state.chrome
     val platform = state.platform
     val actions = state.actions
@@ -1205,7 +1173,7 @@ internal fun rememberWorkspaceBackNavigation(
             workspaceDepth = workspaceDepth,
             searchOpen = navigation.search.isOpen,
         )
-    val inlineArtifactThreadId = thread?.id ?: session.provisionalId
+    val inlineArtifactThreadId = thread?.id ?: session.targets.firstSend?.threadId
     val inlineArtifactVisit =
         chatArtifacts?.previewVisit?.takeIf {
             it.initialLink == inlineArtifactLink && it.threadId == inlineArtifactThreadId
@@ -1223,7 +1191,7 @@ internal fun rememberWorkspaceBackNavigation(
                 conversations::composerKey,
             ),
         )
-    val baseMainDetailPage = mainPage(target, session.newTarget)
+    val baseMainDetailPage = mainPage(target, session.targets.draft)
     val activeFindMatchVisit = findVisit?.takeIf {
         !hub.hubShowingDirectoryDetail && it.target != null
     }
@@ -1239,7 +1207,7 @@ internal fun rememberWorkspaceBackNavigation(
             inlineArtifactThreadId = inlineArtifactThreadId,
             inlineArtifactVisit = inlineArtifactVisit,
             draftPreviewVisit = draftPreviewVisit,
-            conversationMissing = session.conversationMissing,
+            conversationMissing = session.targets.conversationMissing,
             resourcesId = resourcesId,
             chatAutomations = navigation.chatAutomations,
             activeFindVisit = findVisit.takeIf { state.showingFind },
@@ -1267,7 +1235,7 @@ internal fun rememberWorkspaceBackNavigation(
             resolvePage = { entry ->
                 resolveLinkReturnPage(
                     entry = entry,
-                    hasVisibleChat = { models.threadsState.value.visibleChat(it) != null },
+                    hasVisibleChat = { inputs.threadsState.value.visibleChat(it) != null },
                     unavailableHistoryThreads = unavailableHistoryThreads,
                     hasChatArtifacts = chatArtifacts != null,
                     hasChats = chats != null,

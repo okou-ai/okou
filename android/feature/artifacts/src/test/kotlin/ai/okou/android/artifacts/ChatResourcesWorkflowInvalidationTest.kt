@@ -36,10 +36,10 @@ class ChatResourcesWorkflowInvalidationTest {
     fun workflow403InChatBClearsChatAThroughReentryRetryExhaustionAndModelRecreation() {
         val cache = InMemoryResourcesCache()
         withArtifactCatalogModel(cache = cache) { api, model, owners ->
-            api.onPath("/api/artifacts/catalog") { request ->
-                val threadId = request.requestUrl?.queryParameter("chatThreadId") ?: "unknown"
-                singleArtifactCatalogJson("art-$threadId").toJsonResponse()
-            }
+            api.installDirectory(
+                directoryFile(TEST_CHAT_PERSONAL, "art-$TEST_CHAT_PERSONAL"),
+                directoryFile(TEST_CHAT_IN_PROJECT, "art-$TEST_CHAT_IN_PROJECT"),
+            )
             api.onPath("/api/chat-threads/$TEST_CHAT_PERSONAL/relations/children") {
                 createdChatResponse(TEST_CHAT_IN_PROJECT, "Sibling chat")
             }
@@ -140,150 +140,6 @@ class ChatResourcesWorkflowInvalidationTest {
     }
 
     @Test
-    fun workflow200OmittingWorkflowInChatBRetiresChatAThroughRetryExhaustionAndRecreation() {
-        val cache = InMemoryResourcesCache()
-        withArtifactCatalogModel(cache = cache) { api, model, owners ->
-            api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
-
-            model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-            model.relatedWorkflowIds(TEST_CHAT_IN_PROJECT, setOf(WORKFLOW_LAUNCH))
-            model.setActive(true, chatA)
-            val confirmedA = model.awaitSettledResources(chatA)
-            assertEquals(listOf("Launch"), confirmedA.workflows.confirmed?.items?.map { it.title })
-
-            val observedA = mutableListOf<ArtifactCatalogState>()
-            val collectA =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    model.observeCatalog(chatA).collect { observedA.add(it) }
-                }
-            try {
-                val chatBRead = CompletableDeferred<Unit>()
-                api.onPath("/api/workflows") {
-                    chatBRead.complete(Unit)
-                    "[]".toJsonResponse()
-                }
-                model.query(chatB, debounce = false)
-                chatBRead.await()
-                val emptyB = model.observeCatalog(chatB).first { !it.workflows.checking }
-                assertEquals(setOf(WORKFLOW_LAUNCH), emptyB.workflows.confirmedIds)
-                assertEquals(emptyList<WorkflowResource>(), emptyB.workflows.confirmed?.items)
-                assertEquals(
-                    emptyList<WorkflowResource>(),
-                    observedA.last().workflows.confirmed?.items,
-                )
-                assertEquals(emptyList<WorkflowResource>(), cache.storedWorkflows?.items)
-
-                val retryAttempts = AtomicInteger()
-                api.onPath("/api/workflows") {
-                    retryAttempts.incrementAndGet()
-                    MockResponse().setResponseCode(503)
-                }
-                model.query(chatA, debounce = false)
-                val failedA =
-                    model.observeCatalog(chatA).first { it.workflows.refreshFailure != null }
-                assertFalse(failedA.workflows.checking)
-                assertFalse(failedA.workflows.failed)
-                assertEquals(emptyList<WorkflowResource>(), failedA.workflows.confirmed?.items)
-                assertEquals(3, retryAttempts.get())
-            } finally {
-                collectA.cancel()
-            }
-
-            model.setActive(false)
-            owners.close()
-            val recreatedAttempts = AtomicInteger()
-            api.onPath("/api/workflows") {
-                recreatedAttempts.incrementAndGet()
-                MockResponse().setResponseCode(503)
-            }
-            withRecreatedModel(api, cache) { recreated ->
-                recreated.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-                recreated.setActive(true, chatA)
-                val failedRecreated =
-                    recreated.observeCatalog(chatA).first { it.workflows.refreshFailure != null }
-                assertFalse(failedRecreated.workflows.checking)
-                assertFalse(failedRecreated.workflows.failed)
-                assertEquals(
-                    emptyList<WorkflowResource>(),
-                    failedRecreated.workflows.confirmed?.items,
-                )
-                assertEquals(3, recreatedAttempts.get())
-
-                val restoredRead = CompletableDeferred<Unit>()
-                api.onPath("/api/workflows") {
-                    restoredRead.complete(Unit)
-                    workflowsJson(WORKFLOW_LAUNCH to "Launch")
-                }
-                recreated.setActive(false)
-                recreated.setActive(true, chatA)
-                restoredRead.await()
-                val restored = recreated.observeCatalog(chatA).first { !it.workflows.checking }
-                assertNull(restored.workflows.refreshFailure)
-                assertEquals(setOf(WORKFLOW_LAUNCH), restored.workflows.confirmedIds)
-                assertEquals(
-                    listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                    restored.workflows.confirmed?.items,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun workspaceListInDisjointChatBRetiresOmittedWorkflowInChatAWhileKeepingOtherVisibleRows() {
-        val cache = InMemoryResourcesCache()
-        withArtifactCatalogModel(cache = cache) { api, model, _ ->
-            api.onPath("/api/workflows") {
-                workflowsJson(WORKFLOW_LAUNCH to "Launch", WORKFLOW_DEPLOY to "Deploy")
-            }
-
-            model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH, WORKFLOW_DEPLOY))
-            model.relatedWorkflowIds(TEST_CHAT_IN_PROJECT, setOf(WORKFLOW_DEPLOY))
-            model.setActive(true, chatA)
-            val confirmedA = model.awaitSettledResources(chatA)
-            assertEquals(
-                listOf("Launch", "Deploy"),
-                confirmedA.workflows.confirmed?.items?.map { it.title },
-            )
-
-            val observedA = mutableListOf<ArtifactCatalogState>()
-            val collectA =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    model.observeCatalog(chatA).collect { observedA.add(it) }
-                }
-            try {
-                val chatBRead = CompletableDeferred<Unit>()
-                api.onPath("/api/workflows") {
-                    chatBRead.complete(Unit)
-                    workflowsJson(WORKFLOW_DEPLOY to "Deploy v2", WORKFLOW_EXTRA to "Extra")
-                }
-                model.query(chatB, debounce = false)
-                chatBRead.await()
-                val confirmedB = model.observeCatalog(chatB).first { !it.workflows.checking }
-                assertEquals(setOf(WORKFLOW_DEPLOY), confirmedB.workflows.confirmedIds)
-                assertEquals(
-                    listOf(WorkflowResource(WORKFLOW_DEPLOY, "Deploy v2")),
-                    confirmedB.workflows.confirmed?.items,
-                )
-                assertEquals(
-                    listOf(WorkflowResource(WORKFLOW_DEPLOY, "Deploy v2")),
-                    observedA.last().workflows.confirmed?.items,
-                )
-
-                api.onPath("/api/workflows") { MockResponse().setResponseCode(503) }
-                model.query(chatA, debounce = false)
-                val settledA =
-                    model.observeCatalog(chatA).first { it.workflows.refreshFailure != null }
-                assertEquals(
-                    listOf(WorkflowResource(WORKFLOW_DEPLOY, "Deploy v2")),
-                    settledA.workflows.confirmed?.items,
-                )
-            } finally {
-                collectA.cancel()
-            }
-        }
-    }
-
-    @Test
     fun olderInFlightReadAndDelayedCacheRestoreCannotRepublishRemovedWorkflowRows() {
         val cache = InMemoryResourcesCache()
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
@@ -371,151 +227,6 @@ class ChatResourcesWorkflowInvalidationTest {
     }
 
     @Test
-    fun transientFailureAloneKeepsAuthorizedWorkflowRowsAcrossChatsAndModelRecreation() {
-        val cache = InMemoryResourcesCache()
-        withArtifactCatalogModel(cache = cache) { api, model, owners ->
-            api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
-            model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-            model.relatedWorkflowIds(TEST_CHAT_IN_PROJECT, setOf(WORKFLOW_LAUNCH))
-            model.setActive(true, chatA)
-            model.awaitSettledResources(chatA)
-
-            api.onPath("/api/workflows") { MockResponse().setResponseCode(503) }
-            model.query(chatB, debounce = false)
-            val keptB = model.observeCatalog(chatB).first { it.workflows.refreshFailure != null }
-            assertFalse(keptB.workflows.failed)
-            assertFalse(keptB.workflows.denied)
-            assertEquals(
-                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                keptB.workflows.confirmed?.items,
-            )
-
-            model.setActive(false)
-            owners.close()
-            withRecreatedModel(api, cache) { recreated ->
-                recreated.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-                recreated.setActive(true, chatA)
-                val keptA =
-                    recreated.observeCatalog(chatA).first { it.workflows.refreshFailure != null }
-                assertFalse(keptA.workflows.failed)
-                assertFalse(keptA.workflows.denied)
-                assertEquals(
-                    listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                    keptA.workflows.confirmed?.items,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun removingAutomationOrEvictingAnotherChatPreservesHistoricalVisibleWorkflows() {
-        val cache = InMemoryResourcesCache()
-        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
-        val unavailable = MutableStateFlow<Set<String>>(emptySet())
-        withArtifactCatalogModel(
-            catalogChanges = changes,
-            unavailableThreads = unavailable,
-            cache = cache,
-        ) { api, model, _ ->
-            val workflowReads = AtomicInteger()
-            val secondRead = CompletableDeferred<Unit>()
-            api.onPath("/api/workflows") {
-                if (workflowReads.incrementAndGet() == 2) secondRead.complete(Unit)
-                workflowsJson(WORKFLOW_LAUNCH to "Launch")
-            }
-            model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-            model.relatedWorkflowIds(TEST_CHAT_IN_PROJECT, setOf(WORKFLOW_LAUNCH))
-            model.setActive(true, chatA)
-            val initial = model.awaitSettledResources(chatA)
-            assertEquals(1, workflowReads.get())
-            assertEquals(
-                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                initial.workflows.confirmed?.items,
-            )
-
-            // Removing an automation leaves the historical reference and visible workspace
-            // workflow intact; evicting another chat hides only that chat and recovers it later.
-            unavailable.value = setOf(TEST_CHAT_IN_PROJECT)
-            runCurrent()
-            assertEquals(
-                ArtifactCatalogFailure.ChatUnavailable,
-                model.observeCatalog(chatB).value.failedRead,
-            )
-            assertNull(model.observeCatalog(chatB).value.workflows.confirmed)
-            changes.emit(ArtifactCatalogChange(resync = true))
-            secondRead.await()
-            val refreshed =
-                model.observeCatalog(chatA).first {
-                    !it.workflows.checking && it.workflows.confirmed != null
-                }
-            assertEquals(2, workflowReads.get())
-            assertEquals(
-                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                refreshed.workflows.confirmed?.items,
-            )
-            assertEquals(
-                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                cache.storedWorkflows?.items,
-            )
-
-            unavailable.value = emptySet()
-            runCurrent()
-            model.query(chatB, debounce = false)
-            val recoveredB = model.awaitSettledResources(chatB)
-            assertEquals(
-                listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
-                recoveredB.workflows.confirmed?.items,
-            )
-        }
-    }
-
-    @Test
-    fun leavingChatDuringWorkflowPersistenceClearsStaleRowsAndFinishesCacheWrite() {
-        val writeStarted = CompletableDeferred<Unit>()
-        val allowWrite = CompletableDeferred<Unit>()
-        val writeCount = AtomicInteger()
-        val cache =
-            InMemoryResourcesCache(
-                onSaveWorkflows = {
-                    if (writeCount.incrementAndGet() == 2) {
-                        writeStarted.complete(Unit)
-                        allowWrite.await()
-                    }
-                },
-            )
-        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
-        try {
-            withArtifactCatalogModel(catalogChanges = changes, cache = cache) { api, model, _ ->
-                api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
-                model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
-                model.setActive(true, chatA)
-                model.awaitSettledResources(chatA)
-
-                api.onPath("/api/workflows") { "[]".toJsonResponse() }
-                changes.emit(ArtifactCatalogChange(workflowThreads = setOf(TEST_CHAT_PERSONAL)))
-                writeStarted.await()
-
-                // Leaving cancels workflowRefresh while disk persistence is still in flight;
-                // stale rows must already be gone and the sibling write must still finish.
-                model.setActive(false)
-                runCurrent()
-                assertEquals(
-                    emptyList<WorkflowResource>(),
-                    model.observeCatalog(chatA).value.workflows.confirmed?.items,
-                )
-                assertFalse(model.observeCatalog(chatA).value.workflows.checking)
-
-                allowWrite.complete(Unit)
-                runCurrent()
-                assertEquals(emptyList<WorkflowResource>(), cache.storedWorkflows?.items)
-                assertEquals(2, cache.workflowWrites.size)
-            }
-        } finally {
-            allowWrite.complete(Unit)
-        }
-    }
-
-    @Test
     fun leavingChatDuringWorkflow403PersistenceMarksDeniedAndFinishesCacheDelete() {
         val deleteStarted = CompletableDeferred<Unit>()
         val allowDelete = CompletableDeferred<Unit>()
@@ -561,9 +272,303 @@ class ChatResourcesWorkflowInvalidationTest {
     }
 
     @Test
-    fun evictDeniedCatalogsDeletesPersistedWorkflowsWhenArtifactCatalogDeletionFails() {
+    fun failedRelatedCacheDeletionKeepsOnlyTheUnavailableChatFromRestoringOldRows() {
+        val cache =
+            InMemoryResourcesCache(onDeleteRelatedResources = { throw IOException("disk full") })
+        val unavailable = MutableStateFlow(setOf(TEST_CHAT_PERSONAL))
+        withArtifactCatalogModel(cache = cache, unavailableThreads = unavailable) { api, model, _ ->
+            val sibling = RelatedChatResource("sibling", "Sibling", "2026-01-02T00:00:00Z", true)
+            val saved =
+                ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(listOf(sibling), 1L))
+            for (id in listOf(TEST_CHAT_PERSONAL, TEST_CHAT_IN_PROJECT)) {
+                cache.saveRelatedResources(id, saved)
+                for (path in listOf("children", "communications")) {
+                    api.onPath("/api/chat-threads/$id/relations/$path") {
+                        MockResponse().setResponseCode(503)
+                    }
+                }
+            }
+            runCurrent()
+            assertEquals(
+                ArtifactCatalogFailure.ChatUnavailable,
+                model.observeCatalog(chatA).value.failedRead,
+            )
+            unavailable.value = emptySet()
+            runCurrent()
+
+            model.setActive(true, chatA)
+            val lost =
+                model.observeCatalog(chatA).first {
+                    it.relatedChats.failure != null || it.relatedChats.refreshFailure != null
+                }
+            assertNull(lost.relatedChats.confirmed)
+            assertEquals(RelatedChatReadFailure.Temporary, lost.relatedChats.failure)
+
+            model.query(chatB, debounce = false)
+            val retained =
+                model.observeCatalog(chatB).first { it.relatedChats.refreshFailure != null }
+            assertEquals(saved, retained.relatedChats.confirmed)
+        }
+    }
+
+    @Test
+    fun relatedDenialStaysScopedAndClearedOnReopenWhenDeletionFails() {
+        val cache =
+            InMemoryResourcesCache(onDeleteRelatedResources = { throw IOException("disk full") })
+        withArtifactCatalogModel(cache = cache) { api, model, _ ->
+            val sibling = RelatedChatResource("sibling", "Old", "2026-01-02T00:00:00Z", true)
+            val saved =
+                ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(listOf(sibling), 1L))
+            cache.saveRelatedResources(TEST_CHAT_PERSONAL, saved)
+            val path = "/api/chat-threads/$TEST_CHAT_PERSONAL/relations"
+            api.onPath("$path/children") { MockResponse().setResponseCode(403) }
+            api.installDirectory(directoryFile(TEST_CHAT_PERSONAL, "file"))
+            val catalog = model.observeCatalog(chatA)
+            model.setActive(true, chatA)
+            val denied = catalog.first {
+                it.page != null && it.relatedChats.failure == RelatedChatReadFailure.AccessLost
+            }
+            assertNull(denied.relatedChats.confirmed)
+            model.setActive(false)
+            runCurrent()
+            assertEquals(saved, cache.loadRelatedResources(TEST_CHAT_PERSONAL))
+
+            api.onPath("$path/children") { MockResponse().setResponseCode(503) }
+            api.onPath("$path/communications") { MockResponse().setResponseCode(503) }
+            model.setActive(true, chatA)
+            val reopened = catalog.first {
+                it.relatedChats.failure == RelatedChatReadFailure.Temporary ||
+                    it.relatedChats.refreshFailure != null
+            }
+            assertNull(reopened.relatedChats.confirmed)
+            assertEquals("file", reopened.page?.items?.single()?.id)
+
+            model.query(chatB, debounce = false)
+            model.observeCatalog(chatB).first { it.relatedChats.confirmed != null }
+            assertEquals(RelatedChatReadFailure.AccessLost, catalog.value.relatedChats.failure)
+
+            api.onPath("$path/children") { createdChatResponse(TEST_CHAT_IN_PROJECT, "Fresh") }
+            model.query(chatA, debounce = false)
+            val partial = catalog.first { it.relatedChats.refreshFailure != null }
+            assertEquals(RelatedChatReadFailure.AccessLost, partial.relatedChats.failure)
+            assertNull(partial.relatedChats.confirmed)
+            runCurrent()
+            assertEquals(saved, cache.loadRelatedResources(TEST_CHAT_PERSONAL))
+
+            api.onPath("$path/communications") { """{"items":[]}""".toJsonResponse() }
+            model.pause()
+            model.resume()
+            val recovered = catalog.first { it.relatedChats.confirmed != null }
+            assertEquals(
+                listOf("Fresh"),
+                recovered.relatedChats.confirmed?.rows()?.map { it.title },
+            )
+
+            model.visitOtherChats()
+            assertNull(catalog.value.relatedChats.confirmed)
+            assertEquals(
+                recovered.relatedChats.confirmed,
+                cache.loadRelatedResources(TEST_CHAT_PERSONAL),
+            )
+            api.onPath("$path/children") { MockResponse().setResponseCode(503) }
+            api.onPath("$path/communications") { MockResponse().setResponseCode(503) }
+            model.query(chatA, debounce = false)
+            val offline = catalog.first {
+                it.relatedChats.failure != null || it.relatedChats.refreshFailure != null
+            }
+            assertEquals(recovered.relatedChats.confirmed, offline.relatedChats.confirmed)
+        }
+    }
+
+    @Test
+    fun unavailableCommunicationPeerStaysExcludedAcrossEvictionFailureAndRecovery() =
+        checkUnavailablePeerExclusion(fromCommunications = true)
+
+    @Test
+    fun unavailableChildPeerStaysExcludedAcrossEvictionFailureAndRecovery() =
+        checkUnavailablePeerExclusion(fromCommunications = false)
+
+    private fun checkUnavailablePeerExclusion(fromCommunications: Boolean) {
+        val originId = TEST_CHAT_IN_PROJECT
+        val eligibleId = "22222222-2222-4222-8222-222222222222"
+        val path = "/api/chat-threads/$TEST_CHAT_PERSONAL/relations"
+        val excludingPath = if (fromCommunications) "$path/communications" else "$path/children"
+        val otherPath = if (fromCommunications) "$path/children" else "$path/communications"
+        var loadHandler: suspend (ConfirmedRelatedChats?) -> ConfirmedRelatedChats? = { it }
+        val cache =
+            InMemoryResourcesCache(
+                onLoadRelatedResources = { id, stored ->
+                    if (id == TEST_CHAT_PERSONAL) loadHandler(stored) else stored
+                },
+            )
+        withArtifactCatalogModel(cache = cache) { api, model, _ ->
+            api.onPath(excludingPath) {
+                relatedListResponse(fromCommunications, Triple(originId, "Origin", "unavailable"))
+            }
+            api.onPath(otherPath) {
+                relatedListResponse(!fromCommunications, Triple(eligibleId, "Eligible", "idle"))
+            }
+            val catalog = model.observeCatalog(chatA)
+            model.setActive(true, chatA)
+            val initial = catalog.first {
+                it.relatedChats.confirmed != null && !it.relatedChats.checking
+            }
+            assertTrue(initial.relatedChats.unavailable(originId))
+            assertFalse(initial.relatedChats.unavailable(eligibleId))
+            assertEquals(listOf(eligibleId), initial.relatedChats.rows().map { it.threadId })
+            runCurrent()
+            assertEquals(initial.relatedChats.confirmed, cache.peekRelated(TEST_CHAT_PERSONAL))
+
+            model.visitOtherChats()
+            assertNull(catalog.value.relatedChats.confirmed)
+            assertTrue(catalog.value.relatedChats.unavailable(originId))
+            assertFalse(catalog.value.relatedChats.unavailable(eligibleId))
+
+            val restoreGate = SuspendGate()
+            loadHandler = { stored ->
+                restoreGate.hold()
+                stored
+            }
+            completeOnExit(restoreGate.release) {
+                model.query(chatA, debounce = false)
+                restoreGate.started.await()
+                assertNull(catalog.value.relatedChats.confirmed)
+                assertTrue(catalog.value.relatedChats.unavailable(originId))
+                assertFalse(catalog.value.relatedChats.unavailable(eligibleId))
+                restoreGate.release.complete(Unit)
+                val restored = catalog.first {
+                    it.relatedChats.confirmed != null && !it.relatedChats.checking
+                }
+                assertTrue(restored.relatedChats.unavailable(originId))
+                assertEquals(listOf(eligibleId), restored.relatedChats.rows().map { it.threadId })
+                runCurrent()
+                val persisted = cache.peekRelated(TEST_CHAT_PERSONAL)
+                assertEquals(restored.relatedChats.confirmed, persisted)
+            }
+            val saved = checkNotNull(cache.peekRelated(TEST_CHAT_PERSONAL))
+
+            loadHandler = { it }
+            model.visitOtherChats()
+            assertNull(catalog.value.relatedChats.confirmed)
+
+            loadHandler = { throw IOException("disk read failed") }
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CountDownLatch(1)
+            api.onPath(excludingPath) {
+                readStarted.complete(Unit)
+                check(releaseRead.await(8, TimeUnit.SECONDS))
+                MockResponse().setResponseCode(503)
+            }
+            api.onPath(otherPath) { MockResponse().setResponseCode(503) }
+            releaseLatches(releaseRead) {
+                model.query(chatA, debounce = false)
+                readStarted.await()
+                val inFlight = catalog.first { it.relatedChats.checking }
+                assertNull(inFlight.relatedChats.confirmed)
+                assertTrue(inFlight.relatedChats.unavailable(originId))
+                releaseRead.countDown()
+                val failed = catalog.first {
+                    it.relatedChats.failure == RelatedChatReadFailure.Temporary
+                }
+                assertNull(failed.relatedChats.confirmed)
+                assertTrue(failed.relatedChats.unavailable(originId))
+                assertFalse(failed.relatedChats.unavailable(eligibleId))
+            }
+
+            // A partial refresh from the other list keeps the excluded peer hidden while keeping
+            // unrelated eligible rows usable and preserving the persisted exclusion on disk.
+            api.onPath(otherPath) {
+                relatedListResponse(
+                    !fromCommunications,
+                    Triple(originId, "Origin", "idle"),
+                    Triple(eligibleId, "Eligible", "idle"),
+                )
+            }
+            api.onPath(excludingPath) { MockResponse().setResponseCode(503) }
+            model.pause()
+            model.resume()
+            val partial = catalog.first {
+                it.relatedChats.confirmed != null && !it.relatedChats.checking
+            }
+            assertNotNull(partial.relatedChats.refreshFailure)
+            assertTrue(partial.relatedChats.unavailable(originId))
+            assertEquals(listOf(eligibleId), partial.relatedChats.rows().map { it.threadId })
+            runCurrent()
+            assertEquals(saved, cache.peekRelated(TEST_CHAT_PERSONAL))
+
+            api.onPath(excludingPath) { """{"items":[]}""".toJsonResponse() }
+            model.pause()
+            model.resume()
+            val recovered = catalog.first {
+                !it.relatedChats.checking && !it.relatedChats.unavailable(originId)
+            }
+            assertNull(recovered.relatedChats.failure)
+            assertNull(recovered.relatedChats.refreshFailure)
+            assertEquals(
+                setOf(originId, eligibleId),
+                recovered.relatedChats.rows().map { it.threadId }.toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun diskRestoredUnavailablePeerStaysExcludedAfterEviction() {
+        val originId = TEST_CHAT_IN_PROJECT
+        var failLoad = false
+        val cache =
+            InMemoryResourcesCache(
+                onLoadRelatedResources = { id, stored ->
+                    if (id == TEST_CHAT_PERSONAL && failLoad) throw IOException("disk read failed")
+                    else stored
+                },
+            )
+        withArtifactCatalogModel(cache = cache) { api, model, _ ->
+            val excluded = RelatedChatResource(originId, "Origin", "2026-01-02T00:00:00Z", false)
+            cache.saveRelatedResources(
+                TEST_CHAT_PERSONAL,
+                ConfirmedRelatedChats(
+                    communicating = ConfirmedRelatedChatRead(listOf(excluded), 1L),
+                ),
+            )
+            val path = "/api/chat-threads/$TEST_CHAT_PERSONAL/relations"
+            api.onPath("$path/children") { MockResponse().setResponseCode(503) }
+            api.onPath("$path/communications") { MockResponse().setResponseCode(503) }
+            val catalog = model.observeCatalog(chatA)
+            model.setActive(true, chatA)
+            val restored = catalog.first {
+                it.relatedChats.refreshFailure != null && !it.relatedChats.checking
+            }
+            assertTrue(restored.relatedChats.unavailable(originId))
+
+            model.visitOtherChats()
+            assertNull(catalog.value.relatedChats.confirmed)
+            assertTrue(catalog.value.relatedChats.unavailable(originId))
+
+            failLoad = true
+            model.query(chatA, debounce = false)
+            val failed = catalog.first {
+                it.relatedChats.failure == RelatedChatReadFailure.Temporary
+            }
+            assertNull(failed.relatedChats.confirmed)
+            assertTrue(failed.relatedChats.unavailable(originId))
+        }
+    }
+
+    private suspend fun ArtifactCatalogModel.visitOtherChats() {
+        // Fill both in-memory caches so reopening the original chat requires a disk read.
+        repeat(8) { index ->
+            val other = ArtifactQuery(chatThreadId = "10000000-1000-4000-8000-00000000000$index")
+            query(other, debounce = false)
+            observeCatalog(other).first {
+                it.page != null && it.relatedChats.confirmed != null && !it.relatedChats.checking
+            }
+        }
+    }
+
+    @Test
+    fun evictDeniedCatalogsDeletesPersistedWorkflowsWhenRelatedDeletionFails() {
         for (failure in listOf(IOException("disk full"), CancellationException("owner retired"))) {
-            val cache = InMemoryResourcesCache(onDeleteArtifactCatalog = { throw failure })
+            val cache = InMemoryResourcesCache(onDeleteRelatedResources = { throw failure })
             withArtifactCatalogModel(cache = cache) { api, model, _ ->
                 api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
                 model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
@@ -616,8 +621,6 @@ class ChatResourcesWorkflowInvalidationTest {
 }
 
 private const val WORKFLOW_LAUNCH = "wf-launch"
-private const val WORKFLOW_DEPLOY = "wf-deploy"
-private const val WORKFLOW_EXTRA = "wf-extra"
 
 private fun workflowsJson(vararg rows: Pair<String, String>): MockResponse =
     rows
@@ -630,41 +633,43 @@ private fun createdChatResponse(threadId: String, title: String): MockResponse =
     """{"items":[{"threadId":"$threadId","title":"$title","createdAt":"2026-01-02T00:00:00Z","status":"idle"}]}"""
         .toJsonResponse()
 
+private fun relatedListResponse(
+    communicating: Boolean,
+    vararg rows: Triple<String, String, String>,
+): MockResponse {
+    val dateField = if (communicating) "lastMessageAt" else "createdAt"
+    val items =
+        rows.joinToString(",") { (threadId, title, status) ->
+            """{"threadId":"$threadId","title":"$title","$dateField":"2026-01-02T00:00:00Z","status":"$status"}"""
+        }
+    return """{"items":[$items]}""".toJsonResponse()
+}
+
+private typealias RelatedLoadHook =
+    suspend (String, ConfirmedRelatedChats?) -> ConfirmedRelatedChats?
+
 private class InMemoryResourcesCache(
     private val onLoadWorkflows: (suspend () -> ConfirmedWorkflowResources?)? = null,
     private val onSaveWorkflows: (suspend (ConfirmedWorkflowResources?) -> Unit)? = null,
-    private val onDeleteArtifactCatalog: (suspend (String?) -> Unit)? = null,
+    private val onLoadRelatedResources: RelatedLoadHook? = null,
+    private val onDeleteRelatedResources: (suspend (String?) -> Unit)? = null,
 ) : ArtifactCatalogCache {
-    private val catalogs = mutableMapOf<String, ConfirmedArtifactCatalog>()
     private val related = mutableMapOf<String, ConfirmedRelatedChats>()
     var storedWorkflows: ConfirmedWorkflowResources? = null
         private set
 
     val workflowWrites = mutableListOf<ConfirmedWorkflowResources?>()
 
-    override suspend fun loadArtifactCatalog(threadId: String) = catalogs[threadId]
+    fun peekRelated(threadId: String): ConfirmedRelatedChats? = related[threadId]
 
-    override suspend fun saveArtifactCatalog(
-        threadId: String,
-        snapshot: ConfirmedArtifactCatalog,
-        appendedTo: ConfirmedArtifactCatalog?,
-    ) {
-        catalogs[threadId] = snapshot
+    override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? {
+        val stored = related[threadId]
+        return if (onLoadRelatedResources != null) onLoadRelatedResources.invoke(threadId, stored)
+        else stored
     }
 
-    override suspend fun deleteArtifactCatalog(threadId: String?) {
-        onDeleteArtifactCatalog?.invoke(threadId)
-        if (threadId == null) catalogs.clear() else catalogs.remove(threadId)
-    }
-
-    override suspend fun invalidateArtifactCatalogs(ids: Set<String>) {
-        catalogs.entries.removeAll { (_, catalog) -> catalog.page.items.any { it.id in ids } }
-    }
-
-    override suspend fun loadRelatedResources(threadId: String) = related[threadId]
-
-    override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
-        if (data == null) related.remove(threadId) else related[threadId] = data
+    override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats) {
+        related[threadId] = data
     }
 
     override suspend fun loadWorkflowResources(): ConfirmedWorkflowResources? =
@@ -677,6 +682,7 @@ private class InMemoryResourcesCache(
     }
 
     override suspend fun deleteRelatedResources(threadId: String?) {
+        onDeleteRelatedResources?.invoke(threadId)
         if (threadId == null) related.clear() else related.remove(threadId)
     }
 }

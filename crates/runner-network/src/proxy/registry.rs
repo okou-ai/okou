@@ -100,7 +100,7 @@ pub struct SandboxRegistration<'a> {
     pub pi_model_config: Option<&'a serde_json::Value>,
 }
 
-/// Completed required registration boundaries. Publication contains its queue
+/// Completed registry update boundaries. Publication contains its queue
 /// and write children; these durations must not be summed with their parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyRegistrationStage {
@@ -127,7 +127,10 @@ pub enum ProxyRegistrationStage {
 pub trait ProxyRegistrationObserver: Send {
     fn record_stage(&mut self, stage: ProxyRegistrationStage, duration: Duration, success: bool);
 
-    /// Size of the serialized candidate, after insertion and capacity checks.
+    /// Size of the locked input before removal. Bucket both counts before export.
+    fn registry_input_size(&mut self, _bytes: usize, _entries: usize) {}
+
+    /// Size of the serialized candidate after mutation and capacity checks.
     /// Consumers must bucket these counts before exporting observations.
     fn registry_size(&mut self, _bytes: usize, _entries: usize) {}
 }
@@ -157,7 +160,9 @@ async fn read_registry_observed(
     observer: &mut dyn ProxyRegistrationObserver,
 ) -> RunnerResult<ProxyRegistry> {
     let content = read_registry_content(path, observer).await?;
-    parse_registry(&content, observer)
+    let registry = parse_registry(&content, observer)?;
+    observer.registry_input_size(content.len(), registry.sandboxes.len());
+    Ok(registry)
 }
 
 async fn read_registry_content(
@@ -803,8 +808,8 @@ fn initial_connector_routing_variables(
 }
 
 impl ProxyRegistryHandle {
-    /// Observe a published registration without delaying sandbox preparation.
-    pub fn observe_registration(&self, publication: RegistryPublication) {
+    /// Observe published registry bytes without delaying startup or Home handoff.
+    pub fn observe_publication(&self, publication: RegistryPublication) {
         self.control.observe_registry(publication);
     }
 
@@ -868,15 +873,7 @@ impl ProxyRegistryHandle {
             started,
             preparation,
         )?;
-        let started = Instant::now();
-        let guard = record_registration_result(
-            observer,
-            ProxyRegistrationStage::Lock,
-            started,
-            lock::acquire(self.lock_path.clone())
-                .await
-                .map_err(RunnerError::from),
-        )?;
+        let guard = self.acquire_registry_lock(observer).await?;
 
         // The buffer and incoming registration remain alive until complete
         // serialization. Only owned bytes enter the publication worker.
@@ -946,14 +943,41 @@ impl ProxyRegistryHandle {
         })
     }
 
+    async fn acquire_registry_lock(
+        &self,
+        observer: &mut dyn ProxyRegistrationObserver,
+    ) -> RunnerResult<Flock<File>> {
+        let started = Instant::now();
+        record_registration_result(
+            observer,
+            ProxyRegistrationStage::Lock,
+            started,
+            lock::acquire(self.lock_path.clone())
+                .await
+                .map_err(RunnerError::from),
+        )
+    }
+
     /// Unregister a sandbox from the proxy registry.
     pub async fn unregister_sandbox(&self, source_ip: &str) -> RunnerResult<RegistryPublication> {
-        let guard = lock::acquire(self.lock_path.clone()).await?;
+        self.unregister_sandbox_with_observer(source_ip, &mut UnobservedRegistration)
+            .await
+    }
 
-        let mut registry = read_registry(&self.registry_path).await?;
+    /// Observe removal and publication under the same lock as registration.
+    pub async fn unregister_sandbox_with_observer(
+        &self,
+        source_ip: &str,
+        observer: &mut dyn ProxyRegistrationObserver,
+    ) -> RunnerResult<RegistryPublication> {
+        let guard = self.acquire_registry_lock(observer).await?;
+        let mut registry = read_registry_observed(&self.registry_path, observer).await?;
+        let started = Instant::now();
         registry.sandboxes.remove(source_ip);
         registry.updated_at = chrono::Utc::now().timestamp_millis();
-        let digest = write_locked_registry(&self.registry_path, &registry, guard).await?;
+        observer.record_stage(ProxyRegistrationStage::Mutate, started.elapsed(), true);
+        let digest =
+            write_locked_registry_observed(&self.registry_path, &registry, guard, observer).await?;
         info!(source_ip, "unregistered sandbox from proxy registry");
         Ok(RegistryPublication {
             digest,

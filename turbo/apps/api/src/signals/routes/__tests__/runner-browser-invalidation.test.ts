@@ -55,10 +55,10 @@ test(
   "invalidates sibling Runs before stopping a shared Browser and tolerates a rejected notice",
   { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const activeProvidersAtPublish: number[] = [];
+    const activeProvidersAtInvalidation: number[] = [];
     const { batches, browserInvalidationReply } = recordBrowserInvalidations(
       () => {
-        activeProvidersAtPublish.push(provider.sessionIds.size);
+        activeProvidersAtInvalidation.push(provider.sessionIds.size);
         return new HttpResponse(null, { status: 503 });
       },
     );
@@ -99,7 +99,7 @@ test(
     const result = await accept(restart(instanceId), [200]);
     expect(result.body).toStrictEqual({ ok: true });
     expect(provider.sessionIds.size).toBe(0);
-    expect(activeProvidersAtPublish).toStrictEqual([1, 1]);
+    expect(activeProvidersAtInvalidation).toStrictEqual([1, 1]);
     const batch = {
       runIds: expect.arrayContaining([first.runId, sibling.runId]),
       instanceId,
@@ -112,9 +112,10 @@ test(
 );
 
 test(
-  "retries only the unresolved Run when a shared provider disappears",
+  "batches browser invalidations by Runner and retries only the unresolved Run on its original process",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    const hostname = `runner-${randomUUID()}.okou.app`;
     const { batches, browserInvalidationReply } = recordBrowserInvalidations(
       () => {
         return HttpResponse.json({
@@ -122,13 +123,38 @@ test(
         });
       },
     );
-    const { start, provider } = await fixtures.fixture(undefined, {
-      browserInvalidationReply,
-    });
+    const { owned, start, provider, runnerIdentity } = await fixtures.fixture(
+      undefined,
+      { hostname, browserInvalidationReply },
+    );
     const first = await start();
     const sibling = await start();
     const instanceId = activeInstance(await fixtures.open(first));
     expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
+
+    // The original process keeps its two Runs while the new one takes the next chat.
+    await runs.requestHeartbeatRunner(true, [200], {
+      group: owned.runnerGroup,
+      runnerId: runnerIdentity.runnerId,
+      runnerHostname: hostname,
+      snapshotGeneration: runnerIdentity.heartbeatGeneration,
+      snapshotSequence: 2,
+      runningCount: 2,
+      mode: "draining",
+      ingressServiceActive: true,
+    });
+    const nextNotices = recordBrowserInvalidations();
+    const nextRunner = await runs.registerDirectRunner(owned.runnerGroup, {
+      hostname,
+      browserInvalidationReply: nextNotices.browserInvalidationReply,
+    });
+    const third = await start();
+    const opened = await fixtures.open({
+      runId: third.runId,
+      runnerIdentity: nextRunner,
+    });
+    expect(activeInstance(opened)).toBe(instanceId);
+
     for (const sessionId of provider.sessionIds) {
       provider.sessionIds.delete(sessionId);
       provider.stoppedSessionIds.add(sessionId);
@@ -157,6 +183,9 @@ test(
       { runIds: [sibling.runId], instanceId },
     ]);
     expect(batches[0]?.runIds).toHaveLength(2);
+    expect(nextNotices.batches).toStrictEqual([
+      { runIds: [third.runId], instanceId },
+    ]);
     expect((await fixtures.view(sibling)).status).toBe("suspended");
   },
 );

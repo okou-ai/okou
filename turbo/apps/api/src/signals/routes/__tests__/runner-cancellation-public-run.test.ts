@@ -508,6 +508,66 @@ test("protects the completing Runner during a queued launch and retires it when 
   await expect(readMode(owned, next)).resolves.toStrictEqual(gone(next));
 });
 
+test("allows only the original Runner to finish a failed Run and retires it on newer completion or thread deletion", async () => {
+  const actor = bdd.user();
+  const owned = await scene();
+  const first = await owned.launch(actor);
+  const threadId = executionEnvironment(first).OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected a thread-linked Run");
+  }
+  const waiting = await chat.sendWaitingChatInput(actor, {
+    threadId,
+    prompt: "Retry after usage limit",
+  });
+  const failedAt = now();
+  mockNow(failedAt);
+  await callbacks.requestAgentComplete(
+    {
+      runId: first.runId,
+      exitCode: 1,
+      error: "You've hit your usage limit.",
+      failureReason: "usage_limit",
+    },
+    { authorization: `Bearer ${first.sandboxToken}` },
+    [200],
+  );
+  const next = await runs.nextReceivedExecution(owned.runnerGroup);
+  expect(next.runId).toBe((await waiting.launchedRun()).runId);
+
+  for (const other of [
+    { group: `vm0/foreign-${randomUUID().slice(0, 8)}` },
+    { runnerId: randomUUID() },
+    { heartbeatGeneration: 2 },
+  ]) {
+    const response = await accept(owned.read(first, other), [200]);
+    expect(response.body).toStrictEqual(gone(first));
+  }
+
+  mockNow(failedAt + RUNNER_JOB_TERMINAL_GRACE_MS - 1);
+  await expect(readMode(owned, first)).resolves.toStrictEqual(
+    present(first, null),
+  );
+
+  await callbacks.requestAgentComplete(
+    {
+      runId: next.runId,
+      exitCode: 1,
+      error: "You've hit your usage limit.",
+      failureReason: "usage_limit",
+    },
+    { authorization: `Bearer ${next.sandboxToken}` },
+    [200],
+  );
+  await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+  await expect(readMode(owned, next)).resolves.toStrictEqual(
+    present(next, null),
+  );
+
+  await chat.chat.requestDeleteThread(actor, threadId, [204]);
+  await expect(readMode(owned, next)).resolves.toStrictEqual(gone(next));
+});
+
 test(
   "runner-cancellation-001 reconciles cooperative intent through completion for the original Runner",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -589,6 +649,8 @@ test(
     ).resolves.toMatchObject({
       status: "cancelled",
     });
+    const failedAt = now();
+    mockNow(failedAt);
     await callbacks.requestAgentComplete(
       {
         runId: other.runId,
@@ -604,6 +666,10 @@ test(
     ).resolves.toMatchObject({
       status: "failed",
     });
+    await expect(readMode(owned, other)).resolves.toStrictEqual(
+      present(other, null),
+    );
+    mockNow(failedAt + RUNNER_JOB_TERMINAL_GRACE_MS);
     await expect(readMode(owned, other)).resolves.toStrictEqual(gone(other));
   },
 );

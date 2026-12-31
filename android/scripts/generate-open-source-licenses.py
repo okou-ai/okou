@@ -381,7 +381,7 @@ class LicenseCatalog:
                 )
             )
             notices.append(read_text(self.bundled / "KaTeX-fonts-NOTICE.txt"))
-        if module.coordinate == "org.connectbot:termlib:0.5.1":
+        if module.coordinate == "org.connectbot:termlib:0.6.0":
             licensed.append(self.license_text("MIT", read_text(self.licenses / "libvterm.txt")))
         return Attribution(
             tuple(sorted(set(licensed))),
@@ -468,7 +468,7 @@ class LicenseCatalog:
             ("nucleo-matcher", "0.3.1", (matcher,)),
             ("rustls-platform-verifier", "0.7.1", (apache,)),
             ("serde", "1.0.230", (apache,)),
-            ("serde_json", "1.0.157", (apache,)),
+            ("serde_json", "1.0.158", (apache,)),
             ("tokio", "1.55.1", (tokio,)),
             ("tokio-util", "0.7.20", (tokio,)),
         ):

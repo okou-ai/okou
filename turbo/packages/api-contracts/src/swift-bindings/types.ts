@@ -1,8 +1,5 @@
-import { array, boolean, object, type ZodType } from "zod";
-import { antigravityDeviceAuthContract } from "../contracts/antigravity-device-auth";
+import type { ZodType } from "zod";
 import { authContract } from "../contracts/auth";
-import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
-import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
 import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
@@ -17,11 +14,9 @@ import {
   enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
-import { modelProviderResponseSchema } from "../contracts/model-providers";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
-import { projectsContract } from "../contracts/projects";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
 export interface SwiftTypeBinding {
@@ -61,7 +56,7 @@ export const swiftTypeBindings = [
 
   {
     schema: deviceNodeContract.register.responses[200].pick({
-      connectionGeneration: true,
+      endpointId: true,
       hostId: true,
       v3Channel: true,
       irohRelays: true,
@@ -136,81 +131,6 @@ export const swiftTypeBindings = [
     schema: remoteDevicesContract.list.responses[200],
     swiftTypeName: "RemoteDeviceDirectory",
     doc: ["`GET /api/remote-devices/directory` success body."],
-  },
-  {
-    schema: object({
-      provider: modelProviderResponseSchema.pick({
-        id: true,
-        type: true,
-        accountEmail: true,
-        planType: true,
-      }),
-      created: boolean(),
-    }),
-    swiftTypeName: "PersonalModelProviderUpsertResult",
-    doc: ["`POST /api/me/model-providers` success body."],
-  },
-  {
-    schema: object({
-      subscriptions: array(
-        modelProviderResponseSchema.pick({
-          id: true,
-          type: true,
-          isActive: true,
-          needsReconnect: true,
-        }),
-      ),
-    }),
-    swiftTypeName: "PersonalSubscriptions",
-    doc: ["Personal account readiness for Desktop setup."],
-  },
-  {
-    schema: codexDeviceAuthContract.start.responses[200].pick({
-      sessionToken: true,
-      browserUrl: true,
-      verificationCode: true,
-      interval: true,
-      expiresIn: true,
-    }),
-    swiftTypeName: "CodexSignIn",
-    doc: ["Device code and polling instructions for ChatGPT."],
-  },
-  {
-    schema: claudeCodeDeviceAuthContract.start.responses[200].pick({
-      sessionToken: true,
-      browserUrl: true,
-      expiresIn: true,
-    }),
-    swiftTypeName: "ClaudeSignIn",
-    doc: ["Browser authorization for Claude Code."],
-  },
-  {
-    schema: antigravityDeviceAuthContract.start.responses[200].pick({
-      sessionToken: true,
-      browserUrl: true,
-      expiresIn: true,
-    }),
-    swiftTypeName: "AntigravitySignIn",
-    doc: ["Browser authorization for Google AI."],
-  },
-  {
-    schema: object({
-      projects: array(
-        projectsContract.create.responses[201].pick({
-          id: true,
-          connectionId: true,
-          path: true,
-          archived: true,
-        }),
-      ),
-    }),
-    swiftTypeName: "DesktopProjects",
-    doc: ["Workspace projects and their optional Mac folder bindings."],
-  },
-  {
-    schema: projectsContract.create.responses[201].pick({ id: true }),
-    swiftTypeName: "CreatedProject",
-    doc: ["Project to open after binding a folder."],
   },
   {
     schema: apiErrorSchema,

@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.3.13](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.12...desktop-browser-extension-v0.3.13) (2026-12-31)
+
+
+### Bug Fixes
+
+* **browser:** select visible options in searchable chrome comboboxes ([#61672](https://github.com/okou-ai/okou/issues/61672)) ([1ea1e2c](https://github.com/okou-ai/okou/commit/1ea1e2c2c17a360e83f76abb23a17d93afd7b074))
+
+## [0.3.12](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.11...desktop-browser-extension-v0.3.12) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** update ws and patch glob for sentry ([#61635](https://github.com/okou-ai/okou/issues/61635)) ([dd839ce](https://github.com/okou-ai/okou/commit/dd839ce134971be170c0dc0ceedf76119371afe1))
+
+## [0.3.11](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.10...desktop-browser-extension-v0.3.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** allow clicks past unchanged defaults in new background chrome tabs ([#61575](https://github.com/okou-ai/okou/issues/61575)) ([309bbe6](https://github.com/okou-ai/okou/commit/309bbe6e8fce1841e1334c0a0c2fdb21d2ff51d0))
+
+## [0.3.10](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.9...desktop-browser-extension-v0.3.10) (2026-12-30)
+
+
+### Bug Fixes
+
+* **browser:** continue chrome forms after a manual choice ([#61463](https://github.com/okou-ai/okou/issues/61463)) ([a64420d](https://github.com/okou-ai/okou/commit/a64420d0d4ad60cedf95a38a1fefb8f2db13f2ce))
+
+## [0.3.9](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.8...desktop-browser-extension-v0.3.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* **desktop-browser-extension:** allow transparent radios with visible labels ([#61460](https://github.com/okou-ai/okou/issues/61460)) ([db6093b](https://github.com/okou-ai/okou/commit/db6093b508d77a781949c69ea9c48f6b8f81f95c))
+
+## [0.3.8](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.7...desktop-browser-extension-v0.3.8) (2026-12-30)
+
+
+### Refactoring
+
+* **desktop-browser-extension:** retire old runner page commands ([#61252](https://github.com/okou-ai/okou/issues/61252)) ([f7feb20](https://github.com/okou-ai/okou/commit/f7feb20b59ca568898d70529784ee7643f9fbdef))
+
+## [0.3.7](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.6...desktop-browser-extension-v0.3.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **browser:** use native focus for background chrome form edits ([#61099](https://github.com/okou-ai/okou/issues/61099)) ([3aec669](https://github.com/okou-ai/okou/commit/3aec669101e5da9a29a113e984557d050def886a))
+
+## [0.3.6](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.5...desktop-browser-extension-v0.3.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop-browser-extension:** remove the audio-like meter from the activity pill ([#60994](https://github.com/okou-ai/okou/issues/60994)) ([160db0a](https://github.com/okou-ai/okou/commit/160db0a6695d85181da7950a7c4e8a82d69560e8))
+
 ## [0.3.5](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.4...desktop-browser-extension-v0.3.5) (2026-12-25)
 
 

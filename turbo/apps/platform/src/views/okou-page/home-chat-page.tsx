@@ -3,15 +3,26 @@ import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
+import {
+  chatReplyLayout$,
+  workspaceModeEnabled$,
+} from "../../signals/external/feature-switch.ts";
+import {
+  userModelIconType,
+  userModels$,
+} from "../../signals/external/user-models.ts";
 import { wordSegmenter$ } from "../../signals/locale-formatters.ts";
 
 import {
   chatGreetingShouldAnimate$,
+  chatPageModelSelection$,
   chatPageTaglineIndex$,
   finishChatGreetingEntrance$,
 } from "../../signals/okou-page/chat-page.ts";
 import { workspaceChatComposerSignals$ } from "../../signals/okou-page/workspace-composer-signals.ts";
 import { pwaChatListVisible$ } from "../../signals/okou-page/pwa-navigation.ts";
+import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
+import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { PwaChatListPage } from "./pwa-chat-list-page.tsx";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 
@@ -312,7 +323,19 @@ function GreetingTokens({ text }: { text: string }) {
   return <AnimatingGreetingTokens text={text} />;
 }
 
+const GREETING_AVATAR_SIZE = 56;
+
+function GreetingModelIcon() {
+  const selection = useLastResolved(chatPageModelSelection$);
+  const models = useLastResolved(userModels$);
+  const type = selection
+    ? userModelIconType(models, selection.selectedModel)
+    : undefined;
+  return <ProviderIcon type={type} size={GREETING_AVATAR_SIZE} />;
+}
+
 function WorkspaceGreeting() {
+  const { modelAvatar } = useGet(chatReplyLayout$);
   const user = useLastResolved(user$);
   const userFirstName =
     user === undefined ? undefined : (user.firstName ?? null);
@@ -342,7 +365,13 @@ function WorkspaceGreeting() {
         data-slot="chat-greeting-avatar"
         className="shrink-0 motion-safe:group-has-[[data-greeting-entering]]/greeting:animate-chat-greeting-avatar"
       >
-        <MyOkouAvatarButton size={56} />
+        <MyOkouAvatarButton>
+          {modelAvatar ? (
+            <GreetingModelIcon />
+          ) : (
+            <OkouMessageAvatar size={GREETING_AVATAR_SIZE} animated />
+          )}
+        </MyOkouAvatarButton>
       </span>
       {taglineHeading}
     </div>
@@ -366,9 +395,9 @@ export function WorkspaceComposerPage() {
 
 export function HomeChatPage({ project = false }: { project?: boolean }) {
   const showChatList = useGet(pwaChatListVisible$);
-  return showChatList && !project ? (
-    <PwaChatListPage />
-  ) : (
-    <WorkspaceComposerPage />
-  );
+  const unified = useGet(workspaceModeEnabled$);
+  if (showChatList && !project) {
+    return unified ? null : <PwaChatListPage />;
+  }
+  return <WorkspaceComposerPage />;
 }

@@ -1,4 +1,9 @@
 import { artifactChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
+import {
+  localArtifacts$,
+  localArtifactPage,
+  localFavorites$,
+} from "./owned-artifacts.ts";
 import { threadArtifactId } from "./artifact-location.ts";
 import { artifactLibraryPreviewsContract } from "@okouai/api-contracts/client/artifact-library-previews";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -52,7 +57,7 @@ export const catalogKinds: readonly ArtifactCatalogKind[] = [
 
 // Every page uses the same query and page size for its cursor session.
 const ARTIFACT_CATALOG_PAGE_SIZE = 60;
-const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
+export const ARTIFACT_CATALOG_SEARCH_DEBOUNCE_MS = 300;
 const COVER_SIZE = { width: 640 } as const;
 
 export type ArtifactLibraryCollection = "all" | "favorites";
@@ -76,12 +81,18 @@ interface CatalogEntry {
   readonly artifact: ArtifactSummary | null;
   readonly favoritedAt?: string;
   readonly hasFavoriteStatus: boolean;
+  readonly legacyFavorite?: boolean;
 }
 
 interface CatalogQuery {
   readonly query: ArtifactCatalogListClientQuery;
   readonly collection: ArtifactLibraryCollection;
   readonly favoritesEnabled: boolean;
+}
+
+interface ResolvedCatalogQuery extends CatalogQuery {
+  readonly local: Parameters<typeof localArtifactPage>[0];
+  readonly favorites?: ReadonlyMap<string, string>;
 }
 
 interface CatalogPage {
@@ -114,7 +125,6 @@ export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
 // A cursor page shares two lazy reads. Titles and pagination wait for neither.
 function createCatalogBatch(
   page: CatalogPage | Computed<Promise<CatalogPage>>,
-  library: boolean,
 ) {
   const statuses$ = computed(
     async (get): Promise<Readonly<Record<string, boolean>>> => {
@@ -122,6 +132,17 @@ function createCatalogBatch(
       if (!artifacts[0]?.hasFavoriteStatus || artifacts[0].favoritedAt) {
         return {};
       }
+      const favorites = await get(localFavorites$);
+      if (favorites) {
+        return Object.fromEntries(
+          artifacts.map(({ id }) => {
+            return [id, favorites.has(id)];
+          }),
+        );
+      }
+      // Drop the Web status and list reads once directory-only APIs are
+      // neither serving traffic nor retained for production rollback.
+      get(artifactCatalogReload$);
       get(artifactFavoritesReload$);
       const result = await accept(
         get(apiClient$)(artifactFavoritesContract).status({
@@ -140,7 +161,7 @@ function createCatalogBatch(
   );
   const covers$: CatalogCovers = computed(async (get) => {
     const { artifacts } = "artifacts" in page ? page : await get(page);
-    return readCatalogCovers(get(apiClient$), artifacts, library);
+    return readCatalogCovers(get(apiClient$), artifacts);
   });
   return { statuses$, covers$ };
 }
@@ -148,29 +169,31 @@ function createCatalogBatch(
 async function readCatalogCovers(
   client: ApiClientFactory,
   entries: readonly CatalogEntry[],
-  library: boolean,
 ) {
   const covers: { id: string; url: string }[] = [];
-  const artifactIds: string[] = [];
-  for (const { id, artifact, favoritedAt } of entries) {
+  const references: { id: string; url: string }[] = [];
+  for (const { id, artifact, legacyFavorite } of entries) {
     if (!artifact?.thumbnail) {
       continue;
     }
     const url = publicAttachmentUrl(artifact.thumbnail.url);
-    covers.push({ id, url });
-    if (
-      library &&
-      !favoritedAt &&
-      parseArtifactReference(url, location.origin)
-    ) {
-      artifactIds.push(id);
+    if (!legacyFavorite && parseArtifactReference(url, location.origin)) {
+      references.push({ id, url: artifact.thumbnail.url });
+      // A stale snapshot must never resolve a newer cover through the old reference.
+      continue;
     }
+    covers.push({ id, url });
   }
   const urls: Record<string, string> = {};
-  if (artifactIds.length) {
+  if (references.length) {
     const result = await accept(
       client(artifactLibraryPreviewsContract).resolve({
-        body: { artifactIds },
+        body: {
+          artifactIds: references.map(({ id }) => {
+            return id;
+          }),
+          expected: references,
+        },
       }),
       [200],
       undefined,
@@ -195,9 +218,43 @@ async function readCatalogCovers(
 
 async function readCatalogPage(
   client: ApiClientFactory,
-  { query, collection, favoritesEnabled }: CatalogQuery,
+  {
+    query,
+    collection,
+    favoritesEnabled,
+    local,
+    favorites,
+  }: ResolvedCatalogQuery,
   signal?: AbortSignal,
 ): Promise<CatalogPage> {
+  if (favorites) {
+    // The product list only contains owned artifacts in this workspace. A
+    // favorite cannot supply missing or revoked metadata, even when offline.
+    const owned = local
+      .filter(({ artifact }) => {
+        return favorites.has(artifact.id);
+      })
+      .sort((a, b) => {
+        return (
+          favorites
+            .get(b.artifact.id)!
+            .localeCompare(favorites.get(a.artifact.id)!) ||
+          b.artifact.id.localeCompare(a.artifact.id)
+        );
+      });
+    const body = localArtifactPage(owned, { ...query, direction: "desc" });
+    return {
+      artifacts: body.artifacts.map((artifact) => {
+        return {
+          id: artifact.id,
+          artifact,
+          favoritedAt: favorites.get(artifact.id),
+          hasFavoriteStatus: true,
+        };
+      }),
+      nextCursor: body.nextCursor,
+    };
+  }
   if (collection === "favorites") {
     const { body } = await accept(
       client(artifactFavoritesContract).list({
@@ -218,17 +275,14 @@ async function readCatalogPage(
           id: artifactId,
           artifact,
           favoritedAt: createdAt,
+          legacyFavorite: true,
           hasFavoriteStatus: true,
         };
       }),
       nextCursor: body.nextCursor,
     };
   }
-  const { body } = await accept(
-    client(artifactCatalogContract).list({ query, fetchOptions: { signal } }),
-    [200],
-    signal,
-  );
+  const body = localArtifactPage(local, query);
   return {
     artifacts: body.artifacts.map((artifact) => {
       return { id: artifact.id, artifact, hasFavoriteStatus: favoritesEnabled };
@@ -257,35 +311,61 @@ function withBatch(page: CatalogPage, batch: CatalogRow["batch"]): CatalogList {
 
 // A query owns just its current rows. A late cursor cannot extend a replacement list.
 function createCatalogPaging(
-  query$: Computed<CatalogQuery | null>,
-  library = false,
+  request$: Computed<CatalogQuery | null | Promise<CatalogQuery | null>>,
 ) {
-  const appended$ = state<{ query: CatalogQuery; list: CatalogList } | null>(
-    null,
-  );
+  const query$ = computed(async (get) => {
+    const request = await get(request$);
+    if (!request) {
+      return null;
+    }
+    const favorites =
+      request.collection === "favorites"
+        ? await get(localFavorites$)
+        : undefined;
+    // Realtime already replays both streams. A star change must not discard
+    // additional pages or replace an open row action in the personal list.
+    if (request.collection === "favorites" && !favorites) {
+      get(artifactCatalogReload$);
+      get(artifactFavoritesReload$);
+    }
+    const local =
+      request.collection === "favorites" && !favorites
+        ? []
+        : await get(localArtifacts$);
+    return { ...request, local, favorites };
+  });
+  const appended$ = state<{
+    query: ResolvedCatalogQuery;
+    list: CatalogList;
+  } | null>(null);
   const resetPaging$ = resetSignal();
   const firstPage$ = computed(async (get): Promise<CatalogPage> => {
-    const query = get(query$);
-    return query
-      ? await readCatalogPage(get(apiClient$), query)
-      : { artifacts: [], nextCursor: null };
+    // Opening the checkpoint may have replaced this request before it can start a legacy read.
+    const current = get(query$);
+    const query = await current;
+    if (
+      !query ||
+      (query.collection === "favorites" &&
+        !query.favorites &&
+        get(query$) !== current)
+    ) {
+      return { artifacts: [], nextCursor: null };
+    }
+    return readCatalogPage(get(apiClient$), query);
   });
-  const firstBatch = createCatalogBatch(firstPage$, library);
+  const firstBatch = createCatalogBatch(firstPage$);
   const list$ = computed(async (get) => {
     const appended = get(appended$);
-    return appended && appended.query === get(query$)
+    return appended && appended.query === (await get(query$))
       ? appended.list
       : withBatch(await get(firstPage$), firstBatch);
   });
   const loadMore$ = command(async ({ get, set }, parent: AbortSignal) => {
-    const query = get(query$);
-    if (!query) {
-      return;
-    }
     const signal = set(resetPaging$, parent);
-    const list = await get(list$);
+    const current = get(query$);
+    const [query, list] = await Promise.all([current, get(list$)]);
     signal.throwIfAborted();
-    if (!list.nextCursor || get(query$) !== query) {
+    if (!query || !list.nextCursor || get(query$) !== current) {
       return;
     }
     const page = await readCatalogPage(
@@ -297,8 +377,8 @@ function createCatalogPaging(
       signal,
     );
     signal.throwIfAborted();
-    if (get(query$) === query) {
-      const next = withBatch(page, createCatalogBatch(page, library));
+    if (get(query$) === current) {
+      const next = withBatch(page, createCatalogBatch(page));
       set(appended$, {
         query,
         list: {
@@ -379,6 +459,59 @@ export function createCatalogSelectionSignals(
   };
 }
 
+function catalogRequest(filters: ArtifactCatalogQuery): CatalogQuery {
+  const { kind, category, direction, collection = "all" } = filters;
+  const keyword = filters.search.trim();
+  return {
+    collection,
+    favoritesEnabled: filters.favoritesEnabled,
+    query: {
+      limit: ARTIFACT_CATALOG_PAGE_SIZE,
+      ...(kind ? { kind } : {}),
+      ...(category ? { category } : {}),
+      direction,
+      ...(keyword ? { keyword } : {}),
+    },
+  };
+}
+
+// A directory consumes cursor pages only. Its query comes from the URL and
+// its lifetime never owns the Library's cards, viewport, or filter controls.
+export function createArtifactDirectory(
+  keyword$: Computed<Promise<string>>,
+  filters: {
+    readonly category$: Computed<string | null>;
+    readonly kind$: Computed<string | null>;
+    readonly ascending$: Computed<boolean>;
+    readonly favorites$: Computed<boolean>;
+  },
+) {
+  const query$ = computed(async (get): Promise<CatalogQuery | null> => {
+    if (!get(authenticatedSessionKey$)) {
+      return null;
+    }
+    const favorites = get(filters.favorites$);
+    const category = get(filters.category$);
+    const kind = get(filters.kind$);
+    const selectedCategory = catalogCategories.find((item) => {
+      return item === category;
+    });
+    const selectedKind = catalogKinds.find((item) => {
+      return item === kind;
+    });
+    return catalogRequest({
+      collection: favorites ? "favorites" : "all",
+      favoritesEnabled: true,
+      category: selectedCategory ?? null,
+      kind: selectedCategory ? null : (selectedKind ?? null),
+      direction: get(filters.ascending$) ? "asc" : "desc",
+      search: await get(keyword$),
+    });
+  });
+  const { list$, loadMore$ } = createCatalogPaging(query$);
+  return { list$, loadMore$ };
+}
+
 export function createArtifactCatalogSignals() {
   const filters$ = state<
     (ArtifactCatalogQuery & { readonly owner: string | null }) | null
@@ -390,28 +523,10 @@ export function createArtifactCatalogSignals() {
     if (!filters?.owner || filters.owner !== get(authenticatedSessionKey$)) {
       return null;
     }
-    const { kind, category, direction, collection = "all" } = filters;
-    get(artifactCatalogReload$);
-    if (collection === "favorites") {
-      get(artifactFavoritesReload$);
-    }
-    const keyword = filters.search.trim();
-    return {
-      collection,
-      favoritesEnabled: filters.favoritesEnabled,
-      query: {
-        limit: ARTIFACT_CATALOG_PAGE_SIZE,
-        ...(kind ? { kind } : {}),
-        ...(category ? { category } : {}),
-        direction,
-        ...(keyword ? { keyword } : {}),
-      },
-    };
+    return catalogRequest(filters);
   });
-  const { firstPage$, list$, loadMore$, clearPages$ } = createCatalogPaging(
-    query$,
-    true,
-  );
+  const { firstPage$, list$, loadMore$, clearPages$ } =
+    createCatalogPaging(query$);
   const applySearch$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const filters = get(filters$);
@@ -448,10 +563,10 @@ export function createArtifactCatalogSignals() {
       return get(search$);
     }),
     setSearch$: command(
-      async ({ set }, search: string, parent: AbortSignal) => {
+      async ({ get, set }, search: string, parent: AbortSignal) => {
         const signal = set(resetSearch$, parent);
         set(search$, search);
-        if (search.trim()) {
+        if (search.trim() && get(filters$)?.collection === "favorites") {
           await set(debounceSearch$, signal);
         } else {
           set(applySearch$, signal);
@@ -498,7 +613,6 @@ export function createArtifactCatalogSignals() {
 export function createThreadResourceCatalog(chatThreadId: string) {
   const reloadVersion$ = state(0);
   const query$ = computed((get): CatalogQuery => {
-    get(artifactCatalogReload$);
     get(reloadVersion$);
     return {
       query: {

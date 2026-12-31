@@ -67,6 +67,14 @@ export const connectorAccountInspectionAvailableSchema = object({
   connectionStatus: connectorResponseConnectionStatusSchema,
   reconnectReason: connectorReconnectReasonSchema.nullable(),
   supportsReconnectCard: literal(true).optional(),
+  // Only on explicit request. Never persisted in the member directory.
+  setup: connectorAccountConnectionSchema
+    .pick({
+      scopeMismatch: true,
+      tokenExpiresAt: true,
+      oauthScopes: true,
+    })
+    .optional(),
 }).strict();
 
 const connectorAccountInspectionUnavailableSchema = object({
@@ -173,7 +181,10 @@ export const connectorAccountsContract = c.router({
     path: "/api/connector-accounts/inspect",
     headers: authHeadersSchema,
     // Older CLI versions strictly validate the original inspection response.
-    query: object({ includeReconnectAction: literal("true").optional() }),
+    query: object({
+      includeReconnectAction: literal("true").optional(),
+      includeSetup: literal("true").optional(),
+    }),
     body: object({
       oauthAttemptId: uuid().optional(),
       selections: array(connectorAccountSelectionSchema).max(

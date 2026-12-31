@@ -15,10 +15,10 @@ export Hono request spans and `pg` query spans.
 
 ## Clerk MCP
 
-Configure `MCP_RESOURCE_URL` with the exact HTTPS URL of this deployment's
-`/mcp` endpoint and `MCP_OAUTH_ISSUER` with the Clerk issuer. Clients must
-request that resource when authorizing. Reauthorize grants that lack the
-matching audience.
+Set `MCP_RESOURCE_URL` to the API's HTTPS `/mcp` URL and `MCP_OAUTH_ISSUER`
+to the Clerk issuer. Production also serves `https://okou.ai/mcp` alongside
+`https://api.okou.ai/mcp`. Clients must request the exact URL they use when
+authorizing. Reauthorize grants that lack the matching audience.
 
 Clerk handles discovery, authentication and tool analytics. Okou checks
 organization membership, tool scopes and resource ownership. Debug uses its
@@ -52,14 +52,15 @@ redirect itself.
 
 ## APNs delivery on Workers
 
-Production signs in the API Worker and calls the private `APNS` service.
+In production the API Worker and its private chat tail sign notifications and
+call the private `APNS` service.
 Only that service constructs Apple's device URL. Keep its public endpoints,
 logs and traces disabled because automatic HTTP spans include the token path.
 The service has no signing keys. The API never falls back to direct delivery
 in production. Preview deployments omit the service and APNs credentials.
 
 The API build emits the transport alongside the API. Production deploys the transport before
-binding the API. Keep the v1 RPC contract compatible with earlier API releases.
+binding the API and its tail. Keep the v1 RPC contract compatible with earlier API releases.
 Use a new service name for a breaking change so the prior API can roll back.
 
 After release, check `apns_accepted` for alerts and badge updates and inspect
@@ -140,6 +141,27 @@ producer. It has no public URLs, schedules or tail consumers. Keep the channel
 and launch snapshot compatible with serving and rollback API versions.
 Rolling back to a producer without the binding stops delivery.
 
+## Completed chat notifications
+
+For eligible successful Runs the API Worker awaits a pending `background_jobs`
+insert and publishes only the terminal event ID on `okou.chat.completion-push.v1`.
+The private chat tail takes that job and skips summary generation if no
+configured transport has a subscription. After generating one shared summary,
+it checks all configured transports again. A browser or phone can register
+on a previously unused platform while the model runs and receive the alert.
+Each sender rechecks the recipient before delivery. Give the tail the same
+target-specific `GCP_MTLS` and production `APNS` bindings as the API.
+Failed Runs and standalone Node delivery stay inline.
+
+The minute background-job cron picks up at most four missed wake-ups per pass.
+It takes the oldest unexpired notifications first and uses any remaining slots
+to discard expired jobs.
+Both consumers atomically remove a pending job and read the original events.
+They discard jobs older than one hour and recheck ownership and notification
+settings. Delivery is best effort. A crash after removal can lose an alert.
+Never replay an uncertain send. A rollback to an older handler leaves pending
+jobs untouched until a compatible consumer runs again.
+
 ## Video posters
 
 The same private tail receives completed video file IDs on
@@ -204,8 +226,21 @@ The API job rechecks the version ID and triggers before moving traffic.
 ## Production API routing and schedules
 
 The zone route `api.okou.ai/*` points directly to `okou-api-production`.
-The zone route, DNS and independent OpenAI verification route are managed
+Zone routes, DNS and the independent OpenAI verification route are managed
 outside the deployer.
+
+To enable the short MCP URL after deploying the dual-origin API, keep
+`MCP_RESOURCE_URL=https://api.okou.ai/mcp` for existing clients and device
+login. Point `okou.ai/mcp*` and `okou.ai/.well-known/oauth-protected-resource/mcp*`
+at the same Worker. The wildcards allow query strings. Exempt only the exact
+paths `/mcp` and `/.well-known/oauth-protected-resource/mcp` from the apex
+redirect to `www`. Keep the existing mobile association exceptions.
+
+Check that unauthenticated MCP requests on each host return a 401 challenge
+whose metadata identifies that host's resource. Verify OAuth and a read-only
+tool call before advertising the short URL. Browser visits should reach the
+localized setup page. Restore the apex redirect before rolling back to an API
+version that only serves the original resource.
 
 [cron-schedules.json](cron-schedules.json) lists each job's UTC schedule. Only
 production installs Cloudflare Cron Triggers, one per distinct expression.

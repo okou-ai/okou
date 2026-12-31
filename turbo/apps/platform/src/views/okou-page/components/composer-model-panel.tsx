@@ -15,6 +15,8 @@ import {
 } from "@okouai/core/auto-run-model";
 import {
   Button,
+  DropdownChevron,
+  type ButtonProps,
   MENU_ROW_HEIGHT_CLASS,
   Popover,
   PopoverContent,
@@ -25,7 +27,7 @@ import {
   cn,
 } from "@okouai/ui";
 import { useLastLoadable, useLastResolved, useSet } from "ccstate-react";
-import { ChevronDown, Zap } from "lucide-react";
+import { Zap } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -37,7 +39,6 @@ import { isRunModelFastModeAvailable } from "../../../signals/okou-page/model-de
 import {
   chooseModelSubscription$,
   PERSONAL_SUBSCRIPTION_PROVIDERS,
-  SUBSCRIPTION_PROVIDERS,
   subscriptionLinkingEnabled$,
 } from "../../../signals/okou-page/subscription-linking.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -73,6 +74,7 @@ interface ComposerModelPanelProps {
   onChange: (selection: ModelProviderSelection | null) => void;
   placeholder: string;
   triggerClassName: string;
+  triggerShape: ButtonProps["shape"];
   iconOnly: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -292,7 +294,6 @@ function groupModelsByProvider(
         return isAutoSelectedModel(runModel.id);
       }),
     },
-    // Antigravity models reach only staff members with a connected account.
     ...PERSONAL_SUBSCRIPTION_PROVIDERS.map((providerType) => {
       return {
         providerType,
@@ -377,53 +378,57 @@ function ComposerModelPlanActions({
   model: ComposerSignals["model"];
 }) {
   const { t } = useTranslation();
-  const { title, plans } = useConnectProvider("composer_model_panel");
+  const { providers, title, plans } = useConnectProvider(
+    "composer_model_panel",
+  );
   const choose = useSet(chooseModelSubscription$);
   const viewSignal = useViewSignal();
   return (
     <div className="flex flex-col gap-0.5 pb-1 empty:hidden">
-      {SUBSCRIPTION_PROVIDERS.filter((providerType) => {
-        return !models.some((runModel) => {
+      {providers
+        .filter((providerType) => {
+          return !models.some((runModel) => {
+            return (
+              v2ModelProviderToSubscriptionType(runModel.provider) ===
+              providerType
+            );
+          });
+        })
+        .map((providerType) => {
+          const detailId = `composer-model-panel-${providerType}-plans`;
           return (
-            v2ModelProviderToSubscriptionType(runModel.provider) ===
-            providerType
+            <div key={providerType} className="flex flex-col gap-0.5">
+              <ComposerModelPlanCaption providerType={providerType} />
+              <button
+                type="button"
+                aria-label={title(providerType)}
+                aria-describedby={detailId}
+                className={cn(
+                  "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
+                  MENU_ROW_HEIGHT_CLASS,
+                )}
+                onClick={() => {
+                  detach(
+                    choose(model.setModelPickerOpen$, providerType, viewSignal),
+                    Reason.DomCallback,
+                  );
+                }}
+              >
+                <ProviderIcon type={providerType} size={16} />
+                <SubscriptionPlanRowText
+                  title={title(providerType)}
+                  detail={plans(providerType)}
+                  detailId={detailId}
+                />
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.settings.models.personal.connect;
+                  })}
+                </span>
+              </button>
+            </div>
           );
-        });
-      }).map((providerType) => {
-        const detailId = `composer-model-panel-${providerType}-plans`;
-        return (
-          <div key={providerType} className="flex flex-col gap-0.5">
-            <ComposerModelPlanCaption providerType={providerType} />
-            <button
-              type="button"
-              aria-label={title(providerType)}
-              aria-describedby={detailId}
-              className={cn(
-                "relative flex w-full shrink-0 cursor-default select-none items-center gap-2 rounded-lg px-2 text-left font-normal text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover",
-                MENU_ROW_HEIGHT_CLASS,
-              )}
-              onClick={() => {
-                detach(
-                  choose(model.setModelPickerOpen$, providerType, viewSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              <ProviderIcon type={providerType} size={16} />
-              <SubscriptionPlanRowText
-                title={title(providerType)}
-                detail={plans(providerType)}
-                detailId={detailId}
-              />
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.settings.models.personal.connect;
-                })}
-              </span>
-            </button>
-          </div>
-        );
-      })}
+        })}
     </div>
   );
 }
@@ -534,6 +539,7 @@ export function ComposerModelPanel({
   onChange,
   placeholder,
   triggerClassName,
+  triggerShape,
   iconOnly,
   open,
   onOpenChange,
@@ -565,10 +571,10 @@ export function ComposerModelPanel({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="ghost" />}
+        render={<Button variant="quiet" shape={triggerShape} />}
         aria-label={triggerAriaLabel}
         className={cn(
-          "h-9 w-full justify-start gap-2 rounded-lg text-sm font-normal",
+          "h-9 w-full justify-start gap-2 text-sm font-normal",
           triggerClassName,
         )}
       >
@@ -580,11 +586,7 @@ export function ComposerModelPanel({
           />
         </span>
         <span data-slot="select-icon">
-          <ChevronDown
-            size={16}
-            className="shrink-0 opacity-50"
-            aria-hidden="true"
-          />
+          <DropdownChevron />
         </span>
       </PopoverTrigger>
       <PopoverContent

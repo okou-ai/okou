@@ -43,22 +43,10 @@
     <string name="conversation_table_copy_failed">Impossible de copier le tableau</string>
     <string name="history_missing">Cette conversation a été supprimée ou est indisponible.</string>
     <string name="mail_app_unavailable">Impossible d’ouvrir une application de messagerie</string>
-    <string name="conversation_action_followup_sent">Message de suivi envoyé</string>
-    <string name="chat_followup_rejected">Message de suivi refusé</string>
-    <string name="chat_followup_revoked">Message de suivi retiré</string>
-    <string name="conversation_action_unavailable_title">Action indisponible</string>
-    <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
-    <string name="chat_remote_authorization_unavailable">Ce lien d’accès à distance n’est plus valide. Demandez à Okou de solliciter l’accès à l’appareil distant.</string>
-    <string name="conversation_action_checking">Vérification de la demande…</string>
-    <string name="conversation_action_access_followup_failed">Accès autorisé. Impossible d’envoyer le message de suivi.</string>
-    <string name="conversation_action_cancelled">Demande annulée</string>
-    <string name="conversation_action_check_failed">Impossible de vérifier cette demande.</string>
-    <string name="conversation_action_continue">Continuer</string>
     <string name="composer_sending">Envoi en cours…</string>
     <string name="access_duration">Durée de l’accès</string>
     <string name="okou_retry">Réessayer</string>
     <string name="composer_send">Envoyer</string>
-    <string name="conversation_action_check_status">Vérifier le statut</string>
     <string name="chat_project_checking">Vérification…</string>
     <string name="settings_account_reconnect">Reconnexion nécessaire</string>
     <string name="settings_timezone">Fuseau horaire</string>
@@ -72,7 +60,6 @@
     <string name="okou_action_edit">Modifier</string>
     <string name="okou_label_password">Mot de passe</string>
     <string name="okou_action_open">Ouvrir</string>
-    <string name="chat_connector_followup_failed">Impossible d’envoyer le message de suivi.</string>
     <string name="settings_account">Compte</string>
     <string name="okou_field_required">Ce champ est obligatoire.</string>
     <string name="okou_action_submitting">Envoi…</string>
@@ -136,11 +123,6 @@
     <string name="updates_required_description">Cette version n’est plus prise en charge. Mettez à jour l’application pour reprendre votre travail.</string>
     <string name="settings_support">Support</string>
     <string name="okou_action_select">Sélectionner</string>
-    <string name="conversation_action_done">Terminé</string>
-    <string name="conversation_approval_waiting">En attente de votre confirmation</string>
-    <string name="conversation_approval_loading">Chargement de la demande…</string>
-    <string name="conversation_approval_continues">La discussion reprendra après confirmation.</string>
-    <string name="conversation_action_cancel_request">Annuler la demande</string>
     <string name="for_you">Pour vous</string>
     <string name="recovery_retry">Réessayer</string>
     <string name="chat_attachment_done">Terminé</string>
@@ -160,7 +142,6 @@
     <string name="updates_open_settings">Ouvrir les paramètres</string>
     <string name="voice_clip">Extrait %1$d sur %2$d</string>
     <string name="voice_message">Message vocal</string>
-    <string name="approval_service">Service</string>
     <string name="browser_input_clear">Effacer</string>
     <string name="browser_input_choose_date">Choisir une date</string>
     <string name="browser_input_choose_time">Choisir une heure</string>
@@ -178,4 +159,5 @@
     <string name="chat_manage">Gérer la discussion</string>
     <string name="chat_sync_failed">Impossible d’actualiser les discussions</string>
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>

@@ -41,25 +41,26 @@ describe("Runner host routing contracts", () => {
     },
   );
 
-  it.each([
-    "exactSandbox",
-    "finalizingPredecessor",
-    "reusableSandbox",
-    "homeCache",
-  ])("reads %s with the canonical identity and immutable expiry", (tier) => {
-    const preference = {
-      kind: "preference",
-      runnerIdentity: { runnerId: heartbeat.runnerId, heartbeatGeneration: 7 },
-      tier,
-      expiresAt: "2026-10-20T00:00:49.000Z",
-      ...(tier === "exactSandbox" || tier === "finalizingPredecessor"
-        ? { predecessorRunId: "33333333-3333-4333-8333-333333333333" }
-        : {}),
-    };
-    expect(runnerPreferenceSchema.parse(preference)).toStrictEqual(preference);
-    expect(
-      runnerPreferenceSchema.safeParse({ ...preference, tier: "unknown" })
-        .success,
-    ).toBe(false);
-  });
+  it.each(["exactSandbox", "finalizingPredecessor"])(
+    "reads %s with the canonical identity and immutable expiry",
+    (tier) => {
+      const preference = {
+        kind: "preference",
+        runnerIdentity: {
+          runnerId: heartbeat.runnerId,
+          heartbeatGeneration: 7,
+        },
+        tier,
+        expiresAt: "2026-10-20T00:00:49.000Z",
+        predecessorRunId: "33333333-3333-4333-8333-333333333333",
+      };
+      expect(runnerPreferenceSchema.parse(preference)).toStrictEqual(
+        preference,
+      );
+      expect(
+        runnerPreferenceSchema.safeParse({ ...preference, tier: "unknown" })
+          .success,
+      ).toBe(false);
+    },
+  );
 });

@@ -1,10 +1,5 @@
-import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
-import { computerAllowance$ } from "../../signals/remote-devices.ts";
-import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { detach, Reason } from "../../signals/utils.ts";
 import { LinuxInstall } from "./linux-install.tsx";
-import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Download, Laptop, Plus } from "lucide-react";
@@ -13,11 +8,8 @@ import {
   Dialog,
   DialogBody,
   DialogTrigger,
-  DialogClose,
   DialogContent,
-  DialogDescription,
   DialogHeader,
-  DialogFooter,
   DialogTitle,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -67,97 +59,6 @@ function DesktopDownload({ downloadUrl }: { readonly downloadUrl: string }) {
   );
 }
 
-function ComputerLimitNotice({
-  limit,
-  admin,
-  upgrade: next,
-}: {
-  readonly limit: number;
-  readonly admin: boolean;
-  readonly upgrade: OrgResponse["computerUpgrade"];
-}) {
-  const { t } = useTranslation();
-  const openPlans = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
-  const upgrade = next && admin;
-  const plan =
-    next?.tier === "pro"
-      ? t(($) => {
-          return $.billing.plans.pro.name;
-        })
-      : t(($) => {
-          return $.billing.plans.team.name;
-        });
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>
-          {t(($) => {
-            return $.computers.fullTitle;
-          })}
-        </DialogTitle>
-        <DialogDescription>
-          {next
-            ? t(
-                ($) => {
-                  return $.computers.fullUpgrade;
-                },
-                {
-                  limit,
-                  plan,
-                  next: next.limit,
-                },
-              )
-            : t(
-                ($) => {
-                  return $.computers.fullRemove;
-                },
-                { limit },
-              )}
-          {next && !admin && (
-            <span className="mt-2 block">
-              {t(($) => {
-                return $.computers.fullAdmin;
-              })}
-            </span>
-          )}
-        </DialogDescription>
-      </DialogHeader>
-      <DialogFooter>
-        <DialogClose
-          render={<Button variant={upgrade ? "outline" : "default"} />}
-        >
-          {upgrade
-            ? t(($) => {
-                return $.remoteDevices.cancel;
-              })
-            : t(($) => {
-                return $.actions.close;
-              })}
-        </DialogClose>
-        {upgrade && (
-          <DialogClose
-            render={<Button />}
-            onClick={() => {
-              detach(
-                openPlans("computer_limit", pageSignal),
-                Reason.DomCallback,
-              );
-            }}
-          >
-            {t(
-              ($) => {
-                return $.billing.plans.upgradeTo;
-              },
-              { plan },
-            )}
-          </DialogClose>
-        )}
-      </DialogFooter>
-    </>
-  );
-}
-
 export function ComputerInstallOptions({
   downloadUrl = OKOU_DESKTOP_DOWNLOAD_URL,
 }: {
@@ -193,16 +94,6 @@ export function ComputerInstallOptions({
 
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
   const { t } = useTranslation();
-  const allowance = useLastResolved(computerAllowance$);
-  if (allowance && allowance.used >= allowance.limit) {
-    return (
-      <ComputerLimitNotice
-        limit={allowance.limit}
-        upgrade={allowance.upgrade}
-        admin={allowance.admin}
-      />
-    );
-  }
   return (
     <>
       <DialogHeader>
@@ -214,16 +105,6 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
       </DialogHeader>
       <DialogBody>
         <ComputerInstallOptions downloadUrl={downloadUrl} />
-        {allowance && (
-          <p className="mt-4 text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.computers.registered;
-              },
-              { used: allowance.used, limit: allowance.limit },
-            )}
-          </p>
-        )}
       </DialogBody>
     </>
   );
@@ -231,8 +112,10 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
 
 export function AddNodeDialog({
   trigger,
+  iconOnly = false,
 }: {
   readonly trigger?: React.ReactElement;
+  readonly iconOnly?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -249,14 +132,21 @@ export function AddNodeDialog({
         }
       >
         <Plus size={16} aria-hidden />
-        {t(($) => {
-          return $.computers.connect;
-        })}
+        {!iconOnly &&
+          t(($) => {
+            return $.computers.connect;
+          })}
       </DialogTrigger>
-      <DialogContent maxWidth={560}>
-        <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
-      </DialogContent>
+      <AddNodeDialogContent />
     </Dialog>
+  );
+}
+
+export function AddNodeDialogContent() {
+  return (
+    <DialogContent maxWidth={560}>
+      <InstallNode downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL} />
+    </DialogContent>
   );
 }
 

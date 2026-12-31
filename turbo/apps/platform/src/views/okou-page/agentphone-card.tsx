@@ -90,7 +90,7 @@ function AgentPhoneCardActions({
           })}
           onClick={onConnect}
         >
-          <Link2 size={16} aria-hidden="true" />
+          <Link2 aria-hidden="true" />
         </Button>
       ) : null}
       {isConnected ? (
@@ -107,7 +107,7 @@ function AgentPhoneCardActions({
                   return $.connectors.providerSettings.agentphone.options;
                 })}
               >
-                <Settings size={16} />
+                <Settings />
               </Button>
             }
           />

@@ -1,11 +1,9 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
 import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-panes.ts";
-import type { createChatListNavigation } from "./chat-list-navigation.ts";
-import { threadRowKey } from "./chat-thread-list-rows.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
@@ -16,17 +14,21 @@ import {
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
+import { writeToClipboard } from "../okou-page/clipboard.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
   setupGlobalShortcut,
   type GlobalShortcutBindings,
+  type NumberedShortcutBinding,
 } from "../../lib/setup-global-shortcut.ts";
-import { COMPOSER_VOICE_INPUT_SHORTCUT } from "../../lib/composer-voice-input-shortcut.ts";
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
-import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
+import { shortcuts$ } from "../okou-page/settings/user-preferences.ts";
 
-type ChatThreadPane = "main" | "side";
+export const hasCurrentChatLink$ = computed((get) => {
+  const thread = get(currentLeftThread$);
+  return thread !== null && thread.threadId === get(currentChatThreadId$);
+});
 
 function isPlainArrowScroll(event: KeyboardEvent): boolean {
   return matchShortcut("arrowup", event) || matchShortcut("arrowdown", event);
@@ -49,10 +51,13 @@ function isKeyboardScrollBlockedTarget(target: EventTarget | null): boolean {
   return target.closest('[role="dialog"]') !== null;
 }
 
-function isDocumentScrollTarget(root: HTMLElement, target: EventTarget | null) {
+function isChatPageTarget(root: HTMLElement, target: EventTarget | null) {
   const doc = root.ownerDocument;
   return (
-    target === doc || target === doc.body || target === doc.documentElement
+    target === doc ||
+    target === doc.body ||
+    target === doc.documentElement ||
+    containerContainsTarget(root, target)
   );
 }
 
@@ -60,12 +65,8 @@ function isKeyboardScrollAllowedTarget(
   root: HTMLElement,
   target: EventTarget | null,
 ): boolean {
-  if (isKeyboardScrollBlockedTarget(target)) {
-    return false;
-  }
   return (
-    isDocumentScrollTarget(root, target) ||
-    (target instanceof Node && root.contains(target))
+    !isKeyboardScrollBlockedTarget(target) && isChatPageTarget(root, target)
   );
 }
 
@@ -104,30 +105,12 @@ function containingChatThread(
   return null;
 }
 
-function paneForThread(
-  leftThread: ChatPanelSignals | null,
-  rightThread: ChatPanelSignals | null,
-  thread: ChatPanelSignals | null,
-): ChatThreadPane | null {
-  if (!thread) {
-    return null;
-  }
-  if (thread.threadId === rightThread?.threadId) {
-    return "side";
-  }
-  if (thread.threadId === leftThread?.threadId) {
-    return "main";
-  }
-  return null;
-}
-
 interface ChatPageShortcutActions {
+  canCopyLink: (event: KeyboardEvent) => boolean;
   canToggleThreadState: (event: KeyboardEvent) => boolean;
   clearEmoji: () => void | Promise<void>;
   openEmojiMenu: () => void | Promise<void>;
   renameThread: (event: KeyboardEvent) => void | Promise<void>;
-  navigateNext: () => void | Promise<void>;
-  navigatePrev: () => void | Promise<void>;
   scrollBottom: () => void | Promise<void>;
   scrollTop: () => void | Promise<void>;
   setEmoji: (emoji: string) => void | Promise<void>;
@@ -137,9 +120,8 @@ interface ChatPageShortcutActions {
 }
 
 interface ChatPageShortcutSetup {
-  doc: Document;
+  root: HTMLElement;
   focusedThread: () => ChatPanelSignals | null;
-  navigateFocusedThread: (direction: "prev" | "next") => void | Promise<void>;
 }
 
 function menuThreadId(target: EventTarget | null): string | null {
@@ -155,12 +137,17 @@ function menuThreadId(target: EventTarget | null): string | null {
 const setupChatPageShortcutActions$ = command(
   (
     { get, set },
-    { doc, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
+    { root, focusedThread }: ChatPageShortcutSetup,
     rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     setupGlobalShortcut(
       createChatPageShortcutBindings({
+        canCopyLink: (event) => {
+          return (
+            get(hasCurrentChatLink$) && isChatPageTarget(root, event.target)
+          );
+        },
         canToggleThreadState: (event) => {
           return !event.isComposing && event.keyCode !== 229;
         },
@@ -196,12 +183,6 @@ const setupChatPageShortcutActions$ = command(
               signal,
             );
           }
-        },
-        navigateNext: () => {
-          return navigateFocusedThread("next");
-        },
-        navigatePrev: () => {
-          return navigateFocusedThread("prev");
         },
         scrollBottom: async () => {
           const thread = focusedThread();
@@ -262,46 +243,22 @@ const setupChatPageShortcutActions$ = command(
         },
       }),
       signal,
-      { doc },
+      {
+        doc: root.ownerDocument,
+        shortcuts: () => {
+          return get(shortcuts$);
+        },
+      },
     );
   },
 );
 
-function createEmojiShortcutBindings({
-  clearEmoji,
-  setEmoji,
-}: {
-  clearEmoji: () => void | Promise<void>;
-  setEmoji: (emoji: string) => void | Promise<void>;
-}): GlobalShortcutBindings {
-  return {
-    ...(Object.fromEntries(
-      CHAT_THREAD_EMOJI_OPTIONS.map((option, index) => {
-        return [
-          `ctrl+shift+${index + 1}`,
-          {
-            allowInEditableTarget: true,
-            run: async () => {
-              await setEmoji(option.emoji);
-            },
-          },
-        ];
-      }),
-    ) as GlobalShortcutBindings),
-    "ctrl+shift+0": {
-      allowInEditableTarget: true,
-      run: clearEmoji,
-    },
-  };
-}
-
 function createChatPageShortcutBindings({
+  canCopyLink,
   canToggleThreadState,
   clearEmoji,
   openEmojiMenu,
   renameThread,
-  navigateNext,
-  navigatePrev,
   scrollBottom,
   scrollTop,
   setEmoji,
@@ -316,53 +273,66 @@ function createChatPageShortcutBindings({
     );
   };
   return {
-    "shift+f2": {
+    copyLink: {
+      allowInEditableTarget: true,
+      shouldHandle: canCopyLink,
+      run: async () => {
+        await writeToClipboard(window.location.href);
+      },
+    },
+    changeIcon: {
       allowInEditableTarget: true,
       run: openEmojiMenu,
     },
-    [GLOBAL_KEYBOARD_SHORTCUTS.rename.binding]: {
+    rename: {
       allowInEditableTarget: true,
       shouldHandle: canRenameOrArchiveThread,
       run: renameThread,
     },
-    "mod+shift+arrowup": {
-      allowInEditableTarget: true,
-      run: navigatePrev,
-    },
-    "mod+shift+arrowdown": {
-      allowInEditableTarget: true,
-      run: navigateNext,
-    },
-    [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatPin.binding]: {
+    toggleChatPin: {
       allowInEditableTarget: true,
       shouldHandle: canToggleThreadState,
       run: toggleThreadPin,
     },
-    [GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.binding]: {
+    toggleArchive: {
       allowInEditableTarget: true,
       shouldHandle: canRenameOrArchiveThread,
       run: toggleThreadArchive,
     },
-    [COMPOSER_VOICE_INPUT_SHORTCUT]: {
+    voiceInput: {
       allowInEditableTarget: true,
       run: toggleVoiceInput,
     },
-    "mod+arrowup": {
+    scrollTop: {
       allowInEditableTarget: true,
       run: scrollTop,
     },
-    "mod+arrowdown": {
+    scrollBottom: {
       allowInEditableTarget: true,
       run: scrollBottom,
     },
-    ...createEmojiShortcutBindings({ clearEmoji, setEmoji }),
+    numbered: [
+      {
+        action: { group: "threadIcon", digit: 0 },
+        allowInEditableTarget: true,
+        run: clearEmoji,
+      },
+      ...CHAT_THREAD_EMOJI_OPTIONS.map(
+        (option, index): NumberedShortcutBinding => {
+          return {
+            action: { group: "threadIcon", digit: index + 1 },
+            allowInEditableTarget: true,
+            run: () => {
+              return setEmoji(option.emoji);
+            },
+          };
+        },
+      ),
+    ],
   };
 }
 
-export function createChatKeyboardScrollRoot(
-  navigateChatList$: ReturnType<typeof createChatListNavigation>,
-  rootSignal: AbortSignal,
-) {
+export function createChatKeyboardScrollRoot(rootSignal: AbortSignal) {
   return onRef(
     command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
       let activeThreadId: string | null = null;
@@ -384,51 +354,14 @@ export function createChatKeyboardScrollRoot(
       const focusedThread = () => {
         return containingThread(doc.activeElement) ?? get(currentLeftThread$);
       };
-      const navigateAdjacentChatThread = async (
-        pane: ChatThreadPane,
-        direction: "prev" | "next",
-      ) => {
-        const leftThread = get(currentLeftThread$);
-        const rightThread = get(currentRightThread$);
-        const currentId =
-          pane === "main" ? leftThread?.threadId : rightThread?.threadId;
-        if (!currentId) {
-          return;
-        }
-        const otherPaneThreadId =
-          pane === "main" ? rightThread?.threadId : leftThread?.threadId;
-        await set(
-          navigateChatList$,
-          {
-            currentKey: threadRowKey(currentId),
-            direction,
-            pane: pane === "main" ? "main" : "side",
-            excludedThreadId: otherPaneThreadId ?? null,
-          },
-          signal,
-        );
-      };
-      const navigateFocusedThread = (direction: "prev" | "next") => {
-        const pane = paneForThread(
-          get(currentLeftThread$),
-          get(currentRightThread$),
-          focusedThread(),
-        );
-        if (!pane) {
-          return;
-        }
-        return navigateAdjacentChatThread(pane, direction);
-      };
-
       doc.addEventListener("focusin", markActiveThread, { signal });
       doc.addEventListener("pointerdown", markActiveThread, { signal });
       doc.addEventListener("pointerover", markActiveThread, { signal });
       set(
         setupChatPageShortcutActions$,
         {
-          doc,
+          root: el,
           focusedThread,
-          navigateFocusedThread,
         },
         rootSignal,
         signal,

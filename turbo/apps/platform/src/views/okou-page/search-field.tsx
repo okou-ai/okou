@@ -1,6 +1,28 @@
-import { IconButton, Input, cn } from "@okouai/ui";
-import { Search, X } from "lucide-react";
+import { Button, Input, cn } from "@okouai/ui";
+import { Loader2, Search, X } from "lucide-react";
+import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
+
+export function SearchFieldIcon({
+  loading = false,
+  className,
+}: {
+  readonly className?: string;
+  readonly loading?: boolean;
+}) {
+  const Icon = loading ? Loader2 : Search;
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-muted-foreground",
+        className,
+      )}
+      aria-hidden
+    >
+      <Icon size={16} className={loading ? "animate-spin" : undefined} />
+    </span>
+  );
+}
 
 /**
  * The product's search field: the shared `Input` led by a search glyph, with
@@ -10,49 +32,72 @@ import { useTranslation } from "react-i18next";
 export function SearchField({
   id,
   label,
+  placeholder = label,
+  clearLabel,
+  type = "text",
+  loading = false,
+  showTooltip = false,
   value,
   onChange,
+  inputProps,
+  iconSlotClassName,
   className,
 }: {
   readonly id?: string;
   readonly label: string;
+  readonly placeholder?: string;
+  readonly clearLabel?: string;
+  readonly type?: "text" | "search";
+  readonly loading?: boolean;
+  readonly showTooltip?: boolean;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly iconSlotClassName?: string;
+  readonly inputProps?: Pick<
+    ComponentProps<"input">,
+    "aria-keyshortcuts" | "autoComplete" | "className" | "onKeyDown"
+  >;
   readonly className?: string;
 }) {
   const { t } = useTranslation();
   return (
     <div className={cn("relative min-w-0", className)}>
-      <Search
-        size={15}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-        aria-hidden
-      />
+      <SearchFieldIcon loading={loading} className={iconSlotClassName} />
       <Input
+        {...inputProps}
         id={id}
-        type="text"
+        type={type}
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="pl-9 pr-9"
+        className={cn(
+          "pl-9 pr-9 pointer-coarse:h-11 pointer-coarse:pr-12",
+          inputProps?.className,
+        )}
       />
       {value && (
-        <IconButton
+        <Button
           type="button"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
-          className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
+          variant="quiet"
+          size="icon-xs"
+          showTooltip={showTooltip}
+          aria-label={
+            clearLabel ??
+            t(($) => {
+              return $.artifacts.library.clearSearch;
+            })
+          }
+          className="absolute right-1 top-1/2 -translate-y-1/2 pointer-coarse:right-0 pointer-coarse:size-11 pointer-coarse:before:inset-0"
           onClick={(event) => {
             event.currentTarget.parentElement?.querySelector("input")?.focus();
             onChange("");
           }}
         >
-          <X size={14} aria-hidden />
-        </IconButton>
+          <X aria-hidden />
+        </Button>
       )}
     </div>
   );

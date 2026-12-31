@@ -1,3 +1,4 @@
+import { AgentPairingDialog } from "./agent-session-pairing.tsx";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
@@ -13,7 +14,7 @@ export function ComputersDirectory() {
   const mobile = useGet(mobileChatViewport$);
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 px-4 sm:px-6 md:pt-10">
+      <header className="shrink-0 px-4 sm:px-6 md:pt-10 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <div className="mx-auto hidden max-w-[900px] md:block">
           <h1 className="text-lg font-semibold tracking-tight text-foreground">
             {t(($) => {
@@ -36,6 +37,7 @@ export function ComputersDirectory() {
           <RemoteAccessDirectory />
         </div>
       </PageScrollArea>
+      <AgentPairingDialog />
     </main>
   );
 }

@@ -8,14 +8,14 @@ import {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorOAuthCompletionContract } from "@okouai/api-contracts/contracts/connector-oauth-completion";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { githubOauthContract } from "@okouai/api-contracts/contracts/github-oauth";
 import { integrationsGithubContract } from "@okouai/api-contracts/contracts/integrations-github";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { createAppWithRoutes } from "../../../app-factory-core";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorOAuthCompletionRoutes } from "../connector-oauth-completion";
@@ -40,12 +40,14 @@ const GITHUB_APP_PRIVATE_KEY_BASE64 = Buffer.from(
 ).toString("base64");
 
 const AUTH_HEADERS = Object.freeze({ authorization: "Bearer clerk-session" });
-const GITHUB_SETUP_ROUTES = Object.freeze([
-  ...githubOauthRoutes,
-  ...integrationsGithubRoutes,
-]);
+const API_ORIGIN = "https://api.okou.ai";
 
 const context = testContext();
+const githubOauth = setupApp({
+  context,
+  routes: githubOauthRoutes,
+  baseUrl: API_ORIGIN,
+})(githubOauthContract);
 const oauthStart = setupApp({ context, routes: builtinConnectorsRoutes })(
   builtinConnectorOauthStartContract,
 );
@@ -138,18 +140,36 @@ async function readGithubInstallation(actor: ApiTestUser) {
   return response.body;
 }
 
-async function installGithubApp(
-  app: ReturnType<typeof createAppWithRoutes>,
-  actor: ApiTestUser,
-): Promise<string> {
-  if (!actor.orgId) {
-    throw new Error("GitHub installs require an org-scoped actor");
-  }
+function configureGithubApp() {
+  mockEnv("OKOU_API_BACKEND_URL", API_ORIGIN);
   mockOptionalEnv("GITHUB_APP_SLUG", GITHUB_APP_SLUG);
   mockOptionalEnv("GITHUB_APP_ID", GITHUB_APP_ID);
   mockOptionalEnv("GITHUB_APP_PRIVATE_KEY", GITHUB_APP_PRIVATE_KEY_BASE64);
   mockOptionalEnv("GITHUB_APP_CLIENT_ID", GITHUB_APP_CLIENT_ID);
   mockOptionalEnv("GITHUB_APP_CLIENT_SECRET", GITHUB_APP_CLIENT_SECRET);
+}
+
+function githubSetupState(headers: Headers, expectedPath: string): string {
+  const location = headers.get("location");
+  if (!location) {
+    throw new Error(`Expected a GitHub redirect to ${expectedPath}`);
+  }
+  const url = new URL(location);
+  expect(url.origin + url.pathname).toBe(`https://github.com${expectedPath}`);
+  expect(url.searchParams.get("redirect_uri")).toBe(
+    API_ORIGIN + githubOauthContract.setupCallback.path,
+  );
+  const state = url.searchParams.get("state");
+  if (!state) {
+    throw new Error("Expected GitHub App setup state");
+  }
+  return state;
+}
+
+async function installGithubApp(actor: ApiTestUser): Promise<string> {
+  if (!actor.orgId) {
+    throw new Error("GitHub installs require an org-scoped actor");
+  }
   mockClerkMembership(context, actor, "org:admin");
 
   const installationId = String(randomInt(1_000_000_000, 9_999_999_999));
@@ -220,73 +240,42 @@ async function installGithubApp(
   );
 
   signIn(actor);
-  const installQuery = new URLSearchParams({
-    userId: actor.userId,
-    orgId: actor.orgId,
-  }).toString();
-  const installRes = await app.request(
-    `https://api.okou.ai/api/github/oauth/install?${installQuery}`,
-    { method: "GET", headers: AUTH_HEADERS },
+  const install = await accept(
+    githubOauth.install({
+      extraHeaders: AUTH_HEADERS,
+      query: { userId: actor.userId, orgId: actor.orgId },
+    }),
+    [307],
   );
-  const installLocation = installRes.headers.get("location");
-  if (installRes.status !== 307 || !installLocation) {
-    throw new Error(
-      `Expected GitHub install redirect, got ${installRes.status}`,
-    );
-  }
-  const state = new URL(installLocation).searchParams.get("state");
-  if (!state) {
-    throw new Error("Expected signed install state");
-  }
-
-  let callbackRes = await app.request(
-    `https://api.okou.ai/api/github/app/setup/callback?${new URLSearchParams({
-      installation_id: installationId,
-      setup_action: "install",
-      state,
-    }).toString()}`,
-    { method: "GET", headers: AUTH_HEADERS },
+  const state = githubSetupState(
+    install.headers,
+    `/apps/${GITHUB_APP_SLUG}/installations/new`,
   );
-  const firstLocation = callbackRes.headers.get("location");
-  if (
-    firstLocation &&
-    new URL(firstLocation).pathname === "/api/github/app/setup/callback"
-  ) {
-    callbackRes = await app.request(firstLocation, {
-      method: "GET",
-      headers: AUTH_HEADERS,
-    });
-  }
-  const secondLocation = callbackRes.headers.get("location");
-  if (
-    secondLocation &&
-    new URL(secondLocation).pathname === "/login/oauth/authorize"
-  ) {
-    const authUrl = new URL(secondLocation);
-    const continuationState = authUrl.searchParams.get("state");
-    const redirectUri = authUrl.searchParams.get("redirect_uri");
-    if (!continuationState || !redirectUri) {
-      throw new Error("Expected GitHub verification continuation state");
-    }
-    const callbackOrigin = new URL(redirectUri).origin;
-    callbackRes = await app.request(
-      `${callbackOrigin}/api/github/app/setup/callback?${new URLSearchParams({
-        code: verificationCode,
-        state: continuationState,
-      }).toString()}`,
-      { method: "GET", headers: AUTH_HEADERS },
-    );
-  }
-  const finalLocation = callbackRes.headers.get("location");
-  if (
-    callbackRes.status !== 307 ||
-    !finalLocation ||
-    new URL(finalLocation).pathname !== "/workflows"
-  ) {
-    throw new Error(
-      `Expected GitHub setup redirect to /workflows, got ${callbackRes.status} (${finalLocation ?? "no location"})`,
-    );
-  }
+  const authorization = await accept(
+    githubOauth.setupCallback({
+      extraHeaders: AUTH_HEADERS,
+      query: {
+        installation_id: installationId,
+        setup_action: "install",
+        state,
+      },
+    }),
+    [307],
+  );
+  const continuation = githubSetupState(
+    authorization.headers,
+    "/login/oauth/authorize",
+  );
+  const completed = await accept(
+    githubOauth.setupCallback({
+      extraHeaders: AUTH_HEADERS,
+      query: { code: verificationCode, state: continuation },
+    }),
+    [307],
+  );
+  expect(completed.headers.get("location")).toBe(
+    new URL("/workflows", env("APP_URL")).href,
+  );
   return installationId;
 }
 
@@ -312,17 +301,19 @@ async function startGithubOauthState(actor: ApiTestUser): Promise<string> {
   return state;
 }
 
-async function setupTwoInstalledOrgsWithBothConnected() {
+async function setupTwoInstalledOrgs() {
+  configureGithubApp();
   const bdd = createBddApi(context);
   const first = bdd.user();
   const second = bdd.user();
-  const setupAppInstance = createAppWithRoutes({
-    signal: context.signal,
-    routes: GITHUB_SETUP_ROUTES,
-  });
-  const firstInstallationId = await installGithubApp(setupAppInstance, first);
-  const secondInstallationId = await installGithubApp(setupAppInstance, second);
+  const firstInstallationId = await installGithubApp(first);
+  const secondInstallationId = await installGithubApp(second);
+  return { first, second, firstInstallationId, secondInstallationId };
+}
 
+async function setupTwoInstalledOrgsWithBothConnected() {
+  const installed = await setupTwoInstalledOrgs();
+  const { first, second } = installed;
   mockGitHubConnectorOAuth();
   server.use(
     http.get("https://api.github.com/user", (info) => {
@@ -366,7 +357,7 @@ async function setupTwoInstalledOrgsWithBothConnected() {
   expect(firstCallback.body.status).toBe("success");
   expect(secondCallback.body.status).toBe("success");
 
-  return { first, second, firstInstallationId, secondInstallationId };
+  return installed;
 }
 
 async function connectFirstAndSecond(member: ApiTestUser) {
@@ -474,14 +465,9 @@ test("github-oauth-account-mutations-003 (2/2) refreshes the existing sibling ac
 });
 
 test("an unlinked installation binds the GitHub connect URL to its browser and limits CLI callers to confirmation", async () => {
+  configureGithubApp();
   const actor = createBddApi(context).user();
-  await installGithubApp(
-    createAppWithRoutes({
-      signal: context.signal,
-      routes: GITHUB_SETUP_ROUTES,
-    }),
-    actor,
-  );
+  await installGithubApp(actor);
   mockGitHubConnectorOAuth({ userId: 903, login: "github-member" });
   signIn(actor);
   const delegated = await accept(
@@ -491,8 +477,8 @@ test("an unlinked installation binds the GitHub connect URL to its browser and l
     }),
     [200],
   );
-  expect(new URL(delegated.body.connectUrl).pathname).toBe(
-    "/connectors/oauth/confirm",
+  expect(new URL(delegated.body.connectUrl).pathname).toMatch(
+    /^\/actions\/[0-9a-f-]{36}$/u,
   );
   expect(delegated.headers.get("set-cookie")).toBeNull();
 
@@ -535,15 +521,8 @@ test("an unlinked installation binds the GitHub connect URL to its browser and l
 });
 
 test("github-oauth-account-mutations-001 (1/3) links only the first organization's active installation on its callback", async () => {
-  const bdd = createBddApi(context);
-  const first = bdd.user();
-  const second = bdd.user();
-  const setupAppInstance = createAppWithRoutes({
-    signal: context.signal,
-    routes: GITHUB_SETUP_ROUTES,
-  });
-  const firstInstallationId = await installGithubApp(setupAppInstance, first);
-  const secondInstallationId = await installGithubApp(setupAppInstance, second);
+  const { first, second, firstInstallationId, secondInstallationId } =
+    await setupTwoInstalledOrgs();
 
   await connectGithub(
     first,

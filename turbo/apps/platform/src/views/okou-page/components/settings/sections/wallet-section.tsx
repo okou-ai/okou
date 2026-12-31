@@ -140,7 +140,7 @@ function WalletActions({
               />
             }
           >
-            <EllipsisVertical size={16} />
+            <EllipsisVertical />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!disconnectOnly && status.connectionStatus === "connected" && (

@@ -2,9 +2,19 @@ import {
   chatThreadMetadataContract,
   chatThreadPinOrderContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { screen, waitFor, within, fireEvent } from "@testing-library/react";
+import {
+  act,
+  screen,
+  waitFor,
+  within,
+  fireEvent,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import type {
+  DesktopApplicationMenu,
+  DesktopMenuCommand,
+} from "../../../lib/desktop-menu.ts";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -27,6 +37,12 @@ import { findAction } from "./connector-integrations-test-helpers.ts";
 import { desktop } from "./desktop-chat-test-helpers.ts";
 
 const context = testContext();
+
+const guideLabel = "Workspace guide";
+const publicMetadata = {
+  embeds: { guide: { icon: "trophy", label: guideLabel } },
+} as const;
+const guideUser = { id: "robin", fullName: "Robin", publicMetadata } as const;
 
 const history = [
   chatListThread(2, "Field notes"),
@@ -186,6 +202,10 @@ async function sidebar(size: number, standalone: boolean) {
   await setupPage({
     context,
     ...pageOptions,
+    auth: {
+      ...pageOptions.auth,
+      user: { ...pageOptions.auth.user, publicMetadata },
+    },
     path: "/chats/" + threads[0]!.id,
   });
   await findFastControl("link", "Chat 1");
@@ -194,6 +214,7 @@ async function sidebar(size: number, standalone: boolean) {
 
 test("thread-list-number-shortcuts-002 The standalone Mac shortcut opens the ninth visible chat and clears its hints", async () => {
   const threads = await sidebar(9, true);
+  await findAction("button", guideLabel);
   const user = userEvent.setup({ delay: null });
   // The chat list orders unpinned conversations newest first.
   const ninth = await findFastControl("link", "Chat 1");
@@ -424,6 +445,74 @@ test("chat-pin-shortcuts-015 Windows exposes both pin hints and the shortcuts di
   await order(titles);
 });
 
+test("Mac menu actions ignore the hidden guide but respect an open search dialog", async () => {
+  let select: ((action: DesktopMenuCommand) => void) | undefined;
+  let list: "shown" | "hidden" | null = null;
+  const applicationMenu: DesktopApplicationMenu = {
+    subscribe(run, capabilities) {
+      select = (action) => {
+        if (action !== "newProject" || capabilities.newProject) {
+          run(action);
+        }
+      };
+      return () => {
+        select = undefined;
+      };
+    },
+    setChatList(state) {
+      list = state;
+    },
+  };
+  vi.stubGlobal("okouDesktop", { ...desktop(), applicationMenu });
+  const choose = (action: DesktopMenuCommand) => {
+    if (!select) {
+      throw new Error("Chat menu is unavailable");
+    }
+    const run = select;
+    act(() => {
+      run(action);
+    });
+  };
+  const path =
+    completedMarkdownReply(context, "Trip details") + "?view=all#notes";
+  await setupPage({ context, path, auth: { user: guideUser } });
+  await findAction("button", guideLabel);
+  const editor = await findComposerEditor();
+  editor.focus();
+  expect(list).toBe("shown");
+  choose("toggleChatList");
+  await expect(findAction("button", "Show chat list")).resolves.toBeVisible();
+  expect(list).toBe("hidden");
+  click(await findAction("button", "Show chat list"));
+  await expect(findAction("button", "Hide chat list")).resolves.toBeVisible();
+  expect(list).toBe("shown");
+
+  choose("searchWorkspace");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Search workspace...",
+  });
+  choose("newChat");
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(location.pathname + location.search + location.hash).toBe(path);
+  choose("newChat");
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  choose("newProject");
+  const project = await screen.findByRole("dialog", { name: "Create Project" });
+  fireEvent.keyDown(project, { key: "Escape" });
+  await waitFor(() => {
+    expect(project).not.toBeInTheDocument();
+  });
+  choose("showShortcuts");
+  await expect(
+    screen.findByRole("dialog", { name: "Keyboard Shortcuts" }),
+  ).resolves.toBeInTheDocument();
+});
+
 async function openShortcutHelp() {
   fireEvent.keyDown(document.body, { key: "?", code: "Slash", shiftKey: true });
   return within(
@@ -431,17 +520,84 @@ async function openShortcutHelp() {
   );
 }
 
+function macShortcutEnvironment(mode: string) {
+  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+  if (mode === "Desktop") {
+    desktop();
+  } else if (mode === "standalone PWA") {
+    context.mocks.browser.matchMedia((query) => {
+      return (
+        query.includes("min-width") || query === "(display-mode: standalone)"
+      );
+    });
+  }
+}
+
+test.each(["Desktop", "standalone PWA"])(
+  "%s offers Command-N for chat and Command-Shift-N for project creation",
+  async (mode) => {
+    macShortcutEnvironment(mode);
+    const user = userEvent.setup({ delay: null });
+    const path = completedMarkdownReply(context, "Project notes");
+    await setupPage({ context, path });
+    const editor = await findComposerEditor();
+    const chat = await findFastControl("link", /^New chat/);
+    expect(chat).toHaveTextContent("⌘N");
+    expect(chat).toHaveAttribute(
+      "aria-keyshortcuts",
+      expect.stringContaining("Meta+N"),
+    );
+    const create = await findFastControl("button", "Create Project");
+    await user.hover(create);
+    await expect(
+      screen.findByRole("tooltip", { name: "Create Project ⌘⇧N" }),
+    ).resolves.toBeInTheDocument();
+    await user.click(editor);
+    await user.keyboard("{Meta>}{Shift>}n{/Shift}{/Meta}");
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create Project",
+    });
+    expect(within(dialog).getByRole("textbox")).toHaveValue("");
+    expect(location.pathname).toBe(path);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+    await user.keyboard("{Meta>}n{/Meta}");
+    await waitFor(() => {
+      expect(location.pathname).toBe("/");
+    });
+    const help = await openShortcutHelp();
+    expect(help.getByText("New chat").parentElement).toHaveTextContent(/⌘N/i);
+    expect(help.getByText("Create Project").parentElement).toHaveTextContent(
+      /⌘⇧N/i,
+    );
+  },
+);
+
+test("A browser tab leaves both new-window shortcuts to the browser", async () => {
+  macShortcutEnvironment("browser tab");
+  await setupPage({ context, path: completedMarkdownReply(context, "Notes") });
+  const editor = await findComposerEditor();
+  for (const shiftKey of [false, true]) {
+    expect(
+      fireEvent.keyDown(editor, {
+        key: "n",
+        code: "KeyN",
+        metaKey: true,
+        shiftKey,
+      }),
+    ).toBeTruthy();
+  }
+  const help = await openShortcutHelp();
+  expect(help.getByText("New chat").parentElement).toHaveTextContent(/⌘⇧O/i);
+  expect(help.queryByText("Create Project")).toBeNull();
+});
+
 test.each(["Desktop", "standalone PWA"])(
   "%s lists Command-L and copies the full page link from the composer",
   async (mode) => {
-    context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
-    if (mode === "Desktop") {
-      desktop();
-    } else {
-      context.mocks.browser.matchMedia((query) => {
-        return query === "(display-mode: standalone)";
-      });
-    }
+    macShortcutEnvironment(mode);
     const user = userEvent.setup({ delay: null });
     const clipboard = context.mocks.browser.clipboardWriteText();
     const path =
@@ -458,10 +614,17 @@ test.each(["Desktop", "standalone PWA"])(
   },
 );
 
-test("a browser tab keeps Command-L for its address bar", async () => {
-  context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
+test.each([
+  ["Desktop", "new chat"],
+  ["standalone PWA", "new chat"],
+  ["browser tab", "new chat"],
+  ["browser tab", "thread"],
+])("%s leaves Command-L alone on the %s page", async (mode, page) => {
+  macShortcutEnvironment(mode);
   const clipboard = context.mocks.browser.clipboardWriteText();
-  await setupPage({ context, path: "/" });
+  const path =
+    page === "thread" ? completedMarkdownReply(context, "Notes") : "/";
+  await setupPage({ context, path });
   const editor = await findComposerEditor();
   const allowed = fireEvent.keyDown(editor, {
     key: "l",
@@ -475,6 +638,46 @@ test("a browser tab keeps Command-L for its address bar", async () => {
   expect(help.queryByText("Copy link")).not.toBeInTheDocument();
 });
 
+test("Desktop does not offer Command-L for a missing chat", async () => {
+  macShortcutEnvironment("Desktop");
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openHistory(`/chats/${crypto.randomUUID()}`);
+  await screen.findByText("Chat thread not found");
+  const allowed = fireEvent.keyDown(document.body, {
+    key: "l",
+    code: "KeyL",
+    metaKey: true,
+  });
+  expect(allowed).toBeTruthy();
+  expect(clipboard.writes).toHaveLength(0);
+  const help = await openShortcutHelp();
+  expect(help.queryByText("Copy link")).not.toBeInTheDocument();
+});
+
+test("Desktop releases Command-L outside a thread and copies the next chat on return", async () => {
+  macShortcutEnvironment("Desktop");
+  const user = userEvent.setup({ delay: null });
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await openHistory(`/chats/${newest.id}`);
+  await user.click(await findComposerEditor());
+  await user.keyboard("{Meta>}l{/Meta}");
+  const first = location.href;
+  expect(clipboard.writes).toStrictEqual([first]);
+
+  await user.keyboard("{Meta>}{Shift>}{ArrowUp}{/Shift}{/Meta}");
+  await waitFor(() => {
+    expect(location.pathname).toBe("/for-you");
+  });
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([first]);
+
+  click(await findFastControl("link", "Field notes"));
+  await user.click(await findComposerEditor());
+  expect(location.pathname).toBe(`/chats/${older.id}`);
+  await user.keyboard("{Meta>}l{/Meta}");
+  expect(clipboard.writes).toStrictEqual([first, location.href]);
+});
+
 test("sidebar-mac-shortcut-001 Command-B collapses the open chat list from the focused composer", async () => {
   context.mocks.browser.platform("MacIntel");
   context.mocks.browser.userAgent(
@@ -483,12 +686,21 @@ test("sidebar-mac-shortcut-001 Command-B collapses the open chat list from the f
   await setupPage({
     context,
     path: completedMarkdownReply(context, "Compare the two estimates."),
+    auth: { user: guideUser },
   });
   await screen.findByText("Compare the two estimates.");
   await expect(screen.findByLabelText("Chat threads")).resolves.toBeVisible();
   const hide = await findAction("button", "Hide chat list");
   expect(hide).toBeVisible();
   const user = userEvent.setup({ delay: null });
+  click(await findAction("button", guideLabel));
+  const dialog = await screen.findByRole("dialog", { name: guideLabel });
+  await user.keyboard("{Meta>}b{/Meta}");
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeVisible();
+  });
+  expect(hide).toBeVisible();
   const editor = await screen.findByLabelText("Message");
   await user.click(editor);
   expect(editor).toHaveFocus();

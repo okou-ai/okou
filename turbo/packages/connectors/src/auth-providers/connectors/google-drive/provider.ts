@@ -6,12 +6,18 @@ import {
 } from "../../oauth/google";
 import { oauthRefreshResultToProviderResult } from "../../oauth/types";
 
-type FileConnector =
-  "google-drive" | "google-workspace-drive-mcp" | "google-workspace-slides-mcp";
+type WorkspaceConnector =
+  | "google-drive"
+  | "google-workspace-drive-mcp"
+  | "google-workspace-slides-mcp"
+  | "google-workspace-docs-mcp"
+  | "google-workspace-sheets-mcp"
+  | "google-workspace-calendar-mcp"
+  | "google-workspace-people-mcp";
 
-export function googleFileProvider(
-  slug: FileConnector,
-): AuthCodeConnectorAuthProvider<FileConnector> {
+export function googleWorkspaceProvider(
+  slug: WorkspaceConnector,
+): AuthCodeConnectorAuthProvider<WorkspaceConnector> {
   return {
     grant: {
       kind: "auth-code",

@@ -20,10 +20,10 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import okhttp3.mockwebserver.*
-import okio.Buffer
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -53,12 +53,24 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
     internal val chatCatalog
         get() = ready.chatArtifacts.observeCatalog(ArtifactQuery(chatThreadId = CHAT_PERSONAL))
 
+    protected var retiringCatalogJob: Job? = null
+
     @After
     fun close() {
         val application = RuntimeEnvironment.getApplication() as ChatListApplication
         application.responseGate.countDown()
-        Closeable { application.cacheSnapshot.restore() }
-            .use { application.fixture.use { compose.activityRule.scenario.close() } }
+        // Accepted catalog removals can still update files after their Room transaction ends.
+        runAllCleanups(
+            { closeAndDrainReadyJobs() },
+            {
+                retiringCatalogJob?.let { job ->
+                    waitMainIdle("retired chat artifact writes") { job.isCompleted }
+                }
+            },
+            { if (application is PendingChatAttachmentApplication) application.closeJournal() },
+            { application.fixture.close() },
+            { application.cacheSnapshot.restore() },
+        )
     }
 
     protected fun resumeArtifactRoute() {
@@ -246,11 +258,6 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
         return """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$filename","contentType":"$contentType"$preview,"downloadAllowed":true,"target":{"kind":"file","id":"$targetId"}}"""
             .toJsonResponse()
     }
-
-    internal fun posterResponse(): MockResponse =
-        MockResponse()
-            .setHeader("Content-Type", "image/png")
-            .setBody(Buffer().write(samplePngBytes()))
 }
 
 internal const val SOURCE_ACTION = "View source conversation"
@@ -330,17 +337,6 @@ internal fun ArtifactCatalogRootTestFixture.failPath(
         } else respond(request)
     }
 }
-
-internal fun ArtifactCatalogRootTestFixture.holdPath(
-    path: String,
-    latch: CountDownLatch,
-    onHit: (() -> Unit)? = null,
-) =
-    interceptPath(path) { request, respond ->
-        onHit?.invoke()
-        latch.waitOrFail()
-        respond(request)
-    }
 
 internal fun ArtifactCatalogRootTestFixture.openFilteredItem(
     fixture: ArtifactApiFixture,
@@ -441,14 +437,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
     .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
     val pendingApp = app as A
-    runWithCleanups(
-        { pendingApp.accept.countDown() },
-        { extraLatches.forEach(CountDownLatch::countDown) },
-        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-        { pendingApp.closeJournal() },
-    ) {
-        block(pendingApp)
-    }
+    releaseLatches(pendingApp.accept, *extraLatches) { block(pendingApp) }
 }
 
 @Implements(ClipboardManager::class)
@@ -461,5 +450,3 @@ class ConversationClipboardShadow : ShadowClipboardManager() {
         super.setPrimaryClip(clip)
     }
 }
-
-internal fun multilinePrompt(prefix: String) = (1..24).joinToString("\n") { "$prefix line $it" }

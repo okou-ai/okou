@@ -26,14 +26,16 @@ import { scheduleReleasedSlotPicks$ } from "./pick-chat-run.service";
 import { cancelClerkDeletedOwnerRuns$ } from "./agent-run-cancellation.service";
 import {
   cancelClerkBannedUserRuns$,
+  releasedRunSlots,
   type DeletedOwner,
 } from "./agent-run-terminal-transition.service";
 import { appendCanonicalChatEventsSql } from "./chat-event-append.service";
 import { pendingChatQueueEventCondition } from "./chat-event-queue.service";
 import { finalizeOrgMemberRemovalCleanup$ } from "./org-data.service";
 import { cancelAndRefundOrgBillingForDeletion$ } from "./org-deletion-billing.service";
-import { notifyRevokedRuns$ } from "./remote-runtime-wakeup.service";
+import { stopRevokedRuns$ } from "./runner-control.service";
 import { deleteFeatureGuideReceipts$ } from "./feature-guides.service";
+import { deleteMcpAttribution$ } from "./mcp-attribution.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { workflowScheduleRevocationRows } from "./workflow-automation-enqueue.service";
@@ -160,7 +162,7 @@ const stopClerkDeletedOwnerRuns$ = command(
     signal.throwIfAborted();
     const runs = await set(cancelClerkDeletedOwnerRuns$, owner, signal);
     signal.throwIfAborted();
-    await set(notifyRevokedRuns$, runs, signal);
+    await set(stopRevokedRuns$, runs, signal);
     signal.throwIfAborted();
   },
 );
@@ -250,6 +252,7 @@ export const cleanupClerkDeletedOrgBilling$ = command(
 export const cleanupClerkDeletedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     await set(deleteFeatureGuideReceipts$, userId, signal);
+    await set(deleteMcpAttribution$, userId, signal);
     await set(cleanupClerkDeletedOwner$, { kind: "user", userId }, signal);
   },
 );
@@ -274,18 +277,9 @@ export const cleanupClerkBannedUser$ = command(
   async ({ set }, userId: string, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const cancelled = await set(cancelClerkBannedUserRuns$, userId, signal);
-    set(
-      scheduleReleasedSlotPicks$,
-      cancelled.flatMap((run) => {
-        return run.releasedOrgId === null
-          ? []
-          : [{ runId: run.runId, orgId: run.releasedOrgId }];
-      }),
-      signal,
-    );
-    // Keep runner invalidation inside the post-commit boundary observed below.
-    const notifySignal = new AbortController().signal;
-    await set(notifyRevokedRuns$, cancelled, notifySignal);
+    set(scheduleReleasedSlotPicks$, releasedRunSlots(cancelled), signal);
+    // Complete both post-commit actions before observing cancellation.
+    await set(stopRevokedRuns$, cancelled, new AbortController().signal);
     signal.throwIfAborted();
     await (async (): Promise<void> => {
       const otherAdmins = alias(orgMembersCache, "other_org_admins");

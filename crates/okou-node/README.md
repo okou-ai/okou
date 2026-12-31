@@ -20,6 +20,36 @@ It receives no chat titles, thread IDs or request reasons. Files, commands,
 credentials and process output on this machine may be visible to anyone with
 shell access. Choose a dedicated account and review local secrets before sharing.
 
+The standalone node credential is bound to one connection. The server uses
+the connection ID for presence and relay credentials. The node cannot use
+that credential to retrieve Clerk user or organization IDs, list assigned
+workspace paths, or sync skills. A user session handles workspace sync.
+
+## Add a host from an MCP client
+
+Use `remote_enroll` when the user asks to add a specific Linux or macOS
+computer. The MCP client needs `okou:remote:read` and `okou:remote:connect`.
+Run the commands as the intended user on that computer. If the client has
+no shell there, the user can run the commands locally.
+
+1. Call `remote_enroll` with `{}`. Run `inspect` to install the CLI if needed
+   and check its status. Skip login for an enrolled host.
+2. On a new host, run `login` and keep it running. Show the user the link
+   and code from `okou-node login`. They must approve with the same account
+   and organization. Stop on denial, expiry or failure. The host credential
+   stays on the computer.
+3. Pass only the `Connection ID` from the status output to `remote_enroll` as
+   `{"connectionId":"<uuid>"}`. After verifying ownership, the tool returns
+   `install` for a newly enrolled host. Run it once on the same computer.
+4. Check local status for a connected background service and repeat the
+   call with the same `connectionId` to verify `online`. A container may be online
+   only while the foreground process runs. For an offline existing host,
+   check `okou-node doctor` before making changes.
+
+Match `connectionId` to `connections[].id` in `remote_list` to find the device.
+Enrollment grants no Control or Network access. Follow the connection
+flow below to request those permissions.
+
 ## Connect from an MCP client
 
 Use this mode on the computer running Claude Code or Codex. It needs an
@@ -285,6 +315,11 @@ PATH configuration.
 enrollment and sharing settings. If the service manager fails to stop the job,
 the command reports the error and keeps the definition for troubleshooting.
 
+Before signing out or switching accounts, stop the background service with
+`okou-node uninstall`, then run `okou-node logout`. Logout clears the saved
+credential even if the server is unreachable. It does not stop a running
+process. Run `okou-node install` after signing in again.
+
 For configuration management, `install --no-start` writes the definition
 without contacting a service manager to start the node. When using a custom
 config path, configure the service environment explicitly.
@@ -367,9 +402,11 @@ Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
 
 For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. The default configuration is `~/.config/okou/node.json`. If only `gateway.json` exists in the same directory, `run`, `install`, `login`, `logout`, and `doctor --fix` move it to `node.json` without changing the installation ID. Migration waits until the previous runtime and updater have released their locks. `status` and `doctor` can read the old file in place. An explicit `OKOU_NODE_CONFIG` disables migration.
 
-To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
+To choose a version for this installation or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Releases are published under `https://static.okou.io/node-updates/okou/releases/v<version>/` with assets named `okou-node-<os>-<arch>`.
 
-Unpinned default installs resolve the latest version from `https://static.okou.io/node-updates/okou/manifest.json` (which is updated atomically only after release assets are uploaded and verified). Invalid manifests, HTTP errors, missing platform assets, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
+By default the installer resolves the latest version from `https://static.okou.io/node-updates/okou/manifest.json` (which is updated atomically only after release assets are uploaded and verified). Invalid manifests, HTTP errors, missing platform assets, and checksum mismatches always fail closed. Override URLs (`OKOU_NODE_MANIFEST_URL`, `OKOU_NODE_RELEASE_URL_PREFIX`, `OKOU_NODE_BASE_URL`) are documented in `install.sh --help`.
+
+The version and download URLs apply only to this installation. Later [updates](#updates) use the official release feed and can replace a version you selected or downloaded from a custom source.
 
 Or build from source:
 
@@ -377,6 +414,49 @@ Or build from source:
 cargo build --release --manifest-path crates/Cargo.toml -p okou-node
 install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ```
+
+## Compare tree transfers
+
+Run [benchmark-tree.py](scripts/benchmark-tree.py) manually from the repository
+root on Linux with Python 3.11+, rsync 3.2.7, the packaged CLI and a release
+build of `okou-node` on both ends. Use an isolated test connection with file
+and command access to the **same machine and temporary paths**. Keep at least
+2.5 GiB free. The script checks a shared file before transferring repository
+data. It needs the Git objects for `fd376ec3b2`, `9d30f9b248` and `4a1a54badb`.
+
+```bash
+export OKOU_NODE_BIN="$PWD/crates/target/release/okou-node"
+bench=crates/okou-node/scripts/benchmark-tree.py
+for sample in full small; do
+  python3 "$bench" --connection-id "$CONNECTION_ID" --sample "$sample" --repeats 3
+done
+python3 "$bench" --connection-id "$CONNECTION_ID" --sample archive --directions download --runs 4
+```
+
+Run once over direct UDP, then repeat on a relay-only test connection shaped
+externally to 100 Mbit/s and 20 ms added RTT. Use `--cli` for another packaged
+executable and `--source-dir` to put the source on a separate filesystem.
+Use the same paths and builds for each comparison. The script warms the
+sessions and alternates native and rsync order by direction and trial.
+Use `--runs` to repeat the full trial on fresh destinations. Use `--repeats`
+to measure an unchanged tree several times on the same destination.
+
+Each trial starts with a new destination. The full tree and the subset
+without migration snapshots use tracked regular files, with commit times
+plus 123456789 ns. Only added or changed files get the second revision's
+timestamp. The archive case uses whole seconds, adds rsync checksum mode,
+and checks a same-size, same-time edit with native transfer. File paths,
+contents, mtimes and executable bits are checked outside the timer.
+
+JSON lines report elapsed time including CLI startup, foreground CPU and
+peak RSS from Linux `wait4` (excluding the separate daemon and host).
+Native counts use [tree stats](../../docs/node-tunnel-protocol.md#native-tree-transfer).
+Compare `manifestFrames` with `manifestWindows` to see how many arrays
+shared a decision round trip. The `batches` counter tracks commits.
+Native `bytes` counts logical file data and `payloadBytes` measures file
+content on the wire after compression.
+For rsync, payload is literal data and control is total bytes sent and
+received minus literal data. Both exclude transport framing.
 
 ## Local agent tools
 
@@ -392,8 +472,13 @@ For a local build set `OKOU_AGENT_TOOLS` to an absolute directory containing
 `kantutani-LICENSE`. Both macOS apps sign the helpers inside the app.
 Linux embeds the files in okou-node and installs them under the service
 user's `~/.local/share/okou/agent-tools`. Install and authenticate the
-desired coding CLI separately. The Agent tab uses its native terminal
-and leaves its approval prompts in place.
+desired coding CLI separately. The Agent tab passes `--interactive` to
+`kantutani start` and `kantutani resume`. This keeps the CLI's own hooks and
+approval prompts in place without adding any hooks. Reconnecting attaches
+to the running terminal. After a session ends, Resume opens the saved
+conversation by ID when available. Without a saved ID, choose a conversation
+in the native history picker (`codex resume` for Codex or `/resume` for
+Antigravity) from the session's working directory.
 
 ## Updates
 
@@ -403,10 +488,22 @@ to keep the existing enrollment. For a managed service, run `okou-node install`
 with the original options when idle. Restart a foreground process manually.
 The built-in updater requires Node 1.33.1 or later.
 
-Ordinary releases require an explicit local or remote update. The official
-unpinned service updates itself only when the server refuses registration
-because its version is unsupported. Pinned and custom-source installations
-require manual updates.
+Healthy services running a supported version require an explicit local or
+remote request to install an ordinary release. A managed service uses the
+default configuration and the executable referenced by its installed systemd
+unit or LaunchAgent. It can also update automatically in two cases.
+
+- **Required upgrade.** If the service falls below the minimum supported
+  version, the server can request an update during token renewal. HTTP 426
+  on registration or state sync triggers an immediate release check.
+- **Persistent failure.** After at least five minutes of failures or continuous
+  offline time, the service can check for an update during recovery. A network
+  outage can trigger this even if the installed version is supported. The
+  service retries in the same process and restarts only after installing a
+  verified newer release. It keeps the new version even if still offline.
+
+Foreground runs, services with custom configuration paths, and unmanaged
+executables skip automatic updates.
 
 ```sh
 okou-node update --check

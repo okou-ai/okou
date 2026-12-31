@@ -1,3 +1,6 @@
+import { channel } from "node:diagnostics_channel";
+import { onTestFinished } from "vitest";
+import { now } from "../lib/time";
 import type {
   ExecutionContext,
   Hyperdrive,
@@ -8,7 +11,7 @@ import type {
 import type { HttpHandler } from "msw";
 import { ApnsTransport } from "../apns-worker";
 import type { SignedApnsNotification } from "../lib/apns-transport";
-import { env } from "../lib/env";
+import { env, mockEnv } from "../lib/env";
 import type { RequestRuntime } from "../lib/request-runtime";
 import { server } from "../mocks/server";
 import worker from "../worker";
@@ -77,8 +80,12 @@ function bindApns(ctx: ExecutionContext, provider: HttpHandler) {
 export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly media?: RequestRuntime["storage"]["MEDIA"];
+  readonly agentCatalog?: RequestRuntime["storage"]["AGENT_CATALOG"];
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
 }) {
+  // Local TCP connections outlive the invocation, unlike Hyperdrive sockets.
+  // Retire idle clients before pools from successive fetches and tails pile up.
+  mockEnv("DB_POOL_IDLE_TIMEOUT_MS", 250);
   const executionContext: ExecutionContext = {
     waitUntil() {
       throw new Error("Unexpected Worker lifetime extension");
@@ -91,6 +98,7 @@ export function workerHost(options?: {
   };
   const bindings = {
     HYPERDRIVE: localHyperdrive(),
+    AGENT_CATALOG: options?.agentCatalog,
     ...(options?.apnsProvider
       ? { APNS: bindApns(executionContext, options.apnsProvider) }
       : {}),
@@ -112,4 +120,19 @@ export function workerHost(options?: {
       );
     },
   };
+}
+
+/** Capture the producer's actual diagnostics so tests can delay or replay the batch. */
+export function captureCompletionPushes() {
+  const name = "okou.chat.completion-push.v1";
+  const events: { channel: string; message: unknown; timestamp: number }[] = [];
+  const capture = (message: unknown) => {
+    events.push({ channel: name, message, timestamp: now() });
+  };
+  const source = channel(name);
+  source.subscribe(capture);
+  onTestFinished(() => {
+    source.unsubscribe(capture);
+  });
+  return { scriptName: "api-test", diagnosticsChannelEvents: events };
 }

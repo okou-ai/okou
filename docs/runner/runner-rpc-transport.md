@@ -206,11 +206,12 @@ The dispatcher owns admission and cancellation. Each consumer validates its
 parameters and releases its resources on shutdown.
 
 On cooperative user cancellation, the Runner cancels ordinary work and disarms
-Browser CDP. The Guest still waits for final telemetry receipts before exit.
+Browser CDP. The Guest still flushes final telemetry before exit.
 The dispatcher keeps reading requests for this assignment and serves only
 `run.telemetry`. It rejects other methods with `unavailable` and
 `not_dispatched`. Hard cancellation or dispatcher shutdown also stops admission
-and cancels telemetry. The executor joins the dispatcher before sandbox cleanup.
+and cancels in-flight RPC handling without aborting already-enqueued ordinary
+batches. The executor joins the dispatcher before sandbox cleanup.
 
 `Sandbox::guest_rpc(expected_run_id)` returns an assignment-bound
 `GuestRpcAcceptor`. `AcceptedGuestRpc` supplies a host-derived sandbox ID,
@@ -260,7 +261,7 @@ This dedicated guest-initiated channel does not change the ordinary
 host-to-guest control protocol. `process-control-ipc` remains guest-local
 process control/placement IPC, not this cross-VM transport.
 
-## Receipt-confirmed Guest telemetry
+## Guest telemetry
 
 An assignment with a configured telemetry sink advertises `OKOU_TELEMETRY_RPC=1`
 at Guest bootstrap. The ordinary `run.telemetry` method accepts one of
@@ -268,29 +269,42 @@ at Guest bootstrap. The ordinary `run.telemetry` method accepts one of
 The Runner selects the dataset and stamps identity from the assignment.
 Credentials remain on the host. Each call uses the standard 400 KiB request
 limit, cancellation and terminal response checks. An independent incident
-slot keeps memory evidence deliverable during an ordinary upload.
+slot keeps memory evidence deliverable during ordinary uploads.
 
-The Runner acknowledges a batch only after Axiom confirms every row. A timeout
-or cancellation can hide a successful write. The Runner records an interrupted
-upload as unconfirmed. Failure logs identify the sink, delivery mode,
-row count, encoded size, elapsed time and receipt outcome without payloads.
+Ordinary batches (`systemLog`, `metrics`, `sandboxOperations`) are validated,
+identity-stamped, and enqueued into per-destination Runner-owned `AxiomIngest`
+queues with bounded batch counts and serialized byte budgets (4 MiB / 256
+batches per destination, flushed every second or when a batch reaches the
+ingest limit). The Runner acknowledges an ordinary batch with `{"ingested":
+true}` as soon as it enters the queue, decoupling Guest exit from Axiom HTTP
+round-trips. Saturated or closed queues reject with `resource_exhausted` and
+`not_dispatched`; one saturated destination does not starve the others.
+Already-enqueued ordinary batches outlive the per-Run RPC dispatcher and drain
+during normal Runner shutdown via `telemetry::Guard::shutdown()`.
+
+Urgent `oomEvidence` uploads remain synchronous and receipt-confirmed: the
+Runner acknowledges `{"oomEvidenceVersion": 1}` only after Axiom confirms every
+row within the incident budget. A timeout or cancellation can hide a successful
+write; the Runner records an interrupted or failed batch (queued or
+receipt-required) without payloads, identifying the sink, delivery mode, row
+count, encoded size, elapsed time and receipt outcome.
 
 For ordinary diagnostics, one Guest uploader remembers its read position and
-the unsent parts of each bounded read. A known non-dispatch can be retried.
-If a previous frame or connection leaves only the Runner's final second for
-the reply, the Guest keeps the next part unsent for a later pass.
-A failed source stops for this pass. Other sources can use the remaining
-time in the same budget, and the pass still reports failure.
-An attempted part with an unknown or incomplete receipt is a failure and is
-never replayed by that uploader. This can lose unaccepted rows. A local cursor
-write failure does not rewind the running uploader. There is no deduplication
-guarantee across process restarts.
+the unsent parts of each bounded read. A known non-dispatch (including queue
+backpressure) can be retried on a later live pass. If a previous frame or
+connection leaves only the Runner's final second for the reply, the Guest keeps
+the next part unsent for a later pass. A failed source stops for this pass.
+Other sources can use the remaining time in the same budget, and the pass still
+reports failure. An attempted part with an unknown or incomplete response is a
+failure and is never replayed by that uploader. A local cursor write failure
+does not rewind the running uploader. There is no deduplication guarantee
+across process restarts.
 
 Successful execution can wake an idle uploader during output preparation.
 Run completion waits for the prepared outputs and proceeds independently of
-the upload. After producers stop, the final pass collects new records and any
-unsent parts within the existing shutdown budget. OOM evidence retains its
-separate bounded attempts and local persistence.
+the upload. After producers stop, the final pass flushes new records and any
+unsent parts to the Runner queues within the existing shutdown budget. OOM
+evidence retains its separate bounded attempts and local persistence.
 
 Without the service, the Guest skips remote delivery and still persists
 bounded OOM evidence locally. The Guest has no HTTP telemetry transport.

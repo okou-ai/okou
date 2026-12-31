@@ -1,279 +1,55 @@
-import { RemoteViewport } from "./remote-viewport.tsx";
+import { Button, cn, PanelBody, PanelHeader } from "@okouai/ui";
+import type {
+  RemoteDeviceConnection,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
+import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import { useTranslation } from "react-i18next";
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
+import { now } from "../../lib/time.ts";
+import type { NodeTool } from "../../signals/panel-routes.ts";
+import { panelRouteParams$ } from "../../signals/route.ts";
+import {
+  nodePanel,
+  panelDevice$,
+  type RemotePanelTarget,
+} from "../../signals/remote-node.ts";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import {
   thisMac$,
+  canOpenViewer,
   openMacAgent$,
   openMacViewer$,
 } from "../../signals/desktop-computer.ts";
+import { ProjectWorkspace } from "../projects/project-git.tsx";
+import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
+import {
+  DashboardSkeleton,
+  SessionSurface,
+  SystemUsage,
+  previewHeight,
+} from "./device-dashboard.tsx";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { AgentTab, AgentPanel } from "./remote-agent.tsx";
-import { getNodeCapabilities } from "./remote-node-actions.tsx";
-import {
-  panelHeaderClassName,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Skeleton,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-} from "@okouai/ui";
-import { useGet, useSet, useLastResolved } from "ccstate-react";
-import {
-  Activity,
-  Check,
-  ChevronDown,
-  Cpu,
-  Laptop,
-  MemoryStick,
-  Monitor,
-  Plus,
-  Smartphone,
-  SquareTerminal,
-  X,
-} from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { now } from "../../lib/time.ts";
-import { usedPercent } from "../../signals/node-resources.ts";
-import { desktopHref } from "../../signals/remote-desktop.ts";
-import {
-  remoteDeviceDirectory$,
-  terminalDevice,
-} from "../../signals/remote-device-directory.ts";
-import {
-  nodePanel,
-  remotePanel$,
-  type NodeTab,
-} from "../../signals/remote-node.ts";
-import { ResourceDetails } from "./node-resources.tsx";
+import { AgentList, AgentPanel } from "./remote-agent.tsx";
 import { RemoteDesktop, RemotePanelActions } from "./remote-desktop.tsx";
+import { useDeviceHost } from "./remote-device-directory.tsx";
+import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import { RemoteTerminal } from "./remote-terminal.tsx";
+import { RemoteViewport } from "./remote-viewport.tsx";
+import { WorkspaceDeviceControls } from "./workspace-device-controls.tsx";
 
-function TerminalTab({
-  active,
-  iconClass,
-}: {
-  readonly iconClass?: string;
-  readonly active: boolean;
-}) {
-  const { t } = useTranslation();
-  const { ids, id, titles, phase } = useGet(nodePanel.terminal.terminalView$);
-  const send = useSet(nodePanel.terminal.terminalAction$);
-  const title = (key: string, index: number) => {
-    return (
-      titles?.[key]?.trim() ||
-      t(
-        ($) => {
-          return $.webTerminal.numbered;
-        },
-        { number: index + 1 },
-      )
-    );
-  };
-  const first = ids[0];
-  const current = id && ids.includes(id) ? id : first;
-  const label = current
-    ? title(current, ids.indexOf(current))
-    : t(($) => {
-        return $.webTerminal.title;
-      });
-  const content = (
-    <>
-      <SquareTerminal size={15} className={iconClass} />
-      <span className="truncate" dir="auto">
-        {label}
-      </span>
-    </>
-  );
-  if (!active) {
-    return (
-      <TabsTrigger value="terminal" className="min-w-20 shrink">
-        {content}
-      </TabsTrigger>
-    );
-  }
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <TabsTrigger
-            value="terminal"
-            className="min-w-20 shrink data-active:hover:bg-state-hover"
-          />
-        }
-        disabled={phase !== "ready" && phase !== "unavailable"}
-      >
-        {content}
-        <ChevronDown size={14} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" localPortal className="w-60">
-        {ids.map((key, i) => {
-          return (
-            <DropdownMenuItem
-              key={key}
-              onClick={() => {
-                send({ type: "attach", id: key });
-              }}
-            >
-              <SquareTerminal />
-              <span className="truncate" dir="auto">
-                {title(key, i)}
-              </span>
-              {key === id && <Check className="ml-auto" />}
-            </DropdownMenuItem>
-          );
-        })}
-        {ids.length > 0 && <DropdownMenuSeparator />}
-        <DropdownMenuItem
-          onClick={() => {
-            send({ type: "create" });
-          }}
-        >
-          <Plus />
-          {t(($) => {
-            return $.webTerminal.create;
-          })}
-        </DropdownMenuItem>
-        {id && (
-          <DropdownMenuItem
-            onClick={() => {
-              send({ type: "end", id });
-            }}
-          >
-            <X />
-            {t(($) => {
-              return $.webTerminal.end;
-            })}
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function NodeStats() {
-  const { t } = useTranslation();
-  const { latency } = useGet(nodePanel.terminal.terminalView$);
-  const data = useGet(nodePanel.dashboard.sample$);
-  const rtt = data?.network?.rttMs;
-  const ms = rtt === undefined ? latency : Math.round(rtt);
-  return (
-    <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground @md:gap-4">
-      {ms !== undefined && (
-        <span className="inline-flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          {t(
-            ($) => {
-              return $.remoteDevices.latencyMs;
-            },
-            { ms },
-          )}
-        </span>
-      )}
-      {data && (
-        <>
-          <span
-            title={t(($) => {
-              return $.remoteDevices.usage.cpuUsage;
-            })}
-            className="inline-flex items-center gap-1"
-          >
-            <Cpu size={14} />
-            {100 - data.cpuIdle}%
-          </span>
-          {data.memoryTotal > 0 && (
-            <span
-              title={t(($) => {
-                return $.remoteDevices.usage.memoryUsage;
-              })}
-              className="inline-flex items-center gap-1"
-            >
-              <MemoryStick size={14} />
-              {usedPercent(data.memoryAvailable, data.memoryTotal)}%
-            </span>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function Dashboard({
-  name,
-  supported,
-}: {
-  readonly name: string;
-  readonly supported: boolean;
-}) {
-  const { t } = useTranslation();
-  const data = useGet(nodePanel.dashboard.sample$);
-  return (
-    <div className="@container grid min-h-0 content-start gap-4 overflow-y-auto p-4 text-xs tabular-nums @lg:p-5">
-      {!supported || data === null ? (
-        <p role="status">
-          {t(($) => {
-            return $.remoteDevices.usage.unavailable;
-          })}
-        </p>
-      ) : data ? (
-        <ResourceDetails data={data} name={name} />
-      ) : (
-        <Skeleton className="h-36" />
-      )}
-    </div>
-  );
-}
-
-function useNode(connectionId: string) {
-  const { t } = useTranslation();
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.LocalCodingAgents];
-  const { device, connection, agent } = terminalDevice(
-    devices,
-    connectionId,
-    enabled,
-  );
-  const mac = useGet(thisMac$);
-  const { terminal, desktop } = getNodeCapabilities(
-    device,
-    connection,
-    now(),
-    mac,
-  );
-  const title =
-    device?.displayName ??
-    t(($) => {
-      return $.remoteDevices.title;
-    });
-  return {
-    title,
-    terminal,
-    desktop,
-    agent,
-    device,
-    kind: connection?.kind,
-    native: mac !== undefined,
-  };
-}
-function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
-  const requested = useGet(nodePanel.terminal.sessionId$);
-  const session = useGet(nodePanel.terminal.terminalView$).id;
-  const agent = useGet(nodePanel.agent.view$);
+function usePopout(tab: NodeTool, connectionId: string, onClose: () => void) {
+  // The destination must follow the selection, even before the host attaches.
+  const params = useGet(panelRouteParams$);
+  const session = useGet(nodePanel.terminal.sessionId$);
   const mac = useGet(thisMac$);
   const open = useSet(openMacViewer$);
   const openAgent = useSet(openMacAgent$);
-  // While the host confirms a switch, a generic pop-out could pick another shell.
-  if (tab === "terminal" && requested && requested !== session) {
-    return undefined;
-  }
   if (mac !== undefined && (tab === "terminal" || tab === "desktop")) {
-    if (tab === "terminal" && session && !mac?.supportsTerminalSession) {
+    if (
+      !canOpenViewer(mac, tab, connectionId) ||
+      (tab === "terminal" && session && !mac?.supportsTerminalSession)
+    ) {
       return undefined;
     }
     return () => {
@@ -281,25 +57,27 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
     };
   }
   if (tab === "agent") {
-    if (mac?.supportsAgentViewer) {
-      const name = agent.name;
-      if (!mac.computersAvailable || !name) {
+    const instance = params.get("pnl_agentRef");
+    const name = params.get("pnl_agentSession");
+    if (instance === null && name && mac?.supportsAgentViewer) {
+      if (!mac.computersAvailable) {
         return undefined;
       }
       return () => {
         openAgent(connectionId, name);
-        // The native Agent takes over the named session from the panel.
         onClose();
       };
     }
-    const params = new URLSearchParams({
+    const destination = new URLSearchParams({
       scope: "remote-control",
       localAgent: connectionId,
     });
-    if (agent.name) {
-      params.set("session", agent.name);
+    if (instance !== null) {
+      destination.set("agentRef", instance);
+    } else if (name) {
+      destination.set("session", name);
     }
-    return "/connectors?" + params.toString();
+    return "/connectors?" + destination.toString();
   }
   return tab === "desktop"
     ? desktopHref(connectionId)
@@ -309,156 +87,307 @@ function usePopout(tab: NodeTab, connectionId: string, onClose: () => void) {
         (session ? "&session=" + encodeURIComponent(session) : "")
       : undefined;
 }
-interface SidebarProps {
-  readonly connectionId: string;
+interface NodeProps {
+  readonly device: RemoteDirectoryDevice;
+  readonly connection: RemoteDeviceConnection;
+  readonly requested: NodeTool;
   readonly onClose: () => void;
 }
 
-export function RemoteNodeSidebar(props: SidebarProps) {
-  const target = useGet(remotePanel$);
-  return target?.connectionId === props.connectionId ? (
-    <NodePanel key={target.connectionId} {...props} />
-  ) : null;
-}
-
-function isNodeTab(value: unknown): value is NodeTab {
+function EmptyTerminal() {
+  const { t } = useTranslation();
+  const shell = useGet(nodePanel.terminal.terminalView$);
+  const create = useSet(nodePanel.newTerminal$);
+  if (shell.phase !== "ready" || shell.id || shell.ids.length) {
+    return null;
+  }
   return (
-    value === "dashboard" ||
-    value === "terminal" ||
-    value === "agent" ||
-    value === "desktop"
+    <div className="flex flex-1 items-end justify-center">
+      <Button onClick={create}>
+        {t(($) => {
+          return $.webTerminal.create;
+        })}
+      </Button>
+    </div>
   );
 }
-
-function NodeControls({
-  node,
-  tab,
-}: {
-  readonly node: ReturnType<typeof useNode>;
-  readonly tab: NodeTab;
-}) {
-  const { t } = useTranslation();
-  const { title, terminal, desktop, agent } = node;
-  const iconClass = agent ? "hidden @lg:block" : undefined;
+interface SessionProps extends Pick<NodeProps, "device" | "onClose"> {
+  readonly id: string;
+  readonly tool: NodeTool;
+  readonly terminal?: boolean;
+  readonly desktop?: boolean;
+}
+function SessionViews({
+  tool,
+  id,
+  device,
+  onClose,
+  terminal,
+  desktop,
+}: SessionProps) {
+  const disconnect = useSet(nodePanel.disconnect$);
+  const terminalOpen = useGet(nodePanel.terminalOpen$);
+  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  const home = tool === "dashboard";
+  const phase = useGet(nodePanel.desktop.phase$);
+  const shell = useGet(nodePanel.terminal.terminalView$);
+  const previewTerminal = !!shell.id && terminal;
+  const previewDesktop =
+    desktopOpen && desktop && (phase === "watching" || phase === "controlling");
   return (
-    <div className="relative z-20 shrink-0 border-b border-divider px-2 py-1 @lg:px-4">
-      <TabsList
-        aria-label={title}
-        variant="plain"
-        className={cn(
-          "max-w-full justify-start overflow-x-auto [scrollbar-width:none]",
-          agent && "w-full justify-between @max-lg:[&>[role=tab]]:px-1.5",
-        )}
-      >
-        <TabsTrigger value="dashboard">
-          <Activity size={15} className={iconClass} />
-          <span className="truncate">
-            {t(($) => {
-              return $.remoteDevices.dashboard;
-            })}
-          </span>
-        </TabsTrigger>
-        {terminal && (
-          <TerminalTab active={tab === "terminal"} iconClass={iconClass} />
-        )}
-        {desktop && (
-          <TabsTrigger value="desktop">
-            <Monitor size={15} className={iconClass} />
-            {t(($) => {
-              return $.remoteDesktop.title;
-            })}
-          </TabsTrigger>
-        )}
-        {agent && <AgentTab active={tab === "agent"} />}
-      </TabsList>
+    <div
+      hidden={
+        home
+          ? !previewTerminal && !previewDesktop
+          : tool !== "terminal" && tool !== "desktop"
+      }
+      className={cn(
+        "flex min-h-0",
+        home ? cn("shrink-0 gap-3 [&>div]:flex-1", previewHeight) : "flex-1",
+      )}
+    >
+      {terminal && terminalOpen && (
+        <SessionSurface
+          kind="terminal"
+          visible={home ? !!previewTerminal : tool === "terminal"}
+          preview={home}
+        >
+          {tool === "terminal" && <EmptyTerminal />}
+          <RemoteTerminal
+            embedded
+            signals={nodePanel.terminal}
+            connectionId={id}
+            onClose={onClose}
+          />
+        </SessionSurface>
+      )}
+      {desktop && desktopOpen && (
+        <SessionSurface
+          kind="desktop"
+          visible={home ? !!previewDesktop : tool === "desktop"}
+          preview={home}
+        >
+          <RemoteDesktop
+            embedded
+            preview={home}
+            signals={nodePanel.desktop}
+            connectionId={id}
+            name={device.displayName}
+            onClose={disconnect}
+          />
+        </SessionSurface>
+      )}
+    </div>
+  );
+}
+function useConfirmViewer(
+  requested: NodeTool,
+  terminal?: boolean,
+  desktop?: boolean,
+) {
+  const mac = useGet(thisMac$);
+  const terminalOpen = useGet(nodePanel.terminalOpen$);
+  const desktopOpen = useGet(nodePanel.desktopOpen$);
+  if (
+    requested === "terminal" &&
+    mac !== undefined &&
+    (!terminalOpen || !terminal)
+  ) {
+    return requested;
+  }
+  if (requested === "desktop" && (desktop ? !desktopOpen : mac !== undefined)) {
+    return requested;
+  }
+  return undefined;
+}
+
+function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
+  const id = connection.id;
+  const mac = useGet(thisMac$);
+  const { terminal, desktop } = getNodeCapabilities(
+    device,
+    connection,
+    now(),
+    mac,
+  );
+  const agent = !!connection.supportsAgent && !!connection.supportsTerminal;
+  const supported = {
+    terminal,
+    desktop,
+    agent,
+    dashboard: true,
+    project: true,
+  };
+  const tool = supported[requested] ? requested : "dashboard";
+  const popout = usePopout(tool, id, onClose);
+  const select = useSet(nodePanel.select$);
+  const mount = useSet(nodePanel.mount$);
+  const shown = useSet(nodePanel.dashboardShown$);
+
+  const loading = useGet(nodePanel.loading$);
+  const home = tool === "dashboard";
+  const confirm = useConfirmViewer(requested, terminal, desktop);
+  return (
+    <div ref={mount} className="flex min-h-0 flex-1 flex-col">
+      {home && loading && !confirm ? (
+        <DashboardSkeleton />
+      ) : (
+        <>
+          <WorkspaceDeviceControls
+            device={device}
+            connection={connection}
+            tool={tool}
+            terminal={terminal}
+            desktop={desktop}
+            agent={agent}
+            popout={popout}
+            onClose={onClose}
+          />
+          {confirm ? (
+            <MacViewerPrompt
+              action={confirm}
+              connectionId={id}
+              onConfirm={() => {
+                return select(requested);
+              }}
+              onClose={onClose}
+            />
+          ) : (
+            <PanelBody
+              contentClassName={cn(
+                "flex flex-col",
+                home ? "gap-5 px-4 pb-5 @lg:px-6" : "h-full overflow-hidden",
+              )}
+            >
+              {home && (
+                <div ref={shown} className="shrink-0">
+                  <SystemUsage
+                    name={device.displayName}
+                    supported={!!device.supportsResources}
+                  />
+                </div>
+              )}
+              <SessionViews
+                tool={tool}
+                terminal={terminal}
+                desktop={desktop}
+                onClose={onClose}
+                id={id}
+                device={device}
+              />
+              {home && agent && <AgentList />}
+              {tool === "agent" && (
+                <AgentPanel panel={nodePanel.agent} connectionId={id} />
+              )}
+              {tool === "project" && <ProjectWorkspace />}
+            </PanelBody>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-function NodePanel({ connectionId, onClose }: SidebarProps) {
-  const node = useNode(connectionId);
-  const { title, terminal, desktop, agent, device, kind, native } = node;
-  const requested = useGet(nodePanel.tab$);
-  const agentOpen = useGet(nodePanel.agentOpen$);
-  const select = useSet(nodePanel.select$);
-  const supported = { dashboard: true, agent, desktop, terminal };
-  const tab = requested && supported[requested] ? requested : "dashboard";
-  const disconnect = useSet(nodePanel.disconnect$);
-  const terminalOpen = useGet(nodePanel.terminalOpen$);
-  const desktopOpen = useGet(nodePanel.desktopOpen$);
-  const popout = usePopout(tab, connectionId, onClose);
-  if (
-    native &&
-    ((requested === "terminal" && (!terminalOpen || !terminal)) ||
-      (requested === "desktop" && (!desktopOpen || !desktop)))
-  ) {
-    return (
-      <MacViewerPrompt
-        action={requested}
-        connectionId={connectionId}
-        onConfirm={() => {
-          select(requested);
-        }}
-        onClose={onClose}
-      />
-    );
-  }
+export function RemoteNodeSidebar({
+  target,
+  onClose,
+}: {
+  readonly target: RemotePanelTarget;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const result = useLastLoadable(panelDevice$);
+  const data = result.state === "hasData" ? result.data : undefined;
+  const device = data?.device;
+  const connection = data?.connection;
+  const host = useDeviceHost(connection);
+  const choose = useSet(nodePanel.switchDevice$);
+  const title =
+    device?.displayName ??
+    t(($) => {
+      return $.remoteDevices.title;
+    });
   return (
     <RemoteViewport sidebar label={title}>
-      <header className={cn(panelHeaderClassName, "border-b-0")}>
-        {kind === "android" ? (
-          <Smartphone size={18} className="shrink-0" />
-        ) : (
-          <Laptop size={18} className="shrink-0" />
-        )}
-        <h2 title={title} className="truncate text-sm font-medium">
-          {title}
-        </h2>
-        <NodeStats />
-        <div className="ml-auto flex shrink-0">
-          <RemotePanelActions sidebar popout={popout} onClose={onClose} />
-        </div>
-      </header>
-      <Tabs
-        value={tab}
-        onValueChange={(next) => {
-          if (isNodeTab(next)) {
-            select(next);
-          }
-        }}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <NodeControls node={node} tab={tab} />
-        <TabsContent value="dashboard" className="min-h-0 overflow-y-auto">
-          <Dashboard name={title} supported={!!device?.supportsResources} />
-        </TabsContent>
-        {agent && agentOpen && (
-          <TabsContent value="agent" className="min-h-0 flex-1">
-            <AgentPanel panel={nodePanel.agent} connectionId={connectionId} />
-          </TabsContent>
-        )}
-        {terminal && terminalOpen && (
-          <TabsContent value="terminal" keepMounted className="min-h-0 flex-1">
-            <RemoteTerminal
-              embedded
-              signals={nodePanel.terminal}
-              connectionId={connectionId}
-              onClose={onClose}
-            />
-          </TabsContent>
-        )}
-        {desktop && desktopOpen && (
-          <TabsContent value="desktop" keepMounted className="min-h-0 flex-1">
-            <RemoteDesktop
-              embedded
-              connectionId={connectionId}
-              signals={nodePanel.desktop}
-              name={title}
-              onClose={disconnect}
-            />
-          </TabsContent>
-        )}
-      </Tabs>
+      {result.state === "loading" ? (
+        <DashboardSkeleton />
+      ) : !device ? (
+        <>
+          <PanelHeader>
+            <span className="flex-1">{title}</span>
+            <RemotePanelActions sidebar onClose={onClose} />
+          </PanelHeader>
+          <p role="status" className="p-4 text-sm text-muted-foreground">
+            {t(($) => {
+              return $.appShell.sidebar.workspace.unavailable;
+            })}
+          </p>
+        </>
+      ) : connection && host?.status !== "offline" ? (
+        <ConnectedNode
+          key={JSON.stringify([
+            connection.id,
+            device.ownerAccess,
+            deviceAccessAllowed(device, now(), "exec"),
+            deviceAccessAllowed(device, now(), "desktop"),
+            connection.supportsTerminal,
+            connection.supportsAgent,
+            connection.supportsRemoteDesktop,
+            device.supportsResources,
+          ])}
+          device={device}
+          connection={connection}
+          requested={target.type}
+          onClose={onClose}
+        />
+      ) : (
+        <>
+          <WorkspaceDeviceControls
+            tool="dashboard"
+            device={device}
+            onClose={onClose}
+          />
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-5 text-center text-sm text-muted-foreground">
+            {connection ? (
+              <>
+                <p>
+                  {t(($) => {
+                    return $.remoteDevices.offline;
+                  })}
+                </p>
+                <p>
+                  {t(($) => {
+                    return $.computers.reconnect;
+                  })}
+                </p>
+              </>
+            ) : device.connections.length ? (
+              device.connections.map((c) => {
+                return (
+                  <Button
+                    variant="outline"
+                    key={c.id}
+                    onClick={() => {
+                      return choose(device.id, c.id);
+                    }}
+                  >
+                    {c.displayName}
+                  </Button>
+                );
+              })
+            ) : (
+              <>
+                <p>
+                  {t(($) => {
+                    return $.remoteDevices.noConnectionsHelp;
+                  })}
+                </p>
+                {!device.sharedWithMe && <AddNodeDialog />}
+              </>
+            )}
+          </div>
+        </>
+      )}
     </RemoteViewport>
   );
 }

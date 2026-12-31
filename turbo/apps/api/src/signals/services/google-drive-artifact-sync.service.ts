@@ -2,6 +2,7 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   GOOGLE_WORKSPACE_MIME_TYPES,
   googleWorkspaceConversion,
+  isGoogleWorkspaceMimeType,
   type GoogleDriveUploadMode,
   type GoogleWorkspaceConversionTarget,
 } from "@okouai/core/google-workspace-conversion";
@@ -14,7 +15,11 @@ import type {
   ChatThreadArtifactGoogleDriveRecovery,
   ChatThreadArtifactGoogleDriveSync,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -83,13 +88,34 @@ import {
   connectorRuntimeAuthSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { resolveArtifactFileReference$ } from "./private-artifact-storage.service";
-import { uploadedArtifactObject$ } from "./uploaded-artifact.service";
+import {
+  privateArtifactRecord$,
+  resolveArtifactFileReference$,
+} from "./private-artifact-storage.service";
+import { resolveStoredUpload$ } from "./uploaded-artifact.service";
 import {
   ownedGoogleDriveArtifact$,
   chatGoogleDriveAccount$,
+  driveActionDenied$,
+  matchingDriveOAuth$,
+  driveTokenEnvironmentName,
   type DriveConnectorAccountResolution,
+  type OwnedGoogleDriveArtifact,
 } from "./artifact-google-drive-authorization.service";
+
+import type {
+  DriveOAuthReview,
+  DriveUploadApproval,
+  DriveUploadAnswer,
+} from "@okouai/api-contracts/contracts/artifact-google-drive";
+import { MCP_UPLOAD_MAX_BYTES } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  driveMcpStatus,
+  saveDriveMcp$,
+  type DriveMcpResult,
+} from "./google-drive-mcp.service";
+import { now } from "../../lib/time";
+import { DRIVE_MCP } from "./google-workspace-access";
 
 const log = logger("api:google-drive-artifact-sync");
 
@@ -104,7 +130,6 @@ const GOOGLE_DRIVE_FILE_APP_PROPERTY = "vm0FileId";
 const GOOGLE_DRIVE_CATALOG_ARTIFACT_APP_PROPERTY = "okouArtifactId";
 // Unfinished historical imports must not be reported as successful uploads.
 const GOOGLE_SLIDES_TEXT_IMPORT_PROPERTY = "okouTextImport";
-const GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_DRIVE_TOKEN";
 
 const driveFileSchema = zObject({
   id: string(),
@@ -174,6 +199,7 @@ interface DriveArtifactStatusSource {
 
 interface DriveSyncStatusResult extends DriveSyncResult {
   readonly originalUploaded: boolean;
+  readonly originalWebViewLink?: string | null;
 }
 
 type DriveStatusLookup =
@@ -203,7 +229,7 @@ type DriveConnectionLoadResult =
 type DriveRefreshResult =
   | { readonly type: "ok"; readonly accessToken: string }
   | { readonly type: "reconnect-required" }
-  | { readonly type: "unavailable" };
+  | { readonly type: "unavailable"; readonly providerStatus?: number };
 
 function artifactKey(runId: string, fileId: string): string {
   return `${runId}:${fileId}`;
@@ -211,12 +237,6 @@ function artifactKey(runId: string, fileId: string): string {
 
 function escapeQuery(value: string): string {
   return value.replace(/\\/g, String.raw`\\`).replace(/'/g, String.raw`\'`);
-}
-
-function isGoogleWorkspaceMimeType(mimeType: string | undefined): boolean {
-  return Object.values(GOOGLE_WORKSPACE_MIME_TYPES).some((mime) => {
-    return mime === mimeType;
-  });
 }
 
 function googleWorkspaceEditorUrl(
@@ -265,29 +285,48 @@ function isDriveScopeInsufficient(
   );
 }
 
-const loadDriveConnection$ = command(
+type DriveReconnect = Extract<
+  ChatThreadArtifactGoogleDriveRecovery,
+  { action: "reconnect" }
+>;
+
+function driveReconnect(
+  connection: BuiltinConnectorCredentialConnection,
+): DriveReconnect {
+  return {
+    action: "reconnect" as const,
+    connectionId: connection.connectorId,
+    ...(connection.connectorSlug === DRIVE_MCP
+      ? { connectorSlug: DRIVE_MCP }
+      : {}),
+  };
+}
+
+export const loadDriveConnection$ = command(
   async (
     { set },
     args: {
       readonly featureSwitchContext: FeatureSwitchContext;
       readonly orgId: string;
       readonly userId: string;
-    } & ({ readonly threadId: string } | { readonly connectorId: string }),
+      readonly resolution: DriveConnectorAccountResolution;
+      readonly download?: boolean;
+    },
     signal: AbortSignal,
   ): Promise<DriveConnectionLoadResult> => {
-    const resolution: DriveConnectorAccountResolution =
-      "connectorId" in args
-        ? { type: "resolved", connectorId: args.connectorId }
-        : await set(chatGoogleDriveAccount$, args, signal);
+    const { resolution } = args;
     signal.throwIfAborted();
     if (resolution.type !== "resolved") {
       return {
         type: "disconnected",
-        recovery: { action: resolution.type },
+        recovery:
+          resolution.type === "connect" && resolution.connectorSlug
+            ? { action: "connect", connectorSlug: resolution.connectorSlug }
+            : { action: resolution.type },
       };
     }
     const catalogPlan = connectorRuntimeAuthSelectionReadPlan({
-      connectorSlugs: ["google-drive"],
+      connectorSlugs: [resolution.connectorSlug],
     });
     const rows = await set(writeDb$)
       .select(catalogPlan.columns)
@@ -304,7 +343,7 @@ const loadDriveConnection$ = command(
       snapshot,
       orgId: args.orgId,
       userId: args.userId,
-      connectorSlug: "google-drive",
+      connectorSlug: resolution.connectorSlug,
       connectorId: resolution.connectorId,
     });
     signal.throwIfAborted();
@@ -315,18 +354,26 @@ const loadDriveConnection$ = command(
       };
     }
     const connection = loaded.connection;
-    if (connection.needsReconnect) {
+    if (
+      connection.needsReconnect ||
+      (connection.connectorSlug === DRIVE_MCP &&
+        !connection.oauthScopes?.some((scope) => {
+          return (
+            scope === "https://www.googleapis.com/auth/drive" ||
+            (args.download &&
+              (scope === "https://www.googleapis.com/auth/drive.readonly" ||
+                scope === "https://www.googleapis.com/auth/drive.file"))
+          );
+        }))
+    ) {
       return {
         type: "disconnected",
-        recovery: {
-          action: "reconnect",
-          connectionId: connection.connectorId,
-        },
+        recovery: driveReconnect(connection),
       };
     }
     const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
       connection,
-      GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME,
+      driveTokenEnvironmentName(connection.connectorSlug),
     );
     if (accessTokenValueRef === null) {
       return {
@@ -360,7 +407,7 @@ const loadDriveConnection$ = command(
   },
 );
 
-const refreshDriveAccessToken$ = command(
+export const refreshDriveAccessToken$ = command(
   async (
     { set },
     args: {
@@ -378,7 +425,9 @@ const refreshDriveAccessToken$ = command(
         featureSwitchContext: args.featureSwitchContext,
         orgId: args.orgId,
         userId: args.userId,
-        runtimeEnvironmentName: GOOGLE_DRIVE_ACCESS_TOKEN_ENVIRONMENT_NAME,
+        runtimeEnvironmentName: driveTokenEnvironmentName(
+          args.connection.connectorSlug,
+        ),
         persist: {},
       },
       signal,
@@ -388,7 +437,7 @@ const refreshDriveAccessToken$ = command(
     }
     return refreshed.kind === "reconnect-required"
       ? { type: "reconnect-required" }
-      : { type: "unavailable" };
+      : { type: "unavailable", providerStatus: refreshed.providerStatus };
   },
 );
 
@@ -398,32 +447,34 @@ type DriveListResult =
 
 async function listArtifactFiles(
   args: {
+    readonly connectorSlug: string;
     readonly accessToken: string;
     readonly threadId: string;
     readonly source?: DriveArtifactStatusSource;
   },
-  _signal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<DriveListResult> {
+  const query = [
+    `appProperties has { key='${GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY}' and value='true' }`,
+    ...(args.source
+      ? [
+          `appProperties has { key='${GOOGLE_DRIVE_FILE_APP_PROPERTY}' and value='${escapeQuery(args.source.fileId)}' }`,
+          ...(args.source.runId
+            ? [
+                `appProperties has { key='${GOOGLE_DRIVE_RUN_APP_PROPERTY}' and value='${escapeQuery(args.source.runId)}' }`,
+              ]
+            : []),
+        ]
+      : [
+          `appProperties has { key='${GOOGLE_DRIVE_THREAD_APP_PROPERTY}' and value='${escapeQuery(args.threadId)}' }`,
+        ]),
+    "trashed = false",
+  ].join(" and ");
+  if (args.connectorSlug === DRIVE_MCP) {
+    return driveMcpStatus(args.accessToken, query, signal);
+  }
   const url = new URL(GOOGLE_DRIVE_FILES_URL);
-  url.searchParams.set(
-    "q",
-    [
-      `appProperties has { key='${GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY}' and value='true' }`,
-      ...(args.source
-        ? [
-            `appProperties has { key='${GOOGLE_DRIVE_FILE_APP_PROPERTY}' and value='${escapeQuery(args.source.fileId)}' }`,
-            ...(args.source.runId
-              ? [
-                  `appProperties has { key='${GOOGLE_DRIVE_RUN_APP_PROPERTY}' and value='${escapeQuery(args.source.runId)}' }`,
-                ]
-              : []),
-          ]
-        : [
-            `appProperties has { key='${GOOGLE_DRIVE_THREAD_APP_PROPERTY}' and value='${escapeQuery(args.threadId)}' }`,
-          ]),
-      "trashed = false",
-    ].join(" and "),
-  );
+  url.searchParams.set("q", query);
   url.searchParams.set(
     "fields",
     "files(id,name,mimeType,webViewLink,appProperties)",
@@ -447,6 +498,7 @@ async function listArtifactFiles(
 
 function buildStatusMap(
   files: readonly zInfer<typeof driveFileSchema>[],
+  includeOriginalLink: boolean,
 ): ReadonlyMap<string, DriveSyncStatusResult> {
   const map = new Map<string, DriveSyncStatusResult>();
   for (const file of files) {
@@ -474,14 +526,23 @@ function buildStatusMap(
     };
     for (const key of keys) {
       const existing = map.get(key);
-      const originalUploaded =
-        existing?.originalUploaded === true || !isNativeWorkspace;
-      // Retain both actions' completion while preferring the native editor link.
-      if (existing && isGoogleWorkspaceMimeType(existing.mimeType)) {
-        map.set(key, { ...existing, originalUploaded });
-        continue;
+      if (
+        existing &&
+        isNativeWorkspace !== isGoogleWorkspaceMimeType(existing.mimeType)
+      ) {
+        // Keep the editor as the primary result in either listing order.
+        const editor = isNativeWorkspace ? entry : existing;
+        const original = isNativeWorkspace ? existing : entry;
+        map.set(key, {
+          ...editor,
+          originalUploaded: true,
+          ...(includeOriginalLink
+            ? { originalWebViewLink: original.webViewLink }
+            : {}),
+        });
+      } else if (!existing || !isNativeWorkspace) {
+        map.set(key, entry);
       }
-      map.set(key, { ...entry, originalUploaded });
     }
   }
   return map;
@@ -586,14 +647,19 @@ export const googleDriveArtifactStatusLookup$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const owner = {
+      orgId: args.orgId,
+      userId: args.userId,
+      featureSwitchContext,
+    };
+    const resolution = await set(
+      chatGoogleDriveAccount$,
+      { ...owner, threadId: args.threadId },
+      signal,
+    );
     const connection = await set(
       loadDriveConnection$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        threadId: args.threadId,
-        featureSwitchContext,
-      },
+      { ...owner, resolution },
       signal,
     );
     signal.throwIfAborted();
@@ -601,11 +667,18 @@ export const googleDriveArtifactStatusLookup$ = command(
       return connection;
     }
     const { tokens } = connection;
+    if (
+      tokens.connection.connectorSlug === DRIVE_MCP &&
+      (await set(driveActionDenied$, owner, "status", signal))
+    ) {
+      return { type: "disconnected", recovery: { action: "unavailable" } };
+    }
     // Schema-parse failure or transient network error is an unknown provider
     // outcome rather than a failure of the whole artifacts response.
     let listed = await tapError(
       listArtifactFiles(
         {
+          connectorSlug: tokens.connection.connectorSlug,
           accessToken: tokens.accessToken,
           threadId: args.threadId,
           source: args.source,
@@ -631,10 +704,7 @@ export const googleDriveArtifactStatusLookup$ = command(
       if (refreshed?.type === "reconnect-required") {
         return {
           type: "disconnected",
-          recovery: {
-            action: "reconnect",
-            connectionId: tokens.connection.connectorId,
-          },
+          recovery: driveReconnect(tokens.connection),
         };
       }
       listed =
@@ -642,6 +712,7 @@ export const googleDriveArtifactStatusLookup$ = command(
           ? await tapError(
               listArtifactFiles(
                 {
+                  connectorSlug: tokens.connection.connectorSlug,
                   accessToken: refreshed.accessToken,
                   threadId: args.threadId,
                   source: args.source,
@@ -658,7 +729,13 @@ export const googleDriveArtifactStatusLookup$ = command(
     return {
       type: "ready",
       connectionId: tokens.connection.connectorId,
-      syncedByKey: buildStatusMap(listed.files),
+      syncedByKey: buildStatusMap(
+        listed.files,
+        isFeatureEnabled(
+          FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+          featureSwitchContext,
+        ),
+      ),
     };
   },
 );
@@ -677,17 +754,6 @@ const driveUploadResponseSchema = zObject({
   webViewLink: string().nullable().optional(),
   mimeType: string().optional(),
 });
-
-interface ArtifactFileRow {
-  readonly runId: string | null;
-  readonly threadId?: string | null;
-  readonly source: string;
-  readonly externalId: string;
-  readonly filename: string | null;
-  readonly contentType: string | null;
-  readonly url: string | null;
-  readonly metadata: Record<string, unknown>;
-}
 
 interface ArtifactS3Object {
   readonly bucketName: string;
@@ -840,7 +906,9 @@ function resolveArtifactS3ObjectFromUrl(
   return resolveArtifactS3ObjectFromKey(key, userId);
 }
 
-function artifactSourceUrls(artifact: ArtifactFileRow): readonly string[] {
+function artifactSourceUrls(
+  artifact: OwnedGoogleDriveArtifact,
+): readonly string[] {
   const metadataSourceUrl = artifact.metadata.sourceUrl;
   return [
     ...(artifact.url ? [artifact.url] : []),
@@ -854,22 +922,41 @@ function artifactSourceUrls(artifact: ArtifactFileRow): readonly string[] {
 const resolveArtifactS3Object$ = command(
   async (
     { set },
-    artifact: ArtifactFileRow,
-    owner: { readonly userId: string; readonly orgId: string },
+    artifact: OwnedGoogleDriveArtifact,
+    owner: SyncArtifactArgs,
     signal: AbortSignal,
-  ): Promise<ArtifactS3Object | null> => {
+  ): Promise<ArtifactS3Object | DriveUploadFailure | null> => {
     const { userId, orgId } = owner;
-    const reference = artifact.url
-      ? await set(resolveArtifactFileReference$, artifact.url, signal)
-      : null;
+    const reference =
+      artifact.source === "private-file"
+        ? { id: artifact.externalId }
+        : artifact.url
+          ? await set(resolveArtifactFileReference$, artifact.url, signal)
+          : null;
     signal.throwIfAborted();
     if (reference) {
-      const object = await set(
-        uploadedArtifactObject$,
-        { id: reference.id, userId, orgId, resolvePrivateUrl: false },
+      const record = await set(privateArtifactRecord$, reference.id, signal);
+      signal.throwIfAborted();
+      // Never fall back to a public object if a private file disappeared.
+      if (!record && artifact.source === "private-file") {
+        return null;
+      }
+      const resolved = await settle(
+        set(
+          resolveStoredUpload$,
+          { id: reference.id, userId, orgId, resolvePrivateUrl: false },
+          record,
+          signal,
+        ),
         signal,
       );
-      signal.throwIfAborted();
+      if (!resolved.ok) {
+        return driveUploadFailure(
+          owner.mode,
+          record ? "object_head" : "object_lookup",
+        );
+      }
+      const object = resolved.value?.object;
       if (!object) {
         return null;
       }
@@ -903,7 +990,7 @@ const resolveArtifactS3Object$ = command(
 const resolveHostedArtifactContent$ = command(
   async (
     { get, set },
-    artifact: ArtifactFileRow,
+    artifact: OwnedGoogleDriveArtifact,
     owner: { readonly userId: string; readonly orgId: string },
     signal: AbortSignal,
   ): Promise<ResolvedArtifactContent | null> => {
@@ -1017,7 +1104,9 @@ type DriveArtifactUploadResult =
 function driveUploadFailure(
   mode: GoogleDriveUploadMode,
   phase:
-    | "prepare"
+    | "object_lookup"
+    | "object_head"
+    | "token_refresh"
     | "conversion_source"
     | "previous_upload"
     | "folder"
@@ -1182,6 +1271,10 @@ async function ensureDriveFolder(
   return await createDriveFolder(args, signal);
 }
 
+function artifactFolders(threadId: string | null) {
+  return threadId ? ["Okou Artifacts", `chat-${threadId}`] : ["Okou Artifacts"];
+}
+
 async function ensureArtifactFolder(
   args: {
     readonly accessToken: string;
@@ -1191,9 +1284,7 @@ async function ensureArtifactFolder(
   signal: AbortSignal,
 ): Promise<DriveUploadResult<string>> {
   let parentFolderId: string | null = null;
-  const names = args.threadId
-    ? ["Okou Artifacts", `chat-${args.threadId}`]
-    : ["Okou Artifacts"];
+  const names = artifactFolders(args.threadId);
   for (const name of names) {
     const folder = await ensureDriveFolder(
       {
@@ -1218,11 +1309,27 @@ async function ensureArtifactFolder(
 }
 
 interface DriveUpload extends ResolvedArtifactContent<DriveFile> {
+  /** Preflight and folder creation were completed via MCP for this upload. */
+  readonly mcpFolderId?: string;
   readonly threadId: string | null;
   readonly runId: string | null;
   readonly fileId: string;
   readonly artifactId?: string;
   readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
+}
+
+function artifactProperties(args: DriveUpload) {
+  return {
+    [GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY]: "true",
+    ...(args.threadId
+      ? { [GOOGLE_DRIVE_THREAD_APP_PROPERTY]: args.threadId }
+      : {}),
+    ...(args.runId ? { [GOOGLE_DRIVE_RUN_APP_PROPERTY]: args.runId } : {}),
+    [GOOGLE_DRIVE_FILE_APP_PROPERTY]: args.fileId,
+    ...(args.artifactId
+      ? { [GOOGLE_DRIVE_CATALOG_ARTIFACT_APP_PROPERTY]: args.artifactId }
+      : {}),
+  };
 }
 
 async function openDriveUploadSession(
@@ -1239,17 +1346,7 @@ async function openDriveUploadSession(
       ? GOOGLE_WORKSPACE_MIME_TYPES[args.conversionTarget]
       : args.contentType,
     parents: [parentFolderId],
-    appProperties: {
-      [GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY]: "true",
-      ...(args.threadId
-        ? { [GOOGLE_DRIVE_THREAD_APP_PROPERTY]: args.threadId }
-        : {}),
-      ...(args.runId ? { [GOOGLE_DRIVE_RUN_APP_PROPERTY]: args.runId } : {}),
-      [GOOGLE_DRIVE_FILE_APP_PROPERTY]: args.fileId,
-      ...(args.artifactId
-        ? { [GOOGLE_DRIVE_CATALOG_ARTIFACT_APP_PROPERTY]: args.artifactId }
-        : {}),
-    },
+    appProperties: artifactProperties(args),
   });
 
   const sessionUrl = new URL(GOOGLE_DRIVE_UPLOAD_URL);
@@ -1278,37 +1375,42 @@ const uploadArtifactWithToken$ = command(
     attempt: DriveUploadResponse["attempt"],
     signal: AbortSignal,
   ): Promise<DriveArtifactUploadResult> => {
-    // Check before every new session, including one opened after a 401.
-    const previous = await reconcileDriveUpload(
-      {
-        accessToken,
-        fileId: args.fileId,
-        target: args.conversionTarget,
-        attempt,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (previous) {
-      return previous;
-    }
     const mode = args.conversionTarget ? "google" : "original";
-    const resolved = await settle(
-      ensureArtifactFolder(
-        { accessToken, threadId: args.threadId, attempt },
+    let parent = args.mcpFolderId;
+    if (!parent) {
+      // Check before every new session, including one opened after a 401.
+      const previous = await reconcileDriveUpload(
+        {
+          accessToken,
+          fileId: args.fileId,
+          target: args.conversionTarget,
+          attempt,
+        },
         signal,
-      ),
-      signal,
-    );
-    if (!resolved.ok) {
-      return driveUploadFailure(mode, "folder");
-    }
-    const folder = resolved.value;
-    if (isBadRequestResponse(folder) || folder.type !== "ok") {
-      return folder;
+      );
+      signal.throwIfAborted();
+      if (previous) {
+        return previous;
+      }
+
+      const resolved = await settle(
+        ensureArtifactFolder(
+          { accessToken, threadId: args.threadId, attempt },
+          signal,
+        ),
+        signal,
+      );
+      if (!resolved.ok) {
+        return driveUploadFailure(mode, "folder");
+      }
+      const folder = resolved.value;
+      if (isBadRequestResponse(folder) || folder.type !== "ok") {
+        return folder;
+      }
+      parent = folder.value;
     }
     const opened = await settle(
-      openDriveUploadSession(args, folder.value, accessToken, signal),
+      openDriveUploadSession(args, parent, accessToken, signal),
       signal,
     );
     if (!opened.ok) {
@@ -1476,6 +1578,19 @@ function matchesDriveUpload(
   );
 }
 
+function previousUploadQuery(fileId: string, mimeType: string | undefined) {
+  return [
+    `appProperties has { key='${GOOGLE_DRIVE_FILE_APP_PROPERTY}' and value='${escapeQuery(fileId)}' }`,
+    `appProperties has { key='${GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY}' and value='true' }`,
+    ...(mimeType
+      ? [`mimeType = '${mimeType}'`]
+      : Object.values(GOOGLE_WORKSPACE_MIME_TYPES).map((type) => {
+          return `mimeType != '${type}'`;
+        })),
+    "trashed = false",
+  ].join(" and ");
+}
+
 /** The selected account, immutable file/deployment ID and export kind identify a copy. */
 async function reconcileDriveUpload(
   args: {
@@ -1496,19 +1611,7 @@ async function reconcileDriveUpload(
     ? GOOGLE_WORKSPACE_MIME_TYPES[args.target]
     : undefined;
   const url = new URL(GOOGLE_DRIVE_FILES_URL);
-  url.searchParams.set(
-    "q",
-    [
-      `appProperties has { key='${GOOGLE_DRIVE_FILE_APP_PROPERTY}' and value='${escapeQuery(args.fileId)}' }`,
-      `appProperties has { key='${GOOGLE_DRIVE_ARTIFACT_APP_PROPERTY}' and value='true' }`,
-      ...(mimeType
-        ? [`mimeType = '${mimeType}'`]
-        : Object.values(GOOGLE_WORKSPACE_MIME_TYPES).map((type) => {
-            return `mimeType != '${type}'`;
-          })),
-      "trashed = false",
-    ].join(" and "),
-  );
+  url.searchParams.set("q", previousUploadQuery(args.fileId, mimeType));
   url.searchParams.set(
     "fields",
     "incompleteSearch,nextPageToken,files(id,name,mimeType,webViewLink,appProperties)",
@@ -1664,6 +1767,8 @@ async function verifyWorkspaceImport(
 }
 
 type SyncArtifactArgs = {
+  readonly answer?: DriveUploadAnswer;
+  readonly authorizedConnectionId?: string;
   readonly orgId: string;
   readonly userId: string;
   readonly artifactId: string;
@@ -1676,7 +1781,7 @@ type SyncArtifactArgs = {
 type NotFoundResponse = ReturnType<typeof notFound>;
 type BadRequestResponse = ReturnType<typeof badRequestMessage>;
 
-function driveScopeRequired(connectionId: string) {
+function driveScopeRequired(recovery: DriveReconnect) {
   return {
     status: 403 as const,
     body: {
@@ -1685,7 +1790,7 @@ function driveScopeRequired(connectionId: string) {
         message:
           "Reconnect Google Drive and allow Drive access before uploading artifacts. No file was uploaded.",
       },
-      recovery: { action: "reconnect" as const, connectionId },
+      recovery,
     },
   };
 }
@@ -1700,7 +1805,23 @@ function driveStorageFull() {
   );
 }
 
+function memberReview(
+  review: { approval: DriveUploadApproval } | { oauth: DriveOAuthReview },
+) {
+  return {
+    status: 403,
+    body: {
+      error: {
+        code: "GOOGLE_DRIVE_REVIEW_REQUIRED",
+        message: "Review this Google Drive action to continue.",
+      },
+      ...review,
+    },
+  } as const;
+}
+
 type DriveSyncResponse =
+  | ReturnType<typeof memberReview>
   | BadRequestResponse
   | DriveUploadFailure
   | DriveScopeRequiredResponse
@@ -1754,7 +1875,7 @@ export const syncArtifactToGoogleDrive$ = command(
     }
     const resolution = await set(
       chatGoogleDriveAccount$,
-      { ...args, threadId: args.chatThreadId },
+      { ...args, threadId: args.chatThreadId, featureSwitchContext },
       signal,
     );
     signal.throwIfAborted();
@@ -1763,18 +1884,34 @@ export const syncArtifactToGoogleDrive$ = command(
         "Google Drive account is unavailable in this Chat",
       );
     }
+    if ((args.answer || args.authorizedConnectionId) && !args.connectionId) {
+      return badRequestMessage("Choose a Google Drive account to continue.");
+    }
+    if (resolution.connectorSlug === DRIVE_MCP) {
+      if (await set(driveActionDenied$, args, "save", signal)) {
+        return badRequestMessage("Google Drive access is disabled");
+      }
+    } else if (args.answer || args.authorizedConnectionId) {
+      return badRequestMessage("This Drive approval is no longer available");
+    }
     const connection = await set(
       loadDriveConnection$,
       {
         orgId: args.orgId,
         userId: args.userId,
-        connectorId: resolution.connectorId,
+        resolution,
         featureSwitchContext,
       },
       signal,
     );
     signal.throwIfAborted();
     if (connection.type === "disconnected") {
+      if (
+        connection.recovery.action === "reconnect" &&
+        connection.recovery.connectorSlug === DRIVE_MCP
+      ) {
+        return driveScopeRequired(connection.recovery);
+      }
       return badRequestMessage("Connect Google Drive before syncing artifacts");
     }
 
@@ -1845,12 +1982,13 @@ async function finishDriveUpload(
   args: {
     readonly upload: DriveUploadResponse;
     readonly accessToken: string;
-    readonly connectionId: string;
+    readonly recovery: DriveReconnect;
+    readonly resumableOnly: boolean;
     readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
   },
   signal: AbortSignal,
 ): Promise<DriveSyncResponse> {
-  const { upload, accessToken, connectionId, conversionTarget } = args;
+  const { upload, accessToken, recovery, conversionTarget } = args;
   const { response } = upload;
   const mode = conversionTarget ? "google" : "original";
   if (!response.ok) {
@@ -1881,7 +2019,7 @@ async function finishDriveUpload(
         providerReasons,
         attempt: upload.attempt,
       });
-      return driveScopeRequired(connectionId);
+      return driveScopeRequired(recovery);
     }
     if (
       response.status === 403 &&
@@ -1911,6 +2049,15 @@ async function finishDriveUpload(
   );
   if (!receipt.success) {
     return driveUploadFailure(mode, "finalize", response.status);
+  }
+  if (conversionTarget && args.resumableOnly) {
+    // Verify the type from the final receipt without issuing further writes.
+    if (
+      receipt.data.mimeType !== GOOGLE_WORKSPACE_MIME_TYPES[conversionTarget]
+    ) {
+      return driveUploadFailure("google", "conversion_verify");
+    }
+    return { status: 200, body: driveFileResult(receipt.data) };
   }
   if (conversionTarget) {
     return await verifyWorkspaceImport(
@@ -1974,7 +2121,7 @@ const uploadArtifactWithRefresh$ = command(
 const prepareArtifactUpload$ = command(
   async (
     { set },
-    artifact: ArtifactFileRow,
+    artifact: OwnedGoogleDriveArtifact,
     args: SyncArtifactArgs,
     target: GoogleWorkspaceConversionTarget | undefined,
     signal: AbortSignal,
@@ -2002,11 +2149,11 @@ const prepareArtifactUpload$ = command(
       signal,
     );
     if (!resolved.ok) {
-      return driveUploadFailure(args.mode, "prepare");
+      return driveUploadFailure(args.mode, "object_lookup");
     }
     const s3Object = resolved.value;
-    if (!s3Object) {
-      return null;
+    if (!s3Object || "status" in s3Object) {
+      return s3Object;
     }
     const filename = artifact.filename ?? artifact.externalId;
     const contentType = artifact.contentType ?? inferMimetype(filename);
@@ -2021,7 +2168,7 @@ const prepareArtifactUpload$ = command(
         signal,
       );
       if (!metadata.ok) {
-        return driveUploadFailure(args.mode, "prepare");
+        return driveUploadFailure(args.mode, "object_head");
       }
       const head = metadata.value;
       if (head.kind === "missing") {
@@ -2063,7 +2210,7 @@ const uploadResolvedArtifact$ = command(
     { set },
     params: {
       readonly args: SyncArtifactArgs;
-      readonly artifact: ArtifactFileRow;
+      readonly artifact: OwnedGoogleDriveArtifact;
       readonly target: GoogleWorkspaceConversionTarget | undefined;
       readonly tokens: ConnectorTokens;
       readonly featureSwitchContext: FeatureSwitchContext;
@@ -2087,6 +2234,44 @@ const uploadResolvedArtifact$ = command(
     if ("status" in content) {
       return content;
     }
+    const upload = {
+      artifactId: args.artifactId,
+      threadId: artifact.threadId ?? null,
+      runId: artifact.runId,
+      fileId: artifact.externalId,
+      filename: content.filename,
+      contentType: content.contentType,
+      conversionTarget: target,
+      file: content.file,
+    };
+    const request = { args, upload, tokens, featureSwitchContext };
+    if (tokens.connection.connectorSlug === DRIVE_MCP) {
+      return upload.file.byteLength <= MCP_UPLOAD_MAX_BYTES
+        ? set(uploadMemberMcp$, request, signal)
+        : set(uploadLargeCopy$, request, signal);
+    }
+    return set(uploadMemberRest$, request, signal);
+  },
+);
+
+interface MemberUpload {
+  readonly args: SyncArtifactArgs;
+  readonly upload: DriveUpload;
+  readonly tokens: ConnectorTokens;
+  readonly featureSwitchContext: FeatureSwitchContext;
+}
+
+const uploadMemberRest$ = command(
+  async (
+    { set },
+    request: MemberUpload,
+    signal: AbortSignal,
+  ): Promise<DriveSyncResponse> => {
+    const { args, upload, tokens, featureSwitchContext } = request;
+    if (tokens.connection.connectorSlug !== "google-drive") {
+      return badRequestMessage("A separate Drive connection is required");
+    }
+    const target = upload.conversionTarget;
     const { accessToken, result } = await set(
       uploadArtifactWithRefresh$,
       {
@@ -2094,16 +2279,7 @@ const uploadResolvedArtifact$ = command(
         featureSwitchContext,
         orgId: args.orgId,
         userId: args.userId,
-        upload: {
-          artifactId: args.artifactId,
-          threadId: artifact.threadId ?? null,
-          runId: artifact.runId,
-          fileId: artifact.externalId,
-          filename: content.filename,
-          contentType: content.contentType,
-          conversionTarget: target,
-          file: content.file,
-        },
+        upload,
       },
       signal,
     );
@@ -2120,17 +2296,323 @@ const uploadResolvedArtifact$ = command(
       return badRequestMessage("Google Drive upload failed with HTTP 401");
     }
     if (result.type === "scope-required") {
-      return driveScopeRequired(tokens.connection.connectorId);
+      return driveScopeRequired(driveReconnect(tokens.connection));
     }
 
     return await finishDriveUpload(
       {
         upload: result.value,
         accessToken,
-        connectionId: tokens.connection.connectorId,
+        recovery: driveReconnect(tokens.connection),
+        resumableOnly: !!upload.mcpFolderId,
         conversionTarget: target,
       },
       signal,
     );
+  },
+);
+
+// Resumable media is the only member save that needs a second grant.
+// Decide from the prepared length, never from a failed or refused MCP call.
+const uploadLargeCopy$ = command(
+  async (
+    { set },
+    request: MemberUpload,
+    signal: AbortSignal,
+  ): Promise<DriveSyncResponse> => {
+    const { args, tokens, featureSwitchContext } = request;
+    const source = tokens.connection;
+    const email = source.externalEmail;
+    const unavailable = badRequestMessage(
+      "Confirm the same Google Drive account before uploading this file.",
+    );
+    if (
+      !email ||
+      !source.externalId ||
+      (args.answer && !args.authorizedConnectionId)
+    ) {
+      return unavailable;
+    }
+    const match = await set(
+      matchingDriveOAuth$,
+      args,
+      source.connectorId,
+      signal,
+    );
+    if (
+      !match ||
+      (match.connectionId && !match.allowed) ||
+      (args.authorizedConnectionId &&
+        args.authorizedConnectionId !== match.connectionId)
+    ) {
+      return unavailable;
+    }
+    const connectionId = match.connectionId;
+    if (!connectionId) {
+      return memberReview({ oauth: { action: "connect", email } });
+    }
+    const reconnect = memberReview({
+      oauth: { action: "reconnect", connectionId, email },
+    });
+    if (match.needsReconnect) {
+      return reconnect;
+    }
+    if (!args.authorizedConnectionId) {
+      return memberReview({
+        oauth: { action: "confirm", connectionId, email },
+      });
+    }
+    const grant = await set(
+      loadDriveConnection$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        featureSwitchContext,
+        resolution: {
+          type: "resolved",
+          connectorSlug: "google-drive",
+          connectorId: connectionId,
+        },
+      },
+      signal,
+    );
+    if (grant.type !== "ready") {
+      return reconnect;
+    }
+    const credential = grant.tokens.connection;
+    if (
+      credential.externalId !== source.externalId ||
+      credential.runtimeMethod.authMethodId !== "oauth"
+    ) {
+      return unavailable;
+    }
+    if (
+      !credential.oauthScopes?.some((scope) => {
+        return scope === "https://www.googleapis.com/auth/drive";
+      })
+    ) {
+      return reconnect;
+    }
+    // Consent covers the byte transfer. Search and directory creation
+    // continue to use Google Drive MCP and its own approval steps.
+    return set(
+      uploadMemberMcp$,
+      { ...request, ordinaryGrant: grant.tokens },
+      signal,
+    );
+  },
+);
+
+const driveUploadBytes$ = command(
+  async ({ set }, source: DriveFile, signal: AbortSignal) => {
+    if (Buffer.isBuffer(source)) {
+      return source;
+    }
+    const stream = await set(openS3ObjectStream$, source, signal);
+    if (!stream) {
+      return null;
+    }
+    const bytes = Buffer.alloc(source.byteLength);
+    let offset = 0;
+    for await (const chunk of stream) {
+      signal.throwIfAborted();
+      if (chunk.byteLength > bytes.length - offset) {
+        return null;
+      }
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return offset === bytes.length ? bytes : null;
+  },
+);
+
+const uploadMemberMcp$ = command(
+  async (
+    { set },
+    request: MemberUpload & { readonly ordinaryGrant?: ConnectorTokens },
+    signal: AbortSignal,
+  ): Promise<DriveSyncResponse> => {
+    const { args, upload, tokens, featureSwitchContext } = request;
+    const { connection } = tokens;
+    const { externalEmail, externalId, connectorId } = connection;
+    const { ordinaryGrant } = request;
+    if (
+      !externalEmail ||
+      !externalId ||
+      (args.authorizedConnectionId && !ordinaryGrant)
+    ) {
+      return badRequestMessage("Check the selected Google Drive account.");
+    }
+    let bytes: Buffer | null = null;
+    if (!ordinaryGrant || Buffer.isBuffer(upload.file)) {
+      const content = await settle(
+        set(driveUploadBytes$, upload.file, signal),
+        signal,
+      );
+      if (!content.ok || !content.value) {
+        return driveUploadFailure(args.mode, "source_open");
+      }
+      bytes = content.value;
+    }
+    let accessToken = tokens.accessToken;
+    if (
+      connection.tokenExpiresAt &&
+      connection.tokenExpiresAt.getTime() <= now() + 60_000
+    ) {
+      const refreshed = await set(
+        refreshDriveAccessToken$,
+        {
+          connection,
+          featureSwitchContext,
+          orgId: args.orgId,
+          userId: args.userId,
+        },
+        signal,
+      );
+      if (refreshed.type === "reconnect-required") {
+        return driveScopeRequired(driveReconnect(connection));
+      }
+      if (refreshed.type !== "ok") {
+        return driveUploadFailure(
+          args.mode,
+          "token_refresh",
+          refreshed.providerStatus,
+        );
+      }
+      accessToken = refreshed.accessToken;
+    }
+    const targetType = upload.conversionTarget
+      ? GOOGLE_WORKSPACE_MIME_TYPES[upload.conversionTarget]
+      : undefined;
+    const result = await set(
+      saveDriveMcp$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        chatThreadId: args.chatThreadId,
+        connectionId: connectorId,
+        email: externalEmail,
+        accessToken,
+        answer: args.answer,
+        bytes,
+        metadata: {
+          authorizedConnectionId: ordinaryGrant?.connection.connectorId,
+          source: Buffer.isBuffer(upload.file) ? undefined : upload.file,
+          artifactId: args.artifactId,
+          subject: externalId,
+          folders: artifactFolders(upload.threadId),
+          properties: artifactProperties(upload),
+          title: upload.filename,
+          contentType: upload.contentType,
+          targetType,
+          query: previousUploadQuery(upload.fileId, targetType),
+        },
+      },
+      signal,
+    );
+    return set(
+      finishMemberMcp$,
+      { request, result, targetType, externalEmail },
+      signal,
+    );
+  },
+);
+
+const finishMemberMcp$ = command(
+  async (
+    { set },
+    {
+      request,
+      result,
+      targetType,
+      externalEmail,
+    }: {
+      readonly request: MemberUpload & {
+        readonly ordinaryGrant?: ConnectorTokens;
+      };
+      readonly result: DriveMcpResult;
+      readonly targetType: string | undefined;
+      readonly externalEmail: string;
+    },
+    signal: AbortSignal,
+  ): Promise<DriveSyncResponse> => {
+    const {
+      upload,
+      args,
+      ordinaryGrant,
+      tokens: { connection },
+    } = request;
+    switch (result.kind) {
+      case "resumable": {
+        if (!ordinaryGrant) {
+          return badRequestMessage("A separate Drive connection is required");
+        }
+        const response = await set(
+          uploadMemberRest$,
+          {
+            ...request,
+            tokens: ordinaryGrant,
+            upload: { ...upload, mcpFolderId: result.parent },
+          },
+          signal,
+        );
+        return response.status === 403
+          ? memberReview({
+              oauth: {
+                action: "reconnect",
+                email: externalEmail,
+                connectionId: ordinaryGrant.connection.connectorId,
+              },
+            })
+          : response;
+      }
+      case "approval": {
+        return memberReview({ approval: result.approval });
+      }
+      case "stale": {
+        return badRequestMessage(
+          "This Drive approval no longer matches the current file.",
+        );
+      }
+      case "refused": {
+        return badRequestMessage("Google Drive did not allow this action.");
+      }
+      case "reconnect": {
+        return driveScopeRequired(driveReconnect(connection));
+      }
+      case "unconfirmed": {
+        return driveUploadFailure(args.mode, "finalize");
+      }
+      case "unavailable": {
+        return driveUploadFailure(args.mode, "previous_upload");
+      }
+      case "saved": {
+        const saved = result.file;
+        if (
+          result.existing &&
+          !matchesDriveUpload(saved, upload.fileId, targetType)
+        ) {
+          return driveUploadFailure(args.mode, "previous_upload");
+        }
+        if (
+          targetType
+            ? saved.mimeType !== targetType
+            : isGoogleWorkspaceMimeType(saved.mimeType)
+        ) {
+          return badRequestMessage(
+            "Google did not return the requested format. Check the copy in Drive.",
+          );
+        }
+        return {
+          status: 200,
+          body: driveFileResult({
+            ...saved,
+            webViewLink:
+              saved.webViewLink ??
+              googleWorkspaceEditorUrl(saved.id, saved.mimeType),
+          }),
+        };
+      }
+    }
   },
 );

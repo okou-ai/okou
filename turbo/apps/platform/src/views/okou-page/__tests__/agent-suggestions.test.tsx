@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -24,6 +23,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
+import { mountMacSelectionStyles } from "../../css/__tests__/mac-selection-fixture.ts";
 import { nowDate } from "../../../lib/time.ts";
 import {
   createChatRunFixtures,
@@ -43,7 +43,6 @@ import {
   acme,
   design,
   directory,
-  switchButton,
   switchMenu,
 } from "./switcher-directory-fixture.ts";
 
@@ -59,11 +58,13 @@ test("agent-suggestions-039 the empty For you destination reports zero remaining
   expect(location.pathname).toBe("/for-you");
 });
 
-test("A personal reflection opens after the last For You card is handled", async () => {
+test("The last For you card shows a placeholder until the full letter arrives", async () => {
   const item = proposal("Review the launch");
   feed([item]);
+  const release = context.mocks.deferred<void>();
   const content = "You often start by asking who will read the result.";
-  context.mocks.api(feedContract.reflection, ({ respond }) => {
+  context.mocks.api(feedContract.reflection, async ({ respond }) => {
+    await release.promise;
     return respond(200, { content, lastUpdatedAt: nowDate().toISOString() });
   });
   context.mocks.api(feedContract.feedback, ({ respond }) => {
@@ -72,15 +73,38 @@ test("A personal reflection opens after the last For You card is handled", async
   await setupPage({
     context,
     path: "/for-you",
-    featureSwitches: { [FeatureSwitchKey.ForYouReflection]: true },
   });
   const card = await activeCard(item);
   expect(screen.queryByText("How Okou sees you")).toBeNull();
-  click(await findFastControl("button", "Won't do", card));
-  const toggle = await screen.findByText("How Okou sees you");
-  expect(screen.getByText(content)).not.toBeVisible();
-  click(toggle);
-  expect(screen.getByText(content)).toBeVisible();
+  const main = within(screen.getByRole("main"));
+  try {
+    click(await findFastControl("button", "Won't do", card));
+    await expect(
+      main.findByRole("status", { name: "Loading" }),
+    ).resolves.toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await screen.findByRole("heading", { name: "How Okou sees you" });
+  expect(main.queryByRole("status", { name: "Loading" })).toBeNull();
+  expect(screen.queryByText("All caught up")).toBeNull();
+  const letter = screen.getByText(content);
+  expect(letter).toBeVisible();
+  mountMacSelectionStyles(context.signal);
+  expect(getComputedStyle(letter).userSelect).toBe("text");
+  expect(
+    getComputedStyle(screen.getByText("How Okou sees you")).userSelect,
+  ).toBe("text");
+});
+
+test("An empty feed without a reflection keeps the completion message", async () => {
+  feed([]);
+  await setupPage({
+    context,
+    path: "/for-you",
+  });
+  await screen.findByText("All caught up");
+  expect(screen.queryByText("How Okou sees you")).toBeNull();
 });
 
 function proposal(title: string, priority = 10): SuggestionCard {
@@ -1207,65 +1231,6 @@ test.each([
   },
 );
 
-test("A delivery in the previous session cannot hide the new session's first suggestion", async () => {
-  const user = { id: "feed-owner", fullName: "Feed owner" };
-  const previous = proposal("Review the old schedule");
-  const current = proposal("Confirm the new itinerary");
-  const started = context.mocks.deferred<void>();
-  const release = context.mocks.deferred<void>();
-  let items: SuggestionCard[] = [];
-  context.mocks.api(feedContract.summary, async ({ request, respond }) => {
-    if (
-      request.headers.get("authorization") === "Bearer second" &&
-      !release.settled()
-    ) {
-      started.resolve();
-      await release.promise;
-    }
-    const firstItem = items[0] ?? null;
-    return respond(200, {
-      firstItem,
-      unreadCount: items.length,
-      hasUnread: items.length > 0,
-    });
-  });
-  context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(200, { items });
-  });
-
-  await setupPage({
-    context,
-    path: "/",
-    auth: { user, session: { id: "first-session", token: "first" } },
-  });
-  const row = await findFastControl("link", /For you/);
-  await waitFor(() => {
-    expect(
-      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
-    ).toBeTruthy();
-  });
-  items = [previous];
-  context.mocks.ably.trigger("agentSuggestionsChanged");
-  await within(row).findByText("Unread");
-
-  const clerk = context.mocks.clerk();
-  try {
-    act(() => {
-      clerk.user(user, { id: "second-session", token: "second" });
-      clerk.stateChanged();
-    });
-    await started.promise;
-    const link = await findFastControl("link", /For you/);
-    click(link);
-    await screen.findByLabelText("Loading suggestions");
-    items = [current];
-  } finally {
-    release.resolve();
-  }
-  await screen.findByText("1 to go");
-  await expect(activeCard(current)).resolves.toBeInTheDocument();
-});
-
 test("After a live update clears the badge, an empty For you opens without a loading card", async () => {
   const first = proposal("Check the harbor lights");
   context.mocks.api(feedContract.summary, ({ respond }) => {
@@ -1625,7 +1590,8 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
       error: { code: "UNAVAILABLE", message: "Saving failed" },
     });
   });
-  await directory(context, () => {
+  const original = createTestRuntime(context);
+  const openDirectory = await directory(original, () => {
     return Promise.resolve();
   });
 
@@ -1643,11 +1609,12 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
   await screen.findByRole("heading", { name: "Workflows" });
   const menu = await switchMenu();
   click(within(menu).getByText(design.name));
-  await expect(
-    within(await switchButton()).findByRole("img", { name: design.name }),
-  ).resolves.toBeInTheDocument();
-
-  click(await findFastControl("link", "Okou"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+  });
+  original.dispose();
+  cleanup();
+  await openDirectory(context, "/for-you");
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(location.pathname).toBe("/for-you");

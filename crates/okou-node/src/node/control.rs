@@ -14,7 +14,6 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::host::{HostEvent, IrohHost};
-use crate::node::iroh::identity::{LEGACY_IDENTITY_FILE_NAME, remove_legacy_file};
 use crate::node::ticket::TicketKeys;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
@@ -26,7 +25,7 @@ pub struct NodeCommandOptions {
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
     pub installation_id: Option<String>,
-    /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
+    /// Development/interop only: fixed node ID instead of the Desktop-configured connection ID.
     pub dev_node_id: Option<String>,
     /// Development/interop only: `{"keys":[...]}` file instead of fetching from the API.
     pub dev_ticket_keys: Option<PathBuf>,
@@ -37,7 +36,8 @@ pub struct NodeCommandOptions {
 enum ControlMessage {
     #[serde(rename_all = "camelCase")]
     Configure {
-        host_id: Option<String>,
+        #[serde(rename = "hostId")]
+        connection_id: Option<String>,
         #[serde(default)]
         installation_id: Option<String>,
         workspaces: Vec<Workspace>,
@@ -93,13 +93,19 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         node_id: options.dev_node_id.clone(),
     });
 
-    remove_legacy_file(&options.home.join(".okou").join(LEGACY_IDENTITY_FILE_NAME));
     let mut iroh_runtime = IrohHost::start(ctx.clone(), CancellationToken::new()).await?;
 
     #[cfg(target_os = "macos")]
-    let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
-        .map(tokio_util::task::AbortOnDropHandle::new)
-        .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
+    let _doctor = crate::doctor::listen(
+        &crate::doctor::embedded_path(&options.home),
+        Arc::new(crate::doctor::Diagnostics {
+            desktop: true,
+            native_screen: ctx.native_screen.clone(),
+            screen_check: Default::default(),
+        }),
+    )
+    .map(tokio_util::task::AbortOnDropHandle::new)
+    .map_err(|err| tracing::warn!(%err, "Desktop diagnostics unavailable"));
 
     let ready = serde_json::json!({
         "type": "ready",
@@ -134,12 +140,21 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut presence = None;
+    let mut catalog = None;
     let mut requests = None::<tokio::sync::mpsc::Receiver<super::v3_presence::Request>>;
     let mut pending = std::collections::HashMap::new();
     let mut chrome = super::chrome::Host::default();
     let mut chrome_status = ctx.chrome.changed();
+    let mut sessions = ctx.agent_sessions.subscribe();
+    let _observer = super::catalog::observe(ctx.clone(), |_| {});
     loop {
         let line = tokio::select! {
+            Ok(()) = sessions.changed() => {
+                let message = serde_json::json!({"type":"agentPresence","hasLocalAgentSession": *sessions.borrow_and_update()});
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             Ok(()) = chrome_status.changed() => {
                 let message = serde_json::json!({"type":"chromeProfiles","extension":chrome.active_id(),"profiles":ctx.chrome.profiles()});
                 stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
@@ -210,16 +225,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         };
         match message {
             ControlMessage::Configure {
-                host_id,
+                connection_id,
                 installation_id: configured_install_id,
                 workspaces,
                 permissions,
                 iroh_relays,
                 iroh_relay_token,
             } => {
-                let enabled =
-                    host_id.is_some() && permissions.screen_recording && permissions.accessibility;
-                if !enabled || ctx.node_id() != host_id {
+                let enabled = connection_id.is_some()
+                    && permissions.screen_recording
+                    && permissions.accessibility;
+                if !enabled || ctx.node_id() != connection_id {
                     chrome.stop(&ctx);
                 }
                 ctx.native_screen.send_if_modified(|active| {
@@ -229,7 +245,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
-                        state.node_id = host_id;
+                        state.node_id = connection_id;
                     }
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
@@ -273,6 +289,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);
+                drop(catalog.replace(super::catalog::start(ctx.clone(), client.clone())));
                 ctx.set_v3(client);
                 requests = Some(rx);
                 pending.clear();

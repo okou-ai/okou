@@ -2,7 +2,7 @@ import { cn } from "@okouai/ui";
 import type { HTMLAttributes } from "react";
 
 export const CHAT_THREAD_CONTENT_MAIN_CLASS =
-  "items-center py-4 pl-4 pr-4 sm:pl-6 sm:pr-6 @container";
+  "items-center py-4 pl-4 pr-4 sm:pl-6 sm:pr-6 @container/transcript";
 
 // One gap separates the rows of the transcript. Anything that wraps rows and
 // interrupts this flex column has to reproduce it, so the value has one home.
@@ -21,9 +21,10 @@ export const CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS =
 
 // Response lines use a 36px frame at every width. Follow-up items keep their
 // own line metrics.
+export const CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS = "leading-[1.59375rem]";
 export const CHAT_THREAD_RESPONSE_LINE_CLASS = cn(
   "h-auto min-h-9 py-[calc((2.25rem-1lh)/2)]",
-  "leading-[1.59375rem]",
+  CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
 );
 
 // Rows without a leading icon stay flush with the response column. Icon rows
@@ -48,26 +49,26 @@ export const CHAT_THREAD_WORK_HISTORY_MARKDOWN_CLASS = "!text-muted-foreground";
 // Only the columns change: stacked on narrow panes, avatar and reply on wide ones.
 // `transition-none` keeps the responsive margin from animating after resize.
 export const CHAT_THREAD_USER_MESSAGE_ROW_CLASS =
-  "grid grid-cols-1 justify-items-end min-w-0 duration-300 transition-none @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start @[900px]:justify-items-stretch";
+  "grid grid-cols-1 justify-items-end min-w-0 duration-300 transition-none transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start transcript-wide:justify-items-stretch";
 
 export const CHAT_THREAD_ASSISTANT_MESSAGE_GROUP_CLASS =
   "relative flex flex-col gap-2";
 
 export const CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS =
-  "grid grid-cols-1 gap-2 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
+  "grid grid-cols-1 gap-2 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start";
 
-// In the stacked mobile layout, inset the response by 6px so the centre of its
+// In the stacked layout, inset the response by 6px so the centre of its
 // canonical 16px leading icons lines up with the centre of the 28px avatar
-// above it. The desktop grid already owns that alignment, so reset the inset
+// above it. The wide grid already owns that alignment, so reset the inset
 // at that breakpoint.
 export const CHAT_THREAD_ASSISTANT_RESPONSE_COLUMN_CLASS =
-  "pl-1.5 @[900px]:pl-0";
+  "pl-1.5 transcript-wide:pl-0";
 
 export const CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS =
-  "h-7 w-7 shrink-0 overflow-hidden rounded-xl @[900px]:h-9 @[900px]:w-9";
+  "h-7 w-7 shrink-0 overflow-hidden rounded-xl transcript-wide:h-9 transcript-wide:w-9";
 
 export const CHAT_THREAD_ASSISTANT_AVATAR_IMAGE_CLASS =
-  "h-7 w-7 rounded-full object-cover object-top @[900px]:h-9 @[900px]:w-9";
+  "h-7 w-7 rounded-full object-cover object-top transcript-wide:h-9 transcript-wide:w-9";
 
 // Behind `chatReplyNameLine`, a reply opens with a name line — who is speaking
 // — and the response follows on the same edge. Nothing hangs outside the
@@ -104,7 +105,7 @@ export const CHAT_THREAD_USER_MESSAGE_ACTIONS_CLASS = cn(
 );
 
 export const CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS =
-  "grid grid-cols-1 pl-1.5 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:pl-0";
+  "grid grid-cols-1 pl-1.5 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:pl-0";
 
 export const CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS =
   "flex items-center justify-between gap-2";

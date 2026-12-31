@@ -77,9 +77,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,22 +100,20 @@ import kotlin.math.hypot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
-    fun translated(offset: Offset) = copy(text = text + offset, send = send + offset)
+internal data class VoiceTargets(val send: Offset, val radius: Float) {
+    fun translated(offset: Offset) = copy(send = send + offset)
 
     fun hit(position: Offset) =
         when {
             (position - send).getDistance() <= radius -> VoiceAction.Send
-            (position - text).getDistance() <= radius -> VoiceAction.Text
             else -> VoiceAction.Draft
         }
 }
 
 private val FullFeedbackHeight = 244.dp
 
-/** Place both targets in the recording surface, leaving the entire mic touch area neutral. */
+/** Leave the entire microphone touch area neutral. */
 internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
-    // Leave a gap below the recording hint and between the two bubbles.
     val feedback = (FullFeedbackHeight + 16.dp).value * density
     val gap = 8f * density
     val short = origin.y < 238f * density
@@ -140,10 +140,9 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
         // With a landscape IME the mic can be almost at the top. Clamping Send above it
         // would put the release target under a stationary thumb.
         val near = radius + 32f * density
-        return VoiceTargets(center(near + 2 * radius + gap, 0f), center(near, 0f), radius)
+        return VoiceTargets(center(near, 0f), radius)
     }
-    // As the mic rises, move the arc inward until it straddles the thumb. Only use
-    // space below the mic that is actually available in this window.
+    // Keep the release target in reach as the keyboard moves the microphone.
     val reach = radius * 2.55f
     val side = radius * .44f
     val halfSpacing = radius + gap
@@ -152,7 +151,6 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
     val roomBelow = (size.height - inset - origin.y + side) / (halfSpacing + side)
     val shift = minOf(needed, roomBelow).coerceIn(0f, 1f)
     return VoiceTargets(
-        text = center(lerp(reach, inward, shift), lerp(side, -halfSpacing, shift)),
         send = center(lerp(side, inward, shift), lerp(reach, halfSpacing, shift)),
         radius = radius,
     )
@@ -331,7 +329,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 .onGloballyPositioned {
                     popup = it.positionOnScreen()
                 },
-            // The mic and both targets use screen offsets from the physical left edge.
+            // The mic and Send use screen offsets from the physical left edge.
             contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
             if (!origin.isSpecified) return@BoxWithConstraints
@@ -383,8 +381,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 with(density) {
                     when (capture.mode) {
                         VoiceMode.Message -> targets.send.y - targets.radius
-                        VoiceMode.Draft -> minOf(targets.text.y - targets.radius, origin.y - mic)
-                        VoiceMode.Dictation -> origin.y - mic
+                        VoiceMode.Draft -> origin.y - mic
                     }.toDp()
                 }
             val compact = available < FullFeedbackHeight * density.fontScale
@@ -394,11 +391,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     val rightHand = origin.x >= size.width / 2f
                     val reserved =
                         with(density) {
-                            val showText =
-                                capture.mode != VoiceMode.Dictation && capture.canTranscribe
-                            val x = if (showText) targets.text.x else origin.x
-                            val radius = if (showText) targets.radius else mic
-                            ((if (rightHand) size.width - x else x) + radius).toDp()
+                            ((if (rightHand) size.width - origin.x else origin.x) + mic).toDp()
                         }
                     Modifier.fillMaxSize()
                         .absolutePadding(
@@ -427,7 +420,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.onSurfaceVariant,
                     )
-                VoiceTimer(capture.seconds, large = !compact)
+                VoiceTimer(capture.seconds, capture.limitSeconds, large = !compact)
                 if (available > 148.dp * density.fontScale) {
                     RecordingWaveform(
                         capture.waveform,
@@ -439,7 +432,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 val hint =
                     when (capture.releaseAction(capture.action)) {
                         VoiceAction.Draft -> R.string.voice_release_draft
-                        VoiceAction.Text -> R.string.voice_release_text
                         VoiceAction.Send -> R.string.voice_release_send
                     }
                 Text(
@@ -454,14 +446,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            if (capture.mode != VoiceMode.Dictation && capture.canTranscribe)
-                VoiceBubble(
-                    targets.text,
-                    targets.radius,
-                    UiR.drawable.okou_ic_speech_to_text,
-                    R.string.voice_text,
-                    capture.action == VoiceAction.Text,
-                )
             if (capture.mode == VoiceMode.Message)
                 VoiceBubble(
                     targets.send,
@@ -530,34 +514,56 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
 }
 
 @Composable
-internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
-    val colors = okouBrandColorScheme()
+internal fun voiceTimerStyle(large: Boolean = false): TextStyle {
     val typography = MaterialTheme.typography
-    // The time is the page's one heading during a hold (iOS Title), and supporting text in a short
-    // window (subheadline).
-    val style =
-        (if (large) typography.headlineMedium else typography.bodyMedium).copy(
-            fontFeatureSettings = "tnum",
-        )
-    val sample = stringResource(R.string.voice_time, 0, VoiceCaptureSeconds)
+    return (if (large) typography.headlineMedium else typography.bodyMedium).copy(
+        fontFeatureSettings = "tnum",
+    )
+}
+
+@Composable
+internal fun VoiceTimer(seconds: Int, limitSeconds: Int, large: Boolean = false) {
+    val remaining = (limitSeconds - seconds).coerceAtLeast(0)
+    val colors = okouBrandColorScheme()
+    val style = voiceTimerStyle(large)
+    val elapsed = voiceClipTime(seconds)
+    val left = stringResource(R.string.voice_time_left, voiceClipTime(remaining))
+    val recorded = stringResource(R.string.voice_time_recorded, elapsed)
+    val sample = stringResource(R.string.voice_time_left, "0:00")
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val width =
         remember(measurer, density, style, sample) {
-            with(density) { measurer.measure(sample, style, softWrap = false).size.width.toDp() }
+            with(density) {
+                maxOf(
+                        measurer.measure("00:00", style).size.width,
+                        measurer.measure(sample, style).size.width,
+                    )
+                    .toDp()
+            }
         }
-    Text(
-        stringResource(R.string.voice_time, seconds, VoiceCaptureSeconds),
-        modifier = Modifier.width(width),
-        color =
-            when {
-                seconds >= VoiceCaptureSeconds - 10 -> colors.error
-                large -> colors.onSurface
-                else -> colors.onSurfaceVariant
-            },
-        style = style,
-        textAlign = TextAlign.Center,
-        softWrap = false,
-        maxLines = 1,
-    )
+    // Reserve the same space before and after the countdown starts. Only the waveform yields.
+    BoxWithConstraints(Modifier.width(width), contentAlignment = Alignment.Center) {
+        val narrow = maxWidth < width
+        Text(
+            if (remaining <= 60) left else elapsed,
+            modifier =
+                Modifier.fillMaxWidth().testTag("voice-timer").clearAndSetSemantics {
+                    contentDescription = "$recorded, $left"
+                    if (remaining == 60 || remaining == 10 || (seconds == 0 && remaining < 60)) {
+                        liveRegion = LiveRegionMode.Polite
+                    }
+                },
+            color =
+                when {
+                    remaining <= 10 -> colors.error
+                    large -> colors.onSurface
+                    else -> colors.onSurfaceVariant
+                },
+            style = style,
+            textAlign = TextAlign.Center,
+            minLines = if (narrow) 2 else 1,
+            maxLines = if (narrow) 2 else 1,
+        )
+    }
 }

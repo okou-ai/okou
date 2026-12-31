@@ -113,7 +113,8 @@ private struct ComposerConnectorDirectoryContent: View {
   }
 
   private func catalogCard(_ connector: ChatCatalogConnector) -> some View {
-    let added = snapshot.connectors.contains { $0.target.connectorSlug == connector.slug }
+    let saved = snapshot.connectors.first { $0.target.connectorSlug == connector.slug }
+    let added = saved != nil
     return HStack(spacing: OkouSpace.sm) {
       NavigationLink {
         ComposerConnectorDetail(store: store, connector: connector)
@@ -125,11 +126,16 @@ private struct ComposerConnectorDirectoryContent: View {
               .font(.okou(.body).weight(.medium))
               .foregroundStyle(OkouColor.foreground)
               .lineLimit(1)
-            // As on the web, a connected card trades what the connector does for its status.
-            if added {
-              Text("Connected")
-                .font(.okou(.footnote))
-                .foregroundStyle(OkouColor.mutedForeground)
+            if let saved {
+              if snapshot.reconnectAccountIDs(for: saved).isEmpty {
+                Text("Manage accounts", tableName: "Connectors")
+                  .font(.okou(.footnote))
+                  .foregroundStyle(OkouColor.mutedForeground)
+              } else {
+                Text("Reconnect required")
+                  .font(.okou(.footnote))
+                  .foregroundStyle(OkouStatusColor.warning)
+              }
             } else {
               Text(connector.description)
                 .font(.okou(.footnote))
@@ -140,7 +146,7 @@ private struct ComposerConnectorDirectoryContent: View {
           }
           Spacer(minLength: 0)
           if added {
-            OkouAddIndicator(isAdded: true).accessibilityHidden(true)
+            OkouIcon("chevron-right", size: OkouIconSize.inline).accessibilityHidden(true)
           }
         }
         .contentShape(Rectangle())

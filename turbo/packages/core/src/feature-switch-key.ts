@@ -4,34 +4,32 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  DeveloperOnboarding = "developerOnboarding",
+  WorkflowAsSkills = "workflowAsSkills",
+  UnifiedBuildHome = "unifiedBuildHome",
   SessionRestore = "sessionRestore",
   LocalCodingAgents = "localCodingAgents",
-  KeepPanelOnNavigation = "keepPanelOnNavigation",
-  SmoothMailDraftExpansion = "smoothMailDraftExpansion",
-  ComposerVoiceOnly = "composerVoiceOnly",
+  WorkspaceMode = "workspaceMode",
+  CustomShortcuts = "customShortcuts",
+  ThreadRecents = "threadRecents",
   RealtimeDrafts = "realtimeDrafts",
-  ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
+  ConnectorLocalSync = "connectorLocalSync",
+  RemoteDeviceLocalSync = "remoteDeviceLocalSync",
+  ArtifactOpenInGoogleDrive = "artifactOpenInGoogleDrive",
+  ArtifactMentionRanking = "artifactMentionRanking",
+  QwenImage35 = "qwenImage35",
+  ApprovalPresentation = "approvalPresentation",
   ImageModelGuidance = "imageModelGuidance",
-  ImageGenerationNativeCopy = "imageGenerationNativeCopy",
-  ComposerImageCategories = "composerImageCategories",
   ChallengeTemplates = "challengeTemplates",
-  HolidayTemplates = "holidayTemplates",
-  NewYear = "newyear",
-  ComposerWebsiteCategories = "composerWebsiteCategories",
   DesktopWebChat = "desktopWebChat",
-  DesktopOnboarding = "desktopOnboarding",
   DesktopComputers = "desktopComputers",
-  RemoteAgentSessions = "remoteAgentSessions",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
-  AppStoreConnect = "appStoreConnect",
   ChromeWebStoreOAuth = "chromeWebStoreOAuth",
   DocuSignConnector = "docusignConnector",
+  GooglePostmasterConnector = "googlePostmasterConnector",
   PayPalConnector = "payPalConnector",
   RampConnector = "rampConnector",
   SpotifyConnector = "spotifyConnector",
@@ -41,14 +39,13 @@ export enum FeatureSwitchKey {
   TestOauthConnector = "_testOauthConnector",
   GmailFilterScope = "_gmailFilterScope",
   GoogleOAuthRemediation = "_googleOAuthRemediation",
-  GoogleDriveOAuthRemediation = "_googleDriveOAuthRemediation",
-  GoogleSlidesOAuthRemediation = "_googleSlidesOAuthRemediation",
-  ZoomConnector = "zoomConnector",
+  GoogleCalendarOAuthRemediation = "_googleCalendarOAuthRemediation",
+  GoogleContactsOAuthRemediation = "_googleContactsOAuthRemediation",
   RealAgentInPreview = "_realAgentInPreview",
   FeishuIntegration = "_feishuIntegration",
   LarkIntegration = "larkIntegration",
   WechatIntegration = "wechatIntegration",
-  GeminiAntigravity = "_geminiAntigravity",
+  GeminiAntigravity = "geminiAntigravity",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   HideChatReplyAvatar = "hideChatReplyAvatar",
@@ -56,30 +53,30 @@ export enum FeatureSwitchKey {
   CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
-  PresentationTemplatePage = "presentationTemplatePage",
-  PresentationColorThemes = "presentationColorThemes",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
+  SubscriptionUsageReminder = "subscriptionUsageReminder",
   ChatForms = "chatForms",
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
-  ImagePanelThumbnails = "imagePanelThumbnails",
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
   FullBleedPresentationPreview = "fullBleedPresentationPreview",
+  ComposerRoundControls = "composerRoundControls",
+  IosComposerTemplates = "iosComposerTemplates",
 }
 
-// Use the same rollout for a service's OAuth entry point and its agent policy.
-// Graduate one service at a time by removing its cases from this mapping.
+// Keep the new OAuth entry point and agent policy on the same rollout as
+// the corresponding legacy connection until the service joins the shared one.
 export function googleRemediationSwitch(source?: string): FeatureSwitchKey {
   switch (source) {
-    case "google-drive":
-    case "google-workspace-drive-mcp": {
-      return FeatureSwitchKey.GoogleDriveOAuthRemediation;
+    case "google-calendar":
+    case "google-workspace-calendar-mcp": {
+      return FeatureSwitchKey.GoogleCalendarOAuthRemediation;
     }
-    case "google-slides":
-    case "google-workspace-slides-mcp": {
-      return FeatureSwitchKey.GoogleSlidesOAuthRemediation;
+    case "google-contacts":
+    case "google-workspace-people-mcp": {
+      return FeatureSwitchKey.GoogleContactsOAuthRemediation;
     }
     default: {
       return FeatureSwitchKey.GoogleOAuthRemediation;

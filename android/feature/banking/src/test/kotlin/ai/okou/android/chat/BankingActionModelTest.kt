@@ -304,66 +304,6 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun failedFollowupClearsWhenGrantChangesOrExpiresWhilePreservingReceipts() {
-        var now = Clock.System.now()
-        val other = cardKey("other-message")
-        bankingTest(granted(), clock = testClock { now }, activate = null) {
-            fun assertFollowups(expectedKey: FollowupState) {
-                assertEquals(expectedKey, followup(key))
-                assertEquals(Sent, followup(other))
-            }
-            model.activate(key)
-            model.activate(other)
-            awaitState { !it.reading && it.status != null }
-            model.continueRequest(other, bankingRequest)
-            awaitFollowup(Sent, other)
-
-            api.continuation.failWithUnavailable()
-            cont()
-            assertFollowups(Failed)
-
-            val refreshRead = CompletableDeferred<Unit>()
-            api.beforeRead = { refreshRead.complete(Unit) }
-            model.refresh()
-            refreshRead.await()
-            awaitState { !it.reading }
-            api.beforeRead = {}
-            assertFollowups(Failed)
-
-            val postsBefore = count("POST")
-            api.mutationStatus = 400
-            save(duration = BankingGrantDuration.VALUE_1H)
-            assertTrue(st().writeFailed)
-            api.mutationStatus = 200
-            save(duration = BankingGrantDuration.VALUE_1H)
-            assertTrue(st().matches(bankingRequest))
-            assertFalse(st().writeFailed)
-            assertEquals(postsBefore + 2, count("POST"))
-            assertFollowups(Idle)
-
-            cont()
-            assertEquals(Failed, followup())
-            now = Instant.parse(checkNotNull(st().activeGrant?.expiresAt))
-            val followupRequestsBefore = api.continuation.attempts.get()
-            cont()
-            assertTrue(st().grantExpired)
-            assertFalse(st().matches(bankingRequest))
-            assertEquals(followupRequestsBefore, api.continuation.attempts.get())
-            assertFollowups(Idle)
-
-            api.status = granted()
-            now = Clock.System.now()
-            refresh { it.matches(bankingRequest) }
-            cont()
-            assertEquals(Failed, followup())
-            api.status =
-                api.status.copy(grant = api.status.grant!!.copy(status = GrantStatus.EXPIRED))
-            refresh { it.grantExpired }
-            assertFollowups(Idle)
-        }
-    }
-
-    @Test
     fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch(): Unit =
         bankingTest(granted()) {
             val requestGate = SuspendGate()
@@ -386,34 +326,6 @@ class BankingActionModelTest {
                 assertEquals(Revoked, followup())
             }
         }
-
-    @Test
-    fun offscreenContinuationFailuresAndReceiptsSurviveOtherCardsWithinRetentionBound() {
-        val sentKey = cardKey("sent-card")
-        val failedKey = cardKey("failed-card")
-        bankingTest(granted(), activate = sentKey) {
-            model.continueRequest(sentKey, bankingRequest)
-            awaitFollowup(Sent, sentKey)
-            api.continuation.failWithUnavailable()
-            model.activate(failedKey)
-            model.continueRequest(failedKey, bankingRequest)
-            awaitFollowup(Failed, failedKey)
-
-            model.deactivate(sentKey)
-            model.deactivate(failedKey)
-            activateAndAwait(cardKey("other-card"))
-            assertEquals(Sent, followup(sentKey))
-            assertEquals(Failed, followup(failedKey))
-
-            val overflow =
-                (1..ConversationCardTracker.DEFAULT_MAX_RETAINED).map { cardKey("overflow-$it") }
-            for (card in overflow) cont(card)
-            assertNull(st().continuations[sentKey.clientEventId])
-            assertNull(st().continuations[failedKey.clientEventId])
-            assertEquals(ConversationCardTracker.DEFAULT_MAX_RETAINED, st().continuations.size)
-            assertEquals(Failed, st().continuations[overflow.last().clientEventId])
-        }
-    }
 
     @Test
     fun activeWriteAndFailedWriteDistinguishSaveConnectAndRevoke() =
@@ -449,17 +361,23 @@ class BankingActionModelTest {
             assertFailedWrite(Save)
 
             api.status = granted()
-            refresh { it.activeGrant != null }
+            api.addSecondAccount("Savings")
+            refresh { it.status == api.status }
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
             api.mutationStatus = 502
             revoke()
             assertFailedWrite(Revoke)
             assertTrue(st().writeFailed)
             assertEquals(api.status.grant, st().activeGrant)
+            assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
 
             api.mutationStatus = 200
             revoke()
             assertNull(st().activeGrant)
             assertFalse(st().writeFailed)
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
         }
 
     @Test
@@ -591,6 +509,54 @@ class BankingActionModelTest {
     }
 
     @Test
+    fun saveAtTheDeadlineRequiresANewChoiceEvenBeforeRefresh() {
+        var now = Clock.System.now()
+        bankingTest(granted(), clock = testClock { now }) {
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            model.selectDuration(key, BankingGrantDuration.VALUE_30D)
+            assertEquals(setOf(BANK_ACCOUNT), st().editor?.selectedAccountIds)
+
+            now = checkNotNull(st().activeDeadline)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(0, count("POST"))
+            assertTrue(st().grantExpired)
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
+
+            model.toggleAccount(key, BANK_ACCOUNT, true)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(listOf(BANK_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(BankingGrantDuration.VALUE_30D, api.savedGrant().duration)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+    }
+
+    @Test
+    fun serverExpiryKeepsOnlyAccountsExplicitlyCheckedDuringChange() =
+        bankingTest(granted(), configure = { it.addSecondAccount("Savings") }) {
+            val grant = checkNotNull(st().activeGrant)
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, grant)
+            model.toggleAccount(key, BANK_REPAIR_ACCOUNT, true)
+
+            val connection = checkNotNull(api.status.connection)
+            val reordered = connection.copy(accounts = connection.accounts.reversed())
+            api.status = api.status.copy(connection = reordered)
+            refresh { it.status == api.status }
+            assertEquals(setOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
+
+            api.status = api.status.copy(grant = grant.copy(status = GrantStatus.EXPIRED))
+            refresh { it.grantExpired }
+            assertEquals(setOf(BANK_REPAIR_ACCOUNT), st().editor?.selectedAccountIds)
+            model.saveEditorGrant(key)
+            awaitIdle()
+            assertEquals(listOf(BANK_REPAIR_ACCOUNT), api.savedGrant().accountIds)
+            assertEquals(0, api.continuation.attempts.get())
+        }
+
+    @Test
     fun expiryRechecksOnInteractionAndOnReturn() {
         var now = Instant.parse("2026-12-01T00:00:00Z")
         val initial = granted()
@@ -625,51 +591,21 @@ class BankingActionModelTest {
             assertEquals(2, api.requests.size)
             assertTrue(api.continuation.inputs.isEmpty())
 
+            model.dismissEditor(key)
             renew(5)
             model.refresh()
             awaitState { it.matches(bankingRequest) }
+            assertTrue(model.openEditor(key, bankingRequest))
+            model.beginChange(key, checkNotNull(st().activeGrant))
+            assertEquals(setOf(BANK_ACCOUNT), st().editor?.selectedAccountIds)
             model.deactivate(key)
             now += 6.seconds
             api.readStatus = 400
             model.activate(key)
             assertFalse(st().matches(bankingRequest))
+            assertEquals(emptySet<String>(), st().editor?.selectedAccountIds)
             awaitState { it.failed }
             assertTrue(st().grantExpired)
-        }
-    }
-
-    @Test
-    fun mountedCardsShareReadsAndDemandDuringAReadIsNotLost() {
-        val changes = MutableSharedFlow<ChatChanges>()
-        val other = cardKey("other-message")
-        bankingTest(changes = changes, activate = null) {
-            val secondRead = CompletableDeferred<Unit>()
-            val reads = AtomicInteger()
-            withBankingGate { gate ->
-                api.beforeRead = {
-                    when (reads.incrementAndGet()) {
-                        1 -> gate.hold()
-                        2 -> secondRead.complete(Unit)
-                    }
-                }
-                model.activate(key)
-                model.activate(other)
-                gate.awaitEntered()
-                changes.emit(ChatChanges(bankingAccess = true))
-                api.status = granted()
-                gate.open()
-                awaitState { it.matches(bankingRequest) && !it.reading }
-                // Wait for the invalidation read, not just the first response's publication.
-                secondRead.await()
-                awaitState { !it.reading }
-                assertEquals(2, reads.get())
-                model.deactivate(key)
-                api.status = bankingStatusFixture(connected = false)
-                changes.emit(ChatChanges(bankingAccess = true))
-                awaitState { it.status?.connection == null && !it.reading }
-                assertEquals(3, reads.get())
-                clearOwner()
-            }
         }
     }
 

@@ -1,8 +1,125 @@
 import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { truncateUtf16Safe } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
+import { isWorkspaceRoute } from "../connector/workspace-guidance";
 import { listConnectorTools } from "./list-tools";
 import { selectMcpAccountRoutes } from "./run-connectors";
+
+const documentGuidance = {
+  read_doc:
+    "Read the document and check tab IDs, text offsets and revisionId before editing.",
+  update_doc:
+    "Use update_doc with documentId, requests and writeControl.requiredRevisionId when available. On a conflict, reread and review the edit before retrying.",
+} as const;
+
+const sheetGuidance = {
+  get_spreadsheet:
+    "Use get_spreadsheet to check sheet IDs and tab names. For multiple ranges use ranges with includeGridData or a fields mask that includes the needed grid data.",
+  get_values:
+    "Use get_values for one A1 range. Data-filter requests are unavailable.",
+  update_values:
+    "Use update_values with a range and a two-dimensional values array for literal data.",
+  update_formulas:
+    "Use update_formulas with a range and a two-dimensional formulas array for formulas.",
+  update_spreadsheet:
+    "Use update_spreadsheet for supported batch requests and writeControl.requiredRevisionId when available. Check the result before any further edit.",
+  append_values:
+    "Check the target table before append_values. Never repeat an append after an uncertain outcome.",
+  batch_clear_values:
+    "Confirm the exact ranges before batch_clear_values. Clearing values does not delete rows.",
+  insert_dimension:
+    "For insert_dimension verify the sheet ID and dimension. Use a zero-based startIndex and an exclusive endIndex.",
+  copy_sheet_to_another_spreadsheet:
+    "Verify the source tab and the destination spreadsheet before copying data between files.",
+} as const;
+
+const calendarGuidance = {
+  list_calendars:
+    "Check the calendar ID before selecting a calendar. The list can omit shared calendars.",
+  list_events:
+    "Use list_events for a specific calendar or time window. Only apply time bounds the user requested.",
+  search_events:
+    "Use search_events for open-ended topic searches on the primary calendar.",
+  suggest_time:
+    "Report omittedAttendees as unknown. Suggested slots do not account for those calendars.",
+  create_event:
+    "Check calendar, time zone and guests before creating an event. Verify the returned event ID before any further action.",
+  update_event:
+    "Check the current event and intended recurrence instance. Change only the requested fields.",
+  delete_event:
+    "Verify the event ID and whether the request covers one occurrence or the series before deleting.",
+  respond_to_event:
+    "Confirm the intended RSVP and any comment before responding.",
+} as const;
+
+function workspaceServiceGuidance(
+  slug: string,
+  tools: Awaited<ReturnType<typeof listConnectorTools>>,
+) {
+  const names = new Set(
+    tools.map((tool) => {
+      return tool.name;
+    }),
+  );
+  const lines: string[] = [];
+  if (
+    slug === "google-workspace-docs-mcp" ||
+    slug === "google-workspace-sheets-mcp"
+  ) {
+    const docs = slug === "google-workspace-docs-mcp";
+    lines.push(
+      `Use the ${docs ? "documentId" : "spreadsheetId"} from the link directly. Finding, creating or exporting a file requires separate Drive access. Verify both selected accounts before creation. For a blank file use application/vnd.google-apps.${docs ? "document" : "spreadsheet"} in Drive. Keep its link if editing fails.`,
+    );
+    for (const [name, tip] of Object.entries(
+      docs ? documentGuidance : sheetGuidance,
+    )) {
+      if (names.has(name)) lines.push(tip);
+    }
+  } else if (slug === "google-workspace-calendar-mcp") {
+    lines.push(
+      "Raw free/busy, calendar management and access control changes are unavailable. Keep existing triggers on the original Calendar account.",
+      "Event changes can notify guests by default. Never invite, notify or respond without explicit authorization.",
+    );
+    for (const [name, tip] of Object.entries(calendarGuidance)) {
+      if (names.has(name)) lines.push(tip);
+    }
+  } else if (slug === "google-workspace-people-mcp") {
+    lines.push(
+      "Read only your own profile or search contacts and the Workspace directory. Contact writes, full enumeration and groups are unavailable.",
+    );
+    if (names.has("search_contacts") || names.has("search_directory_people")) {
+      lines.push(
+        "Present the matching details and wait for explicit user confirmation before passing search results to any other tool, even for a single match. This includes drafts, invitations and scheduling.",
+      );
+    }
+  } else if (slug === "google-workspace-slides-mcp") {
+    lines.push(
+      "Use the presentation ID from the user's link. Finding, creating and exporting a deck require separate Drive access. Check each account. If search is unavailable, ask for a link. Keep thumbnail URLs private.",
+    );
+    if (names.has("read_presentation"))
+      lines.push(
+        "Read only needed fields with read_presentation. Include revisionId and slides.objectId for edits. Use page IDs from the response.",
+      );
+    if (names.has("update_presentation"))
+      lines.push(
+        "Use update_presentation with presentationId, requests and writeControl.requiredRevisionId when available. Use --input-file for large edits. On version conflict, reread and review the edit before retrying.",
+      );
+  } else if (slug === "google-workspace-drive-mcp") {
+    if (names.has("create_file"))
+      lines.push(
+        'For a new blank Slides deck, verify the intended Drive and Slides accounts. Use create_file with {"title":"<title>","contentMimeType":"application/vnd.google-apps.presentation"} and no upload. Use the returned id as presentationId. If editing fails, keep the original link and avoid duplicates.',
+      );
+    if (names.has("download_file_content"))
+      lines.push(
+        "Use download_file_content with fileId and --output-file to a new path. For a Google editor file specify exportMimeType to avoid a default text export.",
+      );
+  } else return [];
+  lines.push(
+    "For approvals share the exact link and wait. Resume once with --elicitation-id and any original file options. Omit --input and --input-file. Stop on refusal, missing access or uncertain results. Never fall back to REST or another account.",
+    "",
+  );
+  return lines;
+}
 
 export async function generateMcpSkill(slug: string) {
   // Skill lookup accepts only exact slugs, never MCP display names.
@@ -10,7 +127,8 @@ export async function generateMcpSkill(slug: string) {
     return route.slug === slug && route.runtimeAvailable;
   });
   if (!routes.length) return;
-  const tools = await listConnectorTools(selectMcpAccountRoutes(routes, slug));
+  const selected = selectMcpAccountRoutes(routes, slug);
+  const tools = await listConnectorTools(selected);
   const lines = [
     `# MCP tools for ${slug}`,
     "",
@@ -18,6 +136,13 @@ export async function generateMcpSkill(slug: string) {
     `Call a tool with \`okou mcp call ${slug} TOOL --input '{}' --json\`. Replace TOOL and {} with the tool name and its JSON arguments.`,
     "Use `--server ID` to disambiguate tools with the same name.",
     "",
+    ...(selected.every((route) => {
+      return (
+        isWorkspaceRoute(route, slug) && route.toolPermissions !== undefined
+      );
+    })
+      ? workspaceServiceGuidance(slug, tools)
+      : []),
     ...(isGmailConnector(slug) &&
     tools.some((tool) => {
       return (

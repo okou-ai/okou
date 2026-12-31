@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automação pausada</string>
     <string name="for_you_automation_recovery">Uma tentativa de recuperação automática foi agendada.</string>
     <string name="for_you_enable">Ativar</string>
+    <string name="for_you_reflection">Como o Okou vê você</string>
     <string name="for_you_empty">Tudo em dia</string>
     <string name="for_you_read_failed">Não foi possível carregar Para você</string>
     <string name="for_you_refresh_failed">Não foi possível atualizar Para você. Os últimos cartões carregados estão sendo exibidos.</string>
@@ -15,6 +16,7 @@
     <string name="for_you_action_failed">Não foi possível concluir esta ação</string>
     <string name="for_you_pending_action">Tente a ação anterior novamente para confirmar o resultado</string>
     <string name="for_you_automation_enabled">Automação ativada</string>
+    <string name="for_you_automation_dismiss_failed">Não foi possível dispensar este lembrete. Tente novamente.</string>
     <string name="for_you_empty_detail">O Okou trará o próximo item aqui quando houver algo que valha o seu tempo.</string>
     <string name="for_you_source">Ver origem</string>
     <string name="for_you_source_named">Ver origem · %1$s</string>

@@ -1,8 +1,8 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   auditEventsContract,
   type AuditEvent,
 } from "@okouai/api-contracts/contracts/audit-events";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,6 +13,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { desktop } from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
@@ -228,8 +229,8 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
 ]);
 
 function mockDevices() {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices: [] });
+  mockDeviceDirectory(context, () => {
+    return { devices: [] };
   });
 }
 
@@ -410,6 +411,40 @@ test("names the granted permissions and expands their details in place", async (
   expect(item.getByLabelText("Copy request ID")).toBeInTheDocument();
 });
 
+test("a Mac user can select a complete run ID without filtering the audit log", async () => {
+  desktop();
+  mockDevices();
+  mockGithubCatalog();
+  const runId = "0196d2e4-89b2-7000-8123-4a5a0a90d328";
+  const requestId = "0196d2e4-89b2-7000-8123-4a5a0a90d321";
+  const event = { ...SAMPLE_EVENTS[1], runId, requestId };
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [event], nextCursor: null });
+  });
+  const dialog = await openAccessHistory();
+  const row = await findControl("button", /Review deployment/u, dialog);
+  click(row);
+  const item = eventItem(row);
+  click(await findControl("button", "Technical details", item));
+  await within(item).findByText(requestId);
+  const filter = await findControl(
+    "button",
+    "Filter activity by this run",
+    item,
+  );
+  const target = within(filter).getByText(runId);
+  const user = userEvent.setup({ delay: null });
+  await user.pointer([
+    { target, offset: 0, keys: "[MouseLeft>]" },
+    { target, offset: runId.length },
+    "[/MouseLeft]",
+  ]);
+  expect((await user.copy())?.getData("text/plain")).toBe(runId);
+  expect(within(dialog).queryByLabelText("Clear run filter")).toBeNull();
+  await user.click(target);
+  await within(dialog).findByLabelText("Clear run filter");
+});
+
 test("shows saved device names and kinds in rows and distinguishes historical devices in the filter", async () => {
   mockDevices();
   const phoneId = crypto.randomUUID();
@@ -495,9 +530,9 @@ test("shows saved device names and kinds in rows and distinguishes historical de
 
 test("identifies shared and denied connections while the device directory loads", async () => {
   const directory = context.mocks.deferred<void>();
-  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+  mockDeviceDirectory(context, async () => {
     await directory.promise;
-    return respond(200, {
+    return {
       devices: [
         {
           id: DEVICE_BUILD,
@@ -515,7 +550,7 @@ test("identifies shared and denied connections while the device directory loads"
           ],
         },
       ],
-    });
+    };
   });
   mockDeviceHistory([
     {
@@ -727,8 +762,8 @@ test.each([
   async (connectionKind, rowLabel) => {
     const id = crypto.randomUUID();
     const displayName = "Work Pixel";
-    context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-      return respond(200, {
+    mockDeviceDirectory(context, () => {
+      return {
         devices: [
           {
             id,
@@ -746,7 +781,7 @@ test.each([
             ],
           },
         ],
-      });
+      };
     });
     const event: AuditEvent = {
       ...SAMPLE_EVENTS[4],

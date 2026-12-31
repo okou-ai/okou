@@ -1,5 +1,6 @@
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
+import { workflowAsSkills$ } from "../../signals/external/feature-switch.ts";
 import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
 import { ArrowUpRight, MessageCircle, Search } from "lucide-react";
 import {
@@ -29,6 +30,7 @@ import {
 
 export function IdeationPage() {
   const { t } = useTranslation("common");
+  const asSkills = useGet(workflowAsSkills$);
   const connectorStatusLoadable = useLoadable(connectorCatalogStatusBySlug$);
   const lastConnectorStatusBySlug = useLastResolved(
     connectorCatalogStatusBySlug$,
@@ -95,7 +97,7 @@ export function IdeationPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <nav className="flex shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground">
+      <nav className="flex shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <Link
           pathname="/"
           className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-state-hover hover:text-foreground transition-colors"
@@ -219,7 +221,10 @@ export function IdeationPage() {
                               pathname="/"
                               options={{
                                 searchParams: new URLSearchParams({
-                                  prompt: useCase.prompt,
+                                  prompt: useCase.prompt.replace(
+                                    "{{workflow}}",
+                                    asSkills ? "skill" : "workflow",
+                                  ),
                                 }),
                               }}
                               className={cn(

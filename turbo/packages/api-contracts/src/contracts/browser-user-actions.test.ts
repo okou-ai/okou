@@ -512,6 +512,33 @@ describe("Browser user-action contracts", () => {
     ).toBe(false);
   });
 
+  it("counts distinct controls across single and grouped fields", () => {
+    const field = {
+      key: "pair",
+      label: "Pair",
+      fieldKind: "text",
+      required: true,
+    };
+    const request = {
+      kind: "input",
+      title: "Enter code",
+      reason: "Complete verification",
+      callbackPrompt: "Continue",
+      pageTargetId: "page",
+    };
+    const single = { ...field, key: "other", backendNodeId: 8 };
+    const parse = (backendNodeIds: number[]) => {
+      return browserUserActionCreateRequestSchema.safeParse({
+        ...request,
+        fields: [{ ...field, backendNodeIds }, single],
+      }).success;
+    };
+    expect(parse([1, 2, 3, 4, 5, 6, 7])).toBe(true);
+    expect(parse([1, 2, 3, 4, 5, 6, 7, 9])).toBe(false);
+    expect(parse([1, 8])).toBe(false);
+    expect(parse([1, 1])).toBe(false);
+  });
+
   it("rejects duplicate field and submitted-value keys", () => {
     const field = {
       key: "username",
@@ -614,6 +641,48 @@ describe("Browser user-action contracts", () => {
         callbackDelivered: true,
       }).callbackDelivered,
     ).toBe(true);
+    expect(
+      browserUserActionResponseSchema.safeParse({
+        ...safe,
+        fields: [
+          {
+            key: "level",
+            label: "Level",
+            fieldKind: "range" as const,
+            required: false,
+            control: {
+              tagName: "INPUT" as const,
+              inputType: "range" as const,
+              rangeValue: "0.333333333333333",
+              rangeStepBase: "0",
+              max: "1",
+              step: "0.3333333333333333",
+            },
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    for (const badBase of ["", "1".repeat(129)]) {
+      expect(
+        browserUserActionResponseSchema.safeParse({
+          ...safe,
+          fields: [
+            {
+              key: "level",
+              label: "Level",
+              fieldKind: "range" as const,
+              required: false,
+              control: {
+                tagName: "INPUT" as const,
+                inputType: "range" as const,
+                rangeValue: "0.333333333333333",
+                rangeStepBase: badBase,
+              },
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
     expect(
       browserUserActionResponseSchema.safeParse({
         ...safe,

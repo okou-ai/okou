@@ -1,12 +1,18 @@
-export const WORKFLOW_GUIDE = `Workflow setup
+import { workflowTerms } from "../../lib/workflow-terms";
+import { workflowAsSkills } from "../../lib/okou-env";
 
-A workflow defines what to do. Each automation attached to it defines when to
-run. Saving instructions alone creates no schedule. Enabled recurring and event
+const definition = workflowAsSkills()
+  ? "A Skill defines what to do. An Automation defines when to run it.\nUse okou skill to manage Skills.\n"
+  : "A workflow defines what to do. Each automation attached to it defines when to\nrun. ";
+
+export const WORKFLOW_GUIDE = `${workflowTerms.label} setup
+
+${definition}Saving instructions alone creates no schedule. Enabled recurring and event
 automations can keep starting runs after this conversation.
 
 Choose the target
-- Resolve names with okou workflow list and inspect with okou workflow view
-  <workflow>. A private workflow takes precedence over a shared namesake.
+- Resolve names with okou ${workflowTerms.command} list and inspect with okou ${workflowTerms.command} view
+  <${workflowTerms.command}>. A private ${workflowTerms.noun} takes precedence over a shared namesake.
   Use an exact ID for a particular shared definition. Clarify ambiguous targets
   by name and purpose. Copy only on request. A private copy can include the
   caller's own automations, including enabled schedules. Other members'
@@ -18,14 +24,14 @@ Choose the target
   uncertain actions draft-only. Confirm before broadening side effects. Ask
   before enabling or testing anything that sends messages, contacts customers,
   modifies production, spends money or deletes data.
-- Use okou workflow create <name> or okou workflow edit <workflow> with
+- Use okou ${workflowTerms.command} create <name> or okou ${workflowTerms.command} edit <${workflowTerms.command}> with
   --instruction or --instruction-file. Use --dir only for supplementary files.
-  The CLI supplies SKILL.md. Verify with okou workflow view <workflow>.
+  The CLI supplies SKILL.md. Verify with okou ${workflowTerms.command} view <${workflowTerms.command}>.
 
-Include a workflow card
+Include a ${workflowTerms.noun} card
 - On create or when editing instructions or files, pass --recap-file ./recap.json
   in the same command. Keep it outside --dir. Skip metadata and trigger changes.
-- Summarize the complete workflow in the user's language. On edit, keep the
+- Summarize the complete ${workflowTerms.noun} in the user's language. On edit, keep the
   saved recap language unless asked otherwise. Preserve approvals and outputs
   in both the steps and bare Mermaid flowchart. Use only public connector slugs.
   Omit secrets, account details and private links. Example JSON:
@@ -35,14 +41,14 @@ Include a workflow card
 Manage automations
 - A triggered run executes the existing instructions. Do not recreate the
   automation or change its scope unless explicitly requested.
-- Only automate on request. Check okou workflow automation list <workflow>
-  first to avoid duplicates. Inspect one with okou workflow automation show <id>.
-  Update the automation for timing or filter changes. Edit the workflow for
+- Only automate on request. Check okou ${workflowTerms.command} automation list <${workflowTerms.command}>
+  first to avoid duplicates. Inspect one with okou ${workflowTerms.command} automation show <id>.
+  Update the automation for timing or filter changes. Edit the ${workflowTerms.noun} for
   instruction changes, considering all attached automations.
 - Confirm the trigger, scope and whether it should run. Read the applicable
   command for supported kinds, examples and filters before writing:
-    okou workflow automation add --help
-    okou workflow automation update --help
+    okou ${workflowTerms.command} automation add --help
+    okou ${workflowTerms.command} automation update --help
 - Use cron for wall-clock schedules, once for one future time, loop for intervals.
   Resolve local dates and pass an explicit IANA timezone for cron or once.
   For an immediate test use the app's Run now control or, with agreement,
@@ -57,7 +63,7 @@ Manage automations
   Use disable/enable to pause/resume without losing settings. Confirm unclear
   impact before pausing critical jobs. Disable or remove only with explicit
   approval. Confirm the deletion target: automation rm removes one trigger,
-  workflow delete removes the definition and its attached automations.
+  ${workflowTerms.command} delete removes the definition and its attached automations.
 - For authorization failures stop the blocked action, diagnose with
   okou connector check and follow the platform permission flow.
 

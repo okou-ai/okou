@@ -1,9 +1,13 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
+import { chatActionsRoutes } from "../chat-actions";
 import { createHash, randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string, number } from "zod";
+import {
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { mcpDialerContract } from "@okouai/api-contracts/contracts/mcp-connect";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { NODE_TUNNEL_V3_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -11,6 +15,8 @@ import { testContext, accept } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { mcpServerRoutes } from "../mcp-server";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi } from "./helpers/api-bdd";
@@ -37,6 +43,9 @@ const ticket = setupApp({ context, routes: mcpServerRoutes })(
 const devices = setupApp({ context, routes: remoteDevicesRoutes })(
   remoteDevicesContract,
 );
+const actions = setupApp({ context, routes: chatActionsRoutes })(
+  chatActionsContract,
+);
 const verifier = "a".repeat(64);
 const challenge = createHash("sha256").update(verifier).digest("hex");
 
@@ -48,6 +57,10 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
     result: {
       tools: [
         { name: "remote_setup" },
+        {
+          name: "remote_enroll",
+          inputSchema: { properties: { connectionId: { type: "string" } } },
+        },
         { name: "remote_list" },
         { name: "remote_request_access" },
         { name: "remote_connect" },
@@ -57,9 +70,18 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
     },
   });
   const legacy = await mcp.rpc(issue(), "tools/list");
+  expect(JSON.stringify(legacy)).not.toContain("remote_enroll");
   expect(JSON.stringify(legacy)).not.toContain("remote_connect");
   expect(JSON.stringify(legacy)).not.toContain("connector_request");
   const token = issue({ scope: "user:org:read okou:remote:read" });
+  for (const grant of [
+    token,
+    issue({ scope: "user:org:read okou:remote:connect" }),
+  ]) {
+    await expect(
+      mcp.rpc(grant, "tools/call", { name: "remote_enroll", arguments: {} }),
+    ).resolves.toHaveProperty("error");
+  }
   await expect(mcp.call(token, "remote_setup")).resolves.toMatchObject({
     structuredContent: { install: expect.stringContaining("--install-only") },
   });
@@ -69,6 +91,229 @@ test("exposes only the matching connect tools and keeps legacy grants isolated",
       arguments: { deviceId: randomUUID(), challenge, service: "control" },
     }),
   ).resolves.toHaveProperty("error");
+});
+
+async function enrollNode() {
+  const owner = bdd.user();
+  if (!owner.orgId) {
+    throw new Error("Missing test organization");
+  }
+  const issue = mcp.authorize(owner);
+  const token = issue({ scope });
+  const hosts = setupApp({ context, routes: computerUseRoutes })(
+    computerUseSessionHostsContract,
+  );
+  const body = {
+    installationId: randomUUID(),
+    hostName: "Dev Box",
+    appVersion: "1.56.0",
+    osVersion: "Linux",
+    supportedCapabilities: [
+      NODE_TUNNEL_V3_CAPABILITY,
+      "node.v3.presence.v1",
+      "node.service.v1",
+      "node.resources.v1",
+    ],
+    permissions: { accessibility: false, screenRecording: false },
+  };
+  server.use(
+    http.get(
+      `https://api.clerk.com/v1/organizations/${owner.orgId}/memberships`,
+      () => {
+        return HttpResponse.json({
+          data: [{ public_user_data: { user_id: owner.userId } }],
+        });
+      },
+    ),
+  );
+  await accept(
+    hosts.enroll({ headers: { authorization: `Bearer ${token}` }, body }),
+    [403],
+  );
+  const login = issue({
+    client_id: "okou_node",
+    scope: "user:org:read okou:gateway:host",
+  });
+  const enrolled = await accept(
+    hosts.enroll({ headers: { authorization: `Bearer ${login}` }, body }),
+    [200],
+  );
+  const { hostId: connectionId, hostCredential } = enrolled.body;
+  return {
+    owner: { ...owner, orgId: owner.orgId },
+    token,
+    connectionId,
+    hostCredential,
+    body,
+  };
+}
+
+test("only the matching account and organization can verify a new host, until revocation", async () => {
+  const { owner, connectionId } = await enrollNode();
+  for (const actor of [
+    bdd.user({ orgId: owner.orgId }),
+    bdd.user({ userId: owner.userId }),
+  ]) {
+    const other = mcp.authorize(actor)({ scope });
+    expect(
+      (await mcp.call(other, "remote_enroll", { connectionId })).isError,
+    ).toBeTruthy();
+  }
+  const token = mcp.authorize(owner)({ scope });
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  await accept(
+    devices.delete({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: connectionId },
+    }),
+    [204],
+  );
+  expect(
+    (await mcp.call(token, "remote_enroll", { connectionId })).isError,
+  ).toBeTruthy();
+});
+
+test("enrollment preserves service approvals and never suggests reinstalling a disconnected host", async () => {
+  const { token, connectionId, hostCredential, body } = await enrollNode();
+  const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+    deviceNodeContract,
+  );
+  expect(
+    (await mcp.call(token, "remote_enroll", { hostId: connectionId })).isError,
+  ).toBeTruthy();
+  const verified = await mcp.call(token, "remote_enroll", { connectionId });
+  expect(verified.structuredContent).toMatchObject({
+    status: "install_required",
+    connectionId,
+    install: expect.stringContaining(connectionId),
+  });
+  expect(verified.structuredContent).not.toHaveProperty("hostId");
+  expect(verified.structuredContent).not.toHaveProperty("deviceId");
+  expect(JSON.stringify(verified)).not.toContain(hostCredential);
+  const headers = { authorization: `Bearer ${hostCredential}` };
+  const registered = await accept(
+    nodes.register({
+      headers,
+      body: {
+        ...body,
+        irohTransport: makeIrohTransport(body.installationId).transport,
+      },
+    }),
+    [200],
+  );
+  serveAblyPresence(context, registered.body.v3Channel, connectionId);
+  const online = await mcp.call(token, "remote_enroll", { connectionId });
+  expect(online.structuredContent).toMatchObject({
+    status: "online",
+    connectionId,
+  });
+  expect(online.structuredContent).not.toHaveProperty("install");
+  expect(
+    (await mcp.call(token, "remote_list")).structuredContent,
+  ).toMatchObject({
+    devices: [
+      {
+        deviceId: connectionId,
+        connections: [{ id: connectionId }],
+        control: { action: "ask" },
+        network: { action: "ask" },
+      },
+    ],
+  });
+  await accept(
+    nodes.unregister({
+      headers,
+      body: {
+        hostId: connectionId,
+        endpointId: registered.body.endpointId,
+      },
+    }),
+    [200],
+  );
+  const offline = await mcp.call(token, "remote_enroll", { connectionId });
+  expect(offline.structuredContent).toMatchObject({
+    status: "offline",
+    connectionId,
+  });
+  expect(offline.structuredContent).not.toHaveProperty("install");
+});
+
+test("keeps Clerk identities out of standalone MCP tickets and renewals", async () => {
+  setupOkouRelayEnv();
+  const { owner, token, connectionId, hostCredential, body } =
+    await enrollNode();
+  const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+    deviceNodeContract,
+  );
+  const { transport } = makeIrohTransport(body.installationId);
+  const registered = await accept(
+    nodes.register({
+      headers: { authorization: `Bearer ${hostCredential}` },
+      body: { ...body, irohTransport: transport },
+    }),
+    [200],
+  );
+  serveAblyPresence(context, registered.body.v3Channel, connectionId);
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  await accept(
+    devices.setServiceAccess({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: connectionId },
+      body: { service: "control", action: "allow", expiresIn: "1h" },
+    }),
+    [204],
+  );
+  const result = await mcp.call(token, "remote_connect", {
+    deviceId: connectionId,
+    service: "control",
+    challenge,
+  });
+  const { permit, expiresAt } = object({
+    permit: string(),
+    expiresAt: number(),
+  }).parse(result.structuredContent);
+  for (const renewEndpoint of [undefined, transport.endpointId]) {
+    const grant = await accept(
+      ticket.ticket({
+        body: {
+          permit,
+          verifier,
+          operation: "exec",
+          renewEndpoint,
+        },
+      }),
+      [200],
+    );
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        grant.body.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      sub: `${connectionId}:${expiresAt}`,
+      aud: connectionId,
+      operations: ["exec"],
+    });
+    expect(JSON.stringify(claims)).not.toContain(owner.userId);
+    expect(JSON.stringify(claims)).not.toContain(owner.orgId);
+  }
+});
+
+test("enrollment rejects existing desktop connections and credential input", async () => {
+  const owner = bdd.user();
+  const { hostId: connectionId } =
+    await createComputerUseBddApi(context).startComputerUseHost(owner);
+  const token = mcp.authorize(owner)({ scope });
+  for (const input of [
+    { connectionId },
+    { hostCredential: "unexpected" },
+    { connectionId: "Dev Box" },
+  ]) {
+    expect(
+      (await mcp.call(token, "remote_enroll", input)).isError,
+    ).toBeTruthy();
+  }
 });
 
 test("checks the actual account and catalog policy before injecting a credential, and never follows a redirect", async () => {
@@ -208,17 +453,17 @@ test("a declined MCP request stays denied even while the device allows asking ag
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   const headers = { authorization: "Bearer clerk-session" };
   const review = await accept(
-    devices.accessRequest({ headers, params: { actionId } }),
+    actions.get({ headers, params: { actionId } }),
     [200],
   );
   expect(review.body.status).toBe("pending");
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers,
       params: { actionId },
-      body: { action: "deny" },
+      body: { choice: "deny" },
     }),
-    [204],
+    [200],
   );
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
@@ -258,13 +503,6 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
   if (!owner.orgId) {
     throw new Error("Missing test organization");
   }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...owner, orgId: owner.orgId },
-    {
-      [FeatureSwitchKey.RemoteAgentSessions]: false,
-    },
-  );
   const token = mcp.authorize(owner)({ scope });
   server.use(
     http.get(
@@ -291,27 +529,28 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     authorizationUrl: string(),
     actionId: string(),
   }).parse(request.structuredContent);
-  expect(new URL(authorizationUrl).searchParams.get("actionId")).toBe(actionId);
+  expect(new URL(authorizationUrl).pathname).toBe("/actions/" + actionId);
+  expect(new URL(authorizationUrl).search).toBe("");
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
   ).toStrictEqual({ actionId, status: "pending" });
   const headers = { authorization: "Bearer clerk-session" };
   createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers: { authorization: `Bearer ${token}` },
       params: { actionId },
-      body: { action: "approve", expiresIn: "1h" },
+      body: { choice: "approve", duration: "1h" },
     }),
     [401],
   );
   await accept(
-    devices.decideAccess({
+    actions.decide({
       headers,
       params: { actionId },
-      body: { action: "approve", expiresIn: "1h" },
+      body: { choice: "approve", duration: "1h" },
     }),
-    [204],
+    [200],
   );
   expect(
     (await mcp.call(token, "remote_list", { actionId })).structuredContent,
@@ -352,10 +591,18 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     ticket.ticket({ body: { ...body, operation: "agent-pty" } }),
     [200],
   );
-  await accept(
-    ticket.ticket({ body: { ...body, operation: "agent-sessions" } }),
-    [403],
+  const agentRequest = { ...body, operation: "agent-sessions" as const };
+  const agent = await accept(ticket.ticket({ body: agentRequest }), [200]);
+  const agentPayload: unknown = JSON.parse(
+    Buffer.from(agent.body.ticket.split(".")[1] ?? "", "base64url").toString(
+      "utf8",
+    ),
   );
+  expect(agentPayload).toMatchObject({
+    operations: ["agent-sessions"],
+    aud: hostId,
+  });
+  expect(agentPayload).not.toHaveProperty("owner");
   const renew = { ...body, renewEndpoint: grant.body.target.endpointId };
   await accept(ticket.ticket({ body: renew }), [200]);
   await accept(
@@ -371,6 +618,7 @@ test("exchanges a proof-bound permit for agent-only tickets and rejects renewal 
     [204],
   );
   await accept(ticket.ticket({ body: renew }), [403]);
+  await accept(ticket.ticket({ body: agentRequest }), [403]);
   await accept(
     devices.setServiceAccess({
       headers,
@@ -418,11 +666,21 @@ test("returns a review link for a named ungranted permission and respects a late
     ask.structuredContent,
   );
   const url = new URL(authorizationUrl);
-  expect(url.searchParams.get("items")).toBe(
-    JSON.stringify([{ connectorSlug: "slack", permission: "chat:write" }]),
-  );
-  expect(url.searchParams.get("userId")).toBe(actor.userId);
-  expect(url.searchParams.get("orgId")).toBe(actor.orgId);
+  expect(url.pathname).toMatch(/^\/actions\/[0-9a-f-]+$/);
+  expect(url.search).toBe("");
+  const params = { actionId: url.pathname.slice("/actions/".length) };
+  const headers = { authorization: "Bearer clerk-session" };
+  const { clerk } = createRouteMocks(context);
+  clerk.session(bdd.user().userId, actor.orgId);
+  await accept(actions.get({ headers, params }), [404]);
+  clerk.session(actor.userId, actor.orgId);
+  const review = await accept(actions.get({ headers, params }), [200]);
+  expect(review.body.request).toMatchObject({
+    actionType: "connector.permission",
+    arguments: {
+      items: [{ connectorSlug: "slack", permission: "chat:write" }],
+    },
+  });
   await createChatConnectorAccessApi(context).applyPermissions(actor, {
     target: { kind: "builtin", connectorSlug: "slack" },
     mode: "patch",

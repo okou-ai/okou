@@ -1,3 +1,4 @@
+import { SIDEBAR_MENU_REVEAL_CLASS } from "./sidebar-surface.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -32,7 +33,11 @@ import { artifactLibraryViewport } from "../../signals/artifacts-page/artifact-l
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ArtifactActionTooltip } from "./artifact-actions.tsx";
+import {
+  ArtifactActionTooltip,
+  ArtifactMenuLoading,
+  useArtifactPanelMenu,
+} from "./artifact-actions.tsx";
 import {
   artifactFavoriteScope,
   emptyArtifactFavoriteTarget$,
@@ -45,15 +50,15 @@ function actionId(origin: ArtifactDeletionOrigin, id: string) {
 
 export function ArtifactMoreMenu({
   target,
+  open,
   origin = "row",
   onOpenChange,
-  iconSize = 16,
   children,
 }: {
   readonly target?: ArtifactSummary;
+  readonly open?: boolean;
   readonly origin?: ArtifactDeletionOrigin;
   readonly onOpenChange?: ComponentProps<typeof DropdownMenu>["onOpenChange"];
-  readonly iconSize?: number;
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -63,7 +68,7 @@ export function ArtifactMoreMenu({
     return $.artifacts.actions.more;
   });
   return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
+    <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
       <ArtifactActionTooltip label={label}>
         <DropdownMenuTrigger
           id={target && actionId(origin, target.id)}
@@ -73,11 +78,17 @@ export function ArtifactMoreMenu({
               type="button"
               variant="quiet"
               size="icon-sm"
+              iconSize={
+                origin === "page" || origin === "workspace" ? "md" : "sm"
+              }
+              className={
+                origin === "workspace" ? SIDEBAR_MENU_REVEAL_CLASS : undefined
+              }
               highlightWhenOpen
             />
           }
         >
-          <Ellipsis size={iconSize} />
+          <Ellipsis />
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>
       <DropdownMenuContent align="end" sideOffset={6}>
@@ -115,9 +126,13 @@ function usePreviewFavorite(
   const target = useLoadable(
     matches ? scope.target$ : emptyArtifactFavoriteTarget$,
   );
-  return target.state === "hasData" && target.data
-    ? { ...target.data, toggle$: scope.toggle$ }
-    : null;
+  return {
+    pending: matches && target.state === "loading",
+    favorite:
+      target.state === "hasData" && target.data
+        ? { ...target.data, toggle$: scope.toggle$ }
+        : null,
+  };
 }
 
 export function ArtifactLightboxFavoriteMenu({
@@ -125,10 +140,14 @@ export function ArtifactLightboxFavoriteMenu({
 }: {
   readonly url: string;
 }) {
-  const favorite = usePreviewFavorite("dialog", undefined, url);
-  return favorite ? (
-    <ArtifactMoreMenu iconSize={18}>
-      <ArtifactFavoriteMenuItem {...favorite} />
+  const { favorite, pending } = usePreviewFavorite("dialog", undefined, url);
+  return favorite || pending ? (
+    <ArtifactMoreMenu>
+      {favorite ? (
+        <ArtifactFavoriteMenuItem {...favorite} />
+      ) : (
+        <ArtifactMenuLoading />
+      )}
     </ArtifactMoreMenu>
   ) : null;
 }
@@ -152,21 +171,28 @@ export function ArtifactDeleteButton({
   artifactId,
   favoriteUrl,
   origin = "sidebar",
+  pending,
   target,
 }: {
   readonly artifactId?: string;
   readonly favoriteUrl: string;
   readonly origin?: "sidebar" | "page";
+  readonly pending?: boolean;
   readonly target?: ArtifactSummary;
 }) {
   const { t } = useTranslation();
-  const favorite = usePreviewFavorite(origin, artifactId, favoriteUrl);
+  const { favorite, pending: favoritePending } = usePreviewFavorite(
+    origin,
+    artifactId,
+    favoriteUrl,
+  );
   const request = useSet(requestArtifactDeletion$);
   const signal = useViewSignal();
-  if (!target && !favorite) {
+  const menu = useArtifactPanelMenu("more");
+  const loading = origin === "sidebar" && (pending || favoritePending);
+  if (!target && !favorite && !loading) {
     return null;
   }
-  const iconSize = origin === "page" ? 18 : 16;
   return (
     <span className="inline-flex">
       {origin === "page" && target && !favorite ? (
@@ -176,7 +202,8 @@ export function ArtifactDeleteButton({
           type="button"
           variant="quiet"
           size="icon-sm"
-          className="shrink-0 text-muted-foreground hover:text-destructive"
+          iconSize="md"
+          className="shrink-0 hover:text-destructive"
           aria-label={t(($) => {
             return $.artifacts.deletion.delete;
           })}
@@ -184,10 +211,15 @@ export function ArtifactDeleteButton({
             request(target, origin, signal);
           }}
         >
-          <Trash2 size={iconSize} />
+          <Trash2 />
         </Button>
       ) : (
-        <ArtifactMoreMenu target={target} origin={origin} iconSize={iconSize}>
+        <ArtifactMoreMenu
+          target={target}
+          origin={origin}
+          {...(origin === "sidebar" ? menu : {})}
+        >
+          {!target && !favorite && <ArtifactMenuLoading />}
           {favorite && <ArtifactFavoriteMenuItem {...favorite} />}
         </ArtifactMoreMenu>
       )}
@@ -208,7 +240,7 @@ export function ArtifactDeleteDialog({
   const target = useGet(deletionTarget$);
   if (
     target?.origin !== origin ||
-    (origin !== "row" && target.id !== artifactId)
+    (origin !== "row" && origin !== "workspace" && target.id !== artifactId)
   ) {
     return null;
   }

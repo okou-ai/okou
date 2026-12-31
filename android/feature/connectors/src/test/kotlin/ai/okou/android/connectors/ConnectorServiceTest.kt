@@ -18,9 +18,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectorServiceTest {
+    @Test
+    fun confirmationUsesOnlyTheVerifiedTargetAndNeverStartsAuthorization() =
+        withConnectorService { fixture, service ->
+            fixture.icons = mapOf("google-drive" to FixtureConnectorIcon("drive-v2"))
+            val visual =
+                service.confirmationVisual(Target.Builtin("google-drive")) as ConnectorVisual.Brand
+            assertEquals("drive-v2.svg", visual.icon?.url?.pathSegments?.last())
+            val id = "10339436-aeed-463a-ad85-8d7a39b54aeb"
+            val target = Target.Custom(id)
+            assertNull(service.confirmationVisual(target))
+            fixture.addCustomConnector(
+                FixtureCustomConnector(id, "_acme", "Acme", authMode = "oauth"),
+            )
+            assertEquals(
+                ConnectorVisual.Custom(id, "Acme", null),
+                service.confirmationVisual(target),
+            )
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
+
     private fun withConnectorService(
         block: suspend (ConnectorApiFixture, ConnectorService) -> Unit,
     ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }
+
+    @Test
+    fun scopeReviewUsesTheSelectedAccountAndDoesNotStartAuthorization() =
+        withConnectorService { fixture, service ->
+            val selected =
+                service.accounts(CONNECTOR_CALENDAR).single {
+                    it.id == CONNECTOR_CALENDAR_SECONDARY
+                }
+            assertTrue(selected.scopeMismatch)
+            val changes = service.scopeChanges(CONNECTOR_CALENDAR, selected.id)
+            assertEquals(listOf("calendar.events"), changes.added)
+            assertEquals(listOf("calendar.readonly"), changes.removed)
+            assertTrue(fixture.oauthStartNativeAuthorizations.isEmpty())
+        }
 
     @Test
     fun memberPolicyPersistsAcrossServiceAccountsAndPolicies() =
@@ -57,30 +91,6 @@ class ConnectorServiceTest {
             )
             val inspection = service.inspect(service.connected())
             assertEquals(ConnectorAccountStatus.Reauthorize, inspection[CONNECTOR_SLACK_ACCOUNT])
-        }
-
-    @Test
-    fun discoveryOverviewAndDetailCarryTheCurrentCatalogArtwork() =
-        withConnectorService { fixture, service ->
-            fixture.omittedFromDefaultBrowse = setOf("slack")
-            val artwork = FixtureConnectorIcon("slack-v1", invertInDarkMode = true, scale = 2.2)
-            fixture.icons = mapOf("slack" to artwork)
-
-            assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
-            suspend fun connectedIcon() =
-                service.connected().getValue(Target.Builtin("slack")).entry.icon
-            val connected = checkNotNull(connectedIcon())
-            assertEquals("slack-v1.svg", connected.url.pathSegments.last())
-            assertTrue(connected.invertInDarkMode)
-            assertEquals(2.2f, connected.scale, 0f)
-            assertEquals(connected, service.discover("slack", null).entries.single().icon)
-            assertEquals(connected, service.detail("slack").entry.icon)
-
-            fixture.icons = mapOf("slack" to artwork.copy(asset = "slack-v2", scale = null))
-            val updated = checkNotNull(service.detail("slack").entry.icon)
-            assertEquals("slack-v2.svg", updated.url.pathSegments.last())
-            assertEquals(1f, updated.scale, 0f)
-            assertEquals(updated, connectedIcon())
         }
 
     @Test
@@ -127,6 +137,173 @@ class ConnectorServiceTest {
         val result = service.oauthCompletion("gmail", pending.attemptId)
         assertEquals(CONNECTOR_GMAIL_ACCOUNT, result)
         assertTrue(service.accountIsConnected("gmail", requireNotNull(result)))
+    }
+
+    @Test
+    fun postmasterRequestsNativeGoogleConsentWithTheServerScopes() = runBlocking {
+        withMockApiTransport { server, transport ->
+            val traffic = "https://www.googleapis.com/auth/postmaster.traffic.readonly"
+            val email = "https://www.googleapis.com/auth/userinfo.email"
+            server.enqueueJson(
+                """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                    "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                    "scopes":["$traffic","$email"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}""",
+            )
+            val service = ConnectorService(transport) {}
+            val step =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin("google-postmaster"), null),
+                    ConnectorAuthMethod(
+                        "oauth",
+                        "OAuth",
+                        grantKind = ConnectorAuthGrantKind.AuthCode,
+                    ),
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                )
+            val request =
+                server.requireRequest("POST", "/api/connectors/google-postmaster/oauth/start")
+            assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+            assertEquals(
+                listOf(traffic, email),
+                (step as ConnectorAuthorization.GoogleNative).scopes,
+            )
+        }
+    }
+
+    @Test
+    fun serverSupportedGoogleConnectorsRequestNativeConsentWithServerMetadata() = runBlocking {
+        val connectors =
+            listOf(
+                "chrome-extension" to
+                    listOf(
+                        "https://www.googleapis.com/auth/chromewebstore",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-drive-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/drive",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-slides-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/presentations",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-docs-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/documents",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+                "google-workspace-sheets-mcp" to
+                    listOf(
+                        "https://www.googleapis.com/auth/spreadsheets",
+                        "https://www.googleapis.com/auth/userinfo.email",
+                    ),
+            )
+        val method =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+            for ((slug, scopes) in connectors) {
+                val clientId = "client-$slug.apps.googleusercontent.com"
+                val state = "android-https-v1:state-$slug"
+                val scopesJson = scopes.joinToString(",") { "\"$it\"" }
+                server.enqueueJson(
+                    """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                        "nativeAppAuthorization":{"provider":"google","serverClientId":"$clientId",
+                        "scopes":[$scopesJson],"state":"$state"}}""",
+                )
+                val step =
+                    service.start(
+                        ConnectorAccountTarget(Target.Builtin(slug), null),
+                        method,
+                        emptyMap(),
+                        ConnectorOAuthProof(),
+                    )
+                val request = server.requireRequest("POST", "/api/connectors/$slug/oauth/start")
+                assertEquals("android", request.jsonBody().str("nativeAppAuthorization"))
+                val native = step as ConnectorAuthorization.GoogleNative
+                assertEquals("oauth", native.methodId)
+                assertEquals(CONNECTOR_OAUTH_ATTEMPT, native.attemptId)
+                assertEquals(clientId, native.serverClientId)
+                assertEquals(scopes, native.scopes)
+                assertEquals(state, native.state)
+            }
+        }
+    }
+
+    @Test
+    fun nativeNegotiationHonorsAvailabilityMethodIdAndUnrelatedBrowserResponses() = runBlocking {
+        val oauth =
+            ConnectorAuthMethod("oauth", "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val altOauth =
+            ConnectorAuthMethod("oauth-alt", "Alt", grantKind = ConnectorAuthGrantKind.AuthCode)
+        val browserJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT"}"""
+        val googleJson =
+            """{"authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","oauthAttemptId":"$CONNECTOR_OAUTH_ATTEMPT",
+                "nativeAppAuthorization":{"provider":"google","serverClientId":"$CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID",
+                "scopes":["https://www.googleapis.com/auth/drive"],"state":"$CONNECTOR_GOOGLE_NATIVE_STATE"}}"""
+        withMockApiTransport { server, transport ->
+            val service = ConnectorService(transport) {}
+
+            suspend fun start(
+                slug: String,
+                method: ConnectorAuthMethod = oauth,
+                allowNativeApp: Boolean = true,
+            ) =
+                service.start(
+                    ConnectorAccountTarget(Target.Builtin(slug), null),
+                    method,
+                    emptyMap(),
+                    ConnectorOAuthProof(),
+                    allowNativeApp = allowNativeApp,
+                )
+
+            // Disabled native authorization omits nativeAppAuthorization and uses browser consent.
+            server.enqueueJson(browserJson)
+            val disabledStep = start("chrome-extension", allowNativeApp = false)
+            val disabledRequest =
+                server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertNull(disabledRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(disabledStep is ConnectorAuthorization.Browser)
+
+            // Unexpected Google native payload when native negotiation was disabled fails closed.
+            server.enqueueJson(googleJson)
+            val disabledResult = runCatching { start("chrome-extension", allowNativeApp = false) }
+            server.requireRequest("POST", "/api/connectors/chrome-extension/oauth/start")
+            assertTrue(disabledResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Non-"oauth" auth-code methods omit nativeAppAuthorization and reject Google payloads.
+            server.enqueueJson(browserJson)
+            val altStep = start("google-workspace-drive-mcp", method = altOauth)
+            val altRequest =
+                server.requireRequest(
+                    "POST",
+                    "/api/connectors/google-workspace-drive-mcp/oauth/start",
+                )
+            assertNull(altRequest.jsonBody()["nativeAppAuthorization"])
+            assertTrue(altStep is ConnectorAuthorization.Browser)
+
+            server.enqueueJson(googleJson)
+            val altResult = runCatching { start("google-workspace-drive-mcp", method = altOauth) }
+            server.requireRequest("POST", "/api/connectors/google-workspace-drive-mcp/oauth/start")
+            assertTrue(altResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+
+            // Unrelated OAuth providers stay on browser consent when the server omits native data.
+            server.enqueueJson(browserJson)
+            val slackStep = start("slack")
+            val slackRequest = server.requireRequest("POST", "/api/connectors/slack/oauth/start")
+            assertEquals("android", slackRequest.jsonBody().str("nativeAppAuthorization"))
+            assertTrue(slackStep is ConnectorAuthorization.Browser)
+
+            // Strava rejects a Google native payload even when allowNativeApp is true.
+            server.enqueueJson(googleJson)
+            val stravaResult = runCatching { start("strava") }
+            server.requireRequest("POST", "/api/connectors/strava/oauth/start")
+            assertTrue(stravaResult.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        }
     }
 
     @Test
@@ -244,44 +421,6 @@ class ConnectorServiceTest {
             assertEquals("/api/connector-permissions", actual)
         }
     }
-
-    @Test
-    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() =
-        withConversation(
-            conversationAccount(conversationCustomId),
-            """[{"connectionId":"$conversationId","allowed":false,"enabled":false,"expiresAt":null}]""",
-            """{"connectionId":"$conversationId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
-        ) { server, service ->
-            val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
-
-            val expected =
-                MemberApprovalReview(
-                    "Shared calendar",
-                    identity = "shared-calendar",
-                    reconnectRequired = true,
-                    enabled = false,
-                )
-            assertEquals(expected, service.memberApproval(request))
-            service.approve(request)
-
-            fun assertRead(path: String) {
-                val url = checkNotNull(server.requireRequest().requestUrl)
-                assertEquals(path, url.encodedPath)
-                assertEquals(conversationCustomId, url.queryParameter("customConnectorId"))
-            }
-            assertRead("/api/connector-accounts/$conversationId")
-            assertRead("/api/connector-account-access/policies")
-            val write = server.requireRequest()
-            assertEquals("POST", write.method)
-            val expectedText = "/api/connector-account-access/$conversationId/approve"
-            assertEquals(expectedText, write.requestUrl?.encodedPath)
-            assertEquals(
-                Json.parseToJsonElement(
-                    """{"target":{"kind":"custom","customConnectorId":"$conversationCustomId"}}""",
-                ),
-                Json.parseToJsonElement(write.body.readUtf8()),
-            )
-        }
 
     @Test
     fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() =

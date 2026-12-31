@@ -937,6 +937,12 @@ impl HostEnv {
             use_mock_codex: std::env::var(guest_contracts::env::USE_MOCK_CODEX_ENV).ok(),
         }
     }
+
+    pub(super) fn mock_codex_for(&self, context: &ExecutionContext) -> Option<&str> {
+        self.use_mock_codex
+            .as_deref()
+            .filter(|_| context.real_agent_in_preview != Some(true))
+    }
 }
 
 pub(super) fn is_runner_owned_env_key(key: &str) -> bool {
@@ -995,11 +1001,7 @@ pub(super) fn insert_codex_env(
     context: &ExecutionContext,
     host_env: &HostEnv,
 ) {
-    // Pass USE_MOCK_CODEX from host environment for testing unless preview
-    // evaluation explicitly asks for the real agent runtime.
-    if let Some(val) = &host_env.use_mock_codex
-        && !context.real_agent_in_preview.unwrap_or(false)
-    {
-        env.insert(guest_contracts::env::USE_MOCK_CODEX_ENV.into(), val.clone());
+    if let Some(val) = host_env.mock_codex_for(context) {
+        env.insert(guest_contracts::env::USE_MOCK_CODEX_ENV.into(), val.into());
     }
 }

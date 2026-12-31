@@ -1,3 +1,4 @@
+import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { defineConfig } from "i18next-cli";
 
 export default defineConfig({
@@ -15,6 +16,42 @@ export default defineConfig({
     "zh-Hans",
     "zh-Hant",
   ],
+  plugins: [
+    {
+      name: "builtin-template-copy",
+      onEnd(keys) {
+        // Expand the two object selectors into the actual API catalog at
+        // extraction time. A new slug then needs copy in every locale.
+        const catalog = buildBuiltinTemplatesResponse();
+        function add(key: string, defaultValue: string) {
+          keys.set(`common:${key}`, { ns: "common", key, defaultValue });
+        }
+        if (keys.delete("common:chat.templates.builtinTitles")) {
+          for (const item of [
+            ...catalog.presentations,
+            ...catalog.documents,
+            ...catalog.illustrations,
+            ...catalog.posters,
+            ...catalog.technicalImages,
+            ...catalog.productMaterialImages,
+          ]) {
+            add(
+              `chat.templates.builtinTitles.${item.slug}`,
+              item.title.replace(/^Ambient /u, ""),
+            );
+          }
+        }
+        if (keys.delete("common:documentTemplates.descriptions")) {
+          for (const item of catalog.documents) {
+            add(
+              `documentTemplates.descriptions.${item.slug}`,
+              item.description,
+            );
+          }
+        }
+      },
+    },
+  ],
   extract: {
     input: ["src/**/*.{ts,tsx}"],
     ignore: [
@@ -28,6 +65,8 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
+      // These translated overrides are selected as a bundle after Lab loads.
+      "workflowAsSkills.*",
       // Codex status and activity labels are selected from live diagnostics.
       "agentContext.subagents.*",
       // These labels are selected by normalized file kind and recovery reason.
@@ -35,6 +74,10 @@ export default defineConfig({
       "chat.errors.recovery.*",
       // Brand guide captions are selected by the stable catalog slug.
       "chat.templates.brandGuides.*",
+      // Local galleries select their labels by card ID or design slug.
+      "chat.templates.cardTitles.*",
+      "chat.templates.showcaseTitles.*",
+      "chat.templates.socialTitles.*",
       // Desktop connection status is selected by the active phase.
       "remoteDesktop.*",
       // The network diagram localizes region codes supplied by the API.

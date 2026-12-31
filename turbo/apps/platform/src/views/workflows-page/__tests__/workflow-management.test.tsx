@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   SKILL_IMPORT_LIMITS,
   skillImportSessionsContract,
@@ -26,6 +27,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { mountMacSelectionStyles } from "../../css/__tests__/mac-selection-fixture.ts";
 import { now } from "../../../lib/time.ts";
 import {
   findFastControl,
@@ -37,7 +39,10 @@ import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
 const context = testContext();
 const skillImportRoute = "/workflows?source=skill-import";
 
-async function openSkillImportPage(expiresAt = "2099-01-01T00:00:00.000Z") {
+async function openSkillImportPage(
+  expiresAt = "2099-01-01T00:00:00.000Z",
+  asSkills = false,
+) {
   const uploads: WorkflowDetailResponse[] = [];
   serveWorkflows(context, () => {
     return uploads;
@@ -55,7 +60,11 @@ async function openSkillImportPage(expiresAt = "2099-01-01T00:00:00.000Z") {
   context.mocks.api(skillImportSessionsContract.listSkills, ({ respond }) => {
     return respond(200, uploads);
   });
-  await setupPage({ context, path: skillImportRoute });
+  await setupPage({
+    context,
+    path: skillImportRoute,
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
+  });
   const trigger = await findFastControl("button", "Import skills");
   return {
     trigger,
@@ -341,39 +350,15 @@ test("switching tools retires the unfinished prompt and reads only the new sessi
   expect(reads).toStrictEqual([codexId]);
 });
 
-test("switching workspaces closes skill import and resets the selected tool and prompt", async () => {
-  const { trigger } = await openSkillImportPage();
-  const first = await openImportDialog(trigger);
-  click(await findFastControl("radio", "Codex", first));
-  click(await findFastControl("button", "Show full prompt", first));
-  await waitFor(() => {
-    expect(
-      within(first).getByRole("region", { name: "Skill import prompt" }),
-    ).toHaveTextContent("vm0_skillimport_codex_local");
-  });
-  act(() => {
-    context.mocks.clerk().organization({
-      activeOrg: { id: "org_second", name: "Second workspace" },
-      memberships: [{ id: "org_second" }],
-    });
-    context.mocks.clerk().stateChanged();
-  });
-  await waitFor(() => {
-    expect(first).not.toBeInTheDocument();
-  });
-  const next = await openImportDialog(
-    await findFastControl("button", "Import skills"),
-  );
-  await expect(
-    findFastControl("radio", "Claude Code", next),
-  ).resolves.toBeChecked();
+test("the skills dialog labels an arriving import as a private skill", async () => {
+  const { trigger, upload } = await openSkillImportPage(undefined, true);
+  const dialog = await openImportDialog(trigger);
+  await readyFeed();
+  upload("evening-review", "Evening review");
+  await within(dialog).findByText("Evening review");
   expect(
-    within(next).queryByRole("region", { name: "Skill import prompt" }),
-  ).toBeNull();
-  click(await findFastControl("button", "Show full prompt", next));
-  await expect(
-    within(next).findByRole("region", { name: "Skill import prompt" }),
-  ).resolves.toHaveTextContent("vm0_skillimport_claudeCode_local");
+    within(dialog).getByText("Imported as a private skill."),
+  ).toBeInTheDocument();
 });
 
 test("skill-import-dialog-005 Modified and auxiliary workflow-link activations preserve the live import session", async () => {
@@ -402,6 +387,7 @@ test("skill-import-dialog-005 Modified and auxiliary workflow-link activations p
   }
   upload("evening-review", "Evening review");
   await d.findByText("Evening review");
+  expect(d.getByText("Imported as an Okou workflow.")).toBeInTheDocument();
   await expect(d.findByRole("status")).resolves.toHaveTextContent(
     "1 imported · listening for more",
   );
@@ -522,6 +508,27 @@ test("workflow-instructions-006 a discarded notes edit cannot be restored by und
   await expect(
     screen.findByText("You have unsaved changes"),
   ).resolves.toBeVisible();
+});
+
+test("Mac users can copy part of a read-only workflow instruction without editing it", async () => {
+  const work = salesWorkflow(context, { canManage: false, canPublish: false });
+  serveWorkflows(context, () => {
+    return [work];
+  });
+  await setupPage({ context, path: `/workflows/${work.id}/instructions` });
+  const instruction = await screen.findByText("Review the pipeline");
+  mountMacSelectionStyles(context.signal);
+  const user = userEvent.setup({ delay: null });
+  await user.pointer([
+    { target: instruction, offset: 7, keys: "[MouseLeft>]" },
+    { target: instruction, offset: 19 },
+    "[/MouseLeft]",
+  ]);
+  const copied = await user.copy();
+  expect(copied?.getData("text/plain")).toBe("the pipeline");
+  await user.keyboard("x");
+  expect(instruction).toHaveTextContent("Review the pipeline");
+  expect(screen.queryByText("You have unsaved changes")).toBeNull();
 });
 
 test("opens a retired snapshot file from its original URL with read-only content", async () => {

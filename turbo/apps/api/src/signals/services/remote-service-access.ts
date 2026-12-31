@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { sharedConnection } from "./remote-audience";
 import { verifyClerkComputerUseMembership } from "../external/clerk";
 import { command } from "ccstate";
@@ -90,7 +91,7 @@ export function servicePolicies(
 }
 
 type DeadlineRequest = RemoteDeviceOwner & {
-  targetHostId: string;
+  connectionId: string;
   credentialActive: SQL | undefined;
   services: readonly RemoteService[];
   service: ComputerService;
@@ -100,7 +101,7 @@ export const serviceDeadline$ = command(
   async (
     { get },
     params: DeadlineRequest,
-    generation: number,
+    endpointId: string,
     signal: AbortSignal,
   ) => {
     const [grant] = await get(db$)
@@ -117,10 +118,11 @@ export const serviceDeadline$ = command(
       )
       .where(
         and(
-          eq(hosts.id, params.targetHostId),
+          eq(hosts.id, params.connectionId),
           eq(hosts.orgId, params.orgId),
           isNull(hosts.revokedAt),
-          eq(hosts.connectionGeneration, generation),
+          eq(registeredEndpointSql, endpointId),
+          eq(hosts.status, "online"),
           or(eq(hosts.userId, params.userId), sharedConnection(params)),
           params.credentialActive,
         ),

@@ -17,8 +17,8 @@ use super::job_spawn::{JobProfile, JobResult, SpawnContext, SpawnJobRequest, spa
 use super::{OuterJobPanicPoint, maybe_panic_outer_job};
 use crate::SharedFactory;
 use crate::activation::{
-    JobActivationError, JobActivationGuard, JobActivationResources, JobActivationSetup,
-    ReadyExecutionResource, blank_pool_selection_telemetry,
+    HomeCheckout, JobActivationError, JobActivationGuard, JobActivationResources,
+    JobActivationSetup, ReadyExecutionResource, blank_pool_selection_telemetry,
 };
 use crate::executor::{
     BlankPoolSelection, RunnerPreSpawnPhase, RunnerPreSpawnTiming, validate_resume_session_id,
@@ -39,7 +39,8 @@ use crate::resource_budget::ResourceBudget;
 use crate::status::StatusTracker;
 use crate::telemetry::JobTelemetry;
 use runner_provider::{ExecutionJob, JobCandidate};
-use runner_provider::{RunCancellationRegistration, RunCancellationRegistry};
+use runner_provider::{RunControlRegistry, RunRegistration};
+#[cfg(test)]
 use runner_types::ids::RunId;
 
 pub(super) struct LocalJob {
@@ -63,17 +64,17 @@ pub(super) struct PreparedLocalJob {
 
 /// Ordinary job custody, excluding the specialized finalizing successor.
 pub(super) struct SandboxAcceptedJob {
-    pub(super) preferred_home_source: Option<RunId>,
+    pub(super) home_checkout: Option<HomeCheckout>,
     pub(super) job: ExecutionJob,
     pub(super) resource: SandboxAcceptedResource,
-    pub(super) cancellation: RunCancellationRegistration,
+    pub(super) cancellation: RunRegistration,
     pub(super) accepted_at: Instant,
     pub(super) blank_pool_selection: Option<BlankPoolSelection>,
 }
 
 pub(super) struct AcceptanceContext {
     pub(super) mode_rx: tokio::sync::watch::Receiver<RunnerMode>,
-    pub(super) cancel_tokens: RunCancellationRegistry,
+    pub(super) run_registry: RunControlRegistry,
     pub(super) spawn_ctx: SpawnContext,
 }
 
@@ -84,7 +85,7 @@ impl AcceptanceContext {
             idle_pool: &self.spawn_ctx.idle_pool,
             status: &self.spawn_ctx.status,
             mode_rx: &self.mode_rx,
-            cancel_tokens: &self.cancel_tokens,
+            run_registry: &self.run_registry,
             provider: self.spawn_ctx.provider.as_ref(),
             budget: &self.spawn_ctx.budget,
             idle_destroy_tracker: &self.spawn_ctx.idle_destroy_tracker,
@@ -99,7 +100,7 @@ pub(super) struct JobActivationContext<'a> {
     pub(super) idle_pool: &'a SharedIdlePool,
     pub(super) status: &'a Arc<StatusTracker>,
     pub(super) mode_rx: &'a tokio::sync::watch::Receiver<RunnerMode>,
-    pub(super) cancel_tokens: &'a RunCancellationRegistry,
+    pub(super) run_registry: &'a RunControlRegistry,
     pub(super) spawn_ctx: &'a SpawnContext,
 }
 
@@ -168,7 +169,7 @@ fn acceptance_resources<'a>(ctx: &'a JobActivationContext<'_>) -> AcceptanceReso
         idle_pool: ctx.idle_pool,
         status: ctx.status,
         mode_rx: ctx.mode_rx,
-        cancel_tokens: ctx.cancel_tokens,
+        run_registry: ctx.run_registry,
         provider: ctx.spawn_ctx.provider.as_ref(),
         budget: ctx.budget,
         idle_destroy_tracker: &ctx.spawn_ctx.idle_destroy_tracker,
@@ -231,7 +232,7 @@ pub(super) async fn prepare_accepted_job(
     let factory = &factory;
     let device_rate_limits = ctx.spawn_ctx.device_rate_limits.clone();
     let SandboxAcceptedJob {
-        preferred_home_source,
+        home_checkout,
         job,
         resource,
         cancellation,
@@ -292,6 +293,7 @@ pub(super) async fn prepare_accepted_job(
             } = match try_reuse_from_pool(
                 run_id,
                 ReuseActivationRequest {
+                    required_source_run_id: home_checkout.map(|home| home.source),
                     profile_name: &profile_name,
                     device_rate_limits: &device_rate_limits,
                     home_disk_mb: job_home_disk_mb,
@@ -349,7 +351,7 @@ pub(super) async fn prepare_accepted_job(
                 reservation,
                 ReservedActivationRequest {
                     run_id,
-                    required_home_source_run_id: None,
+                    required_source_run_id: home_checkout.map(|home| home.source),
                     profile_name: &profile_name,
                     device_rate_limits: &device_rate_limits,
                     home_disk_mb: job_home_disk_mb,
@@ -410,7 +412,7 @@ pub(super) async fn prepare_accepted_job(
 
     let mut activation = JobActivationGuard::new(
         JobActivationSetup {
-            required_home_source_run_id: preferred_home_source,
+            home_checkout,
             job,
             rootfs_hash: job_rootfs_hash,
             cancellation,
@@ -501,7 +503,7 @@ pub(super) fn home_prepare_policy_for_job(
 ) -> HomeImagePreparePolicy {
     select_home_prepare_policy(
         &setup.job,
-        setup.required_home_source_run_id,
+        setup.home_checkout.and_then(|home| home.wait_until),
         &setup.profile_name,
         ctx.exec_config
             .home_cache
@@ -512,12 +514,12 @@ pub(super) fn home_prepare_policy_for_job(
 
 fn select_home_prepare_policy(
     job: &ExecutionJob,
-    required_source: Option<RunId>,
+    home_wait_until: Option<tokio::time::Instant>,
     profile: &str,
     snapshot: Option<&HomeCacheStateSnapshot>,
 ) -> HomeImagePreparePolicy {
-    if required_source.is_some() {
-        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+    if let Some(deadline) = home_wait_until {
+        HomeImagePreparePolicy::TryCacheUntil(deadline)
     } else if snapshot.is_some_and(|snapshot| {
         job.context()
             .reuse_key()
@@ -538,7 +540,7 @@ pub(super) fn finish_spawn_job_request(
 ) -> Result<SpawnJobRequest, JobActivationError> {
     let sandbox_id = activation.sandbox_id();
     let JobActivationSetup {
-        required_home_source_run_id,
+        home_checkout,
         job,
         rootfs_hash,
         cancellation,
@@ -565,7 +567,7 @@ pub(super) fn finish_spawn_job_request(
         job,
         sandbox_id,
         job_profile: JobProfile {
-            required_home_source_run_id,
+            required_home_source_run_id: home_checkout.map(|home| home.source),
             profile_name,
             rootfs_hash,
             vcpu,
@@ -586,7 +588,7 @@ pub(super) fn finish_spawn_job_request(
 
 async fn complete_without_sandbox(
     job: ExecutionJob,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     resource: SandboxAcceptedResource,
     diagnostics: ActivationFailureDiagnostics,
     failure: crate::executor::ExecutionFailure,
@@ -625,7 +627,7 @@ impl ActivationFailureCompletion {
 
 async fn complete_execution_failure(
     job: ExecutionJob,
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     diagnostics: ActivationFailureDiagnostics,
     failure: crate::executor::ExecutionFailure,
     ctx: &SpawnContext,
@@ -677,7 +679,7 @@ mod tests {
     use runner_types::types::{HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability};
 
     #[test]
-    fn checkout_policy_selects_local_reclamation_for_supplied_and_source_bound_runs() {
+    fn checkout_policy_distinguishes_a_timed_handoff_from_ordinary_inventory() {
         let run_id = RunId::new_v4();
         let source = RunId::new_v4();
         let profile = "vm0/default";
@@ -713,9 +715,10 @@ mod tests {
             select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
             HomeImagePreparePolicy::TryCacheWithLockWait
         );
+        let deadline = tokio::time::Instant::now();
         assert_eq!(
-            select_home_prepare_policy(&supplied, Some(source), profile, Some(&snapshot)),
-            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+            select_home_prepare_policy(&supplied, Some(deadline), profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheUntil(deadline)
         );
     }
 }

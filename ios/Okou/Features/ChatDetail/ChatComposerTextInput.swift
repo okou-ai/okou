@@ -88,11 +88,20 @@ struct ChatComposerTextInput: UIViewRepresentable {
     if view.markedTextRange == nil,
       newDocument.map({ $0 != view.composerDocument }) ?? (view.text != text)
     {
-      let selection = view.selectedRange
+      var selection = view.selectedRange
       view.isApplyingDocument = true
       if let newDocument {
-        view.attributedText = ComposerAttributedDocument.attributed(
+        let rendered = ComposerAttributedDocument.attributed(
           newDocument, font: ComposerAttributedDocument.scaledFont(for: view.traitCollection))
+        // A competing draft can be prepended intact. Keep the selection in the local input.
+        let previous = view.composerDocument.parts
+        if view.isFirstResponder, !previous.isEmpty, newDocument.parts.count > previous.count,
+          newDocument.parts.suffix(previous.count).elementsEqual(previous),
+          selection.location <= view.textStorage.length, rendered.length > view.textStorage.length
+        {
+          selection.location += rendered.length - view.textStorage.length
+        }
+        view.attributedText = rendered
         view.composerDocument = newDocument
       } else {
         view.text = text
@@ -108,8 +117,12 @@ struct ChatComposerTextInput: UIViewRepresentable {
       view.isApplyingDocument = false
     }
     view.followup = followup
-    view.placeholder.text = placeholder
-    container.followupHint.configure(followup, lineLimit: expanded ? 2 : 1)
+    if view.placeholder.text != placeholder {
+      view.placeholder.text = placeholder
+      // Its frame fits the last hint; a longer one would be cut short.
+      view.setNeedsLayout()
+    }
+    container.followupHint.configure(followup, expanded: expanded)
     container.followupHint.useButton.isEnabled = isEnabled
     view.accessibilityLabel = placeholder.isEmpty ? String(localized: "Message Okou") : placeholder
     view.accessibilityIdentifier = identifier

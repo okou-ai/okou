@@ -131,6 +131,32 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       }
   }
   public var hasFeedback: Bool { parts.contains { $0["type"]?.string == "feedback" } }
+
+  /// The templates this message follows, wherever another composer placed them.
+  public var templates: [MessageJSON] {
+    parts.flatMap { part -> [MessageJSON] in
+      if Self.isTemplate(part) { return [part] }
+      guard case .array(let note) = part["note"] else { return [] }
+      return note.filter(Self.isTemplate)
+    }
+  }
+
+  public static func isTemplate(_ part: MessageJSON) -> Bool {
+    part["type"]?.string == "template"
+  }
+
+  /// A message follows one template. It leads the message, before any quoted passage.
+  public mutating func replaceTemplates(with template: MessageJSON?) {
+    parts = parts.compactMap { part in
+      if Self.isTemplate(part) { return nil }
+      guard case .object(var quote) = part, case .array(let note) = quote["note"],
+        note.contains(where: Self.isTemplate)
+      else { return part }
+      quote["note"] = .array(note.filter { !Self.isTemplate($0) })
+      return .object(quote)
+    }
+    if let template { parts.insert(template, at: 0) }
+  }
   public var voiceClipIDs: [String] {
     parts.flatMap { part -> [String] in
       guard part["type"]?.string == "voice", case .array(let clips) = part["clips"] else {
@@ -146,7 +172,7 @@ public struct ChatDraftDocument: Codable, Equatable, Sendable {
       }
       return [
         "voice", "chat_thread", "remote_device", "project", "artifact", "workspace_file",
-        "workspace_skill", "feedback"
+        "workspace_skill", "template", "feedback"
       ].contains(
         part["type"]?.string ?? "")
     }

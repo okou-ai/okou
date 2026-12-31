@@ -34,6 +34,7 @@ const val CONNECTOR_MANUAL_EXAMPLE = "manual-example"
 const val CONNECTOR_EXTERNAL_EXAMPLE = "external-example"
 const val CONNECTOR_EXTERNAL_ACCOUNT = "10000000-0000-4000-8000-000000000007"
 const val CONNECTOR_STRAVA_ACCOUNT = "10000000-0000-4000-8000-000000000008"
+const val CONNECTOR_EXTRA_GOOGLE_ACCOUNT = "10000000-0000-4000-8000-000000000009"
 const val CONNECTOR_STRAVA_MOBILE_URL =
     "https://www.strava.com/oauth/mobile/authorize?client_id=strava-client&redirect_uri=https%3A%2F%2Fapp.okou.ai%2Fconnectors%2Fstrava%2Fcallback&response_type=code&scope=read%2Cactivity%3Aread_all%2Cprofile%3Aread_all&state=android-https-v1%3Afixture-strava-state"
 const val CONNECTOR_EXAMPLE_EXTERNAL_CODE = "fixture-authorization-code"
@@ -184,6 +185,7 @@ class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
     includeStravaExample: Boolean = false,
+    private val extraGoogleNativeConnectors: Map<String, List<String>> = emptyMap(),
     transportDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : Closeable {
     private val https = FixtureHttpsServer()
@@ -195,6 +197,7 @@ class ConnectorApiFixture(
     @Volatile var keywordDiscoveryRequested: CountDownLatch? = null
     @Volatile var keywordDiscoveryGate: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
+    @Volatile var detailReplyStarted: CountDownLatch? = null
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
@@ -304,6 +307,8 @@ class ConnectorApiFixture(
     @Volatile var disconnectStatus: Int? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
+    @Volatile var expectedCalendarReconnectId: String? = CONNECTOR_CALENDAR_SECONDARY
+    @Volatile var expectedGmailReconnectId: String? = null
     val oauthStartRequests = AtomicInteger()
     val oauthCompletionRequests = AtomicInteger()
     @Volatile var enableAndroidGoogleNative = false
@@ -390,6 +395,9 @@ class ConnectorApiFixture(
                     "health-fitness",
                 ),
             )
+        for (slug in extraGoogleNativeConnectors.keys) {
+            add(CatalogEntry(slug, slug, "Google OAuth fixture.", "docs-files-knowledge"))
+        }
         add(
             CatalogEntry(
                 "google-drive",
@@ -455,7 +463,9 @@ class ConnectorApiFixture(
                     when (path) {
                         "/api/connector-account-access" ->
                             chatConnectorReads.add(
-                                path to url.queryParameter("threadId"),
+                                path to
+                                    (url.queryParameter("directorySlugs")
+                                        ?: url.queryParameter("threadId")),
                             )
                         "/api/connector-accounts/connections",
                         "/api/connector-account-access/policies" ->
@@ -585,7 +595,11 @@ class ConnectorApiFixture(
                     if (path == "/api/connector-accounts/inspect") inspectionReplyGate?.await()
                     if (path == "/api/connector-account-access/policies")
                         policyReadReplyGate?.await()
-                    if (parts.size == 3 && parts[1] == "connector-catalog") detailReplyGate?.await()
+                    if (parts.size == 3 && parts[1] == "connector-catalog") {
+                        val gate = detailReplyGate
+                        detailReplyStarted?.countDown()
+                        gate?.await()
+                    }
                     if (request.method == "POST" && path == DEVICE_POLL_PATH) {
                         devicePollReplyStarted.countDown()
                         devicePollReplyGate?.await()
@@ -649,6 +663,22 @@ class ConnectorApiFixture(
             oauthCompletion = CONNECTOR_STRAVA_ACCOUNT
         }
 
+    private fun authorizeExtraGoogle(slug: String) {
+        val id = CONNECTOR_EXTRA_GOOGLE_ACCOUNT
+        accounts[id] = FixtureAccount(slug, null, "$slug@example.com")
+        oauthCompletion = id
+    }
+
+    private fun isOAuthStartPath(path: String): Boolean =
+        path == "/api/connectors/gmail/oauth/start" ||
+            path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
+            path == "/api/connectors/slack/oauth/start" ||
+            path == "/api/connectors/strava/oauth/start" ||
+            extraGoogleNativeConnectors.keys.any { path == "/api/connectors/$it/oauth/start" }
+
+    private fun isGoogleOAuthSlug(slug: String): Boolean =
+        slug == "gmail" || slug == CONNECTOR_CALENDAR || slug in extraGoogleNativeConnectors
+
     fun reauthorizeCalendar(): Unit =
         synchronized(accounts) {
             val id = CONNECTOR_CALENDAR_SECONDARY
@@ -676,6 +706,8 @@ class ConnectorApiFixture(
         }
 
     fun removeAccount(id: String): Unit = synchronized(accounts) { accounts.remove(id) }
+
+    fun clearAccounts(): Unit = synchronized(accounts) { accounts.clear() }
 
     fun setFirewallGrant(
         slug: String,
@@ -1079,6 +1111,10 @@ class ConnectorApiFixture(
                             }
                             put("hasPermissions", customId == null)
                             putJsonArray("accounts") {
+                                if (
+                                    customId == null && url.queryParameter("directorySlugs") != null
+                                )
+                                    return@putJsonArray
                                 for ((id, account) in rows) {
                                     val enabled = memberPolicies[id]?.first ?: account.enabled
                                     add(account.overview(id, enabled))
@@ -1128,6 +1164,15 @@ class ConnectorApiFixture(
                 }
             }
             path == "/api/connector-permissions" -> firewallGrants(request, querySlug)
+            path == "/api/connector-accounts/$CONNECTOR_CALENDAR_SECONDARY/scope-diff" &&
+                request.method == "GET" &&
+                querySlug == CONNECTOR_CALENDAR ->
+                json {
+                    putJsonArray("addedScopes") { add("calendar.events") }
+                    putJsonArray("removedScopes") { add("calendar.readonly") }
+                    putJsonArray("currentScopes") { add("calendar.events") }
+                    putJsonArray("storedScopes") { add("calendar.readonly") }
+                }
             path == "/api/connector-accounts/inspect" -> {
                 val selected = body(request).getValue("selections").jsonArray
                 json {
@@ -1137,7 +1182,12 @@ class ConnectorApiFixture(
                             val id = selection.getValue("connectionId").jsonPrimitive.content
                             val account = accounts[id] ?: continue
                             if (selection["target"] == account.targetJson())
-                                add(account.inspection(id))
+                                add(
+                                    account.inspection(
+                                        id,
+                                        url.queryParameter("includeSetup") == "true",
+                                    ),
+                                )
                         }
                     }
                 }
@@ -1239,18 +1289,15 @@ class ConnectorApiFixture(
                     return rejected(404)
                 """{"connectionId":"$id"}""".toJsonResponse()
             }
-            request.method == "POST" &&
-                (path == "/api/connectors/gmail/oauth/start" ||
-                    path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start" ||
-                    path == "/api/connectors/slack/oauth/start" ||
-                    path == "/api/connectors/strava/oauth/start") -> {
+            request.method == "POST" && isOAuthStartPath(path) -> {
                 oauthStartRequests.incrementAndGet()
                 val slug = parts[2]
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val reconnectAccountId =
                     when (slug) {
-                        CONNECTOR_CALENDAR -> CONNECTOR_CALENDAR_SECONDARY
+                        CONNECTOR_CALENDAR -> expectedCalendarReconnectId
+                        "gmail" -> expectedGmailReconnectId
                         "strava" ->
                             synchronized(accounts) {
                                 accounts[CONNECTOR_STRAVA_ACCOUNT]?.let { CONNECTOR_STRAVA_ACCOUNT }
@@ -1273,19 +1320,23 @@ class ConnectorApiFixture(
                 )
                     return rejected(400)
                 val scopes =
-                    if (reconnect)
-                        listOf(
-                            "https://www.googleapis.com/auth/calendar",
-                            "https://www.googleapis.com/auth/userinfo.email",
-                        )
-                    else
-                        listOf(
-                            "https://www.googleapis.com/auth/gmail.modify",
-                            "openid",
-                            "email",
-                            "profile",
-                        )
-                val isGoogleSlug = slug == "gmail" || slug == CONNECTOR_CALENDAR
+                    when {
+                        slug in extraGoogleNativeConnectors ->
+                            extraGoogleNativeConnectors.getValue(slug)
+                        slug == CONNECTOR_CALENDAR ->
+                            listOf(
+                                "https://www.googleapis.com/auth/calendar",
+                                "https://www.googleapis.com/auth/userinfo.email",
+                            )
+                        else ->
+                            listOf(
+                                "https://www.googleapis.com/auth/gmail.modify",
+                                "openid",
+                                "email",
+                                "profile",
+                            )
+                    }
+                val isGoogleSlug = isGoogleOAuthSlug(slug)
                 val useGoogleNative =
                     enableAndroidGoogleNative && isGoogleSlug && nativeAppAuthorization == "android"
                 val useStravaNative =
@@ -1341,7 +1392,11 @@ class ConnectorApiFixture(
                             put("message", "Connector authorization cancelled")
                         }
                     }
-                    if (slug == "strava") authorizeStrava() else authorizeGmail()
+                    when {
+                        slug == "strava" -> authorizeStrava()
+                        slug in extraGoogleNativeConnectors -> authorizeExtraGoogle(slug)
+                        else -> authorizeGmail()
+                    }
                     return json {
                         put("status", "success")
                         put("username", "member@example.com")
@@ -1361,7 +1416,11 @@ class ConnectorApiFixture(
                         put("message", message)
                     }
                 }
-                if (slug == CONNECTOR_CALENDAR) reauthorizeCalendar() else authorizeGmail()
+                when {
+                    slug == CONNECTOR_CALENDAR -> reauthorizeCalendar()
+                    slug in extraGoogleNativeConnectors -> authorizeExtraGoogle(slug)
+                    else -> authorizeGmail()
+                }
                 if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1)
                     rejected(503)
                 else
@@ -1547,7 +1606,7 @@ class ConnectorApiFixture(
         manualAccountReplyGate?.countDown()
         renameReplyGate?.countDown()
         disconnectReplyGate?.countDown()
-        https.use { transport.close() }
+        https.use { transport.closeAndAwaitTermination(5.seconds) }
     }
 
     private data class CatalogEntry(
@@ -1630,8 +1689,14 @@ class ConnectorApiFixture(
             put("enabled", allowed)
         }
 
-        fun inspection(id: String) = buildJsonObject {
+        fun inspection(id: String, includeSetup: Boolean = false) = buildJsonObject {
             putConnection()
+            if (includeSetup)
+                putJsonObject("setup") {
+                    put("scopeMismatch", scopeMismatch)
+                    put("oauthScopes", JsonNull)
+                    put("tokenExpiresAt", JsonNull)
+                }
             put("kind", "available")
             put("connectionId", id)
         }

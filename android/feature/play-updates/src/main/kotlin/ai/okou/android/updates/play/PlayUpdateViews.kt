@@ -5,6 +5,7 @@ import ai.okou.android.UpdateControl
 import ai.okou.android.UpdateDetails
 import ai.okou.android.UpdateFeedback
 import ai.okou.android.UpdatePanel
+import ai.okou.android.UpdateSettings
 import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
@@ -28,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +45,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import kotlinx.coroutines.launch
 
@@ -64,16 +63,18 @@ fun PlayUpdateHost(
     packageName: String,
     installedVersion: String,
     required: Boolean,
+    updates: PlayUpdates,
     content:
         @Composable
         (
-            settings: @Composable (SnackbarHostState) -> Unit,
+            settings: UpdateSettings,
             available: Boolean,
             dismiss: () -> Unit,
         ) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
-    PlayUpdateSession(required, { AppUpdateManagerFactory.create(context) }) { status, request ->
+    val flow = remember(updates) { updates.flow { AppUpdateManagerFactory.create(context) } }
+    PlayUpdateSession(required, flow) { status, request ->
         PlayUpdateContent(packageName, installedVersion, required, status, request, content)
     }
 }
@@ -81,28 +82,29 @@ fun PlayUpdateHost(
 @Composable
 internal fun PlayUpdateSession(
     required: Boolean,
-    createManager: () -> AppUpdateManager,
+    flow: PlayUpdateFlow,
     content: @Composable (PlayUpdateStatus, (PlayRequest) -> Unit) -> Unit,
 ) {
-    // A later lookup cannot distinguish a failed transfer from a cancellation.
-    // Keep observing through recreation, but launch consent only from the current window.
-    val flow = retain { PlayUpdateFlow(createManager()) }
-    RetainedEffect(flow) {
-        flow.observe()
-        onRetire { flow.stopObserving() }
+    // One process-scoped flow shares Play state across windows. Keep observing while
+    // any window survives recreation, and attribute consent launches to the active window.
+    val window = retain { Any() }
+    RetainedEffect(flow, window) {
+        flow.observe(window)
+        onRetire { flow.stopObserving(window) }
     }
     val launcher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartIntentSenderForResult(),
-            flow::confirmationResult,
-        )
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            flow.confirmationResult(it, window)
+        }
     // Cancel pending consent launches if this window leaves the foreground.
     val request: (PlayRequest) -> Unit =
         if (rememberDestinationResumed()) {
             val scope = rememberCoroutineScope()
-            LaunchedEffect(flow, required) { flow.refresh(required, launcher) }
+            LaunchedEffect(flow, required, window) {
+                flow.refresh(required, launcher, window = window)
+            }
             val send: (PlayRequest) -> Unit = { requested ->
-                scope.launch { flow.refresh(required, launcher, requested) }
+                scope.launch { flow.refresh(required, launcher, requested, window) }
             }
             send
         } else {
@@ -121,7 +123,7 @@ internal fun PlayUpdateContent(
     content:
         @Composable
         (
-            settings: @Composable (SnackbarHostState) -> Unit,
+            settings: UpdateSettings,
             available: Boolean,
             dismiss: () -> Unit,
         ) -> Unit,
@@ -157,34 +159,40 @@ internal fun PlayUpdateContent(
         // Each page insets its own content, so its ground reaches the window's edges.
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             content(
-                {
-                    UpdateSettingsRow(
-                        installedVersion,
-                        percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) },
-                        status.hasUpdate,
-                        details,
-                        open,
-                    )
-                    val install = ui.onClick.takeIf { status.delivery == PlayDelivery.Downloaded }
-                    val feedback =
-                        if (install != null || status.deliveryFailed)
-                            ui.message?.let { stringResource(it) }
-                        else null
-                    UpdateFeedback(
-                        it,
-                        details,
-                        status.delivery == PlayDelivery.Waiting ||
-                            status.delivery == PlayDelivery.Downloading,
-                        feedback,
-                        stringResource(
-                            if (install != null) ui.label else UiR.string.okou_action_open,
-                        ),
-                        ready = install != null,
-                    ) {
-                        // Show the recovery action before another check can replace it.
-                        if (install != null) install() else details = true
-                    }
-                },
+                UpdateSettings(
+                    row = {
+                        UpdateSettingsRow(
+                            installedVersion,
+                            percent?.let { updatePercent(it) }
+                                ?: ui.row?.let { stringResource(it) },
+                            status.hasUpdate,
+                            details,
+                            open,
+                        )
+                    },
+                    feedback = { snackbar ->
+                        val install =
+                            ui.onClick.takeIf { status.delivery == PlayDelivery.Downloaded }
+                        val feedback =
+                            if (install != null || status.deliveryFailed)
+                                ui.message?.let { stringResource(it) }
+                            else null
+                        UpdateFeedback(
+                            snackbar,
+                            details,
+                            status.delivery == PlayDelivery.Waiting ||
+                                status.delivery == PlayDelivery.Downloading,
+                            feedback,
+                            stringResource(
+                                if (install != null) ui.label else UiR.string.okou_action_open,
+                            ),
+                            ready = install != null,
+                        ) {
+                            // Show the recovery action before another check can replace it.
+                            if (install != null) install() else details = true
+                        }
+                    },
+                ),
                 status.hasUpdate,
                 { details = false },
             )

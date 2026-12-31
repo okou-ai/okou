@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql, auditDetailsSql } from "./audit-event-sql";
 import {
   isFetchNetworkError,
@@ -10,8 +11,14 @@ import {
   isOAuthProviderHttpError,
   oauthFailureDiagnostics,
 } from "@okouai/connectors/auth-providers/oauth/error";
-import { ProviderConfigurationError } from "@okouai/connectors/auth-providers/provider-error";
-import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
+import {
+  isProviderHttpError,
+  ProviderConfigurationError,
+} from "@okouai/connectors/auth-providers/provider-error";
+import {
+  isGoogleUserConnector,
+  resolveConnectorOAuthClient,
+} from "./connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
 import { variables } from "@okouai/db/schema/variable";
@@ -122,6 +129,7 @@ export type BuiltinConnectorCredentialRefreshResult =
         | "not-refreshable"
         | "provider-failed"
         | "reconnect-required";
+      readonly providerStatus?: number;
     };
 
 interface BuiltinConnectorCredentialRefreshArgs {
@@ -295,12 +303,13 @@ export function builtinConnectorCredentialValuesReadPlan(args: {
   if (secretNames.length === 0 && variableNames.length === 0) {
     return null;
   }
-  // Gmail can change clients during reconnect. Keep the token and the
+  // Google user connections can change clients during reconnect. Keep the token and the
   // client selected by the caller on the same account revision.
-  const connectorUpdatedAt =
-    args.connection.connectorSlug === "gmail"
-      ? args.connection.stateRevision
-      : args.connectorUpdatedAt;
+  const connectorUpdatedAt = isGoogleUserConnector(
+    args.connection.connectorSlug,
+  )
+    ? args.connection.stateRevision
+    : args.connectorUpdatedAt;
   const readGroup = {
     access: args.connection.access,
     ...(connectorUpdatedAt === undefined ? {} : { connectorUpdatedAt }),
@@ -677,6 +686,7 @@ export const persistConnectorRefresh$ = command(
       })
       .where(connectorRefreshRevisionCondition(args))
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,
@@ -759,6 +769,7 @@ export const markConnectorCredentialNeedsReconnectAfterRefreshFailure$ =
         })
         .where(connectorRefreshRevisionCondition(args))
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           id: connectors.id,
           auditEventId: connectorAccountAuditSql("account.reconnect_required", {
             details: auditDetailsSql({ reason: args.reconnectReason }),
@@ -971,15 +982,18 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
           ? { failureKind: "network" }
           : oauthFailureDiagnostics(refreshed.error)),
       });
-      if (isTransientOAuthRefreshFailure(refreshed.error)) {
-        return { kind: "provider-failed" };
-      }
-      return await set(
-        connectorCredentialRefreshFailure$,
-        args,
-        "provider-failed",
-        signal,
-      );
+      const failure = isTransientOAuthRefreshFailure(refreshed.error)
+        ? { kind: "provider-failed" as const }
+        : await set(
+            connectorCredentialRefreshFailure$,
+            args,
+            "provider-failed",
+            signal,
+          );
+      return failure.kind === "provider-failed" &&
+        isProviderHttpError(refreshed.error)
+        ? { ...failure, providerStatus: refreshed.error.status }
+        : failure;
     }
     const accessToken = connectorRefreshAccessToken({
       access,

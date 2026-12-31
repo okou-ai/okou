@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import { onRef } from "../utils.ts";
 
 function isDocumentScrollTarget(
@@ -9,10 +10,6 @@ function isDocumentScrollTarget(
   return (
     target === doc || target === doc.body || target === doc.documentElement
   );
-}
-
-function hasOpenDialog(doc: Document): boolean {
-  return doc.querySelector('[role="dialog"]') !== null;
 }
 
 const attachMainThreadFocusFallback$ = command(

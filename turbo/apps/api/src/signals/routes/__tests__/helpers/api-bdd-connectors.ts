@@ -1137,6 +1137,7 @@ const GOOGLE_OPENID_USERINFO_URL =
 
 interface GoogleDriveConnectorOAuthOptions {
   readonly grantedScope?: string;
+  readonly expiresIn?: number;
   /**
    * Omit refresh_token from the authorization-code exchange so the stored
    * connector has no refresh path (Drive 401s then resolve to "unknown").
@@ -1170,6 +1171,11 @@ export function mockGoogleDriveConnectorOAuth(
 ): GoogleDriveConnectorOAuthRecorder {
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_ID", "google-client-id");
   mockOptionalEnv("GOOGLE_OAUTH_CLIENT_SECRET", "google-client-secret");
+  mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID", "google-user-client-id");
+  mockOptionalEnv(
+    "GOOGLE_USER_OAUTH_CLIENT_SECRET",
+    "google-user-client-secret",
+  );
   const recorded: GoogleDriveConnectorOAuthRecorder = { refreshBodies: [] };
 
   server.use(
@@ -1213,7 +1219,7 @@ export function mockGoogleDriveConnectorOAuth(
         ...(options.omitRefreshToken
           ? {}
           : { refresh_token: `drive-refresh-${code}` }),
-        expires_in: 3600,
+        expires_in: options.expiresIn ?? 3600,
         token_type: "Bearer",
         scope:
           options.grantedScope ??

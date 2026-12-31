@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.OkouAppModels
 import ai.okou.android.TestAuthentication
+import ai.okou.android.chat.isRetired
 import ai.okou.android.runStep
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
@@ -26,6 +27,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             assertSame(checkNotNull(checking.draftComposer), models.composer)
             assertSame(checkNotNull(checking.namePresentation), models.namePresentation)
             assertNull(models.entries)
+            assertNull(models.listOwner)
             assertNull(models.cachedStartupChats)
             assertNull(models.chats)
             assertNull(models.history)
@@ -58,6 +60,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             runCurrent()
             val cached = checkNotNull(session.uiState.value.workspaceModels())
             val list = checkNotNull(cached.cachedStartupChats)
+            assertSame(list, cached.listOwner)
             assertTrue(list.uiState.value.threads.isEmpty())
             assertNull(cached.chats)
             assertNotNull(cached.history)
@@ -73,6 +76,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             val opened = session.uiState.value.opening as OpeningWorkspace.Authorized
             val active = checkNotNull(session.uiState.value.workspaceModels())
             assertNull(active.cachedStartupChats)
+            assertSame(list, active.listOwner)
             assertSame(list, active.chats)
             assertSame(cached.history, active.history)
             assertSame(active.history, active.authorizedHistory)
@@ -87,6 +91,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             runStep { preferences.complete(Unit) }
             val ready = session.readyWorkspace()
             val models = checkNotNull(session.uiState.value.workspaceModels())
+            assertSame(list, models.listOwner)
             assertSame(list, models.chats)
             assertNull(models.cachedStartupChats)
             assertSame(active.history, models.history)
@@ -124,7 +129,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             val ready = session.readyWorkspace()
             val replacement = checkNotNull(session.uiState.value.workspaceModels())
             assertTrue(resources.first().closed)
-            assertTrue(lease.retired)
+            assertTrue(lease.isRetired)
             assertEquals(cached.identity.workspaceId, replacement.identity.workspaceId)
             assertNotEquals(
                 cached.identity.authorizationScope,
@@ -132,6 +137,7 @@ class SessionWorkspaceModelsTest : SessionModelTestFixture() {
             )
             assertEquals(ready.identity, replacement.identity)
             assertNull(replacement.cachedStartupChats)
+            assertSame(ready.chats, replacement.listOwner)
             assertNotSame(cached.cachedStartupChats, replacement.chats)
             assertNotSame(cached.history, replacement.authorizedHistory)
             assertNotSame(cached.entries, replacement.entries)

@@ -32,7 +32,9 @@ enum ComposerAttributedDocument {
   }
 
   static func isInline(_ part: MessageJSON) -> Bool {
-    ChatDraftDocument.isInline(part)
+    // Like a file, the template has its own card above the text. The envelope anchors below keep
+    // it in place through typing, deletion and undo.
+    !ChatDraftDocument.isTemplate(part) && ChatDraftDocument.isInline(part)
   }
 
   static func attributed(
@@ -77,24 +79,27 @@ enum ComposerAttributedDocument {
     if let before = plainText(in: original), let after = plainText(in: edited) {
       return before == after ? original : edited
     }
+    // An inline edit already contains every reference. Changed text rules out a
+    // no-op without splitting both drafts into characters on every keystroke.
+    let envelopes = original.parts.filter { !isInline($0) }
+    if envelopes.isEmpty, original.text != edited.text { return edited }
     let old = tokens(original)
     let new = tokens(edited)
     if old == new { return original }
+    if envelopes.isEmpty { return edited }
+
     // UIKit restores deleted runs with their attributes. A full cut leaves no
     // inline anchor; the restored snapshot recovers exact source/file positions.
-    let envelopes = original.parts.filter { !isInline($0) }
     var restored: ChatDraftDocument?
-    if !envelopes.isEmpty {
-      value.enumerateAttribute(
-        envelopeSnapshotKey, in: NSRange(location: 0, length: value.length)
-      ) { snapshot, _, stop in
-        guard let snapshot = snapshot as? EnvelopeSnapshot,
-          snapshot.document.parts.filter({ !isInline($0) }) == envelopes,
-          tokens(snapshot.document) == new
-        else { return }
-        restored = snapshot.document
-        stop.pointee = true
-      }
+    value.enumerateAttribute(
+      envelopeSnapshotKey, in: NSRange(location: 0, length: value.length)
+    ) { snapshot, _, stop in
+      guard let snapshot = snapshot as? EnvelopeSnapshot,
+        snapshot.document.parts.filter({ !isInline($0) }) == envelopes,
+        tokens(snapshot.document) == new
+      else { return }
+      restored = snapshot.document
+      stop.pointee = true
     }
     if let restored { return restored }
     var prefix = 0
@@ -281,4 +286,10 @@ final class ComposerReferenceAttachment: NSTextAttachment {
         ])
     }
   }
+}
+
+extension ChatDraftDocument {
+  /// What the text view holds. Choosing a template or adding a file while a recording runs
+  /// leaves these untouched, so the recording still lands at its cursor.
+  var inlineParts: [MessageJSON] { parts.filter(ComposerAttributedDocument.isInline) }
 }

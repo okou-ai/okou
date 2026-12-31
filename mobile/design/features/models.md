@@ -11,9 +11,14 @@ Preserve explicit draft and conversation overrides.
   when supported by the chosen model. Built-in `Okou` has only the model row.
 - `Model` opens `Chat models`. Show `Okou` first without a header, then one
   card per provider. Label groups with the available CLI name and version or
-  the provider name. Use monochrome OpenAI, Anthropic and Google marks (`16` on
-  Android and `20` on iOS). Mark selection with a trailing check. Choosing
-  returns to the form.
+  the provider name. Use decorative monochrome vendor brand marks (`OpenAI`,
+  `Anthropic`, `Google Gemini`) tinted to content color: `18` inside composer
+  toolbars, `16dp` on Android / `20pt` on iOS in Model list provider section
+  headers, and `20` beside Subscriptions headings (for image-generation vendor
+  marks, see [Built-in tools and image model](settings.md#built-in-tools-and-image-model)).
+  Built-in `Okou` renders at `20dp` tinted `PrimaryAction` amber in Android's
+  composer toolbar and `18pt` monochrome in iOS's composer toolbar. Mark
+  selection with a trailing check. Choosing returns to the form.
 - Disable `Plan restricted` choices. Keep `Reconnect required` choices
   selectable so the member can repair access.
 - Offer supported effort values. Show `Standard` and `Fast` on eligible
@@ -40,7 +45,7 @@ Save changes immediately with the panel open. Keep the pending selection
 visible. Revert only failed edits with feedback in the panel or at the source.
 If the focused picker disappears move focus to `Model` or Back.
 
-**iOS** places the mark before the mic outside one-line mode and dictation. Use
+**iOS** places the mark before the mic outside one-line mode and recording. Use
 Okou or provider artwork, `cpu` when unknown and a `circle-alert` badge for
 attention. Preserve half height when pushing `Chat models` from
 `Model settings` and scroll to the selection. Show `Okou credits` for built-in
@@ -72,9 +77,9 @@ menu. Omit missing identity text and raw identifiers. Keep a distinct
 accessible name for each account. Show known accounts on entry and refresh on
 return or confirmed changes.
 
-- On **Android**, tap the header to activate an account. Use
-  [matching header colors](../shared/foundations.md#color-exceptions) and a
-  trailing check or spinner announcing `Switching…`. On failure show
+- On **Android**, tap the header to activate an account. Both active and
+  standby headers share `GroupedRow` (showing selection solely with a trailing
+  check or spinner announcing `Switching…`). On failure show
   `Couldn’t switch accounts.` The `ellipsis-vertical` menu offers `Reconnect`
   and `Disconnect`. `Connect account` opens a provider picker when empty or
   follows each eligible group with a `plus`. At ten per provider disable adding
@@ -104,7 +109,10 @@ connection. An expired or replaced session clears its code and offers a fresh
 sign-in.
 
 - **ChatGPT** shows a compact loading row, then a selectable monospace
-  verification code. Offer `Try again` on Android or `Start again` on iOS.
+  verification code. If ChatGPT reports a regional restriction while connecting
+  or reconnecting, stop waiting for approval, hide any code and show
+  `This subscription is unavailable in your current region.`
+  Offer `Try again` on Android or `Start again` on iOS.
 - **Claude** asks for an authorization code. Android also accepts a final
   redirect URL for Google AI. On Android retain and focus rejected input with
   supporting error text, offer `Restart sign-in` for Claude and show browser
@@ -118,9 +126,9 @@ sign-in.
 
 Order windows shortest first. Each accessible unit combines the name
 (`5-hour limit`, `Weekly limit` or `<Model> weekly limit`), tabular percentage
-remaining, `6`-high rounded bar on `nested-fill` and reset time. Use the
-[registered warning and limit colors](../shared/foundations.md#color-exceptions)
-on bar and value.
+remaining, `6`-high rounded bar on `nested-fill` and reset time. Style the bar
+and value in `OnSurface` normally, warning orange at `<= 25%` remaining, and
+`Error` red at limit.
 
 - Show `Limit reached` only for confirmed zero. An exhausted overall weekly
   allowance covers shorter and model-specific weekly windows. A model-specific
@@ -135,18 +143,32 @@ on bar and value.
 
 ### Usage resets
 
-Offer `Reset usage` to eligible active or standby Codex accounts with at least
-one reset credit. Confirm the account, irreversible action and single-credit
-cost. Require fresh confirmation after a change in identity or eligibility.
-Update a changed count in place while eligible. One confirmation consumes at
-most one credit. Refresh limits without switching accounts.
+Offer `Reset usage` from Subscriptions or [failed-turn recovery](conversation.md#failed-replies-and-recovery)
+to eligible active or standby Codex accounts with at least one reset credit.
+Show the account (omitting identity when neither name nor email is available),
+usage windows, renewal times, and remaining resets; explain ineligibility for
+other providers or reconnect-required accounts. Confirm the account,
+irreversible action, and single-credit cost. Require fresh confirmation after a
+change in identity or eligibility. Update a changed count in place while
+eligible. One confirmation consumes at most one credit. Refresh limits without
+switching accounts and keep the result visible.
 
-- **Android** shows `Resets available` with count and tabular expiry using
-  [expiry colors](../shared/foundations.md#color-exceptions). Disable the
-  action as `Resetting…`. Return focus to the action, account row if exhausted
-  or `Reconnect` if needed. Success updates the card quietly.
-- **iOS** shows `N left`, `Credits expire …` in the footer and
-  `Use one reset credit` in confirmation.
+- **Android** shows `Resets available` with count and tabular expiry (using
+  `Error` Medium when expiry is `<= 24` hours) in Subscriptions, disabling the
+  action as `Resetting…`, returning focus to the action (or account row if
+  exhausted / `Reconnect` if needed), and updating quietly on success. In
+  failed-turn recovery, offer `Reset usage and continue`; for uncertain results
+  offer `Check original reset` (`Checking the original request…`) and
+  distinguish an already redeemed request. Continue the turn only if no newer
+  message arrived after it; otherwise show
+  `Usage reset. Sent messages will continue as usual.`
+- **iOS** shows `N left`, `Credits expire …` in the footer, and
+  `Use one reset credit` in confirmation under Subscriptions. In recovery, use
+  `Reset · N left`; the `Reset subscription usage` card (`refresh-cw`) opens
+  `Reset usage` with provider, plan, account details, `View on Web`, and `Reset
+  usage` (`Check status` on error or `Done`), distinguishing `Subscription usage
+  window reset.`, `Nothing to reset right now.`, `No reset credits remaining.`,
+  and `This reset link was already redeemed.`
 
 ## Model usage
 
@@ -182,7 +204,8 @@ Replace both chart and breakdown with
   labels.
 - Check independent defaults and drafts, dismissal and failed save recovery.
 - Verify account selection, identity changes, limits, reconnect and disconnect.
-- Check expired and rejected codes, including accessible error feedback.
+- Check accessible feedback for expired and rejected codes. Verify that a
+  regional restriction shows the reason even before a code is issued.
 - Distinguish missing, depleted and reset allowances and confirm a single reset
   cost.
 - Verify filters, keyboard chart navigation, RTL, large type and removal of

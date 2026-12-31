@@ -126,4 +126,5 @@
     <string name="conversation_load_failed">No se pudo cargar el chat</string>
     <string name="conversation_load_failed_detail">Comprueba tu conexión e inténtalo de nuevo. Tu borrador sigue aquí.</string>
     <string name="conversation_share_chat">Compartir chat</string>
+    <string name="conversation_queue_skill_automation">Automatización de skill</string>
 </resources>

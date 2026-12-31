@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
+import { workflowTerms } from "../../lib/workflow-terms";
 import { Command } from "commander";
 import chalk from "chalk";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -11,6 +14,9 @@ import { getPlatformOrigin } from "../../lib/platform-url";
 import { padEndAnsi, stripAnsi } from "./connected-as";
 import {
   isWorkspaceService,
+  workspaceReplacements,
+} from "@okouai/connectors/connector-catalog/artifacts/google-workspace";
+import {
   requiresWorkspaceService,
   workspaceMcpGuidance,
 } from "./workspace-guidance";
@@ -95,12 +101,25 @@ function legacyWorkspaceGuidance(
   gmailMcp: boolean,
 ) {
   const { driveMcpOnly, slidesMcpOnly, gmailMcpOnly } = matches.access;
+  const official = workspaceReplacements.get(slug);
+  if (
+    slug !== "google-drive" &&
+    slug !== "gmail" &&
+    official &&
+    requiresWorkspaceService(official, matches.access)
+  ) {
+    const trigger =
+      slug === "google-calendar"
+        ? `Keep existing Calendar ${workflowTerms.noun} triggers on their original connection. `
+        : "";
+    return `${trigger}Use ${official} for agent tasks. Check the selected account with okou mcp list --json. Stop if access is unavailable.`;
+  }
   if (slug === "google-drive" && driveMcpOnly && slidesMcpOnly) {
-    return "Keep google-drive for existing workflow triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.";
+    return `Keep google-drive for existing ${workflowTerms.noun} triggers and user-initiated file actions. Use google-workspace-drive-mcp for Drive agent tasks and google-workspace-slides-mcp for Slides. Check the selected account separately for each service. Stop if access is unavailable.`;
   }
   if (slug === "gmail" && gmailMcpOnly) {
     return (
-      "Existing Gmail workflow triggers keep their original connection. " +
+      `Existing Gmail ${workflowTerms.noun} triggers keep their original connection. ` +
       (gmailMcp
         ? "Use google-gmail-mcp for agent tasks."
         : "The Gmail connection for agent tasks is unavailable in these results. Stop if access is missing.")
@@ -124,8 +143,17 @@ async function searchDefinitions(
   if (limit !== undefined && limit > CONNECTOR_SEARCH_LIMIT) {
     throw new Error(`--limit cannot exceed ${CONNECTOR_SEARCH_LIMIT}.`);
   }
-  const { connectors, total, gmailMcpOnly, driveMcpOnly, slidesMcpOnly } =
-    await searchConnectors(keyword, limit);
+  const {
+    connectors,
+    total,
+    gmailMcpOnly,
+    driveMcpOnly,
+    slidesMcpOnly,
+    docsMcpOnly,
+    sheetsMcpOnly,
+    calendarMcpOnly,
+    contactsMcpOnly,
+  } = await searchConnectors(keyword, limit);
   const run = googleAgentRequirements();
   const results = connectors.map(
     ({ slug, label, custom, score, skillAvailable }) => {
@@ -148,6 +176,10 @@ async function searchDefinitions(
       gmailMcpOnly: gmailMcpOnly || run.gmailMcpOnly,
       driveMcpOnly: driveMcpOnly || run.driveMcpOnly,
       slidesMcpOnly: slidesMcpOnly || run.slidesMcpOnly,
+      docsMcpOnly: docsMcpOnly || run.docsMcpOnly,
+      sheetsMcpOnly: sheetsMcpOnly || run.sheetsMcpOnly,
+      calendarMcpOnly: calendarMcpOnly || run.calendarMcpOnly,
+      contactsMcpOnly: contactsMcpOnly || run.contactsMcpOnly,
     },
   };
 }
@@ -197,6 +229,7 @@ async function printSearchResults(args: {
     connector: ConnectorDiscoveryDefinition,
   ) => ConnectorSearchAction | null;
   readonly origin: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }): Promise<void> {
   const { total } = args.matches;
@@ -261,10 +294,11 @@ async function printSearchResults(args: {
               guidance: result.guidance,
             };
           }),
-          actions: connectorSearchActionLinks({
+          actions: await connectorSearchActionLinks({
             actions,
             origin: args.origin,
             callbackPrompt: args.callbackPrompt,
+            approval: args.approval,
           }),
         },
         null,
@@ -347,16 +381,18 @@ async function printSearchResults(args: {
     for (const command of skills) console.log(`  ${command}`);
   }
 
-  printConnectorSearchGuidance({
+  await printConnectorSearchGuidance({
     actions,
     origin: args.origin,
     runBound,
     callbackPrompt: args.callbackPrompt,
+    approval: args.approval,
   });
 }
 
 export const searchCommand = new Command()
   .name("search")
+  .addOption(approvalOption("connector.connect"))
   .description(
     "Search supported connectors by slug, label, description, category, generation type, or tag and show availability and connection links",
   )
@@ -390,6 +426,7 @@ Examples
         keyword: string,
         options: {
           limit?: number;
+          approval?: ApprovalPresentation;
           callbackPrompt?: string;
           json?: boolean;
         },
@@ -474,6 +511,7 @@ Examples
             },
             origin,
             callbackPrompt: options.callbackPrompt,
+            approval: options.approval,
           });
           return;
         }
@@ -504,6 +542,7 @@ Examples
           },
           origin,
           callbackPrompt: options.callbackPrompt,
+          approval: options.approval,
         });
       },
     ),

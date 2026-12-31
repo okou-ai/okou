@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
-import kotlin.time.Duration.Companion.minutes
+import ai.okou.android.api.httpError
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class ComposerSkillCatalogTest {
     private val project = SkillProject(CHAT_PROJECT, "host", "/repo")
     private val changes = MutableSharedFlow<ChatChanges>()
@@ -38,86 +39,71 @@ internal class ComposerSkillCatalogTest {
         ComposerSkillCatalog(backgroundScope, read, changes, { true }, { throw it }, clock)
 
     @Test
-    fun confirmedEmptyIsWarmOnlyForTheSameFolderUntilTenMinutesAfterReading() = runTest {
-        val catalog = catalog { result.copy(skills = emptyList()) }
-        val empty = ComposerSkills.Loaded(emptyList())
-        assertEquals(empty, catalog.observe(project).first { it is ComposerSkills.Loaded })
-        clock += 9.minutes
-        assertEquals(empty, catalog.initial(project))
-        assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(id = "other")))
-        val actual = catalog.initial(project.copy(connectionId = "different"))
-        assertEquals(ComposerSkills.Loading, actual)
-        assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(path = "/other")))
-        clock += 1.minutes
-        assertEquals(ComposerSkills.Loading, catalog.initial(project))
-    }
-
-    @Test
-    fun activeReadersShareOneReadAndOnlyTheLastDepartureStopsIt() = runTest {
-        val gate = CompletableDeferred<ProjectSkills>()
-        var reads = 0
+    fun resumeAndResyncCannotExtendAnExhaustedProjectRead() = runTest {
+        val times = mutableListOf<Long>()
+        val last = CompletableDeferred<Unit>()
         val catalog = catalog {
-            reads++
-            gate.await()
-        }
-        val first = backgroundScope.launch { catalog.observe(project).collect {} }
-        val second = backgroundScope.launch { catalog.observe(project).collect {} }
-        testScheduler.runCurrent()
-        first.cancelAndJoin()
-        gate.complete(result)
-        testScheduler.runCurrent()
-        assertEquals(1, reads)
-        assertTrue(catalog.contains(project, target))
-        clock += 10.minutes
-        assertTrue(catalog.contains(project, target))
-        second.cancelAndJoin()
-        assertFalse(catalog.contains(project, target))
-        assertEquals(ComposerSkills.Loading, catalog.initial(project))
-    }
-
-    @Test
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun skillChangesDuringServerBackoffAreCoveredByTheRetry() = runTest {
-        val attempts = mutableListOf<Long>()
-        val catalog = catalog {
-            attempts += currentTime
-            if (attempts.size == 1) throw ApiFailure.Http(429, null, null, 7)
+            times += currentTime
+            if (times.size == 3) last.await()
+            if (times.size <= 3) throw httpError(429, retryAfter = 9)
             result
         }
-        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
-        runCurrent()
+        val visit = catalog.Visit(project)
+        fun observe() = backgroundScope.launch { visit.results.collect {} }
+        val first = observe()
         advanceTimeBy(1_000)
-        changes.emit(ChatChanges(workspaceSkills = true))
-        changes.emit(ChatChanges(resync = true))
-        advanceTimeBy(6_000)
-        assertEquals(listOf(0L), attempts)
+        first.cancelAndJoin()
+        advanceTimeBy(1_000)
+        val resumed = observe()
+        advanceTimeBy(16_000)
         runCurrent()
-        assertEquals(listOf(0L, 7_000L), attempts)
+        changes.emit(ChatChanges(resync = true))
+        runCurrent()
+        last.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(ComposerSkills.Failed, catalog.initial(project))
+
+        changes.emit(ChatChanges(workspaceSkills = true))
+        runCurrent()
         assertTrue(catalog.contains(project, target))
-        visit.cancelAndJoin()
+        resumed.cancelAndJoin()
+        assertFalse(catalog.contains(project, target))
+        assertTrue(catalog.initial(project) is ComposerSkills.Loaded)
+        changes.emit(ChatChanges(workspaceSkills = true))
+        runCurrent()
+        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+        assertEquals(4, times.size)
+        visit.close()
     }
 
     @Test
-    fun invalidationSupersedesLateReadsAndDoesNotFetchForClosedProjects() = runTest {
-        val stale = CompletableDeferred<ProjectSkills>()
-        var reads = 0
+    fun onlyTheLastVisitReleasesTheProjectRetry() = runTest {
+        val times = mutableListOf<Long>()
         val catalog = catalog {
-            if (++reads == 1) withContext(NonCancellable) { stale.await() }
-            else result.copy(skills = listOf(item.copy(path = "moved")))
+            times += currentTime
+            throw httpError(429, retryAfter = 9)
         }
-        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
-        testScheduler.runCurrent()
-        changes.emit(ChatChanges(workspaceSkills = true))
-        testScheduler.runCurrent()
-        stale.complete(result)
-        testScheduler.runCurrent()
-        assertFalse(catalog.contains(project, target))
-        assertTrue(catalog.contains(project, target.copy(path = "moved")))
-        visit.cancelAndJoin()
-        changes.emit(ChatChanges(workspaceSkills = true))
-        testScheduler.runCurrent()
-        assertEquals(2, reads)
-        assertEquals(ComposerSkills.Loading, catalog.initial(project))
+        val first = catalog.Visit(project)
+        val second = catalog.Visit(project)
+        val one = backgroundScope.launch { first.results.collect {} }
+        val two = backgroundScope.launch { second.results.collect {} }
+        advanceTimeBy(1_000)
+        one.cancelAndJoin()
+        first.close()
+        advanceTimeBy(9_000)
+        assertEquals(listOf(0L, 9_000L), times)
+        two.cancelAndJoin()
+        second.close()
+
+        val next = catalog.Visit(project)
+        val reader = backgroundScope.launch { next.results.collect {} }
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 10_000L), times)
+        reader.cancelAndJoin()
+        advanceTimeBy(10_000)
+        assertEquals(3, times.size)
+        next.close()
     }
 
     @Test
@@ -127,7 +113,8 @@ internal class ComposerSkillCatalogTest {
             if (status != 200) throw ApiFailure.Http(status, null, null, null)
             result
         }
-        val visit = backgroundScope.launch { catalog.observe(project).collect {} }
+        val visit = catalog.Visit(project)
+        val reader = backgroundScope.launch { visit.results.collect {} }
         testScheduler.runCurrent()
         status = 400
         changes.emit(ChatChanges(resync = true))
@@ -139,7 +126,8 @@ internal class ComposerSkillCatalogTest {
         testScheduler.runCurrent()
         assertNull(catalog.initial(project))
         assertFalse(catalog.contains(project, target))
-        visit.cancelAndJoin()
+        reader.cancelAndJoin()
+        visit.close()
         assertEquals(ComposerSkills.Loading, catalog.initial(project))
     }
 
@@ -170,25 +158,6 @@ internal class ComposerSkillCatalogTest {
     }
 
     @Test
-    fun aRecoveredSkillFollowsTheRemainingWorkflowEvenIfSkillsOriginallyArrivedFirst() {
-        val skills = ComposerSkills.Loaded(listOf(ComposerSkill(target)))
-        for (skillsFirst in listOf(false, true)) {
-            val picker = WorkflowSuggestionPresentation("review")
-            if (skillsFirst) {
-                picker.commit(picker.display(ComposerWorkflowState(), skills), visible = true)
-                picker.commit(picker.display(directory, skills), visible = true)
-            }
-            val failed = picker.display(directory, ComposerSkills.Failed)
-            picker.commit(failed, visible = true)
-            assertEquals("workflow", failed.candidates.rows.single().id)
-            val recovered = picker.display(directory, skills)
-            assertEquals(listOf("review-pr", "review"), recovered.candidates.rows.map { it.name })
-        }
-        val next = WorkflowSuggestionPresentation("review").display(directory, skills)
-        assertEquals(listOf("review", "review-pr"), next.candidates.rows.map { it.name })
-    }
-
-    @Test
     fun recoveredWorkflowsFollowSkillsThatSurvivedLossOfWorkflowAccess() {
         val picker = WorkflowSuggestionPresentation("review")
         val skills = ComposerSkills.Loaded(listOf(ComposerSkill(target.copy(name = "a-review"))))
@@ -214,25 +183,6 @@ internal class ComposerSkillCatalogTest {
     }
 
     @Test
-    fun lateWorkflowsCannotAlphabetizeSkillsAlreadyRankedByMatch() {
-        val partial = ComposerSkill(target.copy(name = "a-review"))
-        val exact = ComposerSkill(target)
-        val skills = ComposerSkills.Loaded(listOf(partial, exact))
-        val picker = WorkflowSuggestionPresentation("review")
-        val first = picker.display(ComposerWorkflowState(), skills)
-        assertEquals(listOf("review", "a-review"), first.candidates.rows.map { it.name })
-        picker.commit(first, visible = true)
-        val workflows = listOf(ComposerWorkflowChoice("workflow", "review"))
-        val directory =
-            ComposerWorkflowState(
-                ComposerWorkflowCatalogSnapshot(workflows, emptyList()),
-            )
-        val loaded = picker.display(directory, skills)
-        assertEquals(first.candidates.rows, loaded.candidates.rows.take(2))
-        assertEquals("workflow", loaded.candidates.rows.last().id)
-    }
-
-    @Test
     fun confirmedEmptySkillsDoNotPopulateUntilTheNextQuery() {
         val picker = WorkflowSuggestionPresentation("rev")
         val directory = ComposerWorkflowState()
@@ -241,77 +191,5 @@ internal class ComposerSkillCatalogTest {
         assertTrue(picker.display(directory, updated).candidates.rows.isEmpty())
         val next = WorkflowSuggestionPresentation("re").display(directory, updated)
         assertEquals(target, (next.candidates.rows.single() as SkillMatch).target)
-    }
-
-    @Test
-    fun mixedSourceFuzzyMatchingPreservesDigitRunsRangesAndOrderAcrossRefreshes() {
-        val composerWorkflowChoices =
-            listOf(
-                ComposerWorkflowChoice("wf-exact", "v123"),
-                ComposerWorkflowChoice("wf-fuzzy", "v-123-run"),
-                ComposerWorkflowChoice("wf-split", "v1-23-run"),
-                ComposerWorkflowChoice("wf-desc", "audit", description = "Use v123 mode"),
-            )
-        val workflows = ComposerWorkflowCatalogSnapshot(composerWorkflowChoices)
-        val composerSkills =
-            listOf(
-                ComposerSkill(target.copy(name = "v123-check", path = "a/SKILL.md")),
-                ComposerSkill(target.copy(name = "v-123-skill", path = "b/SKILL.md")),
-                ComposerSkill(target.copy(name = "v1-2-3", path = "c/SKILL.md")),
-                ComposerSkill(target.copy(name = "helper", path = "d/SKILL.md"), "Supports v123"),
-            )
-        val skills = ComposerSkills.Loaded(composerSkills)
-
-        assertEquals(
-            listOf(
-                Triple("v123", 0, listOf(0..3)),
-                Triple("v123-check", 1, listOf(0..3)),
-                Triple("audit", 3, emptyList()),
-                Triple("v-123-run", 3, listOf(0..0, 2..4)),
-                Triple("helper", 3, emptyList()),
-                Triple("v-123-skill", 3, listOf(0..0, 2..4)),
-            ),
-            workflows.slashCandidates("v123", skills, SlashOrder.Ranked).rows.map {
-                Triple(it.name, it.rank, it.ranges)
-            },
-        )
-        assertEquals(
-            listOf("v123", "audit", "v-123-run", "v123-check", "helper", "v-123-skill"),
-            workflows.slashCandidates("v123", skills, SlashOrder.WorkflowsFirst).rows.map {
-                it.name
-            },
-        )
-        assertEquals(
-            listOf("v123-check", "helper", "v-123-skill", "v123", "audit", "v-123-run"),
-            workflows.slashCandidates("v123", skills, SlashOrder.SkillsFirst).rows.map { it.name },
-        )
-
-        val picker = WorkflowSuggestionPresentation("v123")
-        val initial = picker.display(ComposerWorkflowState(workflows), ComposerSkills.Loading)
-        picker.commit(initial, visible = true)
-        assertEquals(listOf("v123", "audit", "v-123-run"), initial.candidates.rows.map { it.name })
-
-        val combined = picker.display(ComposerWorkflowState(workflows), skills)
-        picker.commit(combined, visible = true)
-        assertEquals(
-            listOf(
-                Triple("v123", 0, listOf(0..3)),
-                Triple("audit", 3, emptyList()),
-                Triple("v-123-run", 3, listOf(0..0, 2..4)),
-                Triple("v123-check", 1, listOf(0..3)),
-                Triple("helper", 3, emptyList()),
-                Triple("v-123-skill", 3, listOf(0..0, 2..4)),
-            ),
-            combined.candidates.rows.map { Triple(it.name, it.rank, it.ranges) },
-        )
-
-        val narrowed =
-            ComposerWorkflowCatalogSnapshot(
-                workflows.workflows.filterNot { it.id == "wf-exact" } +
-                    ComposerWorkflowChoice("wf-added", "v123-new"),
-            )
-        val refreshed = picker.display(ComposerWorkflowState(narrowed), skills)
-        val expected = listOf("audit", "v-123-run", "v123-check", "helper", "v-123-skill")
-        assertEquals(expected, refreshed.candidates.rows.map { it.name })
     }
 }

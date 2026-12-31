@@ -100,8 +100,6 @@ struct ForYouView: View {
       // A card settling, a confirmation arriving or the dock coming and going moves the page as one
       // spring instead of jumping it.
       .animation(dockMotion, value: layoutKey)
-      .modifier(
-        ComposerVoiceAnimation(voice: visit.direction?.composer.voice, animation: dockMotion))
     }
     .composerSuggestionOverlay()
   }
@@ -214,9 +212,14 @@ struct ForYouView: View {
       }
       .transition(panelTransition)
     } else if visit.loaded {
-      standalone(onCard: false) {
-        ForYouCaughtUp(done: workspace.sidebarInteraction.isSplit ? nil : goBack)
-          .disabled(visit.busy)
+      ForYouCaughtUp(
+        reflection: visit.reflection, done: workspace.sidebarInteraction.isSplit ? nil : goBack
+      )
+      .disabled(visit.busy)
+      .task { await store.loadReflection() }
+      .refreshable {
+        await store.load()
+        await store.loadReflection()
       }
       .transition(panelTransition)
     } else {
@@ -297,13 +300,12 @@ struct ForYouView: View {
   private static let exitScale: CGFloat = 0.94
   private static let exitDuration: Double = 0.14
 
-  /// A standalone panel: loading and its failure on the card, or the caught-up rest, which stands
-  /// on the ground itself because no card is left to handle.
+  /// A standalone card for loading or its failure.
   private func standalone<Content: View>(
-    foot: CGFloat = OkouSpace.sm, onCard: Bool = true, @ViewBuilder _ content: () -> Content
+    foot: CGFloat = OkouSpace.sm, @ViewBuilder _ content: () -> Content
   ) -> some View {
     ScrollView {
-      surface(onCard: onCard, content)
+      surface(content)
         .padding(.top, OkouSpace.xxl)
         .padding(.bottom, foot)
     }
@@ -313,10 +315,9 @@ struct ForYouView: View {
     .refreshable { await store.load() }
   }
 
-  /// The one surface of the page. The card in front reports where it sits, so a tap around it
-  /// can put the input away. Off the card, the content keeps the card's insets on the bare ground.
+  /// The front card reports its placement so a tap around it can put the input away.
   private func surface<Content: View>(
-    reportsPlacement: Bool = false, asContext: Bool = false, onCard: Bool = true,
+    reportsPlacement: Bool = false, asContext: Bool = false,
     @ViewBuilder _ content: () -> Content
   ) -> some View {
     // The card's large corner takes room from its content, so the text keeps well clear of the
@@ -327,13 +328,11 @@ struct ForYouView: View {
       .padding(.bottom, asContext ? ForYouCardInset.textBottom : ForYouCardInset.bottom)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background {
-        if onCard {
-          RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
-            .overlay {
-              RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
-                .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
-            }
-        }
+        RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous).fill(Self.ground)
+          .overlay {
+            RoundedRectangle(cornerRadius: OkouRadius.sheet, style: .continuous)
+              .strokeBorder(OkouColor.border, lineWidth: OkouSpace.hairline)
+          }
       }
       .onGeometryChange(for: ForYouCardPlacement.self) { proxy in
         ForYouCardPlacement(proxy.frame(in: .global))
@@ -387,11 +386,12 @@ struct ForYouView: View {
         })
     case .automation(let event):
       ForYouAutomationView(
-        event: event, height: height,
+        event: event, enableConfirmed: visit.isEnableConfirmed, pendingAction: visit.pendingAction,
+        height: height,
         enable: {
-          requireAIDataSharing { run { await store.resolve(card, event: event, enable: true) } }
+          requireAIDataSharing { run { await store.enableAutomation(card) } }
         },
-        dismiss: { run { await store.resolve(card, event: event, enable: false) } })
+        dismiss: { run { await store.dismissEvent(card) } })
     case .creditExpiry(let event):
       ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
         VStack(alignment: .leading, spacing: OkouSpace.md) {
@@ -429,9 +429,7 @@ struct ForYouView: View {
           ForYouDirectionComposer(
             direction: direction, card: card, suggestion: suggestion, workspace: workspace
           ) {
-            guard store.direction === direction, !direction.composer.hasContent,
-              (direction.composer.voice?.phase ?? .idle) == .idle
-            else { return }
+            guard store.direction === direction, !direction.composer.hasContent else { return }
             closeDirection()
           }
           .transition(reduceMotion ? .opacity : .forYouInputGrowth)
@@ -507,7 +505,7 @@ struct ForYouView: View {
 
   private func collapseDirection() {
     guard let direction = store.direction else { return }
-    if direction.composer.hasContent || (direction.composer.voice?.phase ?? .idle) != .idle {
+    if direction.composer.hasContent {
       direction.composer.editor.dismissKeyboard()
     } else {
       closeDirection()
@@ -527,18 +525,18 @@ struct ForYouView: View {
   }
 
   private func run(_ operation: @escaping @MainActor () async -> Void) {
-    guard !store.busy else { return }
-    action = Task { await operation() }
+    if let task = store.startAction(operation) { action = task }
   }
 }
 
-/// A haptic marks what was committed: a card handled, or a failure.
+/// A confirmed activation can precede settlement of its reminder.
 private struct ForYouHaptics: ViewModifier {
   let deck: ForYouStore.Deck
 
   func body(content: Content) -> some View {
     content
       .sensoryFeedback(.success, trigger: deck.handled.count, condition: Self.grew)
+      .sensoryFeedback(.success, trigger: deck.confirmedEnableEventIDs.count, condition: Self.grew)
       .sensoryFeedback(.error, trigger: deck.error, condition: Self.appeared)
   }
 

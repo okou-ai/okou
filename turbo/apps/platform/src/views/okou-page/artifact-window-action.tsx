@@ -1,7 +1,11 @@
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
-import { buttonVariants } from "@okouai/ui";
+import { PanelOpenWindow } from "@okouai/ui";
+import {
+  artifactWindowHref$,
+  fileWindowPath,
+} from "../../signals/artifacts-page/artifact-window.ts";
 import { useGet } from "ccstate-react";
-import { ExternalLink } from "lucide-react";
+
 import { useTranslation } from "react-i18next";
 import { authenticatedWebFile, tryParseUrl } from "../../lib/message-url.ts";
 import {
@@ -12,7 +16,6 @@ import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
 } from "../../signals/hosted-site-url-changes.ts";
-import { ArtifactActionTooltip } from "./artifact-actions.tsx";
 
 // Only pass identities or resolved public links here, never the URL used
 // to load bytes into an image, video, Office viewer or other preview.
@@ -25,7 +28,7 @@ function independentAddress(
     return url;
   }
   const file = authenticatedWebFile(url);
-  const link = file ? shareUrl : url;
+  const link = file ? (fileWindowPath(file.id) ?? shareUrl) : url;
   if (!link) {
     return null;
   }
@@ -63,24 +66,33 @@ export function ArtifactWindowAction({
   const { t } = useTranslation();
   const changes = useGet(hostedSiteUrlChanges$);
   const address = independentAddress(url, publication, shareUrl);
-  if (!address || new URL(address, location.origin).href === location.href) {
-    return null;
-  }
   const label = t(($) => {
     return $.artifacts.actions.openNewWindow;
   });
+  if (!address) {
+    return authenticatedWebFile(url) ? <PendingWindowAction /> : null;
+  }
+  if (new URL(address, location.origin).href === location.href) {
+    return null;
+  }
   return (
-    <ArtifactActionTooltip label={label}>
-      <a
-        href={currentHostedSiteUrl(address, changes)}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label={label}
-        data-testid="artifact-sidebar-open-external"
-        className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-      >
-        <ExternalLink size={16} />
-      </a>
-    </ArtifactActionTooltip>
+    <PanelOpenWindow
+      href={currentHostedSiteUrl(address, changes)}
+      aria-label={label}
+      data-testid="artifact-sidebar-open-external"
+    />
   );
+}
+
+export function PendingWindowAction() {
+  const { t } = useTranslation();
+  const href = useGet(artifactWindowHref$);
+  return href ? (
+    <PanelOpenWindow
+      href={href}
+      aria-label={t(($) => {
+        return $.artifacts.actions.openNewWindow;
+      })}
+    />
+  ) : null;
 }

@@ -59,7 +59,7 @@ internal class ChatReadMutationOwner(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
                 if (current()) {
                     val latest = mutable.value
                     mutable.value =
@@ -240,7 +240,7 @@ internal class ChatReadMutationOwner(
                 throw cancelled
             } catch (error: Exception) {
                 requireCurrent()
-                if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                if (error.isWorkspaceSessionFailure()) onFailure(error)
                 requireCurrent()
                 val connectionFailed = error is ApiFailure.Network && error.connectionFailed
                 if (error.writeDidNotExecute()) {

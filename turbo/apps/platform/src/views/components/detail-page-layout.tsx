@@ -35,7 +35,7 @@ export function DetailPageBreadcrumbBar({
       aria-label={t(($) => {
         return $.shared.breadcrumb;
       })}
-      className="hidden shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground md:flex"
+      className="hidden shrink-0 items-center gap-1 px-4 pt-4 text-sm text-muted-foreground md:flex mac-window:[app-region:drag] mac-control:[app-region:no-drag]"
     >
       {children}
     </nav>

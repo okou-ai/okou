@@ -54,6 +54,7 @@ interface Field {
   readonly type: string;
   readonly kind: BrowserUserActionFieldKind;
   readonly value?: string;
+  readonly defaultValue?: string;
   readonly min?: string;
   readonly max?: string;
   readonly step?: string;
@@ -101,9 +102,10 @@ function installForm(
     max: string;
     step: string;
     innerValue: string;
+    defaultValue: string | null;
     innerChecked: boolean;
     readonly name: string;
-    readonly form = null;
+    form: object | null = null;
     readonly label: string;
     readonly valid?: Field["valid"];
     afterChange?: () => void;
@@ -114,6 +116,7 @@ function installForm(
       this.fileSelection = [...(field.files ?? [])];
       this.type = field.type;
       this.innerValue = field.value ?? "";
+      this.defaultValue = field.defaultValue ?? null;
       this.innerChecked = field.checked ?? false;
       this.required = field.required ?? false;
       this.disabled = field.disabled ?? false;
@@ -128,6 +131,10 @@ function installForm(
     getRootNode() {
       return this.mainDocument ? this.ownerDocument : {};
     }
+    compareDocumentPosition(other: Input): number {
+      const inputs = document.querySelectorAll();
+      return inputs.indexOf(this) < inputs.indexOf(other) ? 4 : 2;
+    }
     matches(selector: string) {
       return selector === ":disabled" && this.disabled;
     }
@@ -135,7 +142,13 @@ function installForm(
       return false;
     }
     getAttribute(name: string) {
-      return name === "aria-label" ? this.label : null;
+      if (name === "aria-label") {
+        return this.label;
+      }
+      if (name === "value") {
+        return this.defaultValue;
+      }
+      return null;
     }
     get files() {
       return this.fileSelection;
@@ -175,6 +188,7 @@ function installForm(
         key: this.key,
         type: this.type,
         kind: "text",
+        defaultValue: this.defaultValue ?? undefined,
         required: this.required,
         valid: this.valid,
       });
@@ -236,6 +250,7 @@ function installForm(
     receiver: undefined,
     args: [],
     document,
+    Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     Event,
     File,
     atob,
@@ -496,15 +511,17 @@ async function browserForm(
       }),
     };
   }
-  async function create(selected?: readonly string[], required?: boolean) {
-    const action = await accept(
-      api.create({ headers: runHeaders, body: createBody(selected, required) }),
-      [201],
-    );
-    return action.body;
-  }
-  async function action(selected?: readonly string[], required?: boolean) {
-    const { action: created, actionUrl } = await create(selected, required);
+  async function action(
+    selected?: readonly string[] | BrowserUserActionCreateRequest,
+    required?: boolean,
+  ) {
+    const body =
+      selected && "fields" in selected
+        ? selected
+        : createBody(selected, required);
+    const {
+      body: { action: created, actionUrl },
+    } = await accept(api.create({ headers: runHeaders, body }), [201]);
     const params = { requestToken: created.requestToken };
     return {
       created,
@@ -537,6 +554,154 @@ async function browserForm(
     actor: owned.actor,
   };
 }
+
+test("fills one code across six exact controls alongside an independent field", async () => {
+  const digits = Array.from({ length: 6 }, (_, index) => {
+    return {
+      key: `digit${index}`,
+      type: index === 0 ? "tel" : "number",
+      kind: "one_time_code" as const,
+    };
+  });
+  const { action, page, createBody } = await browserForm([
+    ...digits,
+    { key: "name", type: "text", kind: "text" },
+  ]);
+  page.byKey("digit0").maxLength = 1;
+  page.byKey("digit0").pattern = "[0-9]";
+  page.byKey("digit2").required = true;
+  page.byKey("name").maxLength = 40;
+  const body = createBody(["name"]);
+  body.fields.unshift({
+    key: "code",
+    label: "Email code",
+    required: true,
+    fieldKind: "one_time_code",
+    backendNodeIds: [1, 2, 3, 4, 5, 6],
+  });
+  const current = await action(body);
+  expect(current.created.fields).toHaveLength(2);
+  expect(current.created.fields[0]).toMatchObject({
+    key: "code",
+    fieldKind: "one_time_code",
+    label: "Email code",
+    control: { minLength: 6, maxLength: 6 },
+  });
+  const verified = await current.preflight();
+  expect(verified.fields[0]?.control).toStrictEqual({
+    tagName: "INPUT",
+    inputType: "text",
+    minLength: 6,
+    maxLength: 6,
+    siteRequired: true,
+  });
+  expect(verified.fields[1]?.control.maxLength).toBe(40);
+  expect(JSON.stringify(verified)).not.toContain("backendNodeId");
+  const mismatch = await accept(
+    current.apply([{ key: "code", checked: true, observedChecked: false }]),
+    [400],
+  );
+  expect(mismatch.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUES");
+  for (const value of ["12345", "1234567"]) {
+    const invalid = await accept(
+      current.apply([{ key: "code", value }]),
+      [409],
+    );
+    expect(invalid.body.error).toMatchObject({
+      code: "BROWSER_USER_ACTION_INVALID_VALUE",
+      message: "Enter exactly 6 characters for this field.",
+    });
+  }
+  expect(page.events).toStrictEqual([]);
+  const result = await accept(
+    current.apply([
+      { key: "name", value: "Ada" },
+      { key: "code", value: "012034" },
+    ]),
+    [200],
+  );
+  expect(result.body.state).toBe("succeeded");
+  expect(
+    digits.map(({ key }) => {
+      return page.byKey(key).value;
+    }),
+  ).toStrictEqual(["0", "1", "2", "0", "3", "4"]);
+  expect(page.byKey("name").value).toBe("Ada");
+  expect(JSON.stringify(await current.get())).not.toContain("012034");
+});
+
+test.each([
+  { after: "name", removed: "last", written: ["name"] },
+  { after: "middle", removed: "first", written: ["name", "first", "middle"] },
+])(
+  "stops filling a split code when changing $after removes $removed",
+  async ({ after, removed, written }) => {
+    const { action, page, createBody } = await browserForm([
+      { key: "name", type: "text", kind: "text" },
+      { key: "first", type: "tel", kind: "one_time_code" },
+      { key: "middle", type: "tel", kind: "one_time_code" },
+      { key: "last", type: "tel", kind: "one_time_code" },
+    ]);
+    const body = createBody(["name"]);
+    body.fields.push({
+      key: "code",
+      label: "Code",
+      fieldKind: "one_time_code",
+      required: true,
+      backendNodeIds: [2, 3, 4],
+    });
+    const current = await action(body);
+    page.byKey(after).afterChange = () => {
+      page.byKey(removed).isConnected = false;
+    };
+    const result = await accept(
+      current.apply([
+        { key: "name", value: "Ada" },
+        { key: "code", value: "012" },
+      ]),
+      [200],
+    );
+    expect(result.body.state).toBe("uncertain");
+    expect(page.events).toStrictEqual(
+      written.flatMap((key) => {
+        return [`${key}:input`, `${key}:change`];
+      }),
+    );
+  },
+);
+
+test("checks the order and identity of grouped text inputs before and during writes", async () => {
+  const { action, page, api, runHeaders, createBody } = await browserForm([
+    { key: "left", type: "text", kind: "text" },
+    { key: "right", type: "text", kind: "text" },
+  ]);
+  const body = createBody([]);
+  const field = {
+    key: "pair",
+    label: "Pair",
+    fieldKind: "text" as const,
+    required: true,
+  };
+  body.fields.push({ ...field, backendNodeIds: [2, 1] });
+  await accept(api.create({ headers: runHeaders, body }), [409]);
+  body.fields = [{ ...field, backendNodeIds: [1, 2] }];
+  const check = await action(body);
+  const submit = await action(body);
+  const values = [{ key: "pair", value: "AB" }];
+  page.byKey("right").form = {};
+  expect((await check.preflight()).state).toBe("stale");
+  expect((await accept(submit.apply(values), [200])).body.state).toBe("stale");
+  expect(page.events).toStrictEqual([]);
+  page.byKey("right").form = null;
+  const changed = await action(body);
+  page.byKey("left").afterChange = () => {
+    page.byKey("right").isConnected = false;
+  };
+  expect((await accept(changed.apply(values), [200])).body.state).toBe(
+    "uncertain",
+  );
+  expect(page.events).toStrictEqual(["left:input", "left:change"]);
+});
 
 test(
   "browser-034 (1/2) preserves optional consent and rejects a stale checkbox observation",
@@ -861,6 +1026,179 @@ test(
         .body.state,
     ).toBe("stale");
     expect(page.byKey("level").value).toBe("16");
+  },
+);
+
+test(
+  "browser-038b inspects distinct range step bases when min is absent and bounds numeric value attributes",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const step = "0.3333333333333333";
+    const observed = "0.333333333333333";
+    const stopsA = new Set(["0", observed, "0.666666666666667", "1"]);
+    const stopsB = new Set([observed, "0.666666666666666", "1"]);
+    const { action, api, createBody, page, runHeaders } = await browserForm([
+      {
+        key: "baseZero",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "0",
+        max: "1",
+        step,
+        valid: (value) => {
+          return stopsA.has(value);
+        },
+      },
+      {
+        key: "baseThird",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: observed,
+        max: "1",
+        step,
+        valid: (value) => {
+          return stopsB.has(value);
+        },
+      },
+      {
+        key: "noAttr",
+        type: "range",
+        kind: "range",
+        value: observed,
+        max: "1",
+        step,
+      },
+      {
+        key: "nonNumericAttr",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "not-a-number",
+        max: "1",
+        step,
+      },
+      {
+        key: "explicitMin",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: observed,
+        min: "0",
+        max: "1",
+        step,
+      },
+      {
+        key: "unboundedBase",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: "1e10",
+        max: "1",
+        step,
+      },
+      {
+        key: "overlongBase",
+        type: "range",
+        kind: "range",
+        value: observed,
+        defaultValue: `${"0".repeat(128)}1`,
+        max: "1",
+        step,
+      },
+    ]);
+
+    const inspected = await action([
+      "baseZero",
+      "baseThird",
+      "noAttr",
+      "nonNumericAttr",
+      "explicitMin",
+    ]);
+    const preflight = await inspected.preflight();
+    const byKey = new Map(
+      preflight.fields.map((field) => {
+        return [field.key, field.control];
+      }),
+    );
+    expect(byKey.get("baseZero")).toMatchObject({
+      rangeValue: observed,
+      rangeStepBase: "0",
+      max: "1",
+      step,
+    });
+    expect(byKey.get("baseThird")).toMatchObject({
+      rangeValue: observed,
+      rangeStepBase: observed,
+      max: "1",
+      step,
+    });
+    expect(byKey.get("noAttr")?.rangeStepBase).toBeUndefined();
+    expect(byKey.get("nonNumericAttr")?.rangeStepBase).toBeUndefined();
+    expect(byKey.get("explicitMin")?.rangeStepBase).toBeUndefined();
+
+    for (const key of ["unboundedBase", "overlongBase"]) {
+      const rejected = await accept(
+        api.create({ headers: runHeaders, body: createBody([key]) }),
+        [409],
+      );
+      expect(rejected.body.error.code).toBe(
+        "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
+      );
+    }
+
+    const base = {
+      observedValue: observed,
+      observedMax: "1",
+      observedStep: step,
+    };
+    const invalidA = await accept(
+      inspected.apply([
+        { key: "baseZero", ...base, value: "0.666666666666666" },
+      ]),
+      [409],
+    );
+    expect(invalidA.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUE");
+
+    const invalidB = await accept(
+      inspected.apply([{ key: "baseThird", ...base, value: "0" }]),
+      [409],
+    );
+    expect(invalidB.body.error.code).toBe("BROWSER_USER_ACTION_INVALID_VALUE");
+
+    // A page handler syncing the HTML value attribute on change must not fail post-write verification.
+    page.byKey("baseThird").afterChange = () => {
+      page.byKey("baseThird").defaultValue = page.byKey("baseThird").value;
+    };
+    const applied = await accept(
+      inspected.apply([
+        { key: "baseZero", ...base, value: "0" },
+        { key: "baseThird", ...base, value: "0.666666666666666" },
+      ]),
+      [200],
+    );
+    expect(applied.body.state).toBe("succeeded");
+    expect(page.byKey("baseZero").value).toBe("0");
+    expect(page.byKey("baseThird").value).toBe("0.666666666666666");
+
+    const confirm = await action(["baseThird"], true);
+    expect(
+      (
+        await accept(
+          confirm.apply([
+            {
+              key: "baseThird",
+              observedValue: "0.666666666666666",
+              observedMax: "1",
+              observedStep: step,
+              value: "0.666666666666666",
+            },
+          ]),
+          [200],
+        )
+      ).body.state,
+    ).toBe("succeeded");
   },
 );
 

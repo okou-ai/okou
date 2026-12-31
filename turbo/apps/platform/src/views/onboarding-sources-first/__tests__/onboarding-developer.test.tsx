@@ -1,10 +1,10 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import {
   remoteDevicesContract,
   type RemoteDeviceConnectionKind,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -14,7 +14,15 @@ import {
   createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
-import { findAction } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import { findComposerEditor } from "../../okou-page/__tests__/chat-composer-test-helpers.ts";
+import {
+  findAction,
+  queryAction,
+} from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import {
+  desktop,
+  macComputer,
+} from "../../okou-page/__tests__/desktop-chat-test-helpers.ts";
 import {
   serveClaudeLogin,
   serveCodexLogin,
@@ -30,12 +38,12 @@ function newcomer() {
   });
 }
 
-const developerTitle = "Which coding agent do you use?";
+const developerTitle = "How would you like to start with Okou?";
 const planNotice =
   "Tasks run on this plan count toward its usage limits and don’t use Okou credits.";
 
 test.each(["Codex", "Claude Code"])(
-  "developer onboarding explains usage only after Connect %s",
+  "developer onboarding explains plan usage only after Connect %s",
   async (provider) => {
     newcomer();
     context.mocks.data.personalModelProviders([]);
@@ -48,13 +56,13 @@ test.each(["Codex", "Claude Code"])(
     await screen.findByRole("heading", { name: developerTitle });
     expect(
       screen.getByText(
-        "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
+        "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
       ),
     ).toBeVisible();
-    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(planNotice)).not.toBeInTheDocument();
     click(screen.getByText(provider));
     const connect = await findAction("button", "Connect " + provider);
-    expect(screen.queryByText(/Okou credits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(planNotice)).not.toBeInTheDocument();
     click(connect);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(planNotice)).toBeVisible();
@@ -62,7 +70,7 @@ test.each(["Codex", "Claude Code"])(
   },
 );
 
-test("developer onboarding requires a provider even with a saved beginner choice", async () => {
+test("developer onboarding recognizes a saved Okou choice and allows switching plans", async () => {
   newcomer();
   mockOnboardingDraft(context, {
     step: "slack",
@@ -79,10 +87,11 @@ test("developer onboarding requires a provider even with a saved beginner choice
   });
   await setupPage({ context, path });
   await screen.findByRole("radio", { name: /Codex/ });
-  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(screen.getByRole("radio", { name: /Claude Code/ })).not.toBeChecked();
-  expect(screen.queryByText(/Start with Okou/)).not.toBeInTheDocument();
-  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  expect(screen.queryByText("Start with Okou")).not.toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /Okou credits/ })).toBeChecked();
+  await expect(findAction("button", "Continue")).resolves.toBeEnabled();
   expect(screen.queryAllByRole("progressbar", { hidden: true })).toHaveLength(
     0,
   );
@@ -94,18 +103,68 @@ test("developer onboarding requires a provider even with a saved beginner choice
   expect(location.pathname + location.search).toBe("/");
 });
 
-test("a mobile developer skills link without a provider returns to the two tools", async () => {
+test("developers can switch to Okou credits and finish without connecting a plan", async () => {
+  newcomer();
+  const events = context.mocks.posthog().events;
+  await setupPage({ context, path });
+  await screen.findByRole("heading", { name: developerTitle });
+  await expect(findAction("button", "Continue")).resolves.toBeDisabled();
+  click(screen.getByText("Codex"));
+  await findAction("button", "Connect Codex");
+  click(screen.getByRole("radio", { name: /Okou credits/ }));
+  expect(screen.getByText("No subscription needed.")).toBeInTheDocument();
+  expect(
+    screen.queryByText(/^Connect (Codex|Claude Code)$/),
+  ).not.toBeInTheDocument();
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  await expect(findAction("button", "Connect device")).resolves.toBeVisible();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: "Onboarding: Completed",
+      properties: expect.objectContaining({
+        flow: "developer",
+        provider: "none",
+      }),
+    }),
+  );
+});
+
+test("Okou credits stay selected after refreshing computer setup and going back", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  await setupPage({ context, path });
+  click(await screen.findByText("Okou credits"));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  await waitFor(() => {
+    expect(saved()?.step).toBe("ready");
+  });
+  const url = location.pathname + location.search;
+  cleanup();
+  await setupPage({ context: createTestRuntime(context), path: url });
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  click(await findAction("button", "Back"));
+  await expect(
+    screen.findByRole("radio", { name: /Okou credits/ }),
+  ).resolves.toBeChecked();
+});
+
+test("a mobile developer skills link without a choice offers all three options", async () => {
   newcomer();
   context.mocks.browser.matchMedia((q) => {
     return q === "(width < 640px)";
   });
   await setupPage({ context, path: "/onboarding/skills?flow=developer" });
-  await screen.findByRole("heading", { name: developerTitle });
+  await screen.findByRole("heading", { name: "Choose how to start" });
   await screen.findByRole("radio", { name: /Use my Codex plan/ });
+  expect(screen.getByRole("radio", { name: /Okou credits/ })).not.toBeChecked();
   expect(
     screen.getByRole("radio", { name: /Use my Claude Code plan/ }),
   ).toBeInTheDocument();
-  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
   expect(location.pathname).toBe("/onboarding/experience");
   expect(location.search).toBe("?flow=developer");
 });
@@ -227,48 +286,18 @@ test("restarting at Home resumes the developer plan and counts only a successful
   ]);
 });
 
-test("a disabled developer switch cannot resume halfway through standard onboarding", async () => {
-  newcomer();
-  const saved = mockOnboardingDraft(context);
-  await setupPage({ context, path });
-  click(await screen.findByText("Codex"));
-  click(await findAction("button", "Continue"));
-  await screen.findByRole("heading", { name: "Connect your computer" });
-  await waitFor(() => {
-    expect(saved()?.step).toBe("ready");
-  });
-  cleanup();
-  await setupPage({
-    context: createTestRuntime(context),
-    path: "/onboarding",
-    featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: false },
-  });
-  await screen.findByRole("heading", { name: "What kind of work do you do?" });
-  expect(location.pathname).toBe("/onboarding");
-});
-
 test("returning developers go straight to Home", async () => {
   const events = context.mocks.posthog().events;
   await setupPage({ context, path });
   await screen.findByRole("textbox", { name: "Message" });
   expect(location.pathname + location.search).toBe("/");
-  expect(screen.queryByText("Connect device")).not.toBeInTheDocument();
+  const build = await screen.findByRole("region", { name: "Build" });
+  await expect(
+    findAction("button", "Connect device", build),
+  ).resolves.toBeVisible();
   expect(events).not.toContainEqual(
     expect.objectContaining({ name: "Onboarding: Completed" }),
   );
-});
-
-test("the disabled developer switch keeps the standard onboarding entry", async () => {
-  newcomer();
-  await setupPage({
-    context,
-    path,
-    featureSwitches: { [FeatureSwitchKey.DeveloperOnboarding]: false },
-  });
-  await expect(
-    screen.findByRole("heading", { name: "What kind of work do you do?" }),
-  ).resolves.toBeInTheDocument();
-  expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
 });
 
 function directoryDevice(
@@ -293,9 +322,18 @@ function directoryDevice(
   };
 }
 
+function servePersonalComputer() {
+  context.mocks.api(
+    remoteDevicesContract.hasPersonalComputer,
+    ({ respond }) => {
+      return respond(200, { hasComputer: true });
+    },
+  );
+}
+
 function serveDevices(...devices: RemoteDeviceWireItem[]) {
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, { devices });
+  mockDeviceDirectory(context, () => {
+    return { devices };
   });
 }
 
@@ -306,10 +344,74 @@ function computers() {
   ];
 }
 
+async function reachMacSetup() {
+  newcomer();
+  await setupPage({ context, path });
+  click(await screen.findByText("Okou credits"));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect your computer" });
+  expect(
+    screen.queryByText(/Install Okou on your Mac/),
+  ).not.toBeInTheDocument();
+  expect(queryAction("link", "Download for macOS")).not.toBeInTheDocument();
+  expect(queryAction("button", "Copy command")).not.toBeInTheDocument();
+}
+
+test("Mac onboarding opens permissions on request and can finish without granting them", async () => {
+  const { open } = macComputer({
+    supportsInWindowSettings: true,
+    settings: {
+      keepAwake: false,
+      accessibility: false,
+      screenRecording: false,
+      accessUpdating: false,
+      profiles: [],
+    },
+  });
+  serveDevices();
+  await reachMacSetup();
+  expect(screen.getByText("Local Mac")).toBeInTheDocument();
+  expect(screen.getByText("Setup needed")).toBeInTheDocument();
+  click(await findAction("button", "Set up computer use"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByText("macOS permissions");
+  click(await findAction("button", "Close", settings));
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+  expect(open).not.toHaveBeenCalled();
+  const build = await screen.findByRole("region", { name: "Build" });
+  click(await findAction("button", "Set up computer use", build));
+  await screen.findByText("macOS permissions");
+});
+
+test("Mac onboarding shows the local computer even when another one is linked", async () => {
+  macComputer({ permissionsReady: true, status: "online" });
+  serveDevices(directoryDevice("Another Mac"));
+  await reachMacSetup();
+  expect(screen.getByText("Local Mac")).toBeInTheDocument();
+  expect(screen.getByText("Online")).toBeInTheDocument();
+  click(await findAction("button", "Computer use"));
+  await screen.findByRole("region", { name: "This Mac" });
+});
+
+test("Mac onboarding can continue before the first computer update", async () => {
+  desktop({
+    subscribe: () => {
+      return () => {};
+    },
+    open: () => {},
+  });
+  await reachMacSetup();
+  expect(screen.getByText("Connecting…")).toBeInTheDocument();
+  click(await findAction("button", "Continue"));
+  await screen.findByRole("textbox", { name: "Message" });
+});
+
 async function finishWithComputer(computer: RemoteDeviceWireItem) {
   newcomer();
   const events = context.mocks.posthog().events;
   serveDevices(computer);
+  servePersonalComputer();
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
@@ -357,20 +459,27 @@ function watchHomeCard(card: "research" | "build") {
   };
 }
 
-test("developers can find people and explore topics from the Research card", async () => {
+test("developers can find customers and explore topics from the Research card", async () => {
   const expectClicks = watchHomeCard("research");
   await finishWithComputer(directoryDevice("Studio Mac"));
   const research = await screen.findByRole("region", { name: "Research" });
-  click(await findAction("button", "Find people", research));
+  click(await findAction("button", "Find customers", research));
   await expect(
-    screen.findByText("Potential customers"),
+    screen.findByText("Who would buy my product?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Which creators reach my audience?"),
   ).resolves.toBeInTheDocument();
   click(await findAction("button", "All capabilities"));
   const restored = await screen.findByRole("region", { name: "Research" });
   click(await findAction("button", "Start research", restored));
-  await expect(
-    screen.findByText("Compare website traffic"),
-  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Compare competitor traffic"));
+  const editor = await findComposerEditor();
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(
+      "Compare traffic sources for products like mine",
+    );
+  });
   expectClicks("find_people", "explore");
 });
 
@@ -462,14 +571,14 @@ test("only linking a personal computer after skipping setup enables the shortcut
       .map((heading) => {
         return heading.textContent;
       }),
-  ).toStrictEqual(["Build", "Research", "Create"]);
+  ).toStrictEqual(["Research", "Create", "Build"]);
   await findAction("button", "Connect device");
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("remoteDevicesChanged"),
     ).toBeTruthy();
   });
-  serveDevices(directoryDevice("Linux workstation", "standalone"));
+  servePersonalComputer();
   context.mocks.ably.trigger("remoteDevicesChanged");
   await expect(findAction("button", "Choose a folder")).resolves.toBeVisible();
   await expect(

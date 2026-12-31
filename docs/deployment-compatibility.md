@@ -464,10 +464,16 @@ full inventory, including routes used by older or newer clients. Before the
 first public release, the gate accepts removal of the iOS registrations for
 the audited legacy device list, creation, approval, both move aliases and
 `GET /api/user-preferences` only with the exact 325 pin, both App Store
-floors unset and both TestFlight floors at 0.105.0. Retire
-this proof with the audit and its selection logic when replacing this pin.
-A new submission
-starts with its full snapshot.
+floors unset and both TestFlight floors at 0.105.0.
+
+For a route introduced after the pinned submission, verify the frozen
+snapshot and supported callers separately. Deploy the TestFlight floor
+before retiring the route and confirm that old clients have stopped using it.
+With the exact 325 pin, both App Store floors unset, no public release receipt
+and both TestFlight floors at 0.139.0, the gate permits removal only of
+`GET /api/chat-threads/:id/artifact-mention-candidates`. Retire both proofs
+and their selection logic with the audit when replacing this pin. A new
+submission starts with its full snapshot.
 
 After App Store Connect accepts the upload, `report-ios-api-usage` checks
 out the exact release commit and freezes its iOS contracts. The release summary
@@ -644,6 +650,19 @@ First remove the column from the ORM declaration and all explicit readers and
 writers while keeping the physical column. After the preceding API has drained
 and rollback compatibility is enforced, drop the column in a later release.
 Removing only handwritten reads is insufficient if the ORM still names it.
+
+### Explicit post-promotion DDL
+
+Production runs `db:migrate --before-api-promotion`. The runner records the
+migration in the journal and skips statements marked with
+`-- okou:after-api-promotion`. A second migration run will skip that journal
+entry. Fresh databases and migration smoke tests execute the full file.
+
+The release owner must replay only the marked statements after the new API
+serves all traffic, outgoing work has drained, rollback excludes older APIs
+and catalog dependencies have been checked. Use the migration runner's lock
+and statement timeouts. Record the replay command, evidence and final schema
+in the owning PR. If any check is inconclusive, leave the old schema in place.
 
 ### Rename with a Narrow Compatibility View
 

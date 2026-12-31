@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
@@ -27,7 +26,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -36,12 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -248,16 +243,6 @@ open class FakeDraftComposerService(
         object : VoiceService {
             override suspend fun resolve(fileId: String): VoicePlaybackSource =
                 error("Unexpected voice playback")
-
-            override suspend fun readClip(file: File?, fileId: String?): ByteArray =
-                error("Unexpected voice read")
-
-            override suspend fun dictate(
-                wav: ByteArray,
-                text: String,
-                start: Int,
-                end: Int,
-            ): String? = error("Unexpected voice dictation")
         },
     private val ready: Boolean = true,
 ) : ChatComposerService {
@@ -671,56 +656,5 @@ class FakeComposerConversationHost(
     override fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?) {
         this.activeEditor = activeEditor
         this.changeModel = changeModel
-    }
-}
-
-@Stable
-class FakeComposerVoicePlayback : ComposerVoicePlayback {
-    private var captureOwner by mutableStateOf<Any?>(null)
-
-    override val isRecording: Boolean
-        get() = captureOwner != null
-
-    override fun beginCapture(owner: Any) {
-        captureOwner = owner
-    }
-
-    override fun endCapture(owner: Any) {
-        if (captureOwner === owner) captureOwner = null
-    }
-
-    override fun stopPlayback() {
-        captureOwner = null
-    }
-
-    @Composable
-    override fun DraftClip(
-        fileIds: List<String>,
-        localFile: File?,
-        durationSeconds: Int?,
-        modifier: Modifier,
-        enabled: Boolean,
-        onRetry: (() -> Unit)?,
-    ) {
-        val interactive = LocalDestinationInteractive.current
-        val label = if (onRetry != null) "Retry voice recording" else "Play voice recording"
-        val clipEnabled =
-            enabled &&
-                (onRetry != null || !isRecording && (fileIds.isNotEmpty() || localFile != null))
-        Box(
-            modifier
-                .widthIn(max = 136.dp)
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable(
-                    enabled = clipEnabled,
-                    role = Role.Button,
-                    onClick = { if (interactive) onRetry?.invoke() },
-                )
-                .testTag("voice-clip")
-                .semantics { contentDescription = label },
-        ) {
-            Text(durationSeconds?.toString().orEmpty())
-        }
     }
 }

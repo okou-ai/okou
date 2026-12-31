@@ -147,7 +147,7 @@ struct ComputersView: View {
           ContentUnavailableView {
             Label("No computers", systemImage: "desktopcomputer")
           } description: {
-            Text("Go online on this Mac or sign in to Okou Desktop on another Mac.")
+            Text("Set up computer use on this Mac or sign in to Okou Desktop on another Mac.")
           } actions: {
             Button("Refresh", action: refresh)
           }
@@ -161,7 +161,7 @@ struct ComputersView: View {
       directory.mount(model)
     }
     .onDisappear { directory.unmount() }
-    .onChange(of: model.runtime.hostId) { refresh() }
+    .onChange(of: model.runtime.connectionId) { refresh() }
     .onChange(of: selected) { directory.checkConnection(selected) }
     .onChange(of: query) {
       collapsed.removeAll()

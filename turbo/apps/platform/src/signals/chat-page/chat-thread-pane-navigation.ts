@@ -1,9 +1,14 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
+import { mobileChatViewport$ } from "../okou-page/pwa-navigation.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { detachedNavigateTo$, updatePanelParams$ } from "../route.ts";
+import { detachedNavigateTo$, navigatePanel$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
-import { panelParams, sideChatId$ } from "./panel-location.ts";
+import {
+  panelGuideAvailable$,
+  panelParams,
+  sideChatId$,
+} from "./panel-location.ts";
 
 export const loadLeftThread$ = command(
   ({ get, set }, threadId: string): void => {
@@ -13,15 +18,20 @@ export const loadLeftThread$ = command(
 
     set(detachedNavigateTo$, ROUTES.chat, {
       pathParams: { threadId },
-      panel: get(sideChatId$) === threadId ? new URLSearchParams() : undefined,
     });
   },
 );
 
+export const canOpenSideChat$ = computed((get) => {
+  return (
+    Boolean(get(currentChatThreadId$)) ||
+    (get(panelGuideAvailable$) && !get(mobileChatViewport$))
+  );
+});
+
 export const loadRightThread$ = command(
   ({ get, set }, threadId: string): void => {
-    const mainThreadId = get(currentChatThreadId$);
-    if (!mainThreadId || mainThreadId === threadId) {
+    if (!get(canOpenSideChat$) || get(currentChatThreadId$) === threadId) {
       return;
     }
 
@@ -29,6 +39,6 @@ export const loadRightThread$ = command(
       return;
     }
 
-    set(updatePanelParams$, panelParams({ type: "chat", threadId }));
+    set(navigatePanel$, panelParams({ type: "chat", threadId }));
   },
 );

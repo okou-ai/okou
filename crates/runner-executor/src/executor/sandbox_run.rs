@@ -32,7 +32,8 @@ use super::{
 };
 use crate::duration::duration_ms;
 use crate::home_image_cache::{
-    HomeCacheCheckoutResult, HomeImageLease, HomeImageLeaseIdentity, HomeImagePrepareRequest,
+    HomeCacheCheckoutResult, HomeImageLease, HomeImageLeaseIdentity, HomeImagePreparePolicy,
+    HomeImagePrepareRequest,
 };
 use crate::home_mount::ensure_home_drive_mounted;
 use crate::network_log_manager::NetworkLogSession;
@@ -579,7 +580,27 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
         prepared_run_payload,
         sandbox_prepared,
     } = hooks;
-    // The gate intentionally starts before every fresh preparation stage and remains held through
+    // A retiring process may still need the /complete response to release Home.
+    // Do not hold shared fresh-start tokens while waiting for that one entry.
+    let handoff = preparation != FreshPreparation::DiskReplacement
+        && matches!(
+            params.home_image_prepare_policy,
+            HomeImagePreparePolicy::TryCacheUntil(_)
+        );
+    let mut home_image = if handoff {
+        prepare_home_image(
+            context,
+            sandbox_id,
+            config,
+            params,
+            &controls.cancel,
+            telemetry,
+        )
+        .await
+    } else {
+        None
+    };
+    // The gate starts before ordinary fresh preparation and remains held through
     // the authenticated Agent-ready boundary. Current production tails span both factory work and
     // the later mount/restore/storage/bootstrap stages, so a narrower Firecracker-only gate would
     // allow the same cohort to reconverge before Agent readiness completes.
@@ -616,11 +637,17 @@ pub(super) async fn execute_new_sandbox_with_prepared_notifier(
     };
     controls.pre_spawn_admission_lease = Some(admission_lease);
     let prepare_started = Instant::now();
-    let mut home_image = if preparation == FreshPreparation::DiskReplacement {
-        None
-    } else {
-        prepare_home_image(context, sandbox_id, config, params, telemetry).await
-    };
+    if !handoff && preparation != FreshPreparation::DiskReplacement {
+        home_image = prepare_home_image(
+            context,
+            sandbox_id,
+            config,
+            params,
+            &controls.cancel,
+            telemetry,
+        )
+        .await;
+    }
     let previous_storage = home_image
         .as_ref()
         .and_then(HomeImageLease::previous_storage);
@@ -1115,6 +1142,7 @@ pub(super) async fn prepare_home_image(
     sandbox_id: SandboxId,
     config: &ExecutorConfig,
     params: &JobParams,
+    cancel: &CancellationToken,
     telemetry: &mut JobTelemetry,
 ) -> Option<HomeImageLease> {
     let cache = config.home_cache.as_ref()?;
@@ -1134,10 +1162,11 @@ pub(super) async fn prepare_home_image(
         home_drive_required: true,
     };
     let lease = cache
-        .prepare_with_policy(
+        .prepare_for_run(
             request,
             params.home_image_prepare_policy,
             params.required_home_source_run_id,
+            cancel,
         )
         .await;
     let prepare_error = home_image_prepare_error(lease.result());
@@ -2032,8 +2061,18 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     )
     .await;
 
+    let cleanup_started = tokio::time::Instant::now();
     let remote_cleanup = match guest_rpc {
-        Some(guest_rpc) => guest_rpc.shutdown().await,
+        Some(guest_rpc) => {
+            let result = guest_rpc.shutdown().await;
+            telemetry.record(
+                "runner_host_cleanup_guest_rpc_shutdown",
+                cleanup_started.elapsed(),
+                result.is_ok(),
+                None,
+            );
+            result
+        }
         None => Ok(()),
     };
     drop(_activity_reader_guard);
@@ -2068,15 +2107,22 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
         &source_ip,
         cleanup_cancel.is_cancelled(),
         stdout_stream_diagnostics,
+        telemetry,
     )
     .await;
+    let cleanup_completed = remote_cleanup.is_ok() && cleanup_result.is_ok();
+    telemetry.record(
+        "runner_host_cleanup",
+        cleanup_started.elapsed(),
+        cleanup_completed,
+        None,
+    );
 
     let mut agent_result = match result {
         Ok(result) => result,
         Err(e) => AgentExecutionResult::failure_from_error(e.to_string())
             .with_resource_diagnostics(pre_process_resource_diagnostics),
     };
-    let cleanup_completed = remote_cleanup.is_ok() && cleanup_result.is_ok();
     if let Err(error) = remote_cleanup {
         if agent_result.failure.is_none() {
             agent_result.failure = Some(ExecutionFailure::from_error(error.to_string()));
@@ -2177,19 +2223,7 @@ impl proxy::ProxyRegistrationObserver for ProxyRegistrationTelemetry<'_> {
     fn registry_size(&mut self, bytes: usize, entries: usize) {
         // These are category observations, not elapsed work. They describe the
         // serialized candidate after insertion and successful capacity checks.
-        let bytes = match bytes {
-            0..=65_536 => "le_64kib",
-            65_537..=1_048_576 => "le_1mib",
-            1_048_577..=4_194_304 => "le_4mib",
-            _ => "le_16mib",
-        };
-        let entries = match entries {
-            0..=1 => "le_1",
-            2..=16 => "le_16",
-            17..=64 => "le_64",
-            65..=256 => "le_256",
-            _ => "gt_256",
-        };
+        let (bytes, entries) = registry_size_buckets(bytes, entries);
         for (action, outcome) in [
             ("runner_proxy_register_registry_bytes", bytes),
             ("runner_proxy_register_registry_entries", entries),
@@ -2198,6 +2232,23 @@ impl proxy::ProxyRegistrationObserver for ProxyRegistrationTelemetry<'_> {
                 .record_with_outcome(action, Duration::ZERO, true, None, Some(outcome));
         }
     }
+}
+
+fn registry_size_buckets(bytes: usize, entries: usize) -> (&'static str, &'static str) {
+    let bytes = match bytes {
+        0..=65_536 => "le_64kib",
+        65_537..=1_048_576 => "le_1mib",
+        1_048_577..=4_194_304 => "le_4mib",
+        _ => "le_16mib",
+    };
+    let entries = match entries {
+        0..=1 => "le_1",
+        2..=16 => "le_16",
+        17..=64 => "le_64",
+        65..=256 => "le_256",
+        _ => "gt_256",
+    };
+    (bytes, entries)
 }
 
 /// Register required ownership before traffic. Detail timings share the fresh
@@ -2294,7 +2345,7 @@ pub(super) async fn register_proxy(
             None,
         );
     }
-    config.registry.observe_registration(publication);
+    config.registry.observe_publication(publication);
     Ok(network_log_session)
 }
 
@@ -2348,23 +2399,93 @@ pub(super) fn log_proxy_register_failure(
     );
 }
 
-/// Unregister a sandbox from the proxy registry.
+struct ProxyUnregistrationTelemetry<'a>(&'a mut JobTelemetry);
+
+impl proxy::ProxyRegistrationObserver for ProxyUnregistrationTelemetry<'_> {
+    fn record_stage(
+        &mut self,
+        stage: proxy::ProxyRegistrationStage,
+        duration: Duration,
+        success: bool,
+    ) {
+        use proxy::ProxyRegistrationStage::*;
+        let action = match stage {
+            Prepare => return, // Only registration prepares a new entry.
+            Lock => "runner_proxy_unregister_lock",
+            Read => "runner_proxy_unregister_read",
+            Parse => "runner_proxy_unregister_parse",
+            Mutate => "runner_proxy_unregister_remove",
+            Capacity => "runner_proxy_unregister_capacity",
+            Serialize => "runner_proxy_unregister_serialize",
+            Digest => "runner_proxy_unregister_digest",
+            PublishQueue => "runner_proxy_unregister_publish_queue",
+            PublishWrite => "runner_proxy_unregister_publish_write",
+            Publish => "runner_proxy_unregister_publish",
+        };
+        self.0.record(action, duration, success, None);
+    }
+
+    fn registry_input_size(&mut self, bytes: usize, entries: usize) {
+        let (bytes, entries) = registry_size_buckets(bytes, entries);
+        for (action, outcome) in [
+            ("runner_proxy_unregister_registry_bytes", bytes),
+            ("runner_proxy_unregister_registry_entries", entries),
+        ] {
+            self.0.record_bounded_outcome(action, true, outcome, None);
+        }
+    }
+}
+
+/// Preparation rollback is outside the post-run cleanup interval.
 pub(super) async fn unregister_proxy_registry(
     config: &ExecutorConfig,
     source_ip: &str,
     run_id: RunId,
 ) -> RunnerResult<()> {
-    let result = config
-        .registry
-        .unregister_sandbox(source_ip)
-        .await
-        .map_err(|e| RunnerError::Internal(format!("unregister sandbox from proxy registry: {e}")));
-    if let Some(runtime_sync) = config.connector_runtime_sync.as_ref() {
-        runtime_sync.unregister_run(run_id).await;
-    }
-    let publication = result?;
+    let publication = publish_proxy_removal(config, source_ip, run_id, None).await?;
     publication.observe().await;
     Ok(())
+}
+
+async fn publish_proxy_removal(
+    config: &ExecutorConfig,
+    source_ip: &str,
+    run_id: RunId,
+    mut telemetry: Option<&mut JobTelemetry>,
+) -> RunnerResult<proxy::RegistryPublication> {
+    let result = if let Some(telemetry) = telemetry.as_deref_mut() {
+        let started = tokio::time::Instant::now();
+        let result = config
+            .registry
+            .unregister_sandbox_with_observer(
+                source_ip,
+                &mut ProxyUnregistrationTelemetry(telemetry),
+            )
+            .await;
+        telemetry.record(
+            "runner_proxy_unregister",
+            started.elapsed(),
+            result.is_ok(),
+            None,
+        );
+        result
+    } else {
+        config.registry.unregister_sandbox(source_ip).await
+    }
+    .map_err(|e| RunnerError::Internal(format!("unregister sandbox from proxy registry: {e}")));
+    if let Some(runtime_sync) = config.connector_runtime_sync.as_ref() {
+        let started = tokio::time::Instant::now();
+        runtime_sync.unregister_run(run_id).await;
+        if let Some(telemetry) = telemetry {
+            telemetry.record(
+                "runner_host_cleanup_connector_runtime",
+                started.elapsed(),
+                true,
+                None,
+            );
+        }
+    }
+    result
 }
 
 /// Post-job cleanup: copy logs, unregister proxy registry.
@@ -2380,7 +2501,9 @@ pub(super) async fn post_job_cleanup(
     source_ip: &str,
     cancelled: bool,
     stdout_stream_diagnostics: AgentStdoutStreamDiagnostics,
+    telemetry: &mut JobTelemetry,
 ) -> RunnerResult<()> {
+    let started = tokio::time::Instant::now();
     copy_guest_logs(sandbox, context, &config.log_paths, cancelled).await;
     append_stdout_stream_diagnostics_to_stream_log(
         context.run_id,
@@ -2388,5 +2511,16 @@ pub(super) async fn post_job_cleanup(
         stdout_stream_diagnostics,
     )
     .await;
-    unregister_proxy_registry(config, source_ip, context.run_id).await
+    telemetry.record(
+        "runner_host_cleanup_guest_logs",
+        started.elapsed(),
+        true,
+        None,
+    );
+    let publication =
+        publish_proxy_removal(config, source_ip, context.run_id, Some(telemetry)).await?;
+    // Registry revocation and connector cleanup have completed. The addon
+    // checks the current file on requests, even if the receipt never arrives.
+    config.registry.observe_publication(publication);
+    Ok(())
 }

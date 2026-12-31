@@ -25,12 +25,15 @@ import type {
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
+import { ApiError } from "../../lib/api-error.ts";
+import { waitToPinThread$ } from "./chat-thread-creation.ts";
 import { apiClient$ } from "../api-client.ts";
-import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import {
   catchUpChatThreadEventSource$,
+  chatThreadMetaMap$,
+  discardOptimisticChatThreadEvent$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
@@ -191,16 +194,17 @@ export const setChatThreadPinned$ = command(
     {
       threadId,
       pinned,
-      after,
     }: {
       readonly threadId: string;
       readonly pinned: boolean;
-      readonly after?: Promise<void> | null;
     },
     signal: AbortSignal,
   ) => {
-    const threads = get(eventDrivenChatThreads$);
     signal.throwIfAborted();
+    if (!get(chatThreadMetaMap$).has(threadId)) {
+      return;
+    }
+    const threads = get(eventDrivenChatThreads$);
     const eventId = crypto.randomUUID();
     const existingThread = threads.find((thread) => {
       return thread.id === threadId;
@@ -221,33 +225,60 @@ export const setChatThreadPinned$ = command(
         chatThreadId: threadId,
       });
     }
-    // Render every click immediately, but preserve the order of header saves.
-    if (after) {
-      // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
-      await settle(after, signal);
+    // The event stream takes ownership on success. Until then only this
+    // operation can retire its edit, without undoing a newer toggle.
+    let pending = !!existingThread;
+    using _edit = {
+      [Symbol.dispose]() {
+        if (pending) {
+          set(discardOptimisticChatThreadEvent$, eventId);
+        }
+      },
+    };
+    const ready = set(waitToPinThread$, threadId, signal);
+    if (ready !== true) {
+      const created = await ready;
+      signal.throwIfAborted();
+      // New threads start unpinned. Toggling back cancels the pending pin.
+      if (!created || !pinned) {
+        return;
+      }
     }
+    if (!get(chatThreadMetaMap$).has(threadId)) {
+      return;
+    }
+    const client = get(apiClient$);
+    const response = pinned
+      ? await accept(
+          client(chatThreadPinContract).pin({
+            params: { id: threadId },
+            query: { eventId, pinOrder },
+            fetchOptions: { signal },
+          }),
+          [204, 404],
+          signal,
+        )
+      : await accept(
+          client(chatThreadUnpinContract).unpin({
+            params: { id: threadId },
+            query: { eventId },
+            fetchOptions: { signal },
+          }),
+          [204, 404],
+          signal,
+        );
     signal.throwIfAborted();
-    if (pinned) {
-      const client = get(apiClient$)(chatThreadPinContract);
-      await accept(
-        client.pin({
-          params: { id: threadId },
-          query: { eventId, pinOrder },
-          fetchOptions: { signal },
-        }),
-        [204],
-      );
-    } else {
-      const client = get(apiClient$)(chatThreadUnpinContract);
-      await accept(
-        client.unpin({
-          params: { id: threadId },
-          query: { eventId },
-          fetchOptions: { signal },
-        }),
-        [204],
-      );
+    if (response.status === 404) {
+      const { code, message } = response.body.error;
+      if (code !== "NOT_FOUND") {
+        throw new ApiError(message, code, response.status);
+      }
+      set(discardOptimisticChatThreadEvent$, eventId);
+      pending = false;
+      await set(catchUpChatThreadEventSource$, signal);
+      return;
     }
+    pending = false;
   },
 );
 

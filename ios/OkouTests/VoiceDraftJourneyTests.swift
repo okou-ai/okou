@@ -17,15 +17,13 @@ final class VoiceDraftJourneyTests: XCTestCase {
   }
 
   private func mount(
-    _ service: VoiceComposerFixture, directory: URL? = nil, audio: Bool = false,
-    voiceOnly: Bool = false
+    _ service: VoiceComposerFixture, directory: URL? = nil
   )
     async throws -> Recording
   {
     let capture = VoiceCaptureFixture()
     let editor = service.composer(
-      root: directory ?? CacheTestDirectory(owner: self).url, capture: capture,
-      allowsVoiceMessages: audio, voiceOnly: voiceOnly)
+      root: directory ?? CacheTestDirectory(owner: self).url, capture: capture)
     addTeardownBlock { @MainActor in editor.close() }
     let host = UIHostingController(rootView: MentionComposerHarness(draft: editor))
     let (window, input) = try await mountFocusedComposer(host)
@@ -43,7 +41,6 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertTrue(session.voice.microphoneDenied)
     XCTAssertEqual(session.voice.phase, .idle)
     XCTAssertEqual(session.draft.text, "keep this")
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
   }
 
   func testVoiceInputWaitsUntilTheUserHasFinishedComposingCharacters() async throws {
@@ -54,43 +51,9 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(session.voice.phase, .idle)
     XCTAssertNotNil(session.voice.error)
     session.input.unmarkText()
-    try await eventually { session.draft.editor.voiceInsertion() != nil }
+    try await eventually { session.draft.editor.readyForVoiceInput }
     await session.voice.start()
     XCTAssertEqual(session.voice.phase, .recording)
-    await session.voice.discard()
-  }
-
-  func testDictationReplacesOnlyTheSelectionAndNeverAutoSendsAChat() async throws {
-    let service = VoiceComposerFixture()
-    let session = try await mount(service)
-    session.input.insertText("before OLD after")
-    session.input.selectedRange = NSRange(location: 7, length: 3)
-    await session.voice.start()
-    session.capture.speak(seconds: 2)
-    await session.voice.finish()
-    XCTAssertEqual(session.draft.text, "before spoken words after")
-    XCTAssertEqual(session.voice.phase, .idle)
-    XCTAssertEqual(service.state.value.withLock { $0.sentMessages }, 0)
-  }
-
-  func testQuotaDenialDuringCaptureSavesLocallyAndNeverUploadsSpeech() async throws {
-    let service = VoiceComposerFixture()
-    let gate = VoiceResponseGate(started: expectation(description: "Checking quota"))
-    service.state.value.withLock {
-      $0.quotaGate = gate
-      $0.quotaAllowed = false
-    }
-    let session = try await mount(service)
-    defer { gate.release() }
-    let start = Task { await session.voice.start() }
-    await fulfillment(of: [gate.started], timeout: 3)
-    try await waitForBusinessResult(watching: session.draft) { session.voice.phase == .recording }
-    session.capture.speak(seconds: 2)
-    gate.release()
-    await start.value
-    XCTAssertEqual(session.voice.phase, .saved)
-    XCTAssertNotNil(session.voice.error)
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
     await session.voice.discard()
   }
 
@@ -111,42 +74,11 @@ final class VoiceDraftJourneyTests: XCTestCase {
     XCTAssertEqual(saved.duration, duration, accuracy: 0.001)
     await saved.discard()
     XCTAssertEqual(saved.phase, .idle)
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
-  }
-
-  func testRetryAfterPolishFailureUsesTheSavedTranscriptWithoutUploadingAgain() async throws {
-    let service = VoiceComposerFixture()
-    service.state.value.withLock { $0.failPolish = true }
-    let session = try await mount(service)
-    await session.voice.start()
-    session.capture.speak(seconds: 2)
-    await session.voice.finish()
-    XCTAssertEqual(session.voice.phase, .saved)
-    XCTAssertTrue(session.draft.text.isEmpty)
-    service.state.value.withLock { $0.failPolish = false }
-    await session.voice.finish()
-    XCTAssertEqual(session.draft.text, "spoken words")
-    XCTAssertEqual(service.state.value.withLock { $0.polishRequests }, 2)
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 1)
-  }
-
-  func testSilentDictationLeavesTheSelectedWordsIntact() async throws {
-    let service = VoiceComposerFixture()
-    let session = try await mount(service)
-    session.input.insertText("original")
-    session.input.selectedRange = NSRange(location: 0, length: 8)
-    await session.voice.start()
-    session.capture.record(Data(count: 64000))
-    await session.voice.finish()
-    XCTAssertEqual(session.draft.text, "original")
-    XCTAssertEqual(session.voice.phase, .idle)
-    XCTAssertNotNil(session.voice.error)
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
   }
 
   func testVoiceTimingUsesRecordedSamplesInsteadOfThePreviewAssetsDuration() async throws {
     let service = VoiceComposerFixture()
-    let session = try await mount(service, audio: true)
+    let session = try await mount(service)
     let id = VoiceComposerFixture.voiceClipID
     let playback = session.draft.voicePlayback
     let original = await playback.duration([id])
@@ -166,7 +98,7 @@ final class VoiceDraftJourneyTests: XCTestCase {
       $0.staged = staged
       $0.discardGate = gate
     }
-    let session = try await mount(service, audio: true)
+    let session = try await mount(service)
     await session.voice.start()
     session.capture.speak(seconds: 6)
     await fulfillment(of: [staged], timeout: 4)
@@ -185,51 +117,37 @@ final class VoiceDraftJourneyTests: XCTestCase {
     await session.voice.discard()
   }
 
-  func testPrivateVoiceMessageAppearsAsAPlayableClipWithoutTranscription() async throws {
+  func testPrivateVoiceMessageAppearsAsAPlayableClip() async throws {
     let ready = expectation(description: "Player resolves the uploaded file")
     let service = VoiceComposerFixture(clipRead: ready)
     let staged = expectation(description: "The first five seconds upload during capture")
     service.state.value.withLock { $0.staged = staged }
-    let session = try await mount(service, audio: true)
+    let session = try await mount(service)
     await session.voice.start()
     session.capture.speak(seconds: 6)
     await fulfillment(of: [staged], timeout: 4)
     XCTAssertTrue(session.draft.document.voiceClipIDs.isEmpty)
-    await session.voice.finish(asAudio: true)
+    await session.voice.finish()
     XCTAssertEqual(service.state.value.withLock { $0.packetOffsets }, [0, 250])
     XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
     await fulfillment(of: [ready], timeout: 4)
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
     session.draft.removeVoiceClips()
     XCTAssertFalse(session.draft.hasContent)
   }
 
-  func testVoiceOnlyDoesNotStartDictationInTextOnlyComposer() async throws {
+  func testSuspendedRecordingCanBeSent() async throws {
     let service = VoiceComposerFixture()
-    let session = try await mount(service, voiceOnly: true)
-    session.input.insertText("keep this")
-    await session.voice.start()
-    XCTAssertEqual(session.voice.phase, .idle)
-    XCTAssertEqual(session.draft.text, "keep this")
-    XCTAssertFalse(service.state.value.withLock { $0.quotaApproved })
-  }
-
-  func testVoiceOnlyKeepsRecoveredAudioForExplicitSendWithoutDictation() async throws {
-    let service = VoiceComposerFixture()
-    let session = try await mount(service, audio: true, voiceOnly: true)
+    let session = try await mount(service)
     await session.voice.start()
     session.capture.speak(seconds: 1)
     await session.voice.suspend().value
-    await session.voice.finish(asAudio: false)
     XCTAssertEqual(session.voice.phase, .saved)
     XCTAssertTrue(session.draft.document.voiceClipIDs.isEmpty)
-    await session.voice.finish(asAudio: true)
+    await session.voice.finish()
     XCTAssertEqual(session.draft.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
-    XCTAssertFalse(service.state.value.withLock { $0.quotaApproved })
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 0)
   }
 
-  func testVoiceOnlyRestoresPriorDictationWithoutAutomaticallyUploadingIt() async throws {
+  func testRestoredRecordingUploadsOnExplicitSend() async throws {
     let service = VoiceComposerFixture()
     let root = CacheTestDirectory(owner: self).url
     let original = try await mount(service, directory: root)
@@ -239,26 +157,13 @@ final class VoiceDraftJourneyTests: XCTestCase {
     original.draft.close()
 
     let reopened = service.composer(
-      root: root, capture: VoiceCaptureFixture(), allowsVoiceMessages: true, voiceOnly: true)
+      root: root, capture: VoiceCaptureFixture())
     defer { reopened.close() }
     let saved = try XCTUnwrap(reopened.voice)
-    XCTAssertTrue(saved.snapshot.canSendAudio)
-    await saved.finish()
     XCTAssertEqual(saved.phase, .saved)
     XCTAssertTrue(reopened.document.voiceClipIDs.isEmpty)
-    await saved.finish(asAudio: true)
+    await saved.finish()
     XCTAssertEqual(reopened.document.voiceClipIDs, [VoiceComposerFixture.voiceClipID])
   }
 
-  func testSwitchingFromAudioMessageToTextChecksQuotaBeforeTranscription() async throws {
-    let service = VoiceComposerFixture()
-    let session = try await mount(service, audio: true)
-    await session.voice.start()
-    session.capture.speak(seconds: 2)
-    await session.voice.finish(asAudio: false)
-    XCTAssertTrue(session.draft.document.voiceClipIDs.isEmpty)
-    XCTAssertEqual(session.draft.text, "spoken words")
-    XCTAssertFalse(service.state.value.withLock { $0.uploadedBeforeQuota })
-    XCTAssertEqual(service.state.value.withLock { $0.audioUploads }, 1)
-  }
 }

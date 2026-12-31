@@ -92,8 +92,24 @@ The exporter keeps the canonical filename, native encoding, identity and mtime.
 It repeats `SessionSource::copy_to` on the result and checks the limit before
 emitting archive bytes.
 
-- Claude Code retains the latest compact boundary, linked summary and subsequent
-  history with resolvable UUID parents and complete tool pairs.
+- Claude Code retains the latest compact boundary, the linked attachments and
+  summary, and subsequent history. When the boundary references earlier
+  messages, the cut starts at the first required record and keeps all bytes
+  through EOF. References must resolve after the preceding compact boundary.
+  Even a boundary without a UUID can reset the history Claude loads.
+  Claude relinks the ordered `preservedMessages.uuids` at the
+  summary or boundary. Without that list, the exporter follows `parentUuid`
+  from the `preservedSegment` tail back to its head. Messages can be written
+  out of order. A `progress` record can link two messages in a legacy segment
+  only if it precedes the record that references it. It cannot be a segment
+  endpoint or an entry in the ordered list. Interleaved siblings stay in the
+  file but are outside the preserved chain.
+  When the summary is the anchor, a resumed turn can point directly to the
+  last preserved message. When the boundary is the anchor, the exporter
+  rejects that link because it would skip the summary. Each tool result
+  must descend from its matching call in the resumed history. Missing
+  references, broken ancestry, incomplete tool pairs or a span outside the
+  byte limit prevent export.
 - Codex retains the canonical header, the entire turn containing the latest
   native replacement history and all subsequent records. Native zstd rollouts
   are decoded and re-encoded as streams.
@@ -212,10 +228,16 @@ capacity shortage never counts as a failed extraction. If checkout moves
 the pinned image or changes its identity during extraction, GC discards
 the private copy without warning or backing off.
 
-Ordinary extraction failure retains the Home with a
-60-second backoff for up to 128 recent producers per process. A failed
-extraction below the reserve or an urgent foreground allocation can allow
-a necessary unprotected eviction. Each such eviction emits an error.
+Ordinary extraction failure retains the Home for checkout. Each collector
+remembers up to 128 recent failures in memory. If the required file is
+missing or empty, or a selected file is not a regular file, GC skips further
+staging attempts for the same producer, image identity and Session source
+after revalidating the pinned image. A changed selection or image, history
+eviction or process restart allows another attempt. Other failures retain
+the 60-second producer backoff.
+
+A failed extraction below the reserve or an urgent foreground allocation
+can allow a necessary unprotected eviction. Each such eviction emits an error.
 
 ### Asynchronous publication
 

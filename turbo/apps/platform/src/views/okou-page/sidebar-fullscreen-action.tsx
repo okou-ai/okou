@@ -1,5 +1,7 @@
-import { Button } from "@okouai/ui";
-import { Maximize, Minimize } from "lucide-react";
+import { useGet } from "ccstate-react";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
+import { PanelFullscreen } from "@okouai/ui";
+
 import { useTranslation } from "react-i18next";
 
 export function SidebarFullscreenAction({
@@ -14,6 +16,7 @@ export function SidebarFullscreenAction({
   onToggleFullscreen: () => void;
 }) {
   const { t } = useTranslation();
+  const unified = useGet(desktopWorkspaceMode$);
   const label = fullscreen
     ? t(($) => {
         return $.artifacts.actions.exitFullscreen;
@@ -22,20 +25,18 @@ export function SidebarFullscreenAction({
         return $.artifacts.actions.enterFullscreen;
       });
   return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      type="button"
+    <PanelFullscreen
+      fullscreen={fullscreen}
       onClick={onToggleFullscreen}
       aria-label={label}
       data-testid={testId}
-      variant="quiet"
-      size="icon-sm"
       className={
-        alwaysVisible || fullscreen ? undefined : "hidden xl:inline-flex"
+        alwaysVisible || fullscreen
+          ? undefined
+          : unified
+            ? "hidden min-[838px]:inline-flex"
+            : "hidden xl:inline-flex"
       }
-    >
-      {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-    </Button>
+    />
   );
 }

@@ -3,8 +3,10 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { buildRunModel } from "./chat-model-builders.ts";
-import { accountModels } from "./chat-account-model-fixture.ts";
+import {
+  accountModels,
+  accountWithAllModelProviders,
+} from "./chat-account-model-fixture.ts";
 import {
   assistantEvent,
   completedEvent,
@@ -12,10 +14,7 @@ import {
   promptEvent,
   sendText,
 } from "./chat-run-test-fixtures.ts";
-import {
-  findFastControl,
-  queryFastControl,
-} from "./chat-message-experience-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
@@ -33,15 +32,7 @@ async function openReplies(
   hideAvatar = false,
 ) {
   const threadId = crypto.randomUUID();
-  const { rows } = accountModels(context, [claude, gpt], gpt);
-  context.mocks.data.availableRunModels([
-    ...rows,
-    buildRunModel({
-      model: gemini,
-      modelLabel: "Gemini 4 Neon",
-      providerType: "antigravity",
-    }),
-  ]);
+  accountWithAllModelProviders(context);
   mockChatLifecycle(context, {
     threadId,
     selectedModel: gpt,
@@ -127,28 +118,23 @@ test("An optimistic reply keeps the Okou portrait before acknowledgement", async
   expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
 });
 
-function expectNoReplyAvatar(content: HTMLElement) {
-  const group = content.closest<HTMLElement>('[data-role="assistant"]')!;
-  expect(group.querySelector("[data-okou-avatar]")).not.toBeInTheDocument();
-  expect(queryFastControl("button", "My Okou", group)).toBeNull();
-  expect(within(group).queryByText("Okou")).not.toBeInTheDocument();
-}
-
-test("Hiding the reply avatar omits the portrait and settings button through completion", async () => {
+test("The model replaces the portrait from the first thinking row through completion", async () => {
   const { gate, run } = await openChatForSend(true);
   try {
     await sendText("Check totals");
-    expectNoReplyAvatar(await screen.findByText("Thinking..."));
+    const avatar = await replyAvatar("Thinking...");
+    expect(avatar.querySelector("img")?.src).toContain("/openai-");
   } finally {
     gate.resolve();
   }
   await findEnabledButton("Stop");
   run.completeRun("Totals checked");
-  expectNoReplyAvatar(await screen.findByText("Totals checked"));
-  const timer = await workRow("5.6 Luna worked for 2 sec");
-  expect(
-    within(timer).getByRole("img", { name: "GPT 5.6 Luna" }),
-  ).toBeInTheDocument();
+  const avatar = await replyAvatar("Totals checked");
+  expect(avatar.querySelector("img")?.src).toContain("/openai-");
+  click(avatar);
+  await expect(
+    screen.findByRole("dialog", { name: "Settings" }),
+  ).resolves.toBeInTheDocument();
 });
 
 async function workRow(timer: string | RegExp) {
@@ -156,23 +142,24 @@ async function workRow(timer: string | RegExp) {
   return label.closest<HTMLElement>("[data-chat-run-work]")!;
 }
 
-test("Hidden portraits leave each run's logo beside its work history control", async () => {
+test("Each reply uses its own model avatar independently of work history", async () => {
   await openReplies(
     [{ model: "auto" }, { model: gpt, step: "Reading entries" }],
     true,
   );
-  const okou = await workRow("Okou worked for 2 sec");
-  const mark = within(okou).getByRole("img", { name: "Okou" });
-  expect(mark.querySelector("img")?.src).toContain("/okou-logo-mark-dark-");
+  const okou = await replyAvatar("Answer 0");
+  expect(okou.querySelector("img")?.src).toContain("/okou-logo-mark-dark-");
   const gptRow = await workRow("5.6 Luna worked for 2 sec");
-  const logo = within(gptRow).getByRole("img", { name: "GPT 5.6 Luna" });
-  expect(logo.querySelector("img")?.src).toContain("/openai-");
+  expect(
+    within(gptRow).getByRole("img", { name: "GPT 5.6 Luna" }),
+  ).toBeInTheDocument();
   const toggle = await findFastControl("button", "Expand work history", gptRow);
-  expect(toggle).not.toContainElement(logo);
   click(toggle);
   await expect(
     screen.findByText("Reading entries"),
   ).resolves.toBeInTheDocument();
+  const avatar = await replyAvatar("Answer 1");
+  expect(avatar.querySelector("img")?.src).toContain("/openai-");
 });
 
 test("Each timer shows its own model logo and the portrait still opens My Okou", async () => {
@@ -195,7 +182,7 @@ test("Each timer shows its own model logo and the portrait still opens My Okou",
   });
   expect(claudeLogo.querySelector("img")?.src).toContain("/anthropic-");
   expect(gptLogo.querySelector("img")?.src).toContain("/openai-");
-  expect(geminiLogo.querySelector("img")?.src).toContain("/gemini-");
+  expect(geminiLogo.querySelector("img")?.src).toContain("/antigravity-");
   click(first);
   await expect(
     screen.findByRole("dialog", { name: "Settings" }),

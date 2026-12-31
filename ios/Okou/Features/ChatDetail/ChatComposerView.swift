@@ -29,6 +29,8 @@ struct ChatComposerView: View {
   /// keyboard closes. Its own files are context, and the page sets the input's width.
   var directionKeyboardDismissed: (() -> Void)?
   var placeholder = ""
+  /// A new chat offers its tasks above an empty composer, and their templates once one is chosen.
+  var offersTasks = false
   var recommendedFollowup: String?
   var showsTrailingFeedbackInput = false
   var project: ChatProject?
@@ -110,6 +112,12 @@ private struct ChatComposerContent: View {
   @State private var showsAddSheet = false
   /// What "Add to chat" asked for; the composer opens it once the sheet has gone.
   @State private var pendingAdd: ComposerAddAction?
+  @State private var templateSheet: ComposerTemplateSheet.Start?
+  @State private var showsTemplate = false
+  /// The kind "Change template" asked for; its library opens once the template has closed.
+  @State private var pendingTemplates: ChatCreationOptions.Mode?
+  /// A chosen template the workspace no longer has. The message waits until it is replaced.
+  @State private var unavailableTemplate: MessageJSON?
   @State private var showsScanner = false
   @State private var sendFeedback = 0
   @State private var stopFeedback = 0
@@ -118,6 +126,7 @@ private struct ChatComposerContent: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.newChatActivation) private var newChatActivation
   @Environment(\.workspaceChatPresentation) private var presentation
+  @Environment(\.composerTemplates) private var templates
   /// Sent text and voice reach third-party AI services, so the account allows that once first.
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   private let actionSize = OkouControl.minimumTarget
@@ -136,6 +145,25 @@ private struct ChatComposerContent: View {
   }
   private func canPerformAction(on value: ComposerDraftPresentation) -> Bool {
     !isBusy && !needsUpgrade && !value.draft.closed && value.attachments.isReady && value.canSend
+      && !value.draft.document.templates.contains { $0 == unavailableTemplate }
+  }
+  /// The rollout hides every way to start from a template. One the draft already holds, such as
+  /// from the web, keeps its card, or it would be sent unseen.
+  private var offersTemplates: Bool {
+    templates != nil && models?.isClosed == false
+      && models?.snapshot.switches?.isEnabled("iosComposerTemplates") == true
+  }
+  /// A task chosen before the rollout ended has no chip left to remove it.
+  private var withdrawsTask: Bool {
+    models?.snapshot.switches != nil && !offersTemplates && current.draft.creation.mode != nil
+  }
+  private var mode: ChatCreationOptions.Mode? {
+    offersTemplates ? current.draft.creation.mode : nil
+  }
+  /// Tasks are offered while the composer is untouched and leave with the first word.
+  private var offersTasks: Bool {
+    configuration.offersTasks && offersTemplates && mode == nil && current.text.isEmpty
+      && !current.hasContent && !voiceActive && !isBusy && !needsUpgrade
   }
   private var canPerformPrimaryAction: Bool {
     canPerformAction(on: current) && (showsStop || (hasContent && modelsAllowSending))
@@ -155,12 +183,13 @@ private struct ChatComposerContent: View {
   /// keeps it open while the keyboard is down under the sheet.
   private var expandsInput: Bool {
     if voiceActive { return hasContent && !current.containsOnlyFinishingRecording }
-    return writesDirection || showsEditingLayout || hasText
+    return writesDirection || showsEditingLayout || hasText || mode != nil
       || current.draft.document.hasFeedback || showsModels
   }
   private var presentsTool: Bool {
     showsAddSheet || pendingAdd != nil || showsModels || showsConnectors || showsComputers
-      || showsPhotos || showsFiles || showsCamera || showsScanner
+      || showsPhotos || showsFiles || showsCamera || showsScanner || templateSheet != nil
+      || showsTemplate || pendingTemplates != nil
   }
   private var showsStop: Bool { canStop && !hasContent }
   private var voiceActive: Bool {
@@ -186,6 +215,9 @@ private struct ChatComposerContent: View {
       composerInput
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
+    .animation(focusAnimation, value: mode)
+    .animation(focusAnimation, value: offersTasks)
+    .animation(focusAnimation, value: current.draft.document.templates)
     .background {
       // A picker or active voice input can hide the keyboard. Only the uncovered direction editor
       // owns dismissal, and only after an interactive hide has actually finished.
@@ -206,6 +238,9 @@ private struct ChatComposerContent: View {
     .onChange(of: connectorSelection.map(ObjectIdentifier.init), initial: true) { _, _ in
       showsConnectors = false
     }
+    .onChange(of: withdrawsTask, initial: true) { _, withdraws in
+      if withdraws { draftState.setCreation(ChatCreationOptions()) }
+    }
     .onChange(of: composerComputers.map(ObjectIdentifier.init)) { _, _ in
       if pendingAdd == .computers { pendingAdd = nil }
       showsComputers = false
@@ -213,10 +248,24 @@ private struct ChatComposerContent: View {
     .sheet(isPresented: $showsAddSheet, onDismiss: openPendingAdd) {
       ComposerAddSheet(
         attachments: attachments, connectorSelection: connectorSelection,
-        canOpenComputers: composerComputers != nil, clearDraft: clearDraftAction
+        canOpenComputers: composerComputers != nil,
+        offersTemplates: offersTemplates && !writesDirection && !needsUpgrade,
+        clearDraft: clearDraftAction
       ) { action in
         pendingAdd = action
         showsAddSheet = false
+      }
+    }
+    .sheet(item: $templateSheet) { start in
+      if let templates {
+        ComposerTemplateSheet(
+          start: start, draft: draftState, source: templates, close: closeTemplateSheet)
+      }
+    }
+    .fullScreenCover(isPresented: $showsTemplate, onDismiss: openPendingTemplates) {
+      if let templates {
+        ComposerTemplatePreview(
+          draft: draftState, source: templates, used: closeTemplate, change: changeTemplate)
       }
     }
     .sheet(isPresented: $showsModels) {
@@ -281,6 +330,9 @@ private struct ChatComposerContent: View {
       showsScanner = false
       showsPhotos = false
       showsFiles = false
+      templateSheet = nil
+      pendingTemplates = nil
+      showsTemplate = false
     }
     .onDisappear {
       draftState.editor.workflows.dismiss()
@@ -318,10 +370,10 @@ private struct ChatComposerContent: View {
       state: draftState, presentation: current, inputID: inputID,
       isFocused: $isFocused,
       acceptsImages: !isBusy && !needsUpgrade && !voiceActive,
-      placeholder: configuration.placeholder,
+      placeholder: mode?.placeholder ?? configuration.placeholder,
       followup: followup,
       showsTrailingParagraph: showsTrailingFeedbackInput,
-      expanded: showsEditingLayout,
+      expanded: showsEditingLayout || mode != nil,
       mentionSource: mentionSource,
       sendFromKeyboard: writesDirection ? nil : sendDraft
     )
@@ -354,6 +406,21 @@ private struct ChatComposerContent: View {
     .accessibilityLabel("Add attachments and tools")
     .accessibilityValue(uncertain ? "Confirm connector settings before sending" : "")
     .disabled(isBusy || needsUpgrade)
+  }
+
+  /// The chosen task beside `+`: its settings and the way out are each one tap away.
+  @ViewBuilder
+  private var taskChip: some View {
+    if let mode {
+      OkouChosenTaskChip(
+        title: Text(mode.label), icon: mode.symbol, removeLabel: Text(mode.removeTitle),
+        action: openTaskSettings, remove: removeTask
+      )
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("composer-task")
+      .disabled(isBusy || needsUpgrade)
+      .transition(reduceMotion ? .identity : .opacity)
+    }
   }
 
   private var trailingActions: some View {
@@ -431,6 +498,21 @@ private struct ChatComposerContent: View {
     return { state.clear() }
   }
 
+  private func closeTemplateSheet() { templateSheet = nil }
+
+  private func closeTemplate() { showsTemplate = false }
+
+  private func changeTemplate(_ kind: ChatCreationOptions.Mode) {
+    pendingTemplates = kind
+    showsTemplate = false
+  }
+
+  private func openPendingTemplates() {
+    guard let kind = pendingTemplates else { return }
+    pendingTemplates = nil
+    templateSheet = .library(kind)
+  }
+
   private func openPendingAdd() {
     guard let action = pendingAdd else { return }
     pendingAdd = nil
@@ -441,6 +523,7 @@ private struct ChatComposerContent: View {
     case .files: showsFiles = true
     case .connectors: showsConnectors = true
     case .computers: showsComputers = composerComputers != nil
+    case .templates: templateSheet = .library(mode ?? .presentation)
     }
   }
 }
@@ -495,7 +578,9 @@ extension ChatComposerContent {
         }
       }
       let contextLabels = ChatDraftDocument(
-        parts: current.draft.document.parts.filter { !ComposerAttributedDocument.isInline($0) }
+        parts: current.draft.document.parts.filter {
+          !ComposerAttributedDocument.isInline($0) && !ChatDraftDocument.isTemplate($0)
+        }
       ).contextLabels
       if !contextLabels.isEmpty {
         Text(contextLabels.joined(separator: " · "))
@@ -535,9 +620,17 @@ extension ChatComposerContent {
       }
       SharedAttachmentBanner(sharedFiles: $sharedFiles, attachments: attachments)
         .disabled(isBusy || needsUpgrade || voiceActive || !current.draft.document.isSupported)
-      if current.attachments.hasAttachments {
+      let chosen = templates == nil ? [] : current.draft.document.templates
+      if current.attachments.hasAttachments || !chosen.isEmpty {
         ChatAttachmentChips(
-          draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade)
+          draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade
+        ) {
+          if let templates {
+            ForEach(Array(chosen.enumerated()), id: \.offset) { _, part in
+              templateCard(part, source: templates)
+            }
+          }
+        }
       }
       if let importError = current.attachments.error {
         OkouBanner(
@@ -552,8 +645,54 @@ extension ChatComposerContent {
           }
         }
       }
+      taskOffer
     }
     .chatFeedbackContentAnchor()
+  }
+
+  private func openTaskSettings() { templateSheet = .settings }
+
+  /// The task leaves with its template; what was written stays.
+  private func removeTask() { draftState.choose(nil) }
+
+  private func showTemplates(_ mode: ChatCreationOptions.Mode) { templateSheet = .library(mode) }
+
+  private func templateCard(_ part: MessageJSON, source: ComposerTemplateSource) -> some View {
+    ComposerTemplateCard(
+      source: source, part: part, isDisabled: isBusy || needsUpgrade,
+      open: offersTemplates ? { showsTemplate = true } : nil,
+      remove: { draftState.removeTemplate(keepingTask: configuration.offersTasks) },
+      availabilityChanged: { isAvailable in
+        if isAvailable {
+          if unavailableTemplate == part { unavailableTemplate = nil }
+        } else {
+          unavailableTemplate = part
+        }
+      })
+  }
+
+  /// The tasks of a new chat, or the templates of the one that was chosen.
+  @ViewBuilder
+  private var taskOffer: some View {
+    if offersTasks {
+      OkouChipRail(inset: OkouControl.pageInset) {
+        ForEach([ChatCreationOptions.Mode.presentation, .website, .image], id: \.self) { mode in
+          OkouTaskChip(title: Text(mode.label), icon: mode.symbol) { draftState.choose(mode) }
+            .accessibilityIdentifier("task-\(mode.rawValue)")
+        }
+      }
+      .padding(.horizontal, -OkouControl.pageInset)
+      .transition(reduceMotion ? .identity : .opacity)
+    } else if configuration.offersTasks, let templates, let mode,
+      current.draft.document.templates.isEmpty
+    {
+      ComposerTemplateTray(
+        source: templates, mode: mode, isDisabled: isBusy || needsUpgrade,
+        choose: { draftState.choose($0) },
+        showAll: { showTemplates(mode) }
+      )
+      .transition(reduceMotion ? .identity : .opacity)
+    }
   }
 
   fileprivate var composerInput: some View {
@@ -566,7 +705,8 @@ extension ChatComposerContent {
       OkouComposerSurface(
         isExpanded: expandsInput,
         compactTrailingCount: current.showsMicrophone ? 2 : 1,
-        showsBottomBar: voiceActive
+        showsBottomBar: voiceActive,
+        hasInlineTarget: showsEditingLayout && followup != nil
       ) {
         textInput(id: inputID, followup: followup)
           .frame(height: hidesEditor ? 0 : nil)
@@ -575,7 +715,10 @@ extension ChatComposerContent {
           .accessibilityHidden(hidesEditor)
           .accessibilityIdentifier("message-input")
       } leading: {
-        addButton
+        HStack(spacing: 0) {
+          addButton
+          taskChip
+        }
       } trailing: {
         trailingActions
       } bottomBar: {
@@ -592,8 +735,11 @@ extension ChatComposerContent {
         if editor.workflows.query != nil {
           content = .workflows(editor.workflows)
         } else if editor.mentionQuery != nil, let mentionSource {
+          let source = mentionSource.rankingArtifacts(
+            models?.snapshot.switches?.isEnabled("artifactMentionRanking") == true)
           let devices = writesDirection ? nil : composerComputers
-          content = .mentions(draftState, mentionSource, devices)
+          content = .mentions(
+            draftState, source, devices, modelSelection?.models.artifactDirectory)
         } else {
           return nil
         }

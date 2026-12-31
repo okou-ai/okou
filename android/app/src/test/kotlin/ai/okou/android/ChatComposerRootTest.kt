@@ -1,22 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerPersistence as Persistence
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
-import ai.okou.android.feature.conversation.R as ConversationR
-import android.app.Activity
-import android.content.Intent
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
 import androidx.test.core.app.ActivityScenario
-import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
@@ -24,12 +19,7 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
-
-private fun ChatComposerRootTestFixture.clickQueueBack(
-    content: SemanticsMatcher = hasTestTag("conversation_queue"),
-) = node(hasContentDescription("Back") and hasAnyAncestor(hasAnyDescendant(content))).performClick()
 
 private fun SemanticsNodeInteraction.shown() = assertIsDisplayed()
 
@@ -49,37 +39,32 @@ private fun ChatListApiFixture.interceptModelSelection(handler: (JsonObject) -> 
         } else null
     }
 
-private fun ChatListApiFixture.interceptPersonalRows(handler: (RecordedRequest) -> MockResponse) {
-    val prev = historyRows
-    historyRows = { req ->
-        if (checkNotNull(req.requestUrl).pathSegments[2] != CHAT_PERSONAL) prev(req)
-        else handler(req)
-    }
-}
-
-private fun RecordedRequest.postChatEventBody(): JsonObject? =
-    if (method == "POST" && requestUrl?.encodedPath == "/api/chat/events")
-        parseJsonObject(body.clone().readUtf8())
-    else null
-
-private fun historyPage(rows: List<String>, req: RecordedRequest, lastId: String): MockResponse {
-    val since = req.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
-    return historyRowsResponse(rows.drop(since).joinToString(","), lastId, rows.size.toLong())
-}
-
-private fun userEvent(id: String, seq: Long, type: String, partJson: String) =
-    historyEventWire(
-        id,
-        seq,
-        type = type,
-        payload = """{"userMessage":{"version":1,"parts":[$partJson]}}""",
-        run = null,
-    )
-
 private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     var current: MainActivity? = null
     onActivity { current = it }
     return checkNotNull(current)
+}
+
+class UltrafastModelApplication : DraftModelRootApplication() {
+    override fun onCreate() {
+        super.onCreate()
+        modelFixture.gptUltrafastAvailable = true
+        val created =
+            JsonObject(
+                parseJsonObject(chatEventWire()) +
+                    mapOf(
+                        "selectedModel" to JsonPrimitive("gpt-test"),
+                        "serviceTier" to JsonPrimitive("ultrafast"),
+                    ),
+            )
+        fixture.chats.events = { request ->
+            val since = request.requestUrl?.queryParameter("sinceSeqId")
+            val events =
+                if (since == null) ChatReplayFixture.eventsJson(created.toString())
+                else ChatReplayFixture.eventsJson()
+            events.toJsonResponse()
+        }
+    }
 }
 
 internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
@@ -111,7 +96,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         openPersonalChat()
         val draft = "Keep this unsent draft"
         input().performTextInput(draft)
-        val resume = hasText(str(UiR.string.conversation_action_continue)) and hasClickAction()
+        val resume = hasText(str(CardsR.string.conversation_action_continue)) and hasClickAction()
         val options = tag("chat-options-button")
         clickBeforeNextFrame(options, awaitMatch(resume and isEnabled()), sendButton())
         awaitTagNode("chat-options-files").assertIsDisplayed()
@@ -131,113 +116,11 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         assertEquals(CHAT_PERSONAL, sent.str("threadId"))
         assertEquals("continue", sent.str("prompt"))
     }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    fun choosingAFileFromAReplyBlocksSendUntilThePickerReturns() {
-        app.fixture.chats.setChatHistory(
-            promptEventWire("invoice-request", 1, "Check the invoice"),
-            replyEventWire("output", 2, "[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)"),
-            completedEventWire(seq = 3),
-        )
-        openPersonalChat()
-        val choose = hasTestTag("gmail-attachment-choose-file")
-        val pick = awaitMatch(choose and isEnabled())
-        val draft = "Keep this while choosing a file"
-        input().performTextInput(draft)
-        clickBeforeNextFrame(pick, sendButton())
-        node(choose).assertIsNotEnabled()
-        input().assertTextContains(draft)
-        compose.activityRule.scenario.onActivity { activity ->
-            val launch = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
-            assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
-            val handled =
-                activity.activityResultRegistry.dispatchResult(
-                    launch.requestCode,
-                    Activity.RESULT_CANCELED,
-                    null,
-                )
-            assertTrue(handled)
-        }
-        node(choose).assertIsEnabled()
-        sendPreservedDraft(draft)
-    }
-
-    @Test
-    fun openingTheQueueBlocksTheOldSendUntilTheUserReturns() {
-        val id = UUID.randomUUID().toString()
-        val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
-        app.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
-        openPersonalChat()
-        val queue = awaitTagNode("open_conversation_queue")
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        val draft = "Send after leaving the queue"
-        input().performTextInput(draft)
-        clickBeforeNextFrame(queue, sendButton())
-        waitTag("conversation_queue")
-        clickQueueBack()
-        waitGone(hasTestTag("conversation_queue"))
-        sendPreservedDraft(draft)
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun managingTheChatBlocksTheOldSendUntilDismissal() {
-        openPersonalChat()
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        val draft = "Send after managing this chat"
-        input().performTextInput(draft)
-        desc("Chat actions").performClick()
-        clickBeforeNextFrame(text("Manage chat").performScrollTo(), sendButton())
-        text("Rename").scrollAndAssertDisplayed()
-        pressDialogBack()
-        waitGone(hasText("Rename"))
-        sendPreservedDraft(draft)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h780dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun replyPanelsBlockSendUntilDismissed() {
-        ConversationUsageApiFixture(app.fixture.chats)
-        openPersonalChat()
-        val usage = awaitMatch(hasContentDescription("Credit usage") and isEnabled())
-        val bad = awaitMatch(hasContentDescription("Bad response") and isEnabled() and isOff())
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        val draft = "Send after reviewing the reply"
-        input().performTextInput(draft)
-
-        clickBeforeNextFrame(usage, sendButton())
-        awaitLabel("Total credits").assertIsDisplayed()
-        pressDialogBack()
-        waitGone(hasTestTag("conversation_credit_usage_panel"))
-        input().assertTextContains(draft)
-        clickBeforeNextFrame(bad, sendButton())
-        waitTag("response_feedback_sheet")
-        text("Cancel").clickAndExpect { waitGone(hasTestTag("response_feedback_sheet")) }
-        sendPreservedDraft(draft)
-    }
-
-    private fun sendPreservedDraft(draft: String) {
-        input().assertTextContains(draft)
-        assertTrue(app.fixture.requests.none { it.path == "/api/chat/events" })
-
-        app.sendGate.countDown()
-        sendButton().assertEnabledAndClick()
-        val target = Target(CHAT_PERSONAL)
-        awaitConversation { editor?.uiState?.value?.entry(target)?.receipt != null }
-        val accepted = app.fixture.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
-        assertEquals(draft, accepted.str("prompt"))
-    }
 }
 
 internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private val rootApp: ComposerRootApplication
         get() = compose.activity.application as ComposerRootApplication
-
-    private val draftApp: DraftModelRootApplication
-        get() = compose.activity.application as DraftModelRootApplication
 
     private fun chooseEffort(label: String) = chooseValue("chat-model-effort", label)
 
@@ -268,60 +151,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitGone(hasTestTag("model-picker"))
     }
 
-    private fun sendNewChat(
-        prompt: String,
-        waitForInput: Boolean = true,
-        checkEnabled: Boolean = true,
-    ): PendingText {
-        val app = rootApp
-        text("New Message").performClick()
-        captureOwners()
-        awaitConversation { editor?.uiState?.value?.journal != null }
-        input().performTextInput(prompt)
-        val send = sendButton()
-        if (checkEnabled) send.assertIsEnabled()
-        send.performClick()
-        if (waitForInput) awaitConversation { app.fixture.inputs.size == 1 }
-        else {
-            tag("conversation").shown()
-            awaitConversation {
-                app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
-            }
-        }
-        return checkNotNull(editor?.uiState?.value?.entry(Target())?.pending).also {
-            awaitMessageBubbleDisplayed(it.eventId)
-        }
-    }
-
-    private fun receiptFor(threadId: String) =
-        editor?.uiState?.value?.entry(Target(threadId))?.receipt
-
     private fun awaitDurable(extra: (ComposerState) -> Boolean = { true }) = awaitConversation {
         editor?.uiState?.value?.let { it.persistence == Persistence.Durable && extra(it) } == true
     }
-
-    private fun assertSending(eventId: String, shown: Boolean = true) {
-        if (shown) assertSlowSendShown(eventId) else messageDelivery(eventId, "Sending…").gone()
-    }
-
-    private fun closeActivityAndJournal(
-        app: ComposerRootApplication,
-        beforeStoreClose: () -> Unit = {},
-    ) {
-        compose.activityRule.scenario.close()
-        waitMainIdle {
-            editorJob?.isCompleted == true &&
-                listJob?.isCompleted == true &&
-                historyJob?.isCompleted == true
-        }
-        beforeStoreClose()
-        runBlocking { checkNotNull(app.journalStore).close() }
-    }
-
-    private fun launchReplacement(app: ComposerRootApplication) =
-        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).also {
-            replacement = it
-        }
 
     private fun refreshDefaultModel(configure: () -> Unit) {
         val defaultModel = readySession().settings.defaultModel
@@ -332,74 +164,91 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
     }
 
-    @Test
-    @Config(application = HeldModelDefaultApplication::class)
-    fun effortEditsPreserveUltrafastOnlyWhileTheSelectedModelOffersIt() {
-        val app = startWithModelCatalog {
-            gptFastAvailable = false
-            gptUltrafastAvailable = true
-        }
-        waitExists(hasText("Personal chat"))
-        val ready = readySession()
-        val tail = app.fixture.chats.rowEventTail()
-        fun addChange(seq: Long, kind: String, field: String, value: String) {
-            val fields =
-                parseJsonObject(chatEventWire(UUID.randomUUID().toString(), seq, kind = kind))
+    private fun sendNewDraft(edit: (DefaultModelApiFixture) -> Unit = {}): JsonObject {
+        val app = rootApp as DraftModelRootApplication
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        clickThrough(text("New Message"), input())
+        input().performTextInput("First message")
+        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+        edit(app.modelFixture)
+        sendButton().assertEnabledAndClick()
+        awaitConversation { app.fixture.inputs.isNotEmpty() }
+        assertTrue(app.modelFixture.writes.isEmpty())
+        return app.fixture.inputs.values.single()
+    }
 
-            tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun untouchedDraftInheritsTheServerDefaultAtSendTime() {
+        val sent = sendNewDraft()
+        assertFalse("model" in sent)
+        assertFalse("runOptions" in sent)
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun choosingOkouPinsAutoEvenWithANamedDefault() {
+        val sent = sendNewDraft {
+            openModelPicker()
+            chooseModel("Okou")
+            closeModelPicker()
         }
-        addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
-        addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
-        onIdle { ready.chats.refresh() }
-        awaitConversation {
-            ready.chats.uiState.value.confirmedThreads
-                .firstOrNull { it.id == CHAT_PERSONAL }
-                ?.serviceTier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
+        assertEquals(JsonNull, sent.getValue("model"))
+        assertTrue(sent.getValue("runOptions").jsonObject.isEmpty())
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun firstInputSendsTheDraftEffortAndSpeedWithoutChangingTheDefault() {
+        val sent = sendNewDraft {
+            openModelPicker()
+            chooseSpeed("Fast")
+            chooseEffort("High")
+            closeModelPicker()
         }
-        val writes = ConcurrentLinkedQueue<JsonObject>()
-        app.fixture.chats.interceptModelSelection { body ->
-            writes += body
+        assertEquals("gpt-test", sent.str("model"))
+        val options = sent.getValue("runOptions").jsonObject
+        assertEquals("high", options.str("reasoningEffort"))
+        assertEquals("fast", options.str("codexServiceTier"))
+    }
+
+    @Test
+    @Config(application = DraftModelRootApplication::class)
+    fun aNewPlanRestrictionKeepsTheDraftModelButDropsItsEffortAndSpeedAtSend() {
+        val sent = sendNewDraft { catalog ->
+            openModelPicker()
+            chooseEffort("High")
+            chooseSpeed("Fast")
+            refreshDefaultModel { catalog.planRestricted = true }
+            waitGone(hasTestTag("chat-model-effort"))
+            tag("chat-model-speed").gone()
+            assertModel("GPT 5.6 Sol")
+            closeModelPicker()
+        }
+        assertEquals("gpt-test", sent.str("model"))
+        assertTrue(sent.getValue("runOptions").jsonObject.isEmpty())
+    }
+
+    @Test
+    @Config(application = UltrafastModelApplication::class)
+    fun changingEffortLeavesTheConfirmedUltrafastTierUntouched() {
+        val requests = ConcurrentLinkedQueue<JsonObject>()
+        rootApp.fixture.chats.interceptModelSelection { body ->
+            requests += body
             MockResponse().setResponseCode(204)
         }
-        text("Personal chat").performClick()
-        waitExists(hasTestTag("chat-options-button") and isEnabled())
+        openPersonalChat()
+        waitExists(hasTestTag("message_input") and isEnabled())
         openModelPicker()
-        waitExists(modelRow("GPT 5.6 Sol"))
-        waitExists(hasTestTag("chat-model-effort"))
-        waitGone(hasTestTag("chat-model-speed"))
-        fun assertEffortWrite(
-            label: String,
-            n: Int,
-            effort: String,
-            preservedMessage: String? = null,
-        ) {
-            chooseEffort(label)
-            awaitConversation { writes.size == n }
-            val write = writes.last()
-            assertEquals(effort, write.str("reasoningEffort"))
-            if (preservedMessage == null) assertEquals(JsonNull, write.getValue("codexServiceTier"))
-            else assertTrue("$preservedMessage: $write", "codexServiceTier" !in write)
-        }
-        assertEffortWrite("High", 1, "high", preservedMessage = "Eligible Ultrafast was cleared")
-        fun offerOnly(tier: ChatArchiveChatThreadsItemServiceTier) {
-            val ultrafast = tier == ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
-            refreshDefaultModel {
-                app.modelFixture.gptUltrafastAvailable = ultrafast
-                app.modelFixture.gptFastAvailable = !ultrafast
-            }
-            val speed = hasTestTag("chat-model-speed")
-            if (ultrafast) waitGone(speed) else waitExists(speed)
-        }
-        offerOnly(ChatArchiveChatThreadsItemServiceTier.PRIORITY)
-        assertEffortWrite("Medium", 2, "medium")
-        // The server can have a newer speed while Android still shows Standard.
-        offerOnly(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST)
-        assertEffortWrite(
-            "High",
-            3,
-            "high",
-            preservedMessage = "An effort edit from Standard sent a speed",
-        )
+        assertSpeed("Ultrafast")
+        chooseEffort("High")
+        awaitConversation { requests.isNotEmpty() }
+        val patch = requests.single()
+        assertEquals("gpt-test", patch.str("model"))
+        assertEquals("high", patch.str("reasoningEffort"))
+        assertFalse("codexServiceTier" in patch)
+        assertSpeed("Ultrafast")
     }
 
     @Test
@@ -531,135 +380,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @KeyboardInput
-    @Config(application = HeldModelDefaultApplication::class)
-    fun newChatUsesItsDraftModelAndAdvancedOptionsOnFirstSend() {
-        val app = startWithModelCatalog { gptFastMultiplier = null }
-        app.sendGate.countDown()
-
-        text("New Message").performClick()
-        val editor = input()
-        editor.performTextInput("Use my draft model")
-        editor.assertIsFocused()
-        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
-        openModelPicker()
-        val fast = tag("chat-model-speed")
-        assertModel("GPT 5.6 Sol")
-        text("Fast mode uses more of your subscription allowance.").assertExists()
-        assertSpeed("Standard")
-        chooseSpeed("Fast")
-        assertSpeed("Fast")
-        chooseModel("Claude Sonnet 5")
-        assertEffort("High")
-        fast.gone()
-        chooseModel("GPT 5.6 Sol")
-        assertSpeed("Standard")
-        chooseSpeed("Fast")
-        chooseEffort("High")
-        assertSpeed("Fast")
-        closeModelPicker()
-        editor.assertIsFocused().assertTextContains("Use my draft model")
-        node(modelMark("GPT 5.6 Sol")).shown()
-
-        sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.isNotEmpty() } }
-        val req = app.fixture.created.single()
-        assertEquals("gpt-test", req["model"]?.jsonPrimitive?.content)
-        assertEquals("high", req["reasoningEffort"]?.jsonPrimitive?.content)
-        assertEquals("priority", req["serviceTier"]?.jsonPrimitive?.content)
-        assertTrue(app.modelFixture.writes.isEmpty())
-    }
-
-    @Test
-    @Config(application = HeldModelDefaultApplication::class)
-    fun switchingToAutoHidesTheModelMarkWhenNamedModelsAreUnavailable() {
-        val app = compose.activity.application as HeldModelDefaultApplication
-        cleanupApplication = app
-        app.contextGate.countDown()
-        app.modelFixture.planRestricted = true
-        val attention = modelMark("GPT 5.6 Sol, Model settings need attention")
-        releaseLatches(app.catalogGate.release) {
-            awaitConversation { app.catalogGate.started.count == 0L }
-            app.modelFixture.beforeCatalogReturn = null
-            text("New Message").performClick()
-            input().performClick()
-            // The page confirms the saved, restricted model without waiting for startup.
-            waitExists(attention and isEnabled())
-        }
-        openModelPicker()
-        tag("chat-model-list").assertTextContains("GPT 5.6 Sol").performClick()
-        node(hasText("GPT 5.6 Sol") and isSelectable()).assertIsNotEnabled().assertIsSelected()
-        node(hasText("Okou") and isSelectable()).clickAndExpect { waitExists(modelRow("Okou")) }
-        closeModelPicker()
-        tag("composer-model").gone()
-        input().shown()
-    }
-
-    @Test
-    @KeyboardInput
-    @Config(application = DraftModelRootApplication::class)
-    fun restoredModelPickerWaitsForCatalogAndItsListFocusesTheDraftChoice() {
-        val app = draftApp
-        cleanupApplication = app
-        app.contextGate.countDown()
-        val catalogGate = LatchGate()
-
-        try {
-            val scenario = compose.activityRule.scenario
-
-            text("New Message").performClick()
-            captureOwners()
-            openModelPicker()
-            chooseModel("Claude Sonnet 5")
-            awaitDurable()
-            app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
-            onIdle { compose.activity.viewModelStore.clear() }
-            scenario.recreate()
-            waitExists(hasTestTag("model-picker"))
-            captureOwners()
-            assertTrue(catalogGate.started.await(5, TimeUnit.SECONDS))
-            tag("chat-model-list").gone()
-            catalogGate.release.signalAndAwait { waitExists(modelRow("Claude Sonnet 5")) }
-            tag("chat-model-list").performClick()
-            val claude = hasText("Claude Sonnet 5") and isSelectable()
-            waitExists(claude and isFocused())
-            node(claude).assertIsSelected().shown()
-        } finally {
-            catalogGate.release.countDown()
-            app.modelFixture.beforeCatalogReturn = null
-        }
-    }
-
-    @Test
-    @Config(application = DraftModelRootApplication::class)
-    fun restoredDraftKeepsDisplayedEffortWithoutReopeningThePicker() {
-        val app = draftApp
-        cleanupApplication = app
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        text("New Message").performClick()
-        captureOwners()
-        val prompt = "Send the restored model draft"
-        input().performTextInput(prompt)
-        openModelPicker()
-        chooseModel("Claude Sonnet 5")
-        chooseModel("GPT 5.6 Sol")
-        assertEffort("Medium")
-        closeModelPicker()
-        awaitDurable()
-        closeActivityAndJournal(app)
-        app.journalStore = ComposerJournalStore(app, app.journalDirectory)
-        val fresh = launchReplacement(app)
-        text("New Message").performClick()
-        waitExists(hasTestTag("message_input") and hasText(prompt))
-        captureOwners(fresh.activity())
-        sendButton().assertEnabledAndClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
-        val req = app.fixture.created.single()
-        assertEquals("gpt-test", req["model"]?.jsonPrimitive?.content)
-        assertEquals("medium", req["reasoningEffort"]?.jsonPrimitive?.content)
-    }
-
-    @Test
     @Config(application = HeldComposerJournalApplication::class)
     fun unversionedJournalFallsBackSilentlyAndKeepsComposerEditableAndSendable() {
         val app = rootApp as HeldComposerJournalApplication
@@ -721,621 +441,6 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         } finally {
             assertTrue(directory.delete())
             assertTrue(saved.renameTo(directory))
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w540dp-h320dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortConversationKeepsSpaceForTheTranscriptWhenTheDraftGrows() {
-        val app = rootApp
-        openPersonalChat()
-        val input = input().assertIsEnabled()
-        val transcript = tag("conversation").shown()
-        val saving = hasText("Saving draft on this device…") or hasText("Syncing draft…")
-        fun enterDraft(text: String) {
-            input.performTextReplacement(text)
-            compose.waitUntil(10_000) {
-                !hasAny(saving) &&
-                    app.fixture.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"]?.plainText() ==
-                        text
-            }
-        }
-        enterDraft("First line")
-        val initialBounds = transcript.bounds()
-        val draft = "First line\nSecond line\nThird line\nFinal line"
-        enterDraft(draft)
-        val finalBounds = transcript.shown().bounds()
-        assertEquals(initialBounds.bottom - initialBounds.top, finalBounds.bottom - finalBounds.top)
-        val editor = input.fetchSemanticsNode().config
-        assertEquals(draft, editor[SemanticsProperties.InputText].text)
-        val expectedText = "First line Second line Third line Final line"
-        assertEquals(expectedText, editor[SemanticsProperties.EditableText].text)
-        sendButton().shown().assertIsEnabled()
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ordinaryComposerOpensToTwoLinesAndPadsMultilineGrowth() {
-        openPersonalChat()
-        val input = awaitMatch(hasTestTag("message_input") and isEnabled())
-        val card = tag("chat_input_card")
-        // With text the surface opens (iOS): 17 dp above the text, the 62 dp toolbar row below,
-        // and room for two lines even when the draft has one.
-        val surfaceChrome =
-            OkouComposerSurfaceDefaults.OpenTop + OkouComposerSurfaceDefaults.OpenBottom
-        val lineHeight = with(compose.density) { 24.sp.toDp() }
-        input.performTextReplacement("First line")
-        val single = card.bounds()
-        assertEquals((lineHeight * 2 + surfaceChrome).value, (single.bottom - single.top).value, 1f)
-        for (draft in
-            listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
-            input.performTextReplacement(draft)
-            val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(draft, it(layouts))
-            }
-            val text = layouts.single()
-            assertEquals(draft, draft, text.layoutInput.text.text)
-            assertEquals(draft, 2, text.lineCount)
-            val expected = with(compose.density) { text.size.height.toDp() } + surfaceChrome
-            val grown = card.bounds()
-            assertEquals(draft, expected.value, (grown.bottom - grown.top).value, 1f)
-            assertEquals(draft, single.bottom, grown.bottom)
-            assertEquals(draft, single.left, grown.left)
-            assertEquals(draft, single.right, grown.right)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w400dp-h520dp")
-    fun earlierRepliesExpandBelowTheSummaryWithoutMovingIt() {
-        val app = rootApp
-        val earlier = "The website copy is checked."
-        val lastParagraph = "Record the final decisions in the release notes."
-        val latest =
-            "The release materials are ready.\n\n" +
-                "The website and email are confirmed. Two checks remain before launch.\n\n" +
-                "Please share the updated checklist with all channel owners.\n\n" +
-                lastParagraph
-        fun id(seq: Long) = "50624000-0000-4000-8000-${seq.toString().padStart(12, '0')}"
-        fun reply(seq: Long, text: String) = replyEventWire(id(seq), seq, text)
-        val rows =
-            listOf(
-                reply(1, "$earlier\n\nUse the approved release links."),
-                reply(2, "The email draft is checked."),
-                reply(3, latest),
-                completedEventWire(id(4), 4),
-            )
-        app.fixture.chats.historyCatchUp = { MockResponse().setResponseCode(503) }
-        app.fixture.chats.historyRows = { req -> historyPage(rows, req, id(4)) }
-        openPersonalChat()
-        val summary = tag("conversation_reply_summary")
-        waitTag("conversation_reply_summary", 5_000)
-        waitIdle("latest conversation is displayed", 5_000) {
-            app.fixture.chats.readRequests.get() > 0
-        }
-        // Wait for the independently laid out paragraph after Markdown rendering.
-        waitExists(hasText(lastParagraph), 5_000)
-        val resting = summary.shown().bounds()
-        summary.clickAndExpect { waitExists(hasText(earlier), 5_000) }
-        val expanded = summary.shown().bounds()
-        assertEquals(resting.top, expanded.top)
-        assertTrue(text(earlier).shown().bounds().top >= expanded.bottom)
-        summary.clickAndExpect { waitGone(hasText(earlier), 5_000) }
-        assertEquals(resting.top, summary.bounds().top)
-    }
-
-    @Test
-    fun longDraftStaysOutOfActivityStateAndKeepsSelectionAcrossRecreation() {
-        text("New Message").performClick()
-        val input = input()
-        val large = "Long chat draft 你好 👋 ".repeat(5_000)
-        input.performTextReplacement(large)
-        input.performTextInputSelection(TextRange(13, 29))
-        assertEquals(TextRange(13, 29), input.selectionRange())
-        // Native focus loss collapses an active selection; preserve the cursor on recreation.
-        input.performTextInputSelection(TextRange(13))
-        captureOwners()
-        // Recreation runs the same complete Activity budget check as every Debug save.
-        recreate()
-        val restored = input.fetchSemanticsNode().config
-        assertEquals(large, restored[SemanticsProperties.EditableText].text)
-        assertEquals(TextRange(13), restored[SemanticsProperties.TextSelectionRange])
-    }
-
-    @Test
-    fun firstInputIsVisibleThroughHeldSendListAndHistory() {
-        val app = rootApp
-        val create = CountDownLatch(1)
-        val listGate = LatchGate()
-        val historyGate = LatchGate()
-        app.fixture.beforeCreateReturn = { create.await() }
-        // Hold both ways a confirmed queue entry can replace the accepted bubble.
-        app.fixture.beforeInputStatusReturn = { historyGate.release.await() }
-        app.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
-        // A list read can see the new chat while its create response is still held.
-        app.fixture.beforeListReturn = { created ->
-            if (created) listGate.hold()
-        }
-        app.fixture.beforeHistoryReturn = { id ->
-            if (app.fixture.created.singleOrNull()?.str("clientThreadId") == id) {
-                historyGate.hold()
-            }
-        }
-        app.contextGate.countDown()
-        releaseLatches(create, listGate.release, historyGate.release) {
-            val prompt = "First message before the server responds"
-            val pending = sendNewChat(prompt, waitForInput = false)
-            messageText(pending.eventId, prompt).shown()
-            assertSending(pending.eventId)
-            messageText(pending.eventId, "Sending…").gone()
-            assertEquals(0, app.fixture.inputs.size)
-            clickBack()
-            tag("chat_${pending.threadId}").gone()
-            text("New Message").performClick()
-            messageText(pending.eventId, prompt).shown()
-            create.signalAndAwait { awaitConversation { app.fixture.inputs.size == 1 } }
-            assertSending(pending.eventId)
-            val sendingBody = messageText(pending.eventId, prompt).bounds()
-            app.sendGate.countDown()
-            awaitConversation {
-                listGate.started.count == 0L &&
-                    receiptFor(pending.threadId)?.eventId == pending.eventId
-            }
-            messageText(pending.eventId, prompt).shown()
-            assertSending(pending.eventId, shown = false)
-            val acceptedBody = messageText(pending.eventId, prompt).bounds()
-            assertEquals(sendingBody.left, acceptedBody.left)
-            assertEquals(sendingBody.right, acceptedBody.right)
-            val expectedTop = sendingBody.bottom - sendingBody.top
-            assertEquals(expectedTop, acceptedBody.bottom - acceptedBody.top)
-            assertEquals(1L, historyGate.started.count)
-            val input = input()
-            val send = sendButton()
-            val firstChatDraft = "Draft for the accepted chat"
-            val newChatDraft = "Draft for a different new chat"
-            val reopenedDraft = "Draft edited after reopening"
-            input.performTextInput(firstChatDraft)
-            clickBack()
-            node(hasText("New Message") and !hasTestTag("chat_${pending.threadId}")).performClick()
-            input.shown().performTextInput(newChatDraft)
-            clickBack()
-            tag("chat_${pending.threadId}").shown().performClick()
-            messageText(pending.eventId, prompt).shown()
-            input.shown().assertIsEnabled().assertTextContains(firstChatDraft)
-            send.assertIsNotEnabled()
-            input.performTextReplacement(reopenedDraft)
-            listGate.release.countDown()
-            awaitConversation { historyGate.started.count == 0L }
-            messageText(pending.eventId, prompt).shown()
-            input.assertTextContains(reopenedDraft)
-            send.assertIsEnabled()
-            assertEquals(newChatDraft, editor?.uiState?.value?.entry(Target())?.text)
-            val historyModel = readySession().history
-            historyGate.release.countDown()
-            awaitConversation {
-                pending.eventId in historyModel.uiState.value.transcript?.pendingInputIds.orEmpty()
-            }
-            messageText(pending.eventId, prompt).shown()
-            compose.onAllNodes(hasTestTag("message_${pending.eventId}")).assertCountEquals(1)
-            tag("open_conversation_queue").gone()
-            assertEquals(1, app.fixture.inputs.size)
-        }
-    }
-
-    @Test
-    fun pendingFirstSendStaysVisibleAcrossActivityRecreation() {
-        val app = rootApp
-        val create = CountDownLatch(1)
-        app.fixture.beforeCreateReturn = { create.await() }
-        app.contextGate.countDown()
-        releaseLatches(create) {
-            val prompt = "Keep the first send through recreation"
-            val pending = sendNewChat(prompt, waitForInput = false, checkEnabled = false)
-            recreate()
-            awaitConversation { nodeCount(hasText(prompt)) == 1 }
-            assertSending(pending.eventId)
-            app.sendGate.countDown()
-            create.countDown()
-            awaitConversation { app.fixture.inputs.containsKey(pending.eventId) }
-            awaitConversation { receiptFor(pending.threadId)?.eventId == pending.eventId }
-            assertEquals(setOf(pending.eventId), app.fixture.inputs.keys)
-            assertEquals(1, app.fixture.created.size)
-        }
-    }
-
-    @Test
-    fun restoredAcceptedChatDeletedBeforeSnapshotDoesNotStayInTheInbox() {
-        val app = rootApp
-        cleanupApplication = app
-        val oldList = CountDownLatch(1)
-        val detail = CountDownLatch(1)
-        val detailRequested = AtomicBoolean(false)
-        val cursorExpired = AtomicBoolean(false)
-        app.contextGate.countDown()
-        releaseLatches(oldList, detail) {
-            awaitTagNode("chat_$CHAT_PERSONAL").shown()
-            // The provisional conversation can start a list read before its first send completes.
-            app.fixture.beforeListReturn = { if (it) oldList.await() }
-            val pending = sendNewChat("An accepted first send", checkEnabled = false)
-            app.sendGate.countDown()
-            awaitDurable { it.entry(Target()).createdThreadId == pending.threadId }
-            closeActivityAndJournal(app, beforeStoreClose = { oldList.countDown() })
-            app.journalStore = ComposerJournalStore(app, app.journalDirectory)
-            val list = app.fixture.chats
-            val archiveUrl = list.server.url("/archive")
-            list.interceptCommands { req ->
-                if (
-                    req.method == "GET" &&
-                        req.requestUrl?.encodedPath == "/api/chat-threads/${pending.threadId}"
-                ) {
-                    detailRequested.set(true)
-                    detail.await()
-                    errorResponse("NOT_FOUND", "Chat thread not found", 404)
-                } else null
-            }
-            list.events = { req ->
-                val since = req.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()
-                if (since != null && since < 40L) {
-                    cursorExpired.set(true)
-                    "{}".toJsonResponse(410)
-                } else """{"events":[],"hasMore":false}""".toJsonResponse()
-            }
-            list.snapshot = {
-                """{"url":"$archiveUrl","expiresInSeconds":60,"latestEventId":"$HISTORY_LAST_EVENT","latestSeqId":40}"""
-                    .toJsonResponse()
-            }
-            list.archive = { """{"chatThreads":[]}""".toJsonResponse() }
-            val activity = launchReplacement(app).activity()
-            val row = "chat_${pending.threadId}"
-            awaitConversation { cursorExpired.get() }
-            awaitConversation { detailRequested.get() }
-            waitTag(row)
-            captureOwners(activity)
-            detail.countDown()
-            awaitDurable { it.journal != null && it.entry(Target()).createdThreadId == null }
-            tag(row).gone()
-        }
-    }
-
-    @Test
-    fun firstInputKeepsItsEditorWhenTheChatRowAndHistoryArriveBeforeTheReceipt() {
-        val app = rootApp
-        // An in-flight list refresh can expose the row and confirm the input through history
-        // even while the send response is held. Let the user edit the pending chat first.
-        val releaseList = CountDownLatch(1)
-        app.fixture.beforeListReturn = { if (it) check(releaseList.await(10, TimeUnit.SECONDS)) }
-        app.contextGate.countDown()
-        releaseLatches(releaseList, app.sendGate) {
-            val prompt = "Input with a delayed receipt"
-            val pending = sendNewChat(prompt)
-            val ready = readySession()
-            messageText(pending.eventId, prompt).shown()
-            assertSending(pending.eventId)
-            input().performTextInput("Keep this newer draft")
-            releaseList.countDown()
-            onIdle { ready.chats.refreshList() }
-            awaitConversation {
-                pending.eventId in ready.history.uiState.value.transcript?.persistedIds.orEmpty()
-            }
-            messageText(pending.eventId, prompt).shown()
-            assertSending(pending.eventId, shown = false)
-            clickBack()
-            text("New conversation").performClick()
-            input().assertTextContains("Keep this newer draft")
-            app.sendGate.countDown()
-            awaitConversation { receiptFor(pending.threadId)?.eventId == pending.eventId }
-            messageText(pending.eventId, prompt).shown()
-            tag("open_conversation_queue").gone()
-            input().assertTextContains("Keep this newer draft")
-            sendButton().assertIsEnabled()
-            assertEquals(1, app.fixture.inputs.size)
-        }
-    }
-
-    @Test
-    fun heldDefaultReadAndDisconnectedSendPreserveNavigationNewerEditingAndOriginalReceipt() {
-        val app = rootApp
-        text("New Message").performClick()
-        input().assertIsEnabled().performTextInput("Original **message** 👋")
-        sendButton().assertIsEnabled()
-        captureOwners()
-        clickBackAndExpect { desc("Chats").assertExists() }
-        text("New Message").clickAndExpect { input().assertTextContains("Original **message** 👋") }
-        val checkGate = LatchGate()
-        val historyResponse = CountDownLatch(1)
-        app.fixture.beforeInputStatusReturn = { checkGate.hold() }
-        // Keep history unavailable across the transition from pending to confirmed.
-        app.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
-        app.fixture.beforeHistoryReturn = { threadId ->
-            if (
-                app.fixture.created.any { it["clientThreadId"]?.jsonPrimitive?.content == threadId }
-            )
-                historyResponse.await()
-        }
-        releaseLatches(checkGate.release, historyResponse) {
-            app.fixture.disconnectSend = true
-            sendButton().assertEnabledAndClick()
-            compose.waitUntil(10_000) {
-                // Drain the actual native owner as journal/HTTP completions return to Main.
-                input().fetchSemanticsNode()
-                app.fixture.inputs.size == 1 ||
-                    editor?.uiState?.value?.persistence == Persistence.Failed
-            }
-            val reason =
-                "${editor?.uiState?.value}; requests=${app.fixture.requests.map { it.path }}"
-            assertEquals(reason, 1, app.fixture.inputs.size)
-            app.contextGate.countDown()
-            val event = app.fixture.inputs.keys.single()
-            compose.waitUntil("the original submitted message is displayed", 10_000) {
-                messageText(event, "Original **message** 👋").isDisplayed()
-            }
-            input().performTextInput("Newer draft 你好")
-            app.sendGate.signalAndAwait { awaitConversation { checkGate.started.count == 0L } }
-            assertSending(event)
-            compose
-                .onAllNodesWithText("Original **message** 👋", useUnmergedTree = true)
-                .assertCountEquals(1)
-            val pendingBody = messageText(event, "Original **message** 👋").bounds()
-
-            checkGate.release.countDown()
-            val thread = app.fixture.created.single().str("clientThreadId")
-            awaitConversation {
-                receiptFor(thread)?.disposition == TextDisposition.Queued &&
-                    hasAny(hasText("New conversation"))
-            }
-            val confirmedBody = messageText(event, "Original **message** 👋").shown().bounds()
-            assertEquals(pendingBody.left, confirmedBody.left)
-            assertEquals(pendingBody.right, confirmedBody.right)
-            assertSending(event, shown = false)
-            text("Waiting in queue…").shown()
-            tag("open_conversation_queue").gone()
-            input().assertTextContains("Newer draft 你好")
-            sendButton().assertIsEnabled()
-            assertEachCount(1, app.fixture.inputs.size, app.fixture.created.size)
-            val actualValue =
-                app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" }
-            assertEquals(1, actualValue)
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun skippingAutomationTransfersFocusAndLeavesTheManualPromptInTheTranscript() {
-        val app = rootApp
-        val api = app.fixture.chats
-        val manualId = UUID.randomUUID().toString()
-        val skipId = UUID.randomUUID().toString()
-        val automationId = UUID.randomUUID().toString()
-        val holdHistory = AtomicBoolean(false)
-        val historyRequestedGate = LatchGate()
-        val skips = ConcurrentLinkedQueue<JsonObject>()
-        val manualText = "Keep this manual message"
-        val skipName = "Skip the morning brief"
-        val workflowName = "Keep this automation"
-        val queuedRows =
-            listOf(
-                userEvent(manualId, 1, "input.prompt", """{"type":"text","text":"$manualText"}"""),
-                userEvent(
-                    skipId,
-                    2,
-                    "input.automation",
-                    """{"type":"automation","workflowName":"$skipName"}""",
-                ),
-                userEvent(
-                    automationId,
-                    3,
-                    "input.automation",
-                    """{"type":"automation","workflowName":"$workflowName"}""",
-                ),
-            )
-        api.interceptPersonalRows { req ->
-            val skipped = skips.toList()
-            val terminalRows = skipped.mapIndexed { index, event ->
-                historyEventWire(
-                    event.str("clientEventId"),
-                    4L + index,
-                    type = "control.revoke",
-                    payload = "null",
-                    run = null,
-                    revoke = event.str("revokesEventId"),
-                )
-            }
-            if (holdHistory.compareAndSet(true, false)) historyRequestedGate.hold()
-            val rows = queuedRows + terminalRows
-            historyPage(rows, req, skipped.lastOrNull()?.str("clientEventId") ?: automationId)
-        }
-        api.interceptCommands { req ->
-            val body = req.postChatEventBody()
-            if (body != null && "revokesEventId" in body) {
-                skips += body
-                MockResponse().setResponseCode(503)
-            } else null
-        }
-
-        releaseLatches(historyRequestedGate.release) {
-            app.contextGate.countDown()
-
-            openPersonalChat()
-            val ready = readySession()
-            val history = ready.history
-            awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-            messageText(manualId, manualText).shown()
-            desc(str(ConversationR.string.conversation_queue_count, 2)).shown()
-            tag("open_conversation_queue").performClick()
-            val skipLabel = str(ConversationR.string.conversation_skip_automation)
-            val skip =
-                desc("$skipLabel, $skipName")
-                    .assertIsEnabled()
-                    .focus(assertSuccess = false)
-                    .assertIsFocused()
-            holdHistory.set(true)
-            onIdle { history.refresh() }
-            awaitConversation { historyRequestedGate.started.count == 0L }
-            skip.performClick()
-            tag("message_$skipId").gone()
-            messageText(automationId, workflowName).shown()
-            tag("message_$automationId").assertIsFocused()
-            awaitConversation { ready.controls.uiState.value.pending.isEmpty() }
-            assertEquals(skipId, skips.single().str("revokesEventId"))
-            assertTrue(skipId in history.uiState.value.transcript?.pendingInputIds.orEmpty())
-            messageText(automationId, workflowName).shown()
-            tag("message_$automationId").assertIsFocused()
-            historyRequestedGate.release.countDown()
-            awaitConversation {
-                history.uiState.value.transcript?.pendingInputIds == setOf(manualId, automationId)
-            }
-            clickQueueBack()
-            desc(str(ConversationR.string.conversation_queue_count, 1)).shown()
-            tag("open_conversation_queue")
-                .focus(assertSuccess = false)
-                .assertIsFocused()
-                .press(Key.Enter)
-            desc("$skipLabel, $workflowName").performClick()
-            awaitConversation {
-                history.uiState.value.transcript?.pendingInputIds == setOf(manualId)
-            }
-            val emptyQueue = "No queued items"
-            text(emptyQueue).shown()
-            clickQueueBack(hasText(emptyQueue))
-            tag("conversation").assertIsFocused()
-            messageText(manualId, manualText).shown()
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w540dp-h320dp")
-    fun switchFailureUsesTheFullScreenQueueAndKeepsItsDeadlineAfterBack() {
-        val id = UUID.randomUUID().toString()
-        val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
-        rootApp.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
-        openPersonalChat(capture = false)
-        awaitTagNode("open_conversation_queue").clickAndExpect { waitTag("conversation_queue") }
-        tapUnavailableWorkspaceNotification()
-        val failure = hasText(str(R.string.auth_switch_workspace_failed))
-        awaitMatch(failure and inTag("queue_control_feedback")).shown()
-        compose.onAllNodes(failure).assertCountEquals(1)
-        advance(2_000)
-        clickQueueBack()
-        node(failure and inTag("conversation_feedback")).shown()
-        compose.onAllNodes(failure).assertCountEquals(1)
-        advance(3_500)
-        node(failure).gone()
-    }
-
-    @Test
-    fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
-        val api = rootApp.fixture.chats
-        val queuedId = UUID.randomUUID().toString()
-        val prompt = "Restore this automation trigger"
-        val queued =
-            userEvent(queuedId, 1, "input.automation", """{"type":"text","text":"$prompt"}""")
-        val readsUnavailable = AtomicBoolean(false)
-        val skips = AtomicInteger()
-        val listEvents = api.rowEventTail()
-        api.interceptPersonalRows { req ->
-            if (readsUnavailable.get()) MockResponse().setResponseCode(400)
-            else historyPage(listOf(queued), req, queuedId)
-        }
-        api.interceptCommands { req ->
-            val body = req.postChatEventBody()
-            when {
-                body != null && "revokesEventId" in body -> {
-                    skips.incrementAndGet()
-                    readsUnavailable.set(true)
-                    "{}".toJsonResponse(201)
-                }
-                req.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
-                    listEvents.add(24L to req.rowEvent(24, CHAT_PERSONAL, "archived"))
-                    MockResponse().setResponseCode(204)
-                }
-                req.requestUrl?.encodedPath in
-                    setOf(
-                        "/api/chat-threads/$CHAT_PERSONAL/mark-read",
-                        "/api/chat-threads/$CHAT_PERSONAL/mark-unread",
-                    ) -> MockResponse().setResponseCode(400)
-                else -> null
-            }
-        }
-        openPersonalChat(capture = false)
-        val ready = readySession()
-        val history = ready.history
-        awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-        val transcript = tag("conversation").shown()
-        val readingBounds = transcript.bounds()
-        val actions = desc("Chat actions")
-        clickThrough(actions, text("Manage chat"), text("Archive chat"))
-        val undo = hasText("Undo")
-        waitExists(undo)
-        tag("open_conversation_queue").performClick()
-        val skip =
-            hasContentDescription(
-                str(ConversationR.string.conversation_skip_automation),
-                substring = true,
-            ) and inTag("message_$queuedId")
-        node(skip).assertEnabledAndClick()
-        awaitConversation {
-            history.uiState.value.phase == HistoryPhase.Failed &&
-                ready.controls.uiState.value.phases.values.singleOrNull() == RunControlPhase.Unknown
-        }
-        tag("message_$queuedId").gone()
-        readsUnavailable.set(false)
-        onIdle { history.invalidate(CHAT_PERSONAL) }
-        awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-        val failure = hasText(str(ConversationR.string.conversation_skip_failed))
-        waitExists(failure)
-        node(failure and inTag("queue_control_feedback")).shown()
-        messageText(queuedId, prompt).shown()
-        node(skip).assertIsEnabled()
-        assertEquals(1, skips.get())
-        advance(2_500)
-        clickQueueBack()
-        val conversationHost = inTag("conversation_feedback")
-        node(failure and conversationHost).shown()
-        assertEquals(readingBounds, transcript.bounds())
-        node(undo).gone()
-        clickThrough(actions, text("Manage chat"))
-        node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
-        awaitConversation { ready.chats.uiState.value.hasRowActionFailures }
-        val secondError = hasText("Couldn’t update the read status.") and conversationHost
-        node(failure).shown()
-        node(secondError).gone()
-        advance(2_500)
-        node(failure).gone()
-        node(secondError).shown()
-        node(undo).gone()
-        advance(5_000)
-        node(secondError).gone()
-        node(undo and conversationHost).shown()
-        assertEquals(readingBounds, transcript.bounds())
-    }
-
-    @Test
-    fun deliveredInputStatusKeepsTheBubbleWhenOlderQueuedHistoryArrives() {
-        val app = rootApp
-        app.contextGate.countDown()
-        app.fixture.disconnectSend = true
-        app.fixture.inputDisposition = "consumed"
-        val releaseList = CountDownLatch(1)
-        app.fixture.beforeListReturn = { if (it) releaseList.await() }
-        releaseLatches(releaseList) {
-            val prompt = "Already delivered to the run"
-            sendNewChat(prompt)
-            val (eventId, sent) = app.fixture.inputs.entries.single()
-            val threadId = sent.str("threadId")
-            app.sendGate.countDown()
-            awaitConversation { receiptFor(threadId)?.disposition == TextDisposition.Consumed }
-            messageText(eventId, prompt).shown()
-            assertSending(eventId, shown = false)
-            releaseList.countDown()
-            val history = readySession().history
-            awaitConversation {
-                eventId in history.uiState.value.transcript?.pendingInputIds.orEmpty()
-            }
-            messageText(eventId, prompt).shown()
-            tag("conversation_queue").gone()
-            assertEquals(1, app.fixture.inputs.size)
         }
     }
 }

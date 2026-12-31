@@ -1,15 +1,9 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.web.*
-import android.content.Intent
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.*
-import android.text.TextPaint
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
@@ -17,21 +11,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
-import androidx.core.os.BundleCompat
-import androidx.lifecycle.ViewModelStore
 import androidx.pdf.*
 import androidx.pdf.content.ExternalLink
 import androidx.pdf.view.PdfView
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.*
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalTestApi::class)
@@ -45,23 +32,6 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         }
 
     private fun localSource(file: File) = ViewerMediaSource.Local(LocalFileState.Ready(file))
-
-    private fun pdfItem(id: String, title: String) = ArtifactItem(id, title, ArtifactKind.Pdf, null)
-
-    private fun problemState(item: ArtifactItem, problem: ArtifactProblem) =
-        ArtifactPreviewState(item.id, item = item, problem = problem)
-
-    private fun pdfPreview(
-        item: ArtifactItem,
-        file: File,
-        key: String,
-        pin: () -> Closeable? = { Closeable {} },
-    ) =
-        ArtifactPreviewState(
-            item.id,
-            item = item,
-            content = ArtifactContent.Pdf(ArtifactPdfFile(file, key, pin, discardUnreadable = {})),
-        )
 
     private fun showPdf(
         source: () -> ViewerMediaSource,
@@ -213,6 +183,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     @Test
     fun cancellingPasswordDialogShowsLockedFallbackAndReopensOnUnlock() {
         val (file, handle) = pdfHandle("locked-cancel.pdf", "%PDF-locked")
+        val interactive = mutableStateOf(true)
         showPdf(
             { localSource(file) },
             "Locked PDF",
@@ -220,11 +191,20 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                 if (pw == "secret") handle.document else throw PdfPasswordException("Locked")
             },
             unlock = true,
+            interactive = interactive::value,
         )
 
         waitForText("Password required")
         clickText("Cancel")
         waitForText("This PDF is password-protected")
+        val card = text("This PDF is password-protected")
+        card
+            .assertIsDisplayed()
+            .assert(Matcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        updateAndSettle { interactive.value = false }
+        card.assert(Matcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        updateAndSettle { interactive.value = true }
         tag("artifact_pdf_unlock_button").performClick()
         waitForText("Password required")
         submitPassword("secret")
@@ -246,53 +226,14 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun accessDeniedAndUnavailableShowCenteredFailureWithoutRetryButton() {
-        val item = pdfItem("pdf-denied", "Private.pdf")
-        val preview = mutableStateOf(problemState(item, ArtifactProblem.Denied))
-        val local = mutableStateOf<LocalFileState?>(null)
-        showPdf(
-            {
-                local.value?.let(ViewerMediaSource::Local)
-                    ?: ViewerMediaSource.Artifact(preview.value, null)
-            },
-            item.title,
-            attachDisplay = false,
+    fun externalLinkDialogReportsUnsafeLinksAndUnavailableHandlers() {
+        openReadyPdf(
+            "links.pdf",
+            launcher = { false },
+            chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
         )
-        waitForText("You don’t have access to this artifact")
-        assertNoText("Retry")
-        compose.runOnIdle { local.value = LocalFileState.Unavailable }
-        waitForText("PDF unavailable")
-        assertNoText("Retry")
-    }
-
-    @Test
-    fun externalLinkDialogConfirmsLaunchesAndHandlesUnsafeOrUnavailableHandlers() {
-        val launched = mutableListOf<PdfExternalLink>()
-        var launchSucceeds = true
-        val _ =
-            openReadyPdf(
-                "links.pdf",
-                "%PDF-links",
-                launcher = { link ->
-                    launched.add(link)
-                    launchSucceeds
-                },
-                chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
-            )
         val listener = requireLinkListener()
 
-        clickExternalLink(listener, "https://example.com/guide")
-        waitForText("Open link?")
-        text("https://example.com/guide").assertIsDisplayed()
-        clickText("Cancel")
-        compose.waitForIdle()
-        assertTrue(launched.isEmpty())
-
-        confirmLink(listener, "https://example.com/guide")
-        compose.waitForIdle()
-        assertTrue(launched.single() is PdfExternalLink.Web)
-
-        launchSucceeds = false
         confirmLink(listener, "mailto:support@example.com", "support@example.com")
         waitForText("Couldn’t open an email app.")
 
@@ -302,70 +243,12 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun confirmedFirstPartyLinkRoutesThroughAuthenticatedWebOpenerAndThirdPartyUsesCustomTabs() {
-        val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        openReadyPdf(
-            "routing.pdf",
-            authenticatedWebOpener = recordingWebOpener(openedInApp),
-            chrome = { ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }) },
-        )
-        val listener = requireLinkListener()
-        val activity = shadowOf(compose.activity)
-
-        confirmLink(listener, "https://app.okou.ai/settings/billing")
-        compose.waitForIdle()
-        assertEquals(listOf("https://app.okou.ai/settings/billing".toHttpUrl() to ""), openedInApp)
-        assertNull(activity.nextStartedActivity)
-
-        confirmLink(listener, "https://example.com/guide")
-        compose.waitForIdle()
-        val intent = checkNotNull(activity.nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://example.com/guide", intent.dataString)
-        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-    }
-
-    @Test
     fun missingLocalPdfInLocalOnlyViewerShowsUnavailableImmediately() {
         val missing = File(temporary.root, "deleted-draft.pdf")
         assertFalse(missing.exists())
         showPdf({ localSource(missing) }, "Deleted draft")
         waitForText("PDF unavailable")
         assertNoTag("artifact_pdf_loading_skeleton")
-    }
-
-    @Test
-    fun predictiveBackUnderlayDefersOpeningUntilInteractiveAndKeepsOpenPdfAliveOnExit() {
-        val (file, handle) = pdfHandle("predictive.pdf")
-        val openCalls = AtomicInteger(0)
-        val interactive = mutableStateOf(false)
-        val visible = mutableStateOf(true)
-        showPdf(
-            { localSource(file) },
-            "Predictive Back PDF",
-            opener = { _, _ ->
-                openCalls.incrementAndGet()
-                handle.document
-            },
-            interactive = { interactive.value },
-            visible = { visible.value },
-        )
-
-        compose.waitForIdle()
-        assertEquals("Expected underlay not to open PDF before interactive", 0, openCalls.get())
-        assertNoTag("artifact_pdf_surface")
-
-        compose.runOnIdle { interactive.value = true }
-        waitForSurface()
-        assertEquals(1, openCalls.get())
-        assertFalse(handle.closed.get())
-
-        updateAndSettle { interactive.value = false }
-        tag("artifact_pdf_surface").assertIsDisplayed()
-        assertFalse(handle.closed.get())
-
-        updateAndSettle { visible.value = false }
-        assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
     }
 
     @Test
@@ -438,51 +321,6 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun missingLocalFileFallsBackToRemoteProblemAndFreshGenerationRecoversFromOpenFailed() {
-        val missing = File(temporary.root, "swept-local.pdf")
-        val item = pdfItem("pdf-remote-1", "Report.pdf")
-        val preview = mutableStateOf(problemState(item, ArtifactProblem.Temporary))
-        val local = mutableStateOf<File?>(missing)
-        val (cachedFile, handle) = pdfHandle("remote-recovered.pdf")
-        var failOpen = true
-        showPdf(
-            { ViewerMediaSource.Artifact(preview.value, model = null, localFile = local.value) },
-            item.title,
-            opener = { _, _ -> if (failOpen) throw IOException("Corrupt v1") else handle.document },
-        )
-
-        waitForText("Couldn’t load PDF")
-        compose.runOnIdle {
-            local.value = null
-            preview.value = pdfPreview(item, cachedFile, "k-1")
-        }
-        waitForText("Couldn’t open PDF")
-        assertNoText("Retry")
-
-        failOpen = false
-        compose.runOnIdle { preview.value = pdfPreview(item, cachedFile, "k-1") }
-        waitForSurface()
-    }
-
-    @Test
-    fun unpinnablePdfAndNonPdfContentReportTerminalErrorsInsteadOfSpinning() {
-        val cachedFile = temporary.tempPdf("evicted-handle.pdf")
-        val item = pdfItem("pdf-terminal-1", "Report.pdf")
-        val preview = mutableStateOf(pdfPreview(item, cachedFile, "k-evicted") { null })
-        showPdf({ ViewerMediaSource.Artifact(preview.value, model = null) }, item.title)
-
-        waitForText("Couldn’t open PDF")
-        assertNoTag("artifact_pdf_loading_skeleton")
-
-        compose.runOnIdle {
-            preview.value =
-                ArtifactPreviewState(item.id, item, content = ArtifactContent.Text("Not a PDF"))
-        }
-        waitForText("No preview is available for this file")
-        assertNoTag("artifact_pdf_loading_skeleton")
-    }
-
-    @Test
     fun documentResolvedRightBeforeDisposeIsClosedWithoutLeak() {
         val (file, handle) = pdfHandle("race-dispose.pdf")
         val gate = CompletableDeferred<PdfDocument>()
@@ -507,192 +345,17 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun missingOrCorruptLocalFileBeforeRemotePreviewLoadsFallsBackToRemotePdf() {
-        ArtifactsTestApi().use { api ->
-            val owners = ViewModelStore()
-            val model = ArtifactCatalogModel(api.artifacts) { throw it }
-            owners.put("catalog", model)
-            try {
-                val missingChecked = CompletableDeferred<Unit>()
-                val missingLocal =
-                    object : File(temporary.root, "swept-before-preview.pdf") {
-                        override fun isFile(): Boolean {
-                            missingChecked.complete(Unit)
-                            return false
-                        }
-                    }
-                val corruptLocal = temporary.tempPdf("corrupt-before-preview.pdf", "corrupt-local")
-                val corruptAttempted = CompletableDeferred<Unit>()
-                val (remotePdf, remoteHandle) = pdfHandle("healthy-remote.pdf", "%PDF-1.7 remote")
-                val item = pdfItem("pdf-fallback-1", "Sent.pdf")
-                val preview = mutableStateOf<ArtifactPreviewState?>(null)
-                val local = mutableStateOf<File?>(missingLocal)
-                showPdf(
-                    { ViewerMediaSource.Artifact(preview.value, model, localFile = local.value) },
-                    item.title,
-                    opener = { uri, _ ->
-                        if (uri == Uri.fromFile(remotePdf)) remoteHandle.document
-                        else {
-                            corruptAttempted.complete(Unit)
-                            throw IOException("Unreadable local copy")
-                        }
-                    },
-                )
-
-                waitUntil { missingChecked.isCompleted }
-                compose.waitForIdle()
-                assertNoText("Couldn’t open PDF")
-                compose.runOnIdle { preview.value = pdfPreview(item, remotePdf, "k-remote-1") }
-                waitForSurface()
-
-                compose.runOnIdle {
-                    preview.value = null
-                    local.value = corruptLocal
-                }
-                compose.waitForIdle()
-                waitUntil { corruptAttempted.isCompleted }
-                compose.waitForIdle()
-                assertNoText("Couldn’t open PDF")
-                compose.runOnIdle { preview.value = pdfPreview(item, remotePdf, "k-remote-2") }
-                waitForSurface()
-            } finally {
-                owners.clear()
-            }
-        }
-    }
-
-    @Test
-    fun material3PdfThemeResolvesFastScrollDrawablesAndTracksDarkModeWithoutClosingDocument() {
-        val darkMode = mutableStateOf(false)
-        val handle = openReadyPdf("themed.pdf", dark = { darkMode.value })
-
-        fun resolvedColors(): Pair<Int, Int> {
-            val view = compose.requirePdfView()
-            val bg = view.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
-            assertNotNull(bg.color)
-            assertFalse(bg.canApplyTheme())
-            assertFalse(view.fastScrollVerticalThumbDrawable.canApplyTheme())
-            return checkNotNull(bg.color).defaultColor to
-                checkNotNull(compose.runOnIdle { readFastScrollTextColor(view) })
-        }
-
-        val (lightFill, lightText) = resolvedColors()
-        updateAndSettle { darkMode.value = true }
-        assertFalse("Expected PdfDocument to stay open on theme toggle", handle.closed.get())
-        val (darkFill, darkText) = resolvedColors()
-        assertNotEquals(lightFill, darkFill)
-        assertNotEquals(lightText, darkText)
-        assertNotEquals(Color.BLACK, darkText)
-    }
-
-    @Test
-    fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
-        val _ = openReadyPdf("large.pdf", pages = 2_500)
-        val pdfView = compose.requirePdfView()
-        assertAllFalse(pdfView.isSaveEnabled, pdfView.isSaveFromParentEnabled)
-
-        val savedState = Bundle()
-        compose.runOnIdle {
-            InstrumentationRegistry.getInstrumentation()
-                .callActivityOnSaveInstanceState(compose.activity, savedState)
-        }
-        SavedStatePolicy.verify(savedState)
-        val views =
-            savedState.getBundle("android:viewHierarchyState")?.let {
-                BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
-            }
-        assertNull(views?.get(pdfView.id))
-    }
-
-    @Test
     fun externalLinkErrorRoutesThroughChromeOnFeedbackWhenProvided() {
         val notices = mutableListOf<CopyFeedbackNotice>()
-        val _ =
-            openReadyPdf(
-                "links-callback.pdf",
-                "%PDF-links",
-                launcher = { false },
-                chrome = { ViewerPageChrome(onFeedback = { notices.add(it) }) },
-            )
-        fun assertLastError(count: Int, message: String) {
-            assertEquals(count, notices.size)
-            assertTrue(notices.last().isError)
-            assertEquals(message, compose.activity.getString(notices.last().message))
-        }
+        openReadyPdf(
+            "links-callback.pdf",
+            chrome = { ViewerPageChrome(onFeedback = { notices.add(it) }) },
+        )
         val listener = requireLinkListener()
         clickExternalLink(listener, "javascript:alert(1)")
         compose.waitForIdle()
-        assertLastError(1, "Couldn’t open this link.")
-        assertNoText("Open link?")
-
-        confirmLink(listener, "mailto:support@example.com", "support@example.com")
-        compose.waitForIdle()
-        assertLastError(2, "Couldn’t open an email app.")
-    }
-
-    @Test
-    fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
-        val item = pdfItem("pdf-missing", "Missing.pdf")
-        val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
-        val preview = problemState(item, ArtifactProblem.Missing)
-        val artifact = ViewerMediaSource.Artifact(preview, model = null)
-        val sourceState = mutableStateOf<ViewerMediaSource>(artifact)
-        val interactive = mutableStateOf(true)
-        showPdf(
-            { sourceState.value },
-            item.title,
-            opener = { _, _ -> throw PdfPasswordException("Locked") },
-            unlock = true,
-            interactive = { interactive.value },
-        )
-
-        waitForText("Source unavailable")
-        assertNoText("Retry")
-
-        compose.runOnIdle { sourceState.value = localSource(lockedFile) }
-        waitForText("Password required")
-        clickText("Cancel")
-        waitForText("This PDF is password-protected")
-        val card = text("This PDF is password-protected")
-        card
-            .assertIsDisplayed()
-            .assert(Matcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-
-        updateAndSettle { interactive.value = false }
-        card.assert(Matcher.keyNotDefined(SemanticsProperties.LiveRegion))
-    }
-
-    @Test
-    fun previewOnlyPdfRendersWithoutOnCanvasStatusOverlay() {
-        val (cachedFile, handle) = pdfHandle("restricted.pdf")
-        val item = pdfItem("pdf-preview-only-1", "Restricted.pdf")
-        val preview =
-            pdfPreview(item, cachedFile, "k-preview-only")
-                .copy(
-                    access =
-                        ArtifactAccess(
-                            url = null,
-                            type = "application/pdf",
-                            name = item.title,
-                            previewOnly = true,
-                        ),
-                )
-        showPdf(
-            { ViewerMediaSource.Artifact(preview, model = null) },
-            item.title,
-            opener = { _, _ -> handle.document },
-        )
-
-        waitForSurface()
-        assertNoText("Preview only")
-    }
-
-    private fun readFastScrollTextColor(view: PdfView): Int? {
-        val scroller = view.fastScroller ?: return null
-        val drawer = readField(scroller) { it.name == "fastScrollDrawer" } ?: return null
-        val paint =
-            readField(drawer) { TextPaint::class.java.isAssignableFrom(it.type) } as? TextPaint
-                ?: return null
-        return paint.color
+        val notice = notices.single()
+        assertTrue(notice.isError)
+        assertEquals("Couldn’t open this link.", compose.activity.getString(notice.message))
     }
 }

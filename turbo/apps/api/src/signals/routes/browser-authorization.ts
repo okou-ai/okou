@@ -63,6 +63,7 @@ const createAuthorizationRequestInner$ = command(
         orgId: auth.orgId,
         userId: auth.userId,
         runId: auth.runId,
+        presentation: body.data.presentation,
       },
       signal,
     );

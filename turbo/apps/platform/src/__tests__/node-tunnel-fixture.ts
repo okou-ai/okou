@@ -48,13 +48,20 @@ interface NodeFsResponse {
   readonly body: unknown;
 }
 
+export type PublicationRejection =
+  | "publication_stale"
+  | "publication_unavailable"
+  | "publication_withdrawn"
+  | "shutdown";
+
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
+  readonly relayWakeRequested?: boolean;
   readonly controlAvailable?: () => boolean;
   readonly publication?: {
     discover: () => string;
-    hello: () => "publication_stale" | "publication_unavailable" | undefined;
+    hello: () => PublicationRejection | undefined;
   };
   readonly diagnostics?: LiveRunDiagnostics;
   readonly onDiagnosticsOpen?: (
@@ -81,6 +88,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   const fsSessionTickets: string[] = [];
   const active = new Set<TestNode>();
   let withholdWelcome: (() => void) | undefined;
+  let pendingDiagnosticsOpen: Promise<void> | undefined;
   let pauseProfiles: (() => void) | undefined;
   let resetSubscription: ((onClose: () => void) => void) | undefined;
 
@@ -118,6 +126,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           target: {
             ...target,
             runId: threadRun(),
+            relayWakeRequested: options.relayWakeRequested,
             publicationEpoch: options.publication?.discover() ?? "a".repeat(32),
           },
         });
@@ -164,7 +173,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   function createNode() {
     let sessionTicket: string | undefined;
     let onSessionClose: (() => void) | undefined;
-    return new TestNode(
+    const node = new TestNode(
       {
         onClose(closed) {
           active.delete(closed);
@@ -178,6 +187,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               throw new Error("hello carried a ticket the API did not issue");
             }
             const rejection = options.publication?.hello();
+            if (rejection === "shutdown") {
+              node.close("iroh-wasm connection closed: node_shutdown");
+              return;
+            }
+            if (rejection === "publication_withdrawn") {
+              node.close("iroh-wasm connection closed: publication_withdrawn");
+              return;
+            }
             if (rejection) {
               return {
                 type: "error",
@@ -235,6 +252,11 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
             };
           }
           if (target === agentTarget && options.diagnostics) {
+            if (pendingDiagnosticsOpen) {
+              const opening = pendingDiagnosticsOpen;
+              pendingDiagnosticsOpen = undefined;
+              await opening;
+            }
             await stream.accept();
             const reader = stream.body().readable.getReader();
             const { value } = await reader.read();
@@ -347,6 +369,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       },
       options.direct,
     );
+    return node;
   }
 
   let pendingDial: ReturnType<typeof createIrohWasmDialer> | undefined;
@@ -378,13 +401,19 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       });
       return {
         started: started.promise,
-        timeOut() {
-          dial.reject("iroh-wasm QUIC connect failed: timed out");
-        },
+        reject: dial.reject,
       };
     },
     activeConnections() {
       return active.size;
+    },
+    stallNextDiagnosticsOpen() {
+      const opening = createDeferredPromise<void>(
+        { rejection: "owner" },
+        context.signal,
+      );
+      pendingDiagnosticsOpen = opening.promise;
+      return opening;
     },
     // Reset just the stream. The client closes the session during cleanup.
     resetSubscription(onClose: () => void) {
@@ -406,6 +435,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
     crash() {
       for (const node of active) {
         node.close("Node offline");
+      }
+    },
+    closeTransport(cause: "publication_withdrawn" | "timeout") {
+      for (const node of active) {
+        node.close(
+          `iroh-wasm connection closed: ${cause}`,
+          `iroh-wasm stream read error: ${cause}`,
+        );
       }
     },
     /** Session tickets that authorized the file streams, in order. */

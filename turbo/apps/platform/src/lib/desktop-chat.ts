@@ -1,6 +1,23 @@
 import type { BrowserClerk } from "@clerk/shared/types";
 
+export interface MacSettings {
+  readonly keepAwake: boolean;
+  readonly accessibility: boolean;
+  readonly screenRecording: boolean;
+  readonly accessUpdating: boolean;
+  readonly accessError?: string;
+  readonly profiles: readonly {
+    readonly profileId: string;
+    readonly name: string;
+    readonly version: string;
+    readonly active: number;
+    readonly compatible: boolean;
+  }[];
+  readonly chromeNotice?: string;
+}
+
 export interface DesktopComputer {
+  readonly settings?: MacSettings;
   readonly name: string;
   readonly version: string;
   readonly connectionId?: string;
@@ -12,7 +29,9 @@ export interface DesktopComputer {
   readonly supportsLocalTerminal?: boolean;
   readonly supportsAgentViewer?: boolean;
   readonly supportsTerminalSession?: boolean;
+  readonly supportsInWindowSettings?: boolean;
   readonly canCheckForUpdates: boolean;
+  readonly availableUpdateVersion?: string;
   readonly busy: boolean;
   readonly access?: string;
 }
@@ -23,13 +42,34 @@ export type MacPanel =
   | "logs"
   | "settings"
   | "updates"
-  | "online"
-  | "offline";
+  | "keepAwake"
+  | "allowSleep"
+  | "accessMenu"
+  | "enableAccessibility"
+  | "enableScreenRecording"
+  | "accessibilitySettings"
+  | "recordingSettings"
+  | "installChrome";
+
+export type ChromeStopRequest =
+  | { readonly action: "stopAllChrome" }
+  | { readonly action: "stopChromeProfile"; readonly profileId: string };
+
+export type MacSetting =
+  | ChromeStopRequest
+  | { readonly action: "goOnline" | "revealChrome" }
+  | {
+      readonly action: "saveChromeName";
+      readonly profileId: string;
+      readonly profileName: string;
+    };
 
 export interface DesktopComputerBridge {
+  readonly applySetting?: (request: MacSetting) => boolean;
   readonly subscribe: (
     onChange: (mac: DesktopComputer) => void,
     onThread: (threadId: string) => void,
+    onSettings: () => void,
   ) => () => void;
   readonly open: (
     ...request:
@@ -90,10 +130,13 @@ export async function verifyDesktopSession(
 }
 
 /** Switching the host workspace can stop live work. Only Native may do it. */
-export function managedByDesktop(): boolean {
+export function managedByDesktop(
+  ...request: Parameters<Desktop["manageAccount"]>
+): boolean {
   if (!window.okouDesktop) {
     return false;
   }
-  window.okouDesktop.manageAccount();
+  // Older helpers ignore arguments and open their existing account panel.
+  window.okouDesktop.manageAccount(...request);
   return true;
 }

@@ -106,7 +106,7 @@ export function ComputerIdentity({
         {path && (
           <span
             title={path}
-            className="max-w-full truncate text-xs text-muted-foreground"
+            className="max-w-full truncate text-xs text-muted-foreground mac-window:select-text"
           >
             {path}
           </span>

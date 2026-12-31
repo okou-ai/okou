@@ -15,7 +15,7 @@ use runner_lifecycle::active_runs::ActiveRunGuard;
 use runner_lifecycle::idle_pool::{DestroyOutcome, IdlePoolSnapshot, ReusableIdleSandbox};
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::{StatusPersistenceError, StatusTracker};
-use runner_provider::{ExecutionJob, JobProvider, RunCancellationRegistration};
+use runner_provider::{ExecutionJob, JobProvider, RunRegistration};
 use runner_types::ids::RunId;
 use runner_types::types::{ExecutionContext, SandboxReuseResult};
 use sandbox::{DeviceRateLimits, SandboxId};
@@ -39,12 +39,28 @@ pub struct ReadyExecutionResource {
     pub idle_snapshot: Option<IdlePoolSnapshot>,
 }
 
+/// The selected disk generation remains required after the wait expires.
+#[derive(Clone, Copy)]
+pub struct HomeCheckout {
+    pub source: RunId,
+    pub wait_until: Option<tokio::time::Instant>,
+}
+
+impl HomeCheckout {
+    pub(crate) fn from_source(source: RunId) -> Self {
+        Self {
+            source,
+            wait_until: None,
+        }
+    }
+}
+
 /// All owned inputs held across active-status publication and executor request construction.
 pub struct JobActivationSetup {
-    pub required_home_source_run_id: Option<RunId>,
+    pub home_checkout: Option<HomeCheckout>,
     pub job: ExecutionJob,
     pub rootfs_hash: String,
-    pub cancellation: RunCancellationRegistration,
+    pub cancellation: RunRegistration,
     pub profile_name: String,
     pub vcpu: u32,
     pub memory_mb: u32,
@@ -241,7 +257,7 @@ impl Drop for JobActivationGuard {
 
 /// Completion result retains cancellation registration for the caller's existing lifecycle.
 pub struct JobActivationRecovery {
-    cancellation: RunCancellationRegistration,
+    cancellation: RunRegistration,
     telemetry: Option<JobTelemetry>,
 }
 
@@ -253,7 +269,7 @@ impl JobActivationRecovery {
         }
     }
 
-    pub async fn into_cancellation(self) -> RunCancellationRegistration {
+    pub async fn into_cancellation(self) -> RunRegistration {
         if let Some(telemetry) = self.telemetry {
             telemetry.flush().await;
         }
@@ -287,7 +303,7 @@ async fn recover_activation_failure(
     ctx: &JobActivationResources,
 ) -> JobActivationRecovery {
     let JobActivationSetup {
-        required_home_source_run_id: _,
+        home_checkout: _,
         job,
         cancellation,
         profile_name: _,

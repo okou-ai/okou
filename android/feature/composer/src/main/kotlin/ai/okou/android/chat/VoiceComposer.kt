@@ -4,7 +4,6 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBanner
 import ai.okou.android.designsystem.components.statusandfeedback.OkouBannerAction
@@ -29,7 +28,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
@@ -73,10 +71,8 @@ internal fun rememberVoiceControls(
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
-    val voiceOnly = LocalComposerVoiceOnly.current
-    val latestVoiceOnly by rememberUpdatedState(voiceOnly)
-    if (voiceOnly && controller.target.suggestionId != null) return null
-    val playback = LocalComposerVoicePlayback.current
+    if (controller.target.suggestionId != null) return null
+    val playback = LocalVoicePlayback.current
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
@@ -90,7 +86,6 @@ internal fun rememberVoiceControls(
                 service,
                 playback,
                 activeEditor = { latestActiveEditor },
-                voiceOnly = { latestVoiceOnly },
             ) {
                 latestSend()
             }
@@ -146,24 +141,24 @@ internal fun VoiceInput.tray(): VoiceTray? {
                 VoiceTray.Recording(
                     capture.waveform,
                     canSend = capture.mode == VoiceMode.Message,
-                    canTranscribe = canTranscribe,
+                    seconds = capture.seconds,
+                    limitSeconds = capture.limitSeconds,
                 )
-        converting -> VoiceTray.Converting
         sending -> VoiceTray.Sending
         else -> null
     }
 }
 
-/** Fades a transcript in where it lands; typing, selection and the IME stay on the same editor. */
-@Composable
-internal fun Modifier.voiceEditorMotion(input: VoiceInput?): Modifier =
-    if (input == null) this else contentFade(input.insertions, resetKey = input)
+internal fun VoiceInput?.noticeFor(clips: List<DraftChatAttachment>): Int? =
+    when {
+        this != null && error != 0 -> error
+        clips.voiceOverLimit -> R.string.voice_limit
+        this != null && clips.any { it.key == savedAtLimit } -> R.string.voice_limit_saved
+        else -> null
+    }
 
-/** iOS `ComposerVoiceInputNotice`: permission, capture and transcription failures. */
 @Composable
-internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modifier = Modifier) {
-    val failure = input?.error ?: 0
-    val message = if (failure != 0) failure else R.string.voice_limit.takeIf { overLimit }
+internal fun VoiceNotice(input: VoiceInput?, message: Int?, modifier: Modifier = Modifier) {
     ComposerSlot(message, modifier) { shown ->
         val context = LocalContext.current
         val interactive = LocalDestinationInteractive.current
@@ -174,12 +169,15 @@ internal fun VoiceNotice(input: VoiceInput?, overLimit: Boolean, modifier: Modif
                 Modifier.testTag("voice-input-status").semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
-            tone = OkouBannerTone.Problem,
+            tone =
+                if (shown == R.string.voice_limit_saved) OkouBannerTone.Status
+                else OkouBannerTone.Problem,
             onDismiss =
-                if (failure == 0) null
+                if (shown == R.string.voice_limit && input?.error != shown) null
                 else
                     { ->
                         input?.error = 0
+                        input?.savedAtLimit = null
                     },
             actions =
                 if (shown != R.string.voice_permission) null
@@ -222,7 +220,6 @@ internal fun VoiceDrafts(
     source: String?,
     modifier: Modifier = Modifier,
     horizontalContentPadding: Dp = 0.dp,
-    onConvert: () -> Unit = {},
 ) {
     if (clips.isEmpty()) return
     val canEdit = enabled && input?.busy != true
@@ -235,14 +232,9 @@ internal fun VoiceDrafts(
         items(clips, key = { it.key }) { clip ->
             VoiceDraft(
                 clip,
-                input,
                 model,
                 canEdit,
-                playable = input?.capture == null && input?.converting != true,
-                convert = {
-                    onConvert()
-                    input?.convert(clip)
-                },
+                playable = input?.capture == null,
                 remove = {
                     model.removeAttachment(clip.key, source)
                     input?.error = 0
@@ -255,31 +247,28 @@ internal fun VoiceDrafts(
 @Composable
 private fun VoiceDraft(
     clip: DraftChatAttachment,
-    input: VoiceInput?,
     model: ChatComposerModel,
     canEdit: Boolean,
     playable: Boolean,
-    convert: () -> Unit,
     remove: () -> Unit,
 ) {
     val file = if (clip.staged) model.attachmentFile(clip.key) else null
-    val failed = clip.failure != null
-    val playback = LocalComposerVoicePlayback.current
+    val failure = clip.failure
+    val failed = failure != null
     Row(
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        playback?.DraftClip(
-            fileIds = listOfNotNull(clip.reference?.id),
+        VoiceDraftPlayer(
+            fileId = clip.reference?.id,
             localFile = file,
             durationSeconds = clip.voiceDurationSeconds,
-            modifier = Modifier.width(CompactVoiceDraftWidth),
             enabled = if (failed) canEdit && clip.canRetryUpload else playable,
             onRetry = if (failed) ({ model.retryAttachment(clip.key) }) else null,
         )
-        if (failed)
+        if (failure != null)
             Text(
-                stringResource(R.string.chat_attachment_failed),
+                stringResource(failure.messageRes()),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelSmall,
             )
@@ -293,13 +282,6 @@ private fun VoiceDraft(
                 strokeWidth = OkouSpace.two,
             )
         }
-        if (input?.canTranscribe == true)
-            VoiceButton(
-                UiR.drawable.okou_ic_speech_to_text,
-                R.string.voice_text,
-                canEdit && (file != null || clip.reference != null),
-                convert,
-            )
         VoiceButton(UiR.drawable.okou_ic_circle_x, R.string.voice_delete, canEdit, remove)
     }
 }
@@ -319,5 +301,3 @@ private fun VoiceButton(icon: Int, label: Int, enabled: Boolean, onClick: () -> 
         Icon(painterResource(icon), stringResource(label), Modifier.size(OkouIconSize.toolbar))
     }
 }
-
-private val CompactVoiceDraftWidth = 136.dp

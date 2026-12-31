@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">権限の更新が必要</string>
     <string name="connector_needs_attention">対応が必要なアカウントがあります</string>
     <string name="connector_ready_attention">%1$s · 対応が必要なアカウントがあります</string>
+    <string name="connector_scopes_added">新しい権限</string>
+    <string name="connector_scopes_removed">削除された権限</string>
+    <string name="connector_google_warning">Google のセキュリティ警告が表示されることがあります。続行する前にリクエストされた権限を確認してください。</string>
     <string name="connector_update_permissions">権限を更新</string>
     <string name="connector_rename">名前を変更</string>
     <string name="connector_rename_title">アカウント名を変更</string>
@@ -253,4 +256,5 @@
     <string name="connector_category_memory_full">メモリ/トレース/評価</string>
     <string name="connector_category_voice">音声・オーディオ</string>
     <string name="connector_category_meetings_full">会議とスケジュール設定</string>
+    <string name="connector_custom_share_revoke_skills">他のメンバーはアクセスできなくなり、スキルが停止する場合があります。</string>
 </resources>

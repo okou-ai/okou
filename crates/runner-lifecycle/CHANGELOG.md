@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.24.21](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.20...runner-lifecycle-v0.24.21) (2026-12-31)
+
+## [0.24.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.19...runner-lifecycle-v0.24.20) (2026-12-31)
+
+## [0.24.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.18...runner-lifecycle-v0.24.19) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** stop read-only lock churn, retire locks on eviction, and batch gc scans ([#61484](https://github.com/okou-ai/okou/issues/61484)) ([79f7120](https://github.com/okou-ai/okou/commit/79f712034a2483418e368d6965c2b62e5ba759ce))
+
+## [0.24.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.17...runner-lifecycle-v0.24.18) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
+## [0.24.17](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.16...runner-lifecycle-v0.24.17) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
+## [0.24.16](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.15...runner-lifecycle-v0.24.16) (2026-12-29)
+
+## [0.24.15](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.14...runner-lifecycle-v0.24.15) (2026-12-29)
+
+
+### Bug Fixes
+
+* **okou-node:** launch interactive agents without injecting hooks ([#60881](https://github.com/okou-ai/okou/issues/60881)) ([e977a81](https://github.com/okou-ai/okou/commit/e977a81cac6d8a77536395105bdb3a2c229aba61))
+
+## [0.24.14](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.13...runner-lifecycle-v0.24.14) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** skip repeated staging of unchanged invalid session files ([#60879](https://github.com/okou-ai/okou/issues/60879)) ([1f1b229](https://github.com/okou-ai/okou/commit/1f1b22997ee630d124970bc43e62d93592fb2880))
+
 ## [0.24.13](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.12...runner-lifecycle-v0.24.13) (2026-12-29)
 
 ## [0.24.12](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.11...runner-lifecycle-v0.24.12) (2026-12-28)

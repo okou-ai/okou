@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.PreviewTarget
@@ -8,13 +7,10 @@ import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.auth.SessionStage
-import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerWorkflowOverlay
@@ -23,34 +19,24 @@ import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.PendingComposerEntry
-import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
-import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchMessageAnchor
-import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchInputFocus
-import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
-import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouPageState
 import ai.okou.android.foryou.ForYouState
 import ai.okou.android.foryou.rememberForYouPageState
-import ai.okou.android.preferences.MemberPreferencesModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.OpenSourceLicensesVisit
 import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.state.ArtifactPageState
@@ -95,15 +81,11 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
-import ai.okou.android.workflows.WorkflowDraftHandoff
-import ai.okou.android.workflows.WorkflowModel
 import android.content.Context
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -143,9 +125,8 @@ internal data class WorkspaceActionStrings(
 )
 
 @Stable
-internal data class WorkspaceModels(
-    val dependencies: OkouAppModels,
-    val listOwner: ChatListModel?,
+internal data class WorkspaceInputs(
+    val models: OkouAppModels,
     val listState: State<ChatListUiState>,
     val threadsState: State<List<ConfirmedChat>>,
     val projectsState: State<List<ConfirmedProject>>,
@@ -161,31 +142,11 @@ internal data class WorkspaceModels(
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
-    val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
-) {
-    val chats: ChatListModel? = dependencies.chats
-    val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
-    val history: ConversationHistoryModel? = dependencies.history
-    val authorizedHistory = dependencies.authorizedHistory
-    val composer: ChatComposerModel? = dependencies.composer
-    val controls: RunControlsModel? = dependencies.controls
-    val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
-    val recovery: AssistantRecoveryModel? = dependencies.recovery
-    val sharing: ConversationSharingModel? = dependencies.sharing
-    val artifacts: ArtifactCatalogModel? = dependencies.artifacts
-    val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
-    val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
-    val connectors: ConnectorModel? = dependencies.connectors
-    val computers: RemoteDeviceDirectoryModel? = dependencies.computers
-    val workflows: WorkflowModel? = dependencies.workflows
-    val defaultModel: DefaultModelSettings? = dependencies.defaultModel
-    val memberPreferences: MemberPreferencesModel? = dependencies.memberPreferences
-    val forYou: ForYouModel? = dependencies.forYou
-    val namePresentation: WorkspaceNamePresentation? = dependencies.namePresentation
-}
+    val retryStartup: () -> Unit = {},
+)
 
 @Stable
 internal class WorkspacePlatform(
@@ -231,8 +192,6 @@ internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
     val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
-    val settingsPosition: ScrollState,
-    val developerOptionsPosition: ScrollState,
     val workflowPageState: WorkspacePageState,
     val workflowDirectoryPosition: LazyListState,
     val connectorPosition: LazyListState,
@@ -409,7 +368,7 @@ internal class WorkspaceState(
     val findHost: ConversationFindHost,
     val chrome: WorkspaceChromeState,
     val platform: WorkspacePlatform,
-    initialModels: WorkspaceModels,
+    initialInputs: WorkspaceInputs,
     initialCodeReading: ConversationCodeReading,
 ) {
     var navigation by navigationState
@@ -432,7 +391,10 @@ internal class WorkspaceState(
     var workflowDraftError by mutableStateOf<WorkflowDraftError?>(null)
     var pendingHubDiscard by mutableStateOf<(() -> Unit)?>(null)
 
-    var models by mutableStateOf(initialModels)
+    var inputs by mutableStateOf(initialInputs)
+    val models: OkouAppModels
+        get() = inputs.models
+
     var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
     var updateAvailable by mutableStateOf(false)
     var codeReading by mutableStateOf(initialCodeReading)
@@ -442,6 +404,9 @@ internal class WorkspaceState(
     var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
     val workspaceReady: Boolean
         get() = sessionStage == SessionStage.Ready
+
+    val cachedStartupFailed: Boolean
+        get() = sessionStage == SessionStage.Unavailable && models.chats == null
 
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
@@ -532,7 +497,7 @@ internal class WorkspaceState(
 
     fun liveActiveThread(): ConfirmedChat? {
         val chatId = activeChatId ?: return null
-        return models.listState.value.threads.visibleChat(chatId)
+        return inputs.listState.value.threads.visibleChat(chatId)
     }
 
     private val hubState =
@@ -560,6 +525,15 @@ internal class WorkspaceState(
 
     val hub: WorkspaceHubVisibility
         get() = hubState.value
+
+    val connectorBlocksSearch by
+        derivedStateOf(structuralEqualityPolicy()) {
+            hub.selectedHubDetail == HubDetailKind.Connector &&
+                connectorNavigation?.value?.let {
+                    it.customEditor?.saving == true ||
+                        (it.permissionsOpen && it.permissionSave == ConnectorPermissionSave.Saving)
+                } == true
+        }
 
     val findVisit: ConversationFindVisit?
         get() = findHost.visit?.takeIf { models.listOwner != null && it.threadId == activeChatId }
@@ -748,7 +722,7 @@ internal class WorkspaceState(
 
 @Composable
 internal fun rememberWorkspaceState(
-    models: WorkspaceModels,
+    inputs: WorkspaceInputs,
     attachmentPicker: ChatAttachmentPicker?,
     updateAvailable: Boolean,
     initialTarget: WorkspaceTarget,
@@ -759,6 +733,7 @@ internal fun rememberWorkspaceState(
     dismissHostOverlays: () -> Unit,
     cancelNotificationRouting: () -> Unit,
 ): WorkspaceState {
+    val models = inputs.models
     val navigationState = rememberWorkspaceNavigation(initialTarget = initialTarget)
     val forYouPages = rememberForYouPageState()
     val restoreForYouEntryState = rememberSavedBoolean()
@@ -785,8 +760,6 @@ internal fun rememberWorkspaceState(
     val savedCodeVisit = rememberConversationCodeVisit()
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
-    val settingsPosition = rememberScrollState()
-    val developerOptionsPosition = rememberScrollState()
     val conversations = rememberConversationUiState()
 
     val chatScoped = remember(models.chats) { WorkspaceChatScopedState() }
@@ -805,8 +778,8 @@ internal fun rememberWorkspaceState(
     val detailReadAnnouncements =
         workflowDetailReadAnnouncements ?: remember(models.workflows) { PaneReadAnnouncements() }
     val codeReading =
-        remember(models.listOwner, savedCodeVisit, models.mermaidRenderer) {
-            ConversationCodeReading(savedCodeVisit, models.mermaidRenderer)
+        remember(models.listOwner, savedCodeVisit, inputs.mermaidRenderer) {
+            ConversationCodeReading(savedCodeVisit, inputs.mermaidRenderer)
         }
     val workflowPositions =
         key(workflowRouteState.value.id) {
@@ -818,7 +791,7 @@ internal fun rememberWorkspaceState(
     // Window configuration changes on resize. IME insets only change the space inside the panes.
     val window = currentWindowSizeDp()
     val listWidth = workspaceListPaneWidth(window.width, window.height)
-    val draftHandoff = models.workflows?.draftHandoff?.collectAsStateWithLifecycle()?.value
+    val draftHandoff = models.workflowDrafts?.handoff?.collectAsStateWithLifecycle()?.value
     val customConnectorHubFlow =
         remember(models.connectors) {
             models.connectors
@@ -850,7 +823,13 @@ internal fun rememberWorkspaceState(
             missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
-            workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
+            workflowCreationPrompt =
+                stringResource(
+                    workflowLabel(
+                        R.string.workflow_creation_prompt,
+                        R.string.skill_creation_prompt,
+                    ),
+                ),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),
         )
 
@@ -860,8 +839,6 @@ internal fun rememberWorkspaceState(
                 conversations = conversations,
                 forYouPages = forYouPages,
                 listPositions = listPositions,
-                settingsPosition = settingsPosition,
-                developerOptionsPosition = developerOptionsPosition,
                 workflowPageState = workflowPageState,
                 workflowDirectoryPosition = workflowDirectoryPosition,
                 connectorPosition = connectorPosition,
@@ -897,14 +874,14 @@ internal fun rememberWorkspaceState(
             findHost = findHost,
             chrome = chrome,
             platform = platform,
-            initialModels = models,
+            initialInputs = inputs,
             initialCodeReading = codeReading,
         )
     }
 
     // Stage 1 (writer-only in OkouApp's RecomposeScope): update live inputs without reading any
     // of these snapshot properties back here, preventing self-invalidation loops.
-    state.models = models
+    state.inputs = inputs
     state.attachmentPicker = attachmentPicker
     state.updateAvailable = updateAvailable
     state.codeReading = codeReading
@@ -947,7 +924,8 @@ internal fun WorkspaceDerivedStateHost(
 ) {
     // Stage 2 (own Unit RecomposeScope): reads Stage-1 inputs and writes Stage-2 derived state
     // strictly through local values without reading any Stage-2 snapshot property back.
-    val models = state.models
+    val inputs = state.inputs
+    val models = inputs.models
     val listWidth = state.listWidth
     val connectorDirectory = state.connectorDirectory
     val settings = state.navigation.settings
@@ -961,7 +939,7 @@ internal fun WorkspaceDerivedStateHost(
 
     val target = state.target
     val activeChatId = state.activeChatId
-    val selection = rememberWorkspaceChatNavigation(models.listState, activeChatId).value
+    val selection = rememberWorkspaceChatNavigation(inputs.listState, activeChatId).value
     state.selection = selection
 
     val hub = state.hub
@@ -1075,135 +1053,3 @@ internal fun WorkspaceDerivedStateHost(
 
     content()
 }
-
-/**
- * Immutable composition-frame snapshot of workspace routing, visibility, and chrome values for the
- * `WorkspaceScreen.Workspace` subtree. Retaining this value across `retainLivePageContent` freezes
- * the workspace underlay while `Settings`, `DirectWorkflow`, or `DirectConnector` transitions over
- * it, preventing live mutable `WorkspaceState` reads from recomposing the exiting underlay.
- */
-@Stable
-internal data class WorkspaceFrameSnapshot(
-    val models: WorkspaceModels,
-    val session: WorkspaceConversationSession,
-    val detailBarMetrics: WorkspaceDetailBarMetrics,
-    val queue: WorkspaceQueueState,
-    val backNavigation: WorkspaceBackNavigation,
-    val navigation: WorkspaceNavigation,
-    val target: WorkspaceTarget,
-    val thread: ConfirmedChat?,
-    val hub: WorkspaceHubVisibility,
-    val showList: Boolean,
-    val listWidth: Int?,
-    val windowWidthDp: Int,
-    val workspaceReady: Boolean,
-    val animateNavigation: Boolean,
-    val deepLinkEpoch: Int,
-    val codeVisit: ConversationCodeVisit?,
-    val expandedCode: Boolean,
-    val retainedCodeVisit: ConversationCodeVisit?,
-    val codeReading: ConversationCodeReading,
-    val forYouVisible: Boolean,
-    val searchPaneVisible: Boolean,
-    val listNavigationError: FeedbackReceipt<String>?,
-    val workflowRoute: WorkflowsRoute,
-    val activeHubSearch: ChatSearchState,
-    val artifactVisit: HubArtifactVisit,
-    val detailHubArtifactId: String?,
-    val detailArtifactFromAllSearch: Boolean,
-    val openingHubMode: ArtifactPreviewMode,
-    val connectorSelectedTarget: ConnectorTarget?,
-    val connectorScope: ConnectorDirectoryScope,
-    val connectorNavigation: State<ConnectorUiState>?,
-    val showWorkspaceBack: Boolean,
-    val findVisit: ConversationFindVisit?,
-    val linkedFrom: ConversationLinkReturn?,
-    val linkReturns: List<ConversationLinkReturn>,
-    val linkPosition: ConversationLinkPosition?,
-    val recoveryNewChatOrigin: WorkspaceNavigation?,
-    val chatFromWorkflows: Boolean,
-    val searchMessageAnchor: SearchMessageAnchor?,
-    val lostInMemoryArtifactPreview: Boolean,
-    val canOpenConnectors: Boolean,
-    val handoffPending: Boolean,
-    val workflowDraftError: WorkflowDraftError?,
-    val workflowConnectionReturn: WorkflowConnectorVisit?,
-    val pendingHubDiscard: (() -> Unit)?,
-    val dismissedComposerOptions: List<String>,
-    val attachmentPicker: ChatAttachmentPicker?,
-    val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?,
-    val updateAvailable: Boolean,
-    val workflowPositions: List<LazyListState>,
-    val workflowReturnFocus: DirectoryReturnFocus,
-    val connectorReturnFocus: DirectoryReturnFocus,
-    val computersReturnFocus: DirectoryReturnFocus,
-    val artifactSaveLauncher: ActivityResultLauncher<Intent>?,
-    val listUndoFocus: DirectoryReturnFocus,
-    val pendingComposerEntry: PendingComposerEntry?,
-)
-
-internal fun snapshotWorkspaceFrame(
-    state: WorkspaceState,
-    session: WorkspaceConversationSession,
-    detailBarMetrics: WorkspaceDetailBarMetrics,
-    queue: WorkspaceQueueState,
-    backNavigation: WorkspaceBackNavigation,
-): WorkspaceFrameSnapshot =
-    WorkspaceFrameSnapshot(
-        models = state.models,
-        session = session,
-        detailBarMetrics = detailBarMetrics,
-        queue = queue,
-        backNavigation = backNavigation,
-        navigation = state.navigation,
-        target = state.target,
-        thread = state.thread,
-        hub = state.hub,
-        showList = state.showList,
-        listWidth = state.listWidth,
-        windowWidthDp = state.windowWidthDp,
-        workspaceReady = state.workspaceReady,
-        animateNavigation = state.animateNavigation,
-        deepLinkEpoch = state.deepLinkEpoch,
-        codeVisit = state.codeVisit,
-        expandedCode = state.expandedCode,
-        retainedCodeVisit = state.retainedCodeVisit,
-        codeReading = state.codeReading,
-        forYouVisible = state.forYouVisible,
-        searchPaneVisible = state.searchPaneVisible,
-        listNavigationError = state.listNavigationError,
-        workflowRoute = state.workflowRoute,
-        activeHubSearch = state.activeHubSearch,
-        artifactVisit = state.artifactVisit,
-        detailHubArtifactId = state.detailHubArtifactId,
-        detailArtifactFromAllSearch = state.detailArtifactFromAllSearch,
-        openingHubMode = state.openingHubMode,
-        connectorSelectedTarget = state.connectorDirectory.target,
-        connectorScope = state.connectorDirectory.scope,
-        connectorNavigation = state.connectorNavigation,
-        showWorkspaceBack = state.showWorkspaceBack,
-        findVisit = state.findVisit,
-        linkedFrom = state.linkedFrom,
-        linkReturns = state.linkReturns,
-        linkPosition = state.linkPosition,
-        recoveryNewChatOrigin = state.recoveryNewChatOrigin,
-        chatFromWorkflows = state.chatFromWorkflows,
-        searchMessageAnchor = state.searchMessageAnchor,
-        lostInMemoryArtifactPreview = state.lostInMemoryArtifactPreview,
-        canOpenConnectors = state.canOpenConnectors,
-        handoffPending = state.handoffPending,
-        workflowDraftError = state.workflowDraftError,
-        workflowConnectionReturn = state.workflowConnectionReturn,
-        pendingHubDiscard = state.pendingHubDiscard,
-        dismissedComposerOptions = state.dismissedComposerOptions,
-        attachmentPicker = state.attachmentPicker,
-        openComposerAttachment = state.openComposerAttachment,
-        updateAvailable = state.updateAvailable,
-        workflowPositions = state.chrome.workflowPositions,
-        workflowReturnFocus = state.chrome.workflowReturnFocus,
-        connectorReturnFocus = state.chrome.connectorReturnFocus,
-        computersReturnFocus = state.chrome.computersReturnFocus,
-        artifactSaveLauncher = state.chrome.artifactSaveLauncher,
-        listUndoFocus = state.chrome.listUndoFocus,
-        pendingComposerEntry = state.pendingComposerEntry,
-    )

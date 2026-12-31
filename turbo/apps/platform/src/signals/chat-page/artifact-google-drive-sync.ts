@@ -7,7 +7,11 @@ import {
 } from "@okouai/core/google-workspace-conversion";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { artifactGoogleDriveContract } from "@okouai/api-contracts/client/artifact-google-drive";
-import type { artifactGoogleDriveContract as SourceArtifactGoogleDriveContract } from "@okouai/api-contracts/contracts/artifact-google-drive";
+import { requestDriveReview$ } from "./drive-review.ts";
+import type {
+  DriveUploadAnswer,
+  artifactGoogleDriveContract as SourceArtifactGoogleDriveContract,
+} from "@okouai/api-contracts/contracts/artifact-google-drive";
 import type { ChatThreadArtifactGoogleDriveRecovery } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -51,28 +55,94 @@ type ArtifactGoogleDriveSyncResult =
   | { readonly kind: "retry-manually" }
   | { readonly kind: "conversion-unconfirmed" };
 
+const requestArtifactUpload$ = command(
+  async (
+    { get, set },
+    params: ArtifactGoogleDriveUploadParams,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    const client = get(apiClient$)(artifactGoogleDriveContract);
+    const send = (review: {
+      answer?: DriveUploadAnswer;
+      authorizedConnectionId?: string;
+    }) => {
+      return accept(
+        client.uploadFromChat({
+          params: { artifactId: params.artifactId },
+          body: {
+            ...review,
+            chatThreadId: params.threadId,
+            mode: params.mode,
+            ...(params.connectionId
+              ? { connectionId: params.connectionId }
+              : {}),
+          },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 503],
+        signal,
+      );
+    };
+    let authorizedConnectionId: string | undefined;
+    let attempted = await send({});
+    signal.throwIfAborted();
+    while (
+      attempted.status === 403 &&
+      attempted.body.error.code === "GOOGLE_DRIVE_REVIEW_REQUIRED"
+    ) {
+      const { approval, oauth } = attempted.body;
+      if (!params.connectionId || (!approval && !oauth)) {
+        break;
+      }
+      if (approval) {
+        const choice = await set(
+          requestDriveReview$,
+          { approval, filename: params.filename },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!choice) {
+          return null;
+        }
+        attempted = await send({
+          ...(authorizedConnectionId ? { authorizedConnectionId } : {}),
+          answer: { requestId: approval.requestId, choice },
+        });
+        signal.throwIfAborted();
+        if (choice === "DENY_ONCE") {
+          return null;
+        }
+      } else if (oauth) {
+        const confirmed = await set(
+          requestDriveReview$,
+          { oauth, filename: params.filename },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!confirmed) {
+          return null;
+        }
+        authorizedConnectionId = confirmed;
+        attempted = await send({ authorizedConnectionId });
+        signal.throwIfAborted();
+      }
+    }
+    return attempted;
+  },
+);
+
 export const uploadArtifactToGoogleDrive$ = command(
   async (
-    { get },
+    { set },
     params: ArtifactGoogleDriveUploadParams,
     signal: AbortSignal,
   ): Promise<ArtifactGoogleDriveSyncResult> => {
+    const attempted = await set(requestArtifactUpload$, params, signal);
     signal.throwIfAborted();
-    const client = get(apiClient$)(artifactGoogleDriveContract);
-    const attempted = await accept(
-      client.uploadFromChat({
-        params: { artifactId: params.artifactId },
-        body: {
-          chatThreadId: params.threadId,
-          mode: params.mode,
-          ...(params.connectionId ? { connectionId: params.connectionId } : {}),
-        },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 503],
-      signal,
-    );
-    signal.throwIfAborted();
+    if (!attempted) {
+      return { kind: "retry-manually" };
+    }
     if (
       (attempted.status === 400 &&
         attempted.body.error.code === "GOOGLE_DRIVE_STORAGE_FULL") ||
@@ -145,7 +215,8 @@ type GoogleDriveArtifactOperation = {
   readonly ready: boolean;
   readonly recoveryAtStart?: ChatThreadArtifactGoogleDriveRecovery | undefined;
   readonly recovery?: NonNullable<GoogleDriveUploadDenied["body"]["recovery"]>;
-  readonly googleImport?: GoogleDriveUploadedFile | undefined;
+  readonly uploads:
+    Partial<Record<GoogleDriveUploadMode, GoogleDriveUploadedFile>> | undefined;
 };
 
 type GoogleDriveArtifactOperations = ReadonlyMap<
@@ -222,8 +293,7 @@ export const googleDriveArtifactOperation$ = computed((get) => {
   };
 });
 
-// Retain the selected account and acknowledged native import for menu state.
-// Explicit saves still reach the API so every attempt gets current feedback.
+// Retain both receipts for the selected account until the preview is released.
 export const syncArtifactAndRefresh$ = command(
   async (
     { get, set },
@@ -255,7 +325,7 @@ export const syncArtifactAndRefresh$ = command(
           recoveryAtStart: params.recoveryAtStart,
           ready: false,
           recovery: result.recovery,
-          googleImport: account?.googleImport,
+          uploads: account?.uploads,
         },
         signal,
       );
@@ -280,10 +350,10 @@ export const syncArtifactAndRefresh$ = command(
             : params.recoveryAtStart,
           ready: !needsReconnect,
           ...(needsReconnect ? { recovery: pendingScope } : {}),
-          googleImport:
-            result.kind === "uploaded" && params.mode === "google"
-              ? result.file
-              : account?.googleImport,
+          uploads:
+            result.kind === "uploaded"
+              ? { ...account?.uploads, [params.mode]: result.file }
+              : account?.uploads,
         },
         signal,
       );
@@ -318,7 +388,7 @@ export const finishArtifactDriveReconnect$ = command(
         connectionId: params.connectionId,
         ready: true,
         recoveryAtStart: account.recoveryAtStart,
-        googleImport: account.googleImport,
+        uploads: account.uploads,
       },
       signal,
     );

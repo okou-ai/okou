@@ -29,20 +29,27 @@
   initial-value: 0px;
 }
 
-/* Only the Mac chat window opts in. Native drag regions intercept pointer
-   events even through a floating menu, so yield them while a portal is open. */
+/* Only the trusted Mac window opts in. Exclude controls at their actual
+   bounds so gaps and static labels in a toolbar still move the window. */
 @custom-variant mac-window (:root[data-mac-titlebar] &);
-@custom-variant mac-drag (:root[data-mac-titlebar] body:not(:has(> [data-base-ui-portal])) &);
+@custom-variant mac-control (:root[data-mac-titlebar] & :where(a, button, input, textarea, select, label, summary, [tabindex], [contenteditable], [role="button"], [role="tablist"], [draggable="true"]));
 
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a
    viewport breakpoint keeps the full-width layout in a box that cannot hold
-   it. This is the composer's width rule: below it every control is an icon,
-   above it the controls that have a label show one. */
+   it. Task labels adapt further to the room left by the other controls. */
 @custom-variant composer-wide (@container composer (width >= 600px));
+
+/* Separate task pickers once the task itself has room for the extra gaps,
+   labels and chevrons, including beside a long project or model name. */
+@custom-variant task-wide (@container task (width >= 25rem));
 
 /* The project and default action fit together before the full model name does. */
 @custom-variant composer-scope-inline (@container composer (width >= 490px));
+
+/* The avatar and gap need 46px outside the centered 900px message column.
+   At 960px of content width, the 30px margin and 24px padding leave 8px clear. */
+@custom-variant transcript-wide (@container transcript (width >= 960px));
 
 /* The run activity panel sits in the chat pane's right margin. The pane keeps
    the centered 900px transcript and composer, so each margin needs room for
@@ -58,6 +65,8 @@
 @source "../../../../../packages/ui/src/**/*.{ts,tsx}";
 
 @theme {
+  /* 240px sidebar + 420px editor + 400px panel + the sheet frame and seam. */
+  --breakpoint-workspace-wide: 1079px;
   --animate-locator-landed: okou-locator-landed 1.15s
     cubic-bezier(0.2, 0.8, 0.2, 1);
   --animate-reference-landed: okou-reference-landed 1.1s
@@ -69,6 +78,8 @@
   --animate-mail-batch-content-in: okou-mail-batch-content-in 200ms ease-out
     both;
   --animate-mail-batch-status-in: okou-mail-batch-status-in 180ms ease-out both;
+  /* MCP consent example showcase: active tab progress bar fills across 6s. */
+  --animate-mcp-tab-progress: okou-mcp-tab-progress 6s linear forwards;
   /* Hosted Clerk card geometry owned by the application page shell. */
   --okou-auth-card-max-width: 25rem;
   --okou-auth-card-page-width: calc(100% + 0.5rem);
@@ -1125,6 +1136,15 @@ body {
   }
 }
 
+@keyframes okou-mcp-tab-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 /* The product's own palette. It is the absence of a preset rather than another
    one: `signals/theme.ts` writes no palette attribute while it is selected, so
    every token keeps the shared values and none of the rules below key in. These
@@ -1498,6 +1518,47 @@ body {
   code,
   pre {
     font-family: var(--font-family-mono);
+  }
+
+  /* On Mac, the shell behaves like native chrome. Reading surfaces and
+     editors opt back in. Utilities such as select-all and select-text on
+     individual controls (including suggestion options) take precedence. */
+  :root[data-mac-titlebar] {
+    body,
+    button,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [data-markdown-ui] {
+      user-select: none;
+    }
+
+    input,
+    textarea,
+    [contenteditable]:not([contenteditable="false"]),
+    [role="textbox"],
+    [role="alert"],
+    [role="log"],
+    pre,
+    code,
+    table,
+    [data-slot="markdown"],
+    [data-slot="chat-user-message"],
+    [data-chat-selection-source],
+    [data-feedback-source] {
+      user-select: text;
+    }
+
+    /* Electron hit-tests rectangles independently of DOM stacking. Punch
+       out the popup or backdrop itself. A hidden portal has no rectangle
+       and a tooltip elsewhere cannot disable the whole title bar. */
+    [data-base-ui-portal] [data-side],
+    [data-slot="dialog-overlay"],
+    [data-slot="sheet-overlay"],
+    [data-slot="drawer-overlay"],
+    [data-sonner-toast] {
+      app-region: no-drag;
+    }
   }
 
   /* Global scrollbar styling. Only the standard properties: Chrome 121+ and

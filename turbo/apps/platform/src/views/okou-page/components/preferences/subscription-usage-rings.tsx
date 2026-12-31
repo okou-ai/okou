@@ -33,30 +33,6 @@ type SubscriptionUsage = NonNullable<
 >;
 type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 
-export function formatAccountUsageReset(
-  provider: ModelProviderResponse,
-  dateFormat: Intl.DateTimeFormat,
-  numberFormat: Intl.NumberFormat,
-) {
-  const liveUsage =
-    provider.subscriptionUsage &&
-    subscriptionUsageDisplayWindows(provider.subscriptionUsage).length > 0
-      ? provider.subscriptionUsage
-      : null;
-  const resetAt =
-    liveUsage !== null
-      ? (liveUsage.fiveHour?.resetAt ??
-        liveUsage.weekly?.resetAt ??
-        liveUsage.modelWindows?.find((window) => {
-          return window.resetAt !== null;
-        })?.resetAt ??
-        null)
-      : provider.needsReconnect
-        ? null
-        : (provider.subscriptionNextResetAt ?? null);
-  return formatSubscriptionUsageReset(resetAt, dateFormat, numberFormat);
-}
-
 function unknownUsageWindows(): readonly SubscriptionUsageDisplayWindow[] {
   return [
     {

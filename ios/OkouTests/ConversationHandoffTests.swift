@@ -1,3 +1,4 @@
+import CCState
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
@@ -105,6 +106,36 @@ final class ConversationHandoffTests: XCTestCase {
     XCTAssertEqual(try XCTUnwrap(sheet.link).lastPathComponent, writes.first?["id"]?.string)
   }
 
+  func testActivityStatusUsesTheChatLanguageBeforeAndAfterHandoff() async throws {
+    let english = Locale(identifier: "en")
+    let chinese = Locale(identifier: "zh-Hans")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.queued, summary: nil, locale: english),
+      "Waiting in queue…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: nil, locale: english), "Thinking…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: nil, locale: chinese), "正在思考…")
+
+    let chat = History(count: 0).conversation()
+    defer { chat.close() }
+    let activity = chat.activitySummary
+    activity.demand(History.id(1))
+    let batch = try await activity.store.get(activity.value).value
+    let phrase = activity.text(in: batch)
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: phrase, locale: chinese), "正在思考…")
+  }
+
+  func testOnlyRunningActivityShowsTheOriginalSummary() {
+    let chinese = Locale(identifier: "zh-Hans")
+    let phrase = "Thinking…"
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.queued, summary: phrase, locale: chinese), "排队中…")
+    XCTAssertEqual(
+      ConversationFooterView.statusText(.running, summary: phrase, locale: chinese), phrase)
+  }
+
   func testReplyAvatarSwitchKeepsTheDatedAnswerInHistoryAndShareSelection() async throws {
     for hide in [false, true] {
       let service = ForkFixture(enabledSwitches: hide ? ["hideChatReplyAvatar"] : [])
@@ -153,6 +184,36 @@ final class ConversationHandoffTests: XCTestCase {
     XCTAssertNil(app.fork)
     XCTAssertTrue(app.selectedConversation === source)
     XCTAssertTrue(service.writes.value.withLock { $0.creations.isEmpty && $0.messages.isEmpty })
+  }
+
+  func testForkRequiresDiscardConfirmationUntilTheQuoteNoteIsCleared() async throws {
+    let app = try await ForkFixture().workspace(owner: self)
+    let fork = try branch(app)
+    let quote = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
+    XCTAssertFalse(fork.hasEdits)
+
+    fork.composer.editBlock(quote.id, text: "Which flowers?")
+    XCTAssertTrue(fork.hasEdits)
+
+    // Keep editing leaves the sheet open without invoking dismissFork().
+    let kept = try XCTUnwrap(app.fork?.composer.editorBlocks.first(where: \.isFeedback))
+    XCTAssertEqual(kept.quote, "🌷 passage")
+    XCTAssertEqual(kept.content.text, "Which flowers?")
+    fork.composer.editBlock(kept.id, text: "")
+    XCTAssertFalse(fork.hasEdits)
+  }
+
+  func testForkProtectsAReferenceOnlyNoteEvenAfterRemovingTheQuote() async throws {
+    let app = try await ForkFixture().workspace(owner: self)
+    let fork = try branch(app)
+    let quote = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
+    let reference = ComposerMentionSuggestion(
+      referenceID: History.threadID, title: "History", kind: .chat)
+    fork.composer.editBlock(quote.id, document: ChatDraftDocument(parts: [reference.part]))
+    XCTAssertTrue(fork.hasEdits)
+
+    fork.composer.removeFeedback(quote.id)
+    XCTAssertTrue(fork.hasEdits)
   }
 
   func testRemovingTheQuoteMakesTheNewMessageIndependentOfTheSourceRun() async throws {

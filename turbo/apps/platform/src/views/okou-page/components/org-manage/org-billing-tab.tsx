@@ -769,7 +769,7 @@ function ConcurrencyQuantityControl({
             }
           }}
         >
-          <Minus size={13} />
+          <Minus />
         </Button>
         <Input
           type="text"
@@ -817,7 +817,7 @@ function ConcurrencyQuantityControl({
             onQuantityChange(quantity === null ? minimum : quantity + 1);
           }}
         >
-          <Plus size={13} />
+          <Plus />
         </Button>
       </div>
     </div>

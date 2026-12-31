@@ -89,13 +89,8 @@ private struct MessageAttachmentPreviewValue: View {
       if let file {
         ShareLink(item: file.url) { OkouToolbarIcon("share") }
           .accessibilityLabel("Share or save to Files")
-      } else if navigation != nil {
-        Button {
-        } label: {
-          OkouToolbarIcon("share")
-        }
-        .accessibilityLabel("Share or save to Files")
-        .disabled(true)
+      } else if artifact.kind == .image {
+        MessageImageDownloadStatus(error: failure, retry: preview.retry)
       }
     }
     .task(id: preview.id) {

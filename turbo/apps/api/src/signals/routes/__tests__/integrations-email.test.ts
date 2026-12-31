@@ -24,6 +24,7 @@ import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { HttpResponse, http } from "msw";
 import { Webhook } from "svix";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { array, object, record, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -64,6 +65,7 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { ClerkUserNotFoundTestError } from "./helpers/clerk-users";
+import { setupResendHttp } from "./helpers/resend-http";
 import { createRouteMocks } from "./helpers/route-test";
 import {
   generatedStripeSubscriptionId,
@@ -72,6 +74,7 @@ import {
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
+const { acceptEmails, deliveries } = setupResendHttp();
 
 function createUniqueEmailSignupAddressFixture(): string {
   return `signup-${randomUUID()}@example.test`;
@@ -89,11 +92,22 @@ interface ClerkDirectoryUser {
   readonly orgIds: readonly string[];
 }
 
-interface SentEmail {
-  readonly to: string;
-  readonly subject: string;
-  readonly text: string;
-  readonly replyTo: string | undefined;
+const sentEmailsSchema = array(
+  object({
+    to: string(),
+    text: string(),
+    html: string(),
+    reply_to: string().optional(),
+    headers: record(string(), string()).optional(),
+    tags: array(object({ name: string(), value: string() })).optional(),
+    attachments: array(
+      object({ filename: string(), content_type: string(), path: string() }),
+    ).optional(),
+  }),
+);
+
+function sentEmails() {
+  return sentEmailsSchema.parse(deliveries());
 }
 
 interface InboundEmailSpec {
@@ -127,25 +141,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function readSentEmail(payload: unknown): SentEmail {
-  if (!isRecord(payload)) {
-    throw new Error("Expected Resend send payload object");
-  }
-  const toValue = payload.to;
-  const to =
-    typeof toValue === "string"
-      ? toValue
-      : Array.isArray(toValue) && typeof toValue[0] === "string"
-        ? toValue[0]
-        : "";
-  return {
-    to,
-    subject: typeof payload.subject === "string" ? payload.subject : "",
-    text: typeof payload.text === "string" ? payload.text : "",
-    replyTo: typeof payload.replyTo === "string" ? payload.replyTo : undefined,
-  };
-}
-
 function formatClerkUser(user: ClerkDirectoryUser) {
   const emailId = `idn_${user.id}`;
   return {
@@ -173,27 +168,18 @@ function createEmailHarness() {
     clearMockNow();
   });
 
-  mockEnv("RESEND_API_KEY", `re_test_${randomUUID()}`);
+  acceptEmails();
   mockEnv(
     "RESEND_WEBHOOK_SECRET",
     `whsec_${randomBytes(24).toString("base64")}`,
   );
   mockEnv("APP_URL", "https://app.okou.test");
 
-  const sentEmails: SentEmail[] = [];
   const createdUsers: unknown[] = [];
   const createdOrgs: unknown[] = [];
   const directoryUsers: ClerkDirectoryUser[] = [];
   const receivedEmails = new Map<string, Record<string, unknown>>();
   const s3Puts: S3PutCapture[] = [];
-
-  context.mocks.resend.send.mockImplementation((payload: unknown) => {
-    sentEmails.push(readSentEmail(payload));
-    return Promise.resolve({
-      data: { id: `re_sent_${randomUUID()}` },
-      error: null,
-    });
-  });
 
   context.mocks.clerk.users.createUser.mockImplementation((args: unknown) => {
     createdUsers.push(args);
@@ -605,7 +591,6 @@ function createEmailHarness() {
 
   return {
     realWallNow,
-    sentEmails,
     createdUsers,
     createdOrgs,
     s3Puts,
@@ -642,12 +627,11 @@ describe("email-native signup", () => {
       text: "Summarize my notes",
     });
 
-    expect(harness.sentEmails).toHaveLength(1);
-    expect(harness.sentEmails[0]?.to).toBe(sender);
-    expect(harness.sentEmails[0]?.text).toContain(
-      "did not pass our security checks",
-    );
-    expect(harness.sentEmails[0]?.text).not.toContain("CONFIRM");
+    const replies = sentEmails();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.to).toBe(sender);
+    expect(replies[0]?.text).toContain("did not pass our security checks");
+    expect(replies[0]?.text).not.toContain("CONFIRM");
     expect(harness.createdUsers).toHaveLength(0);
     expect(harness.createdOrgs).toHaveLength(0);
   });
@@ -666,11 +650,12 @@ describe("email-native signup", () => {
       text: "Please draft a memo",
     });
 
-    expect(harness.sentEmails).toHaveLength(1);
-    expect(harness.sentEmails[0]?.to).toBe(email);
-    expect(harness.sentEmails[0]?.text).toContain(
-      "did not pass our security checks",
-    );
+    expect(deliveries()).toMatchObject([
+      {
+        to: email,
+        text: expect.stringContaining("did not pass our security checks"),
+      },
+    ]);
     expect(harness.createdUsers).toHaveLength(0);
     await expect(harness.listThreadIds(userId, orgOne)).resolves.toHaveLength(
       0,
@@ -691,21 +676,21 @@ describe("email-native signup", () => {
       subject: "Draft an agenda",
       text: "Write a meeting agenda",
     });
-    const invitation = harness.sentEmails[0];
-    expect(invitation?.replyTo).toBeTruthy();
-    if (!invitation?.replyTo) {
+    const invitation = sentEmails()[0];
+    expect(invitation?.reply_to).toBeTruthy();
+    if (!invitation?.reply_to) {
       throw new Error("Expected signup confirmation reply-to address");
     }
 
     await harness.deliverInboundEmail({
       from: sender,
-      to: [invitation.replyTo],
+      to: [invitation.reply_to],
       subject: "Re: Draft an agenda",
       text: "> CONFIRM",
     });
 
     expect(harness.createdUsers).toHaveLength(0);
-    const confirmInvitations = harness.sentEmails.filter((item) => {
+    const confirmInvitations = sentEmails().filter((item) => {
       return item.text.includes("CONFIRM");
     });
     expect(confirmInvitations).toHaveLength(1);
@@ -728,19 +713,19 @@ describe("email-native signup", () => {
       subject: "Start signup",
       text: "Help me plan",
     });
-    const invitation = harness.sentEmails[0];
-    if (!invitation?.replyTo) {
+    const invitation = sentEmails()[0];
+    if (!invitation?.reply_to) {
       throw new Error("Expected signup confirmation reply-to address");
     }
 
     await harness.deliverInboundEmail({
       from: otherEmail,
-      to: [invitation.replyTo],
+      to: [invitation.reply_to],
       subject: "Re: Start signup",
       text: "CONFIRM",
     });
 
-    const lastReply = harness.sentEmails.at(-1);
+    const lastReply = sentEmails().at(-1);
     expect(lastReply?.to).toBe(otherEmail);
     expect(lastReply?.text).toContain("invalid or expired");
     expect(harness.createdUsers).toHaveLength(0);
@@ -758,20 +743,20 @@ describe("email-native signup", () => {
       subject: "Delayed signup",
       text: "Please summarize",
     });
-    const invitation = harness.sentEmails[0];
-    if (!invitation?.replyTo) {
+    const invitation = sentEmails()[0];
+    if (!invitation?.reply_to) {
       throw new Error("Expected signup confirmation reply-to address");
     }
 
     mockNow(harness.realWallNow + 25 * 60 * 60 * 1000);
     await harness.deliverInboundEmail({
       from: sender,
-      to: [invitation.replyTo],
+      to: [invitation.reply_to],
       subject: "Re: Delayed signup",
       text: "CONFIRM",
     });
 
-    const lastReply = harness.sentEmails.at(-1);
+    const lastReply = sentEmails().at(-1);
     expect(lastReply?.to).toBe(sender);
     expect(lastReply?.text).toContain("invalid or expired");
     expect(harness.createdUsers).toHaveLength(0);
@@ -789,7 +774,7 @@ describe("email-native signup", () => {
       });
     }
 
-    const confirmInvitations = harness.sentEmails.filter((item) => {
+    const confirmInvitations = sentEmails().filter((item) => {
       return item.text.includes("CONFIRM");
     });
     expect(confirmInvitations).toHaveLength(3);
@@ -812,7 +797,7 @@ describe("Email integration", () => {
     await expect(
       harness.listThreadIds(admin.userId, admin.orgId),
     ).resolves.toHaveLength(0);
-    expect(harness.sentEmails).toHaveLength(0);
+    expect(deliveries()).toHaveLength(0);
   });
 
   it("integrations-email-047 (1/2) automatically connects the login email and ignores emails after unlinking", async () => {
@@ -1190,7 +1175,7 @@ describe("Email multi-account connections", () => {
       loginEmail,
       firstAddress,
     ]);
-    const connectedConfirmations = harness.sentEmails.filter((item) => {
+    const connectedConfirmations = sentEmails().filter((item) => {
       return item.text.includes("Email connected.");
     });
     expect(connectedConfirmations).toHaveLength(1);
@@ -1245,10 +1230,12 @@ describe("Email multi-account connections", () => {
     expect(
       (await harness.getLinkStatus(secondUserId, secondOrgId)).emails,
     ).toStrictEqual([secondLogin]);
-    expect(harness.sentEmails.at(-1)?.to).toBe(sharedAddress);
-    expect(harness.sentEmails.at(-1)?.text).toContain(
-      "already connected to another account or workspace",
-    );
+    expect(deliveries().at(-1)).toMatchObject({
+      to: sharedAddress,
+      text: expect.stringContaining(
+        "already connected to another account or workspace",
+      ),
+    });
     expect(
       (await harness.getLinkStatus(firstUserId, firstOrgId)).emails,
     ).toStrictEqual([firstLogin, sharedAddress]);
@@ -1348,7 +1335,7 @@ describe("Email multi-account connections", () => {
     await expect(
       harness.listThreadIds(admin.userId, admin.orgId),
     ).resolves.toHaveLength(0);
-    expect(harness.sentEmails).toHaveLength(0);
+    expect(deliveries()).toHaveLength(0);
   });
 
   it("integrations-email-074 (1/2) automatically adds gmail accounts and keeps both listed after deleting the login connector account", async () => {
@@ -1461,91 +1448,6 @@ interface RunDirectoryUser {
   readonly orgs: readonly RunOrgSpec[];
 }
 
-interface DetailedSentEmail {
-  readonly to: string;
-  readonly subject: string;
-  readonly text: string;
-  readonly replyTo: string | undefined;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly tags: readonly { readonly name: string; readonly value: string }[];
-  readonly attachments: readonly {
-    readonly filename: string;
-    readonly contentType: string;
-    readonly path: string;
-  }[];
-}
-
-function readStringRecord(value: unknown): Record<string, string> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") {
-      out[key] = entry;
-    }
-  }
-  return out;
-}
-
-function readEmailTags(
-  value: unknown,
-): readonly { readonly name: string; readonly value: string }[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.flatMap((item) => {
-    if (
-      isRecord(item) &&
-      typeof item.name === "string" &&
-      typeof item.value === "string"
-    ) {
-      return [{ name: item.name, value: item.value }];
-    }
-    return [];
-  });
-}
-
-function readEmailAttachments(value: unknown): readonly {
-  readonly filename: string;
-  readonly contentType: string;
-  readonly path: string;
-}[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.flatMap((item) => {
-    if (
-      isRecord(item) &&
-      typeof item.filename === "string" &&
-      typeof item.contentType === "string" &&
-      typeof item.path === "string"
-    ) {
-      return [
-        {
-          filename: item.filename,
-          contentType: item.contentType,
-          path: item.path,
-        },
-      ];
-    }
-    return [];
-  });
-}
-
-function readDetailedSentEmail(payload: unknown): DetailedSentEmail {
-  const base = readSentEmail(payload);
-  if (!isRecord(payload)) {
-    throw new Error("Expected Resend send payload object");
-  }
-  return {
-    ...base,
-    headers: readStringRecord(payload.headers),
-    tags: readEmailTags(payload.tags),
-    attachments: readEmailAttachments(payload.attachments),
-  };
-}
-
 function threadIdFromExecution(execution: RunnerExecutionInput): string {
   const prefix = "thread:";
   if (!execution.reuseKey?.startsWith(prefix)) {
@@ -1648,14 +1550,13 @@ describe("Email integration runs", () => {
       clearMockNow();
     });
 
-    mockEnv("RESEND_API_KEY", `re_test_${randomUUID()}`);
+    acceptEmails();
     mockEnv(
       "RESEND_WEBHOOK_SECRET",
       `whsec_${randomBytes(24).toString("base64")}`,
     );
     mockEnv("APP_URL", "https://app.okou.ai");
 
-    const sentEmails: DetailedSentEmail[] = [];
     const createdUsers: Record<string, unknown>[] = [];
     const createdOrgs: Record<string, unknown>[] = [];
     const directoryUsers: RunDirectoryUser[] = [];
@@ -1669,14 +1570,6 @@ describe("Email integration runs", () => {
         readonly execution: RunnerExecutionInput;
       }
     >();
-
-    context.mocks.resend.send.mockImplementation((payload: unknown) => {
-      sentEmails.push(readDetailedSentEmail(payload));
-      return Promise.resolve({
-        data: { id: `re_sent_${randomUUID()}` },
-        error: null,
-      });
-    });
 
     context.mocks.clerk.blocklistIdentifiers.getBlocklistIdentifierList.mockResolvedValue(
       { data: [], totalCount: 0 },
@@ -2522,7 +2415,6 @@ describe("Email integration runs", () => {
     }
 
     return {
-      sentEmails,
       createdUsers,
       createdOrgs,
       directoryUsers,
@@ -2589,8 +2481,12 @@ describe("Email integration runs", () => {
 
     await harness.deliverInboundEmail({ from: sender });
 
-    expect(harness.sentEmails.at(-1)?.to).toBe(sender);
-    expect(harness.sentEmails.at(-1)?.text).toContain("CONFIRM");
+    const replies = deliveries();
+    expect(replies).toMatchObject([
+      { to: sender, text: expect.stringMatching(/^CONFIRM$/m) },
+    ]);
+    expect(replies[0]).not.toHaveProperty("cc");
+    expect(replies[0]).not.toHaveProperty("bcc");
     await expect(
       harness.listThreadIds(admin.userId, admin.orgId),
     ).resolves.toHaveLength(0);
@@ -2709,7 +2605,7 @@ describe("Email integration runs", () => {
         [200],
       );
       expect(loggedOut.body).toStrictEqual({ emailAddress: admin.email });
-      expect(harness.sentEmails.at(-1)?.text).toContain(
+      expect(sentEmails().at(-1)?.text).toContain(
         "disconnected from Okou Email",
       );
       expect(
@@ -2834,7 +2730,7 @@ describe("Email integration runs", () => {
         }),
         [400],
       );
-      expect(harness.sentEmails).toHaveLength(0);
+      expect(deliveries()).toHaveLength(0);
     },
   );
 
@@ -2849,7 +2745,7 @@ describe("Email integration runs", () => {
       ]);
       const externalEmail = `code-attach-${randomUUID()}@external.test`;
       await harness.bindCodeAddress(admin, externalEmail);
-      harness.sentEmails.length = 0;
+      deliveries().length = 0;
 
       await harness.deliverInboundEmail({
         from: externalEmail,
@@ -2878,7 +2774,7 @@ describe("Email integration runs", () => {
         }),
         [403],
       );
-      expect(harness.sentEmails).toHaveLength(0);
+      expect(deliveries()).toHaveLength(0);
     },
   );
 
@@ -2893,7 +2789,7 @@ describe("Email integration runs", () => {
       ]);
       const externalEmail = `code-revoke-${randomUUID()}@external.test`;
       await harness.bindCodeAddress(admin, externalEmail);
-      harness.sentEmails.length = 0;
+      deliveries().length = 0;
 
       await harness.deliverInboundEmail({
         from: externalEmail,
@@ -2911,7 +2807,7 @@ describe("Email integration runs", () => {
 
       await harness.completeRun(execution, "Reply after disconnect");
       expect(
-        harness.sentEmails.some((item) => {
+        sentEmails().some((item) => {
           return item.text.includes("Reply after disconnect");
         }),
       ).toBeFalsy();
@@ -3002,7 +2898,7 @@ describe("Email integration runs", () => {
         id: admin.orgId,
         name: "Current workspace",
       });
-      expect(harness.sentEmails).toHaveLength(0);
+      expect(deliveries()).toHaveLength(0);
     },
   );
 
@@ -3079,7 +2975,7 @@ describe("Email integration runs", () => {
       ]);
       const externalAddress = `code-deliver-${randomUUID()}@external.test`;
       await harness.bindCodeAddress(admin, externalAddress);
-      harness.sentEmails.length = 0;
+      deliveries().length = 0;
 
       await harness.deliverInboundEmail({
         from: externalAddress,
@@ -3106,11 +3002,11 @@ describe("Email integration runs", () => {
       );
 
       expect(completed.body.emailAddress).toBe(externalAddress);
-      const deliveredEmail = harness.sentEmails.find((item) => {
+      const deliveredEmail = sentEmails().find((item) => {
         return (
           item.to === externalAddress &&
           item.text.includes("Your report") &&
-          item.attachments.length > 0
+          item.attachments?.length
         );
       });
       expect(deliveredEmail).toBeTruthy();
@@ -3279,8 +3175,8 @@ describe("Email integration runs", () => {
           eventType: "input.prompt",
         }),
       );
-      const files = harness.sentEmails.filter((email) => {
-        return email.attachments.length > 0;
+      const files = sentEmails().filter((email) => {
+        return email.attachments?.length;
       });
       expect(files).toMatchObject([
         {
@@ -3290,7 +3186,7 @@ describe("Email integration runs", () => {
             "In-Reply-To": inbound.messageId,
             "Message-ID": `<${delivered.body.operationId}@okou.io>`,
           },
-          attachments: [{ filename: "report.txt", contentType: "text/plain" }],
+          attachments: [{ filename: "report.txt", content_type: "text/plain" }],
         },
       ]);
     },
@@ -3309,10 +3205,10 @@ describe("Email integration runs", () => {
       const body = { uploadId, text: "File ready" };
       const first = await accept(client.complete({ headers, body }), [200]);
       await harness.completeRun(execution, "The report is ready.");
-      const delivery = harness.sentEmails.find((email) => {
-        return email.attachments.length > 0;
+      const delivery = sentEmails().find((email) => {
+        return email.attachments?.length;
       });
-      const reference = delivery?.headers["Message-ID"];
+      const reference = delivery?.headers?.["Message-ID"];
       if (!reference) {
         throw new Error("Expected a replyable file delivery");
       }
@@ -3339,8 +3235,8 @@ describe("Email integration runs", () => {
         delivery: { status: "accepted" },
       });
       expect(
-        harness.sentEmails.filter((email) => {
-          return email.attachments.length > 0;
+        sentEmails().filter((email) => {
+          return email.attachments?.length;
         }),
       ).toHaveLength(1);
     },
@@ -3387,7 +3283,7 @@ describe("Email integration runs", () => {
         }),
         [404],
       );
-      expect(harness.sentEmails).toHaveLength(0);
+      expect(deliveries()).toHaveLength(0);
     },
   );
 
@@ -3422,6 +3318,49 @@ describe("Email integration runs", () => {
     },
   );
 
+  it("replies once to a queued email and delivers its result in the same thread when capacity frees", async () => {
+    mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+    const { harness, admin, execution, runnerGroup } = await startEmailRun(
+      "Occupy the only computer",
+    );
+    expect(sentEmails()).toHaveLength(0);
+    const request = {
+      from: admin.email,
+      subject: "Weekly report",
+      text: "Prepare the weekly report",
+      messageId: `<report-${randomUUID()}@sender.test>`,
+    };
+    await harness.deliverInboundEmail(request);
+    await harness.deliverInboundEmail(request);
+
+    const replies = () => {
+      return sentEmails().filter((email) => {
+        return email.headers?.["In-Reply-To"] === request.messageId;
+      });
+    };
+    expect(replies()).toMatchObject([
+      {
+        to: admin.email,
+        text: expect.stringContaining("https://app.okou.ai/?pnl_type=queue"),
+        html: expect.stringContaining(
+          'href="https://app.okou.ai/?pnl_type=queue"',
+        ),
+      },
+    ]);
+
+    await harness.completeRun(execution, "First request complete");
+    const queued = await harness.nextExecution(runnerGroup, admin.actor);
+    expect(queued.prompt).toContain(request.text);
+    await harness.completeRun(queued, "Here is your weekly report");
+    expect(replies()).toMatchObject([
+      { text: expect.stringContaining("Your task is queued") },
+      {
+        to: admin.email,
+        text: expect.stringContaining("Here is your weekly report"),
+      },
+    ]);
+  });
+
   it(
     "integrations-email-050 maps provider-rewritten replies and deduplicates inbound retry independently of subject",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -3445,10 +3384,10 @@ describe("Email integration runs", () => {
         (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
       ).toStrictEqual([admin.email]);
       await harness.completeRun(execution, "Here is the comparison");
-      const reply = harness.sentEmails.find((email) => {
+      const reply = sentEmails().find((email) => {
         return email.text.includes("Here is the comparison");
       });
-      const outbox = reply?.tags.find((tag) => {
+      const outbox = reply?.tags?.find((tag) => {
         return tag.name === "okou_email_message";
       })?.value;
       if (!outbox) {
@@ -3528,7 +3467,7 @@ describe("Email integration runs", () => {
         emailAddress: admin.email,
         workspace: { id: targetId, name: "Target workspace" },
       });
-      expect(harness.sentEmails.at(-1)?.text).toContain(
+      expect(sentEmails().at(-1)?.text).toContain(
         'connected to workspace "Target workspace"',
       );
       await accept(harness.emailSessionClient().logout({ headers }), [403]);
@@ -3644,6 +3583,11 @@ describe("Email integration runs", () => {
         headers: { "In-Reply-To": inbound.messageId },
         text: "Please follow up",
       });
+      expect(
+        sentEmails().some((email) => {
+          return email.headers?.["In-Reply-To"] === messageId;
+        }),
+      ).toBeFalsy();
       const { input } = await runsApi.nextSteerableInput(
         execution.sandboxToken,
         execution.runId,
@@ -3795,7 +3739,7 @@ describe("Email integration runs", () => {
           runId: execution.runId,
         }),
       );
-      expect(harness.sentEmails.at(-1)).toMatchObject({
+      expect(sentEmails().at(-1)).toMatchObject({
         to: admin.email,
         text: expect.stringContaining(
           `Switch this conversation's model in Okou: https://app.okou.ai/chats/${threadId}`,
@@ -3816,8 +3760,8 @@ describe("Email integration runs", () => {
         from: sender,
         text: "Please compare these options after signup",
       });
-      const invitation = harness.sentEmails.at(-1);
-      const replyTo = invitation?.replyTo;
+      const invitation = sentEmails().at(-1);
+      const replyTo = invitation?.reply_to;
       if (!replyTo) {
         throw new Error("Expected a signup consent reply address");
       }
@@ -3901,9 +3845,9 @@ describe("Email integration runs", () => {
         execution,
         "Your first email request is complete",
       );
-      expect(harness.sentEmails.at(-1)).toMatchObject({
+      expect(sentEmails().at(-1)).toMatchObject({
         to: sender,
-        replyTo: EMAIL_CHANNEL_ADDRESS,
+        reply_to: EMAIL_CHANNEL_ADDRESS,
         text: expect.stringContaining("Your first email request is complete"),
       });
     },
@@ -3931,7 +3875,7 @@ describe("Email integration runs", () => {
         from: admin.email,
         text: "Please handle this after signup",
       });
-      const invitation = harness.sentEmails.at(-1);
+      const invitation = sentEmails().at(-1);
       expect(invitation?.to).toBe(admin.email);
       const marker = "[Connect email](";
       const linkText = invitation?.text.split(marker)[1]?.split(")")[0];
@@ -3976,7 +3920,7 @@ describe("Email integration runs", () => {
       ).toStrictEqual([admin.email]);
       await harness.completeRun(execution, "Your original request is complete");
       expect(
-        harness.sentEmails.filter((email) => {
+        sentEmails().filter((email) => {
           return (
             email.to === admin.email &&
             email.text.includes("Your original request is complete")

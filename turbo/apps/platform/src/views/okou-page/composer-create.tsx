@@ -1,5 +1,4 @@
-import { ComposerPresentationOptions } from "./composer-presentation-options.tsx";
-import { ComposerImageModelOptions } from "./composer-image-model-options.tsx";
+import { ComposerTaskOptions } from "./composer-task-options.tsx";
 import { ComposerVisualizationPreferences } from "./composer-visualization-preferences.tsx";
 import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -15,29 +14,24 @@ import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 const CREATE_CONTROL_FOCUS =
   "focus-visible:bg-state-hover focus-visible:text-foreground focus-visible:ring-0 focus-visible:ring-offset-0";
 
-/**
- * The footer states one type at a time, as the chip the chosen task leaves
- * behind.
- *
- * `leading-5` pairs a line height with the arbitrary font size: `text-[13px]`
- * emits `font-size` alone, so without it the control inherits whatever line
- * height the row it sits in happens to carry. Below the width rule its sides
- * close to the 8px of the icon buttons beside it, where the task chip is an
- * icon of its own.
- */
-const TASK_CONTROL_SHAPE =
-  "h-8 min-w-0 shrink-0 gap-2 px-2 text-[13px] font-normal leading-5 composer-wide:px-2.5";
-/**
- * The label appears at the composer's width rule, the same width at which the
- * model picker shows its own, so in a narrow composer the task's row leaves
- * its width to the parameters. The icon and the accessible name still carry
- * the type.
- */
-const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
+// Leave room for the controls that change the result before naming the task.
+const TASK_LABELS = {
+  image: "",
+  presentation: "",
+  visualization:
+    "hidden @min-[7rem]/task:group-only:block @min-[14rem]/task:block",
+  audience: "hidden @min-[13rem]/task:block",
+  search: "hidden @min-[13rem]/task:block",
+  research: "hidden @min-[13rem]/task:block",
+  document: "hidden @min-[7rem]/task:block",
+  website: "hidden @min-[7rem]/task:block",
+  workflow: "hidden @min-[7rem]/task:block",
+} as const;
 
 const TASK_ICONS = {
   ...COMPOSER_CREATE_ICONS,
   workflow: Route,
+  audience: UserRoundSearch,
   search: UserRoundSearch,
   research: Telescope,
 } as const;
@@ -68,7 +62,7 @@ export function ComposerChoiceChip({
       variant="neutral"
       className={cn(
         "group max-w-full",
-        TASK_CONTROL_SHAPE,
+        "h-8 min-w-0 shrink-0 gap-1.5 px-2 text-[13px] font-normal leading-5 @max-[8rem]/task:px-1 task-wide:gap-2 task-wide:px-2.5",
         CREATE_CONTROL_FOCUS,
       )}
       aria-label={removeLabel}
@@ -109,6 +103,9 @@ function ComposerSelectedTask({
       },
       { returnObjects: true },
     ),
+    audience: t(($) => {
+      return $.chat.capabilityHome.audience.title;
+    }),
     search: t(($) => {
       return $.chat.capabilityHome.search.title;
     }),
@@ -122,7 +119,7 @@ function ComposerSelectedTask({
     <ComposerChoiceChip
       icon={<Icon size={16} />}
       label={label}
-      labelClassName={task === "presentation" ? "hidden" : TASK_CONTROL_LABEL}
+      labelClassName={cn("truncate", TASK_LABELS[task])}
       removeLabel={t(
         ($) => {
           return $.chat.taskChips.removeTask;
@@ -149,22 +146,28 @@ export function ComposerTaskControls({
   readonly imageOptions: boolean;
   readonly children?: ReactNode;
 }) {
+  const chip = <ComposerSelectedTask signals={signals} task={task} />;
   return (
-    // Reserve space for a tag with compact controls before the footer wraps.
-    <div className="@container/task flex min-w-28 flex-1 items-center gap-0.5 text-muted-foreground composer-wide:contents">
+    <div className="@container/task flex min-w-0 flex-1 items-center gap-1 text-muted-foreground composer-wide:min-w-32 composer-wide:gap-1.5">
       <div
-        className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
+        className="hidden h-5 w-px shrink-0 bg-divider/60 task-wide:block"
         aria-hidden
       />
-      <ComposerSelectedTask signals={signals} task={task} />
-      {task === "presentation" && (
-        <ComposerPresentationOptions signals={signals} />
-      )}
-      {task === "image" && (
-        <ComposerImageModelOptions signals={signals} showSize={imageOptions} />
-      )}
-      {task === "visualization" && (
-        <ComposerVisualizationPreferences signals={signals} />
+      {task === "image" || task === "presentation" ? (
+        <ComposerTaskOptions
+          key={task}
+          task={task}
+          signals={signals}
+          imageOptions={imageOptions}
+          inlineChip={chip}
+        />
+      ) : (
+        <div className="contents">
+          {chip}
+          {task === "visualization" && (
+            <ComposerVisualizationPreferences signals={signals} />
+          )}
+        </div>
       )}
       {children}
     </div>

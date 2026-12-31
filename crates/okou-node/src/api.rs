@@ -1,10 +1,11 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
-use crate::config::validate_https_or_loopback;
+use crate::config::{NodeConfig, validate_https_or_loopback};
 
 const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -12,6 +13,8 @@ const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_co
 pub enum ApiError {
     #[error("Unauthorized: sign in again with `okou-node login`")]
     Unauthorized,
+    #[error("The saved service credential changed or could not be read")]
+    ServiceEnrollmentUnavailable,
     #[error("Computer Use is unavailable for this workspace")]
     Forbidden,
     #[error("Host connection is no longer valid")]
@@ -86,11 +89,34 @@ pub enum DeviceTokenPoll {
 
 pub struct TokenManager {
     credential: String,
+    service_config: Option<PathBuf>,
 }
 
 impl TokenManager {
     pub fn static_token(token: String) -> Result<Self, ApiError> {
-        Ok(Self { credential: token })
+        Ok(Self {
+            credential: token,
+            service_config: None,
+        })
+    }
+
+    pub fn saved_service_token(credential: String, config: PathBuf) -> Self {
+        Self {
+            credential,
+            service_config: Some(config),
+        }
+    }
+
+    // A service now outlives individual registrations. Never reconnect with a
+    // signed-out credential or adopt a replacement under the old runtime identity.
+    pub(crate) fn check_enrollment(&self) -> Result<(), ApiError> {
+        if let Some(path) = &self.service_config
+            && !NodeConfig::load_or_default(path)
+                .is_ok_and(|cfg| cfg.saved_credential() == Some(self.credential.as_str()))
+        {
+            return Err(ApiError::ServiceEnrollmentUnavailable);
+        }
+        Ok(())
     }
 
     pub async fn bearer_token(&self) -> Result<String, ApiError> {
@@ -108,6 +134,8 @@ pub struct HostPermissions {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_local_agent_session: Option<bool>,
     pub installation_id: String,
     pub host_name: String,
     pub app_version: String,
@@ -121,9 +149,11 @@ pub struct HostRegisterBody {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRuntimeBody {
-    pub host_id: String,
+    pub has_local_agent_session: bool,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     pub installation_id: String,
-    pub connection_generation: i64,
+    pub endpoint_id: String,
     pub host_name: String,
     pub app_version: String,
     pub os_version: String,
@@ -136,7 +166,8 @@ pub struct HostRuntimeBody {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostEnrollResponse {
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     pub host_credential: String,
 }
 
@@ -144,19 +175,36 @@ pub struct HostEnrollResponse {
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
     pub v3_channel: String,
-    pub host_id: String,
-    pub connection_generation: i64,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
+    pub endpoint_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
     pub iroh_relay_token: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostRequest<'a> {
+    host_id: &'a str,
+    endpoint_id: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AccessRequest<'a> {
+    endpoint_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalog: Option<bool>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostStateResponse {
     pub ok: bool,
-    pub host_id: String,
+    #[serde(rename = "hostId")]
+    pub connection_id: String,
     #[serde(default)]
     pub iroh_relays: Vec<String>,
     #[serde(default)]
@@ -390,16 +438,17 @@ impl ApiClient {
         decode_json_response(resp).await
     }
 
+    fn tokens(&self) -> Result<&TokenManager, ApiError> {
+        self.tokens.as_deref().ok_or(ApiError::Unauthorized)
+    }
+
     async fn authed_post<B: Serialize>(
         &self,
         url: &str,
         body: &B,
         timeout: Duration,
     ) -> Result<reqwest::Response, ApiError> {
-        let Some(ref tokens) = self.tokens else {
-            return Err(ApiError::Unauthorized);
-        };
-        let token = tokens.bearer_token().await?;
+        let token = self.tokens()?.bearer_token().await?;
         let resp = self
             .http
             .post(url)
@@ -419,7 +468,13 @@ impl ApiClient {
     ) -> Result<(StatusCode, bytes::Bytes), ApiError> {
         let resp = self.authed_post(url, body, timeout).await?;
         let status = resp.status();
-        let bytes = resp.bytes().await?;
+        // A truncated error body must not erase an authority rejection or a
+        // mandatory upgrade. Successful responses still require a complete body.
+        let bytes = if status.is_success() {
+            resp.bytes().await?
+        } else {
+            resp.bytes().await.unwrap_or_default()
+        };
         Ok((status, bytes))
     }
 
@@ -429,13 +484,15 @@ impl ApiClient {
         body: &B,
         timeout: Duration,
     ) -> Result<T, ApiError> {
-        decode_json_response(self.authed_post(url, body, timeout).await?).await
+        let (status, bytes) = self.authed_post_bytes(url, body, timeout).await?;
+        decode_json(status, &bytes)
     }
 
     pub async fn register_host(
         &self,
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
+        self.tokens()?.check_enrollment()?;
         let url = format!("{}/api/node-tunnel/v3/register", self.base_url);
         self.authed_post_json(&url, body, Duration::from_secs(10))
             .await
@@ -452,11 +509,15 @@ impl ApiClient {
 
     pub(crate) async fn realtime_token(
         &self,
-        id: &str,
-        generation: i64,
+        connection_id: &str,
+        endpoint_id: &str,
     ) -> Result<ably_subscriber::TokenRequest, ably_subscriber::BoxError> {
+        self.tokens()?.check_enrollment()?;
         let url = format!("{}/api/node-tunnel/v3/realtime-token", self.base_url);
-        let body = serde_json::json!({"hostId":id, "connectionGeneration":generation});
+        let body = HostRequest {
+            host_id: connection_id,
+            endpoint_id,
+        };
         let response = self
             .authed_post(&url, &body, Duration::from_secs(10))
             .await?;
@@ -469,36 +530,42 @@ impl ApiClient {
 
     pub(crate) async fn v3_access(
         &self,
-        id: &str,
-        generation: i64,
+        connection_id: &str,
+        endpoint_id: &str,
+        catalog: bool,
     ) -> Result<serde_json::Value, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{id}/v3-access", self.base_url);
-        let body = serde_json::json!({"connectionGeneration":generation});
+        let url = format!(
+            "{}/api/computer-use/hosts/{connection_id}/v3-access",
+            self.base_url
+        );
+        let body = AccessRequest {
+            endpoint_id,
+            catalog: catalog.then_some(true),
+        };
         self.authed_post_json(&url, &body, Duration::from_secs(10))
             .await
     }
 
-    pub async fn stop_host(
-        &self,
-        host_id: &str,
-        connection_generation: i64,
-    ) -> Result<(), ApiError> {
+    pub async fn stop_host(&self, connection_id: &str, endpoint_id: &str) -> Result<(), ApiError> {
         let url = format!("{}/api/node-tunnel/v3/unregister", self.base_url);
-        let payload = serde_json::json!({
-            "hostId": host_id,
-            "connectionGeneration": connection_generation,
-        });
+        let payload = HostRequest {
+            host_id: connection_id,
+            endpoint_id,
+        };
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(5))
             .await?;
-        if status.is_success() || status == StatusCode::UNAUTHORIZED {
+        if status.is_success() {
             return Ok(());
         }
         Err(classify_error(status, &bytes))
     }
 
-    pub async fn revoke_host(&self, host_id: &str) -> Result<(), ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{host_id}/revoke", self.base_url);
+    pub async fn revoke_host(&self, connection_id: &str) -> Result<(), ApiError> {
+        let url = format!(
+            "{}/api/computer-use/hosts/{connection_id}/revoke",
+            self.base_url
+        );
         let payload = serde_json::json!({});
         let (status, bytes) = self
             .authed_post_bytes(&url, &payload, Duration::from_secs(10))
@@ -521,10 +588,17 @@ async fn decode_json_response<T: for<'de> Deserialize<'de>>(
 ) -> Result<T, ApiError> {
     let status = resp.status();
     let bytes = resp.bytes().await?;
+    decode_json(status, &bytes)
+}
+
+fn decode_json<T: for<'de> Deserialize<'de>>(
+    status: StatusCode,
+    bytes: &[u8],
+) -> Result<T, ApiError> {
     if status.is_success() {
-        serde_json::from_slice(&bytes).map_err(|err| ApiError::Decode(err.to_string()))
+        serde_json::from_slice(bytes).map_err(|err| ApiError::Decode(err.to_string()))
     } else {
-        Err(classify_error(status, &bytes))
+        Err(classify_error(status, bytes))
     }
 }
 
@@ -560,5 +634,113 @@ fn classify_error(status: StatusCode, body: &[u8]) -> ApiError {
     ApiError::Http {
         status: status.as_u16(),
         message,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use httpmock::prelude::*;
+    use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn interrupted_host_responses_preserve_recovery_status_but_never_succeed() {
+        let truncated = |status: &str| {
+            RawHttpAction::Respond(
+                format!("HTTP/1.1 {status}\r\nContent-Length: 80\r\nConnection: close\r\n\r\n{{")
+                    .into_bytes(),
+            )
+        };
+        let server = RawHttpTestServer::spawn(vec![
+            truncated("401 Unauthorized"),
+            truncated("403 Forbidden"),
+            truncated("409 Conflict"),
+            truncated("426 Upgrade Required"),
+            RawHttpAction::Respond(json_response(
+                "426 Upgrade Required",
+                r#"{"minimumSupportedVersion":"9.0.0"}"#,
+            )),
+            truncated("200 OK"),
+        ])
+        .await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let client = ApiClient::with_token_manager(server.url(), Arc::new(token)).unwrap();
+        let access = || client.v3_access("host", "endpoint", false);
+        assert!(matches!(access().await, Err(ApiError::Unauthorized)));
+        assert!(matches!(access().await, Err(ApiError::Forbidden)));
+        assert!(matches!(
+            access().await,
+            Err(ApiError::Http { status: 409, .. })
+        ));
+        for expected in ["latest", "9.0.0"] {
+            assert!(matches!(
+                access().await,
+                Err(ApiError::UpgradeRequired { minimum_supported_version })
+                    if minimum_supported_version == expected
+            ));
+        }
+        assert!(matches!(access().await, Err(ApiError::Transport(_))));
+        server.assert_finished().await;
+    }
+
+    #[tokio::test]
+    async fn host_requests_use_only_the_authority_issued_at_registration() {
+        let api = MockServer::start_async().await;
+        let token = TokenManager::static_token("test".into()).unwrap();
+        let client = ApiClient::with_token_manager(api.base_url(), Arc::new(token)).unwrap();
+        let endpoint_id = "a".repeat(64);
+        let body = json!({"endpointId": endpoint_id});
+        let mut device = body.clone();
+        device["hostId"] = json!("host");
+        let mut catalog = body.clone();
+        catalog["catalog"] = json!(true);
+        for (request_catalog, expected) in [(false, body), (true, catalog)] {
+            let access = api
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path("/api/computer-use/hosts/host/v3-access")
+                        .json_body(expected);
+                    then.json_body(json!({"control":0,"network":0}));
+                })
+                .await;
+            client
+                .v3_access("host", &endpoint_id, request_catalog)
+                .await
+                .unwrap();
+            access.assert_async().await;
+        }
+        let token = api
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/node-tunnel/v3/realtime-token")
+                    .json_body(device.clone());
+                then.status(403);
+            })
+            .await;
+        let unregister = api
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path("/api/node-tunnel/v3/unregister")
+                    .json_body(device);
+                then.json_body(json!({"ok":true}));
+            })
+            .await;
+        assert!(client.realtime_token("host", &endpoint_id).await.is_err());
+        client.stop_host("host", &endpoint_id).await.unwrap();
+        token.assert_async().await;
+        unregister.assert_async().await;
+        unregister.delete_async().await;
+
+        // The service needs to distinguish lost authority from a clean stop.
+        api.mock_async(|when, then| {
+            when.method(POST).path("/api/node-tunnel/v3/unregister");
+            then.status(401);
+        })
+        .await;
+        assert!(matches!(
+            client.stop_host("host", &endpoint_id).await,
+            Err(ApiError::Unauthorized)
+        ));
     }
 }

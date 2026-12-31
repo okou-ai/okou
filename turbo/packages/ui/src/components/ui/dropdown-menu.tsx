@@ -5,12 +5,37 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 
 import { MENU_ROW_HEIGHT_CLASS } from "./menu-row";
+import { popupDragBackdropProps } from "./popup-drag-backdrop";
 import { anchoredPopupTransitionClassName } from "./popup-motion";
 import { cn } from "../../lib/utils";
 import { SafeAreaCollisionPadding } from "../../lib/safe-area";
 
 function DropdownMenu(props: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+}
+
+// Keep the original trigger (and its payload and focus return) when a
+// context click positions the popup away from the button.
+function useDropdownMenuAtPointer() {
+  const [handle] = React.useState(MenuPrimitive.createHandle);
+  const [anchor, setAnchor] =
+    React.useState<MenuPrimitive.Positioner.Props["anchor"]>();
+  return {
+    handle,
+    anchor,
+    openAt(trigger: HTMLElement, { clientX, clientY }: React.MouseEvent) {
+      const point = new DOMRect(clientX, clientY, 0, 0);
+      setAnchor({
+        getBoundingClientRect() {
+          return point;
+        },
+      });
+      handle.open(trigger.id);
+    },
+    resetAnchor() {
+      setAnchor(undefined);
+    },
+  };
 }
 
 function DropdownMenuPortal(props: MenuPrimitive.Portal.Props) {
@@ -87,6 +112,7 @@ const DropdownMenuContent = React.forwardRef<
     const host = React.useRef<HTMLDivElement>(null);
     const portal = (
       <DropdownMenuPortal container={localPortal ? host : undefined}>
+        <MenuPrimitive.Backdrop {...popupDragBackdropProps} />
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (
@@ -331,6 +357,7 @@ DropdownMenuSubContent.displayName = "DropdownMenuSubContent";
 
 export {
   DropdownMenu,
+  useDropdownMenuAtPointer,
   DropdownMenuPortal,
   DropdownMenuTrigger,
   DropdownMenuContent,

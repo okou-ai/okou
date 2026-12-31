@@ -9,10 +9,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class GmailAttachmentTest {
     private val thread = "9dbdd2ce-c64a-49c9-af4a-5719b34001ec"
     private val event = "bcb59c72-c6c0-4bf9-91cb-7497cfaa1968"
@@ -57,7 +59,54 @@ class GmailAttachmentTest {
             )) assertNull(bad, GmailAttachmentRequest.parse(thread, event, bad))
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun TestScope.rateLimitedTransport(attempts: MutableList<Long>) =
+        ApiTransport(
+            "https://api.example/".toHttpUrl(),
+            tokens = {
+                attempts += testScheduler.currentTime
+                throw ApiFailure.Http(429, null, null, 8)
+            },
+            version = "0.1.0",
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+
+    @Test
+    fun lastMountResumeKeepsTheDeadlineAndRemainingAttempts() = runTest {
+        val attempts = mutableListOf<Long>()
+        rateLimitedTransport(attempts).use { transport ->
+            val model = attachmentModel(transport, onSessionFailure = {})
+            model.activate(card)
+            advanceTimeBy(500)
+            model.deactivate(card)
+            advanceTimeBy(500)
+            model.activate(card)
+            advanceTimeBy(17_000)
+            assertEquals(listOf(0L, 8_000L, 16_000L), attempts)
+            assertEquals(GmailAttachmentState.Unavailable, model.states.value[card])
+        }
+    }
+
+    @Test
+    fun hiddenDeadlineWaitsForResumeAndLeavingTheChatRetiresTheNextRetry() = runTest {
+        val attempts = mutableListOf<Long>()
+        rateLimitedTransport(attempts).use { transport ->
+            val model = attachmentModel(transport)
+            model.activate(card)
+            advanceTimeBy(500)
+            model.deactivate(card)
+            advanceTimeBy(8_500)
+            assertEquals(listOf(0L), attempts)
+            model.activate(card)
+            runCurrent()
+            assertEquals(listOf(0L, 9_000L), attempts)
+
+            model.onConversationChanged(null)
+            advanceTimeBy(9_000)
+            assertNull(model.states.value[card])
+            assertEquals(2, attempts.size)
+        }
+    }
+
     @Test
     fun visibleChecksCoalesceThroughRetriesAndRecoverAfterResume() = runTest {
         val started = CompletableDeferred<Unit>()
@@ -106,7 +155,6 @@ class GmailAttachmentTest {
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun reopeningDuringBackoffKeepsTheScheduledCheck() = runTest {
         val attempts = mutableListOf<Long>()
@@ -142,7 +190,7 @@ class GmailAttachmentTest {
             runTest {
                 var enabled = false
                 val model = attachmentModel(transport, enabled = { enabled })
-                model.check(card)
+                model.activate(card)
                 model.approveShownReview()
                 enabled = true
                 server.enqueueJson(add)
@@ -210,6 +258,7 @@ class GmailAttachmentTest {
                 model.approveAfterReview()
                 val intent = opened.await()
                 assertEquals(if (initial == ready) gmail else null, intent.reconnectId)
+                model.deactivate(card)
                 model.activate(card)
                 model.onConversationChanged(thread)
                 model.onConversationReopened(thread)
@@ -279,19 +328,13 @@ class GmailAttachmentTest {
                 val result = CompletableDeferred<String>()
                 var receipt: FollowupDelivery? = null
                 val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        {
-                            opened.signalAndAwait { result.await() }
-                        },
-                        { error("Unexpected local submission") },
-                        { throw it },
+                    attachmentModel(
+                        transport,
+                        authorize = { opened.signalAndAwait { result.await() } },
                         recorded = { receipt },
                     )
                 repeat(2) { server.enqueueJson(add) }
-                model.check(card)
+                model.activate(card)
                 model.waitForReview()
                 model.approveShownReview()
                 opened.await()
@@ -312,17 +355,8 @@ class GmailAttachmentTest {
     fun aRestoredRejectionClosesTheCardWithoutAnAccessRequest() =
         withMockApiTransport { server, transport ->
             runTest {
-                val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        { error("Unexpected connection") },
-                        { error("Unexpected local submission") },
-                        { throw it },
-                        recorded = { FollowupDelivery.Rejected },
-                    )
-                model.check(card)
+                val model = attachmentModel(transport, recorded = { FollowupDelivery.Rejected })
+                model.activate(card)
                 model.check(card, refresh = true)
                 model.approveShownReview()
                 testScheduler.advanceUntilIdle()
@@ -389,25 +423,149 @@ class GmailAttachmentTest {
     fun unknownWriteOnlyReadsBackOnExplicitCheck() = withMockApiTransport { server, transport ->
         runTest {
             val model = attachmentModel(transport, onSessionFailure = {})
-            repeat(2) { server.enqueueJson(ready) }
-            server.enqueue("{}".toJsonResponse(503))
+            model.submitWithUnknownOutcome(server, 503)
             server.enqueueJson("""{"kind":"submitted"}""")
-            model.approveAfterReview()
-            model.waitFor(GmailAttachmentState.Unconfirmed)
             model.approveShownReview()
+            model.deactivate(card)
+            model.check(card, refresh = true)
             model.activate(card)
             model.onConversationReopened(thread)
             model.onChatChanges(ChatChanges(resync = true))
             testScheduler.runCurrent()
             assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
             assertEquals(3, server.requestCount)
+
+            model.deactivate(card)
+            model.onConversationChanged(gmail)
+            assertTrue(model.states.value.isEmpty())
+            model.onConversationChanged(thread)
+            model.activate(card)
+            model.onConversationReopened(thread)
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+            assertEquals(3, server.requestCount)
             model.check(card, refresh = true)
             model.waitFor(GmailAttachmentState.Submitted)
             server.expect("GET")
-            server.expect("GET")
-            server.expect("POST")
-            server.expect("GET")
             assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test
+    fun timedOutSubmissionStaysPendingThroughResyncAndFailedCheck() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model = attachmentModel(transport, onSessionFailure = {})
+                model.submitWithUnknownOutcome(server, 408)
+                model.onChatChanges(ChatChanges(resync = true))
+                runCurrent()
+                assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+                assertEquals(3, server.requestCount)
+
+                model.check(card, refresh = true)
+                withContext(Dispatchers.IO) { server.expect("GET") }
+                model.onConversationReopened(thread)
+                model.onChatChanges(ChatChanges(resync = true))
+                server.enqueue("{}".toJsonResponse(409))
+                model.waitFor(GmailAttachmentState.Unconfirmed)
+                model.onChatChanges(ChatChanges(resync = true))
+                model.approve(card, GmailAttachmentState.Review(GmailAccess.Ready))
+                runCurrent()
+                assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+                assertEquals(4, server.requestCount)
+
+                server.enqueueJson(ready)
+                model.check(card, refresh = true)
+                model.waitForReview()
+                server.expect("GET")
+                assertEquals(5, server.requestCount)
+            }
+        }
+
+    @Test
+    fun historySettlesPendingSubmissionsBeforeOrAfterTheCardReturns() {
+        for (delivery in FollowupDelivery.entries) withMockApiTransport { server, transport ->
+            runTest {
+                var recorded: FollowupDelivery? = null
+                val model =
+                    attachmentModel(transport, onSessionFailure = {}, recorded = { recorded })
+                model.submitWithUnknownOutcome(server, 503)
+                model.deactivate(card)
+                model.onConversationChanged(null)
+                model.onConversationChanged(thread)
+                if (delivery == FollowupDelivery.Sent) recorded = delivery
+                model.activate(card)
+                if (recorded == null) {
+                    assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+                    model.check(card, refresh = true)
+                    withContext(Dispatchers.IO) { server.expect("GET") }
+                    recorded = delivery
+                    model.onHistoryChanged()
+                    server.enqueueJson(ready)
+                }
+                model.onChatChanges(ChatChanges(resync = true))
+                runCurrent()
+                assertEquals(
+                    if (delivery == FollowupDelivery.Sent) GmailAttachmentState.Submitted
+                    else GmailAttachmentState.Closed,
+                    model.states.value[card],
+                )
+                assertEquals(if (delivery == FollowupDelivery.Sent) 3 else 4, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheOriginalInputStaysPendingUntilWorkspaceClear() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model = attachmentModel(transport, onSessionFailure = {})
+                val other = checkNotNull(GmailAttachmentRequest.parse(thread, mcp, url))
+                model.submitWithUnknownOutcome(server, 503)
+                model.deactivate(card)
+                model.onConversationChanged(null)
+                model.onConversationChanged(thread)
+                val restored =
+                    checkNotNull(
+                        GmailAttachmentRequest.parse(thread, event, "https://app.okou.ai$url"),
+                    )
+                model.activate(restored)
+                assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[restored])
+                server.enqueueJson(ready)
+                model.activate(other)
+                model.states.first { it[other] is GmailAttachmentState.Review }
+                assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[restored])
+                model.deactivate(other)
+                model.deactivate(restored)
+                model.clear()
+                assertTrue(model.states.value.isEmpty())
+                server.enqueueJson(ready)
+                model.activate(card)
+                model.waitForReview()
+                assertEquals(5, server.requestCount)
+            }
+        }
+
+    @Test
+    fun leavingDuringSubmissionKeepsTheInputPending() = withMockApiTransport { server, transport ->
+        runTest {
+            val model = attachmentModel(transport)
+            server.enqueueJson(ready, ready)
+            model.approveAfterReview()
+            withContext(Dispatchers.IO) {
+                server.expect("GET")
+                server.expect("GET")
+                server.expect("POST")
+            }
+            model.deactivate(card)
+            model.onConversationChanged(null)
+            server.enqueue(receipt.toJsonResponse(201))
+            model.onConversationChanged(thread)
+            model.activate(card)
+            runCurrent()
+            assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+            assertEquals(3, server.requestCount)
         }
     }
 
@@ -417,6 +575,7 @@ class GmailAttachmentTest {
         authorize: suspend (GmailAccess.Connect) -> String? = { error("Unexpected connection") },
         onAccepted: (String) -> Unit = { error("Unexpected run") },
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
+        recorded: (GmailAttachmentRequest) -> FollowupDelivery? = { null },
     ) =
         GmailAttachmentModel(
             GmailAttachmentService(transport),
@@ -425,12 +584,28 @@ class GmailAttachmentTest {
             authorize,
             onAccepted,
             onSessionFailure,
+            recorded,
         )
 
     private fun GmailAttachmentModel.approveShownReview() = approve(card, states.value[card])
 
+    private suspend fun GmailAttachmentModel.submitWithUnknownOutcome(
+        server: MockWebServer,
+        status: Int,
+    ) {
+        server.enqueueJson(ready, ready)
+        server.enqueue("{}".toJsonResponse(status))
+        approveAfterReview()
+        val result = states.first { it[card] != GmailAttachmentState.Working }
+        assertEquals(GmailAttachmentState.Unconfirmed, result[card])
+        server.expect("GET")
+        server.expect("GET")
+        server.expect("POST")
+        assertEquals(3, server.requestCount)
+    }
+
     private suspend fun GmailAttachmentModel.approveAfterReview() {
-        check(card)
+        activate(card)
         waitForReview()
         approveShownReview()
     }
@@ -454,6 +629,225 @@ class GmailAttachmentTest {
                 if (authorized != null) put("authorizedConnectionId", authorized)
             }
             assertEquals(expected, Json.parseToJsonElement(request.body.readUtf8()))
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class GmailAttachmentRetryBudgetTest {
+    private val thread = "9dbdd2ce-c64a-49c9-af4a-5719b34001ec"
+    private val event = "bcb59c72-c6c0-4bf9-91cb-7497cfaa1968"
+    private val otherEvent = "76c95621-2609-4026-881a-e9cafe5d234f"
+    private val url =
+        "/chats/$thread#gmail-attachment?connectionId=$otherEvent&messageId=ab01&from=a%2Bb%40example.org&file=a+b.pdf"
+    private val card = checkNotNull(GmailAttachmentRequest.parse(thread, event, "[Review]($url)"))
+    private val otherCard =
+        checkNotNull(GmailAttachmentRequest.parse(thread, otherEvent, "[Review]($url)"))
+    private val ready = """{"kind":"ready"}"""
+    private val add = """{"kind":"connect","email":"me@example.org","account":{"intent":"add"}}"""
+
+    private fun TestScope.attachmentModel(
+        transport: ApiTransport,
+        onSessionFailure: (ApiFailure) -> Unit = {},
+        recorded: (GmailAttachmentRequest) -> FollowupDelivery? = { null },
+    ) =
+        GmailAttachmentModel(
+            GmailAttachmentService(transport),
+            this,
+            enabled = { true },
+            authorize = { error("Unexpected connection") },
+            onAccepted = { error("Unexpected run") },
+            onSessionFailure = onSessionFailure,
+            recorded = recorded,
+        )
+
+    @Test
+    fun resyncDuringLastAttemptSettlesWithoutAnotherBudgetAndFollowsSuccess() {
+        for (succeeds in listOf(false, true)) runTest {
+            val attempts = mutableListOf<Long>()
+            val last = SuspendGate()
+            MockWebServer().use { server ->
+                server.start()
+                if (succeeds) {
+                    server.enqueueJson(ready, add)
+                } else {
+                    server.enqueueJson(ready, ready)
+                }
+                ApiTransport(
+                        server.url("/"),
+                        tokens = {
+                            attempts += testScheduler.currentTime
+                            if (attempts.size == 3) last.hold()
+                            if (attempts.size < 3 || attempts.size == 3 && !succeeds) {
+                                throw ApiFailure.Http(429, null, null, 9)
+                            }
+                            "token"
+                        },
+                        version = "0.1.0",
+                        dispatcher = StandardTestDispatcher(testScheduler),
+                        allowLoopbackCleartext = true,
+                    )
+                    .use { transport ->
+                        val model = attachmentModel(transport)
+                        completeOnExit(last.release) {
+                            model.activate(card)
+                            advanceTimeBy(18_000)
+                            runCurrent()
+                            assertTrue(last.started.isCompleted)
+                            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+                            advanceTimeBy(1)
+                            model.onChatChanges(ChatChanges(resync = true))
+                            last.release.complete(Unit)
+                            if (succeeds) {
+                                val expected =
+                                    GmailAttachmentState.Review(
+                                        GmailAccess.Connect("me@example.org", null),
+                                    )
+                                model.states.first { it[card] == expected }
+                            } else {
+                                advanceUntilIdle()
+                            }
+                        }
+                        if (succeeds) {
+                            assertEquals(listOf(0L, 9_000L, 18_000L, 18_001L), attempts)
+                            assertEquals(2, server.requestCount)
+                        } else {
+                            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+                            assertEquals(GmailAttachmentState.Unavailable, model.states.value[card])
+                            assertEquals(0, server.requestCount)
+
+                            model.activate(otherCard)
+                            model.states.first { it[otherCard] is GmailAttachmentState.Review }
+                            model.check(card, refresh = true)
+                            model.states.first { it[card] is GmailAttachmentState.Review }
+                            assertEquals(2, server.requestCount)
+                        }
+                    }
+            }
+        }
+    }
+
+    @Test
+    fun unconfirmedSubmissionExplicitCheckBoundsRetriesWithoutEnablingAutoChecks() = runTest {
+        val checkAttempts = mutableListOf<Long>()
+        val last = SuspendGate()
+        var rateLimitChecks = false
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueueJson(ready, ready)
+            server.enqueue("{}".toJsonResponse(503))
+            ApiTransport(
+                    server.url("/"),
+                    tokens = {
+                        if (!rateLimitChecks) return@ApiTransport "token"
+                        checkAttempts += testScheduler.currentTime
+                        if (checkAttempts.size == 3) last.hold()
+                        throw ApiFailure.Http(429, null, null, 9)
+                    },
+                    version = "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val model = attachmentModel(transport)
+                    model.activate(card)
+                    model.states.first { it[card] is GmailAttachmentState.Review }
+                    model.approve(card, model.states.value[card])
+                    model.states.first { it[card] == GmailAttachmentState.Unconfirmed }
+                    runCurrent()
+                    assertEquals(3, server.requestCount)
+
+                    rateLimitChecks = true
+                    completeOnExit(last.release) {
+                        model.check(card, refresh = true)
+                        advanceTimeBy(18_000)
+                        runCurrent()
+                        assertTrue(last.started.isCompleted)
+                        assertEquals(listOf(0L, 9_000L, 18_000L), checkAttempts)
+                        advanceTimeBy(1)
+                        model.onChatChanges(ChatChanges(resync = true))
+                        model.check(card, refresh = true)
+                        last.release.complete(Unit)
+                        advanceUntilIdle()
+                    }
+                    assertEquals(listOf(0L, 9_000L, 18_000L), checkAttempts)
+                    assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onConversationReopened(thread)
+                    model.deactivate(card)
+                    model.activate(card)
+                    model.approve(card, GmailAttachmentState.Review(GmailAccess.Ready))
+                    advanceUntilIdle()
+                    assertEquals(listOf(0L, 9_000L, 18_000L), checkAttempts)
+                    assertEquals(GmailAttachmentState.Unconfirmed, model.states.value[card])
+                    assertEquals(3, server.requestCount)
+
+                    rateLimitChecks = false
+                    server.enqueueJson(ready)
+                    model.check(card, refresh = true)
+                    model.states.first { it[card] is GmailAttachmentState.Review }
+                    assertEquals(4, server.requestCount)
+                }
+        }
+    }
+
+    @Test
+    fun pausedAttachmentRetryRetiresOnReceiptOrClearAndNewCardStartsIndependently() {
+        runTest {
+            val attempts = mutableListOf<Long>()
+            var recorded: FollowupDelivery? = null
+            ApiTransport(
+                    "https://api.example/".toHttpUrl(),
+                    tokens = {
+                        attempts += testScheduler.currentTime
+                        throw ApiFailure.Http(429, null, null, 9)
+                    },
+                    version = "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                )
+                .use { transport ->
+                    val model = attachmentModel(transport, recorded = { recorded })
+                    model.activate(card)
+                    advanceTimeBy(1_000)
+                    model.deactivate(card)
+                    recorded = FollowupDelivery.Revoked
+                    model.onHistoryChanged()
+                    advanceTimeBy(1_000)
+                    model.activate(card)
+                    advanceTimeBy(20_000)
+                    runCurrent()
+
+                    assertEquals(listOf(0L), attempts)
+                    assertEquals(GmailAttachmentState.Closed, model.states.value[card])
+                }
+        }
+        runTest {
+            val attempts = mutableListOf<Long>()
+            ApiTransport(
+                    "https://api.example/".toHttpUrl(),
+                    tokens = {
+                        attempts += testScheduler.currentTime
+                        throw ApiFailure.Http(429, null, null, 9)
+                    },
+                    version = "0.1.0",
+                    dispatcher = StandardTestDispatcher(testScheduler),
+                )
+                .use { transport ->
+                    val model = attachmentModel(transport)
+                    model.activate(card)
+                    advanceTimeBy(1_000)
+                    model.deactivate(card)
+                    model.activate(otherCard)
+                    runCurrent()
+                    assertEquals(listOf(0L, 1_000L), attempts)
+
+                    model.clear()
+                    advanceTimeBy(20_000)
+                    runCurrent()
+                    assertEquals(listOf(0L, 1_000L), attempts)
+                    assertTrue(model.states.value.isEmpty())
+                }
         }
     }
 }

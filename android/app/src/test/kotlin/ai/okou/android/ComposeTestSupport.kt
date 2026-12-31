@@ -164,11 +164,6 @@ internal interface ComposeRuleFixture {
     fun SemanticsNodeInteraction.assertRawDraft(expected: String) =
         assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
 
-    fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
-        pressKey(Key.DirectionDown)
-        pressKey(Key.Enter)
-    }
-
     fun pressDialogBack() = compose.runOnIdle {
         val dialog = checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog
         dialog.onBackPressedDispatcher.onBackPressed()
@@ -178,13 +173,6 @@ internal interface ComposeRuleFixture {
         assertIsNotFocused()
         onIdle(::dispatchDialogWindowFocus)
         assertIsFocused()
-    }
-
-    fun assertDestructiveDialogColors(confirm: String, dark: Boolean) {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-        val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))
-        unmergedNode(hasText(confirm) and action).assertTextColor(colors.error)
-        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.primary)
     }
 
     fun clickBack() {
@@ -407,14 +395,14 @@ internal abstract class MainActivityFixture :
 
 abstract class SettingsTestApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
+    internal val settings = transport.installSettings()
     internal val fixtureReady = CountDownLatch(1)
 
     override fun onCreate() {
         // MainActivity can warm history and read settings before the test method runs.
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         chatService = transport.service
-        recoveryService = transport.service
+        recoveryService = transport.service.settings
         super.onCreate()
     }
 }
@@ -593,6 +581,11 @@ internal fun ComposeTestRule.waitForRetryError(message: String): Unit = waitThro
 
 internal fun ComposeTestRule.openChatListSettings(settings: String = "Settings") {
     onNodeWithContentDescription(settings).performClick()
+}
+
+internal fun ComposeTestRule.settingsRow(label: String): SemanticsNodeInteraction {
+    onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+    return onNodeWithText(label).performScrollTo().assertIsDisplayed()
 }
 
 internal fun testPopupWindows() =
@@ -806,6 +799,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                         state.ready?.let { ready ->
                             add(ready.preferences)
                             add(ready.chats)
+                            add(ready.history)
                             add(ready.projectExpansion)
                             add(ready.composer)
                             add(ready.controls)
@@ -818,6 +812,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             is OpeningWorkspace.CheckingAccess -> opening.draftComposer?.let(::add)
                             is OpeningWorkspace.Cached -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.draftComposer)
                                 addEntries(opening.entries)
@@ -825,6 +820,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
                             }
                             is OpeningWorkspace.Authorized -> {
                                 add(opening.chats)
+                                add(opening.history)
                                 add(opening.projectExpansion)
                                 add(opening.composer)
                                 add(opening.controls)
@@ -919,16 +915,6 @@ internal fun assertColorClose(
     message: String = "Pixel expected $expected but was $actual",
 ) = assertTrue(message, isColorClose(actual, expected, tolerance))
 
-internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
-    val pixels = row.pixels()
-    val x = pixels.width / 2
-    assertColorClose(pixels[x, 0], surface)
-    assertColorClose(pixels[x, 2], surface)
-    assertColorClose(pixels[x, 3], outline)
-    assertColorClose(pixels[x, 4], outline)
-    assertColorClose(pixels[x, 5], surface)
-}
-
 internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
     setContent {
         OkouTheme(content = content)
@@ -959,7 +945,7 @@ internal fun TestChatListScreen(
     expandProjects: Set<String> = emptySet(),
     composerState: State<ComposerState>? = null,
     manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
-    startupRecovery: (@Composable () -> Unit)? = null,
+    barLeading: (@Composable () -> Unit)? = null,
 ) {
     val names = remember(chatActionsEnabled) { WorkspaceNamePresentation() }
     (names.editor as? ChatManagement)?.let { active ->
@@ -1001,10 +987,10 @@ internal fun TestChatListScreen(
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = false,
         startupPending = false,
-        startupRecovery = startupRecovery,
         ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,
+        barLeading = barLeading,
         feedback = {},
     )
 }

@@ -5,11 +5,12 @@ import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMonoFontFamily
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -40,7 +41,6 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberModalOpener
-import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
@@ -460,8 +460,8 @@ fun ColumnScope.WorkspaceSettingsDataPage(
                 } else current
             val access = model?.accountAccess
             val prompt = access?.prompt?.collectAsStateWithLifecycle()?.value
-            if (access != null && prompt != null && actionsEnabled)
-                ModelAccountDialogs(access, prompt)
+            if (model != null && prompt != null && actionsEnabled)
+                ModelAccountDialogs(model, prompt, state)
             ModelAccounts(
                 workspace,
                 state,
@@ -471,8 +471,8 @@ fun ColumnScope.WorkspaceSettingsDataPage(
                 disconnectAccount = { model?.accountAccess?.requestDisconnect(it) },
                 actionsEnabled = actionsEnabled,
                 waitingForWorkspace = model == null,
-                resetAccount = { model?.reset(it) },
-                accountPromptOpen = prompt != null,
+                requestReset = { access?.requestReset(it) },
+                accountPrompt = prompt,
             )
         }
         SettingsDestination.CreditBalance,
@@ -528,6 +528,31 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 @Composable
+private fun BuildCommitRow(commitSha: String, onClick: (() -> Unit)?) {
+    SettingsRow(
+        stringResource(R.string.settings_developer_build_commit),
+        leading = null,
+        supportingText = commitSha,
+        supportingTextStyle =
+            MaterialTheme.typography.bodyMedium.copy(fontFamily = OkouMonoFontFamily),
+        showChevron = true,
+        trailingIcon = UiR.drawable.okou_ic_open_in_new,
+        onClick = onClick,
+    )
+}
+
+@Composable
+fun DeveloperOptionsPlaceholder(visible: Boolean) {
+    SettingsPlaceholder(
+        loadingLabel = stringResource(R.string.settings_feature_switches_refreshing),
+        visible = visible,
+    ) {
+        // Reserve the wrapped monospace SHA without reading the build asset or creating a link.
+        BuildCommitRow("0".repeat(40), onClick = null)
+    }
+}
+
+@Composable
 fun ColumnScope.DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
@@ -537,15 +562,7 @@ fun ColumnScope.DeveloperOptionsPage(
 ) {
     val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
     SettingsGroup {
-        SettingsRow(
-            stringResource(R.string.settings_developer_build_commit),
-            leading = null,
-            supportingText = commitSha,
-            supportingTextStyle =
-                MaterialTheme.typography.bodyMedium.copy(fontFamily = OkouMonoFontFamily),
-            trailingIcon = UiR.drawable.okou_ic_open_in_new,
-            onClick = settingsWebClick(commitUrl, snackbar),
-        )
+        BuildCommitRow(commitSha, onClick = settingsWebClick(commitUrl, snackbar))
     }
     featureSwitches?.invoke()
     RunDebugLogs(preferences)
@@ -660,19 +677,17 @@ fun SettingsPlaceholder(
     visible: Boolean,
     layoutReference: (@Composable () -> Unit)? = null,
 ) {
-    val semantics =
-        if (visible && loadingLabel != null)
-            Modifier.semantics { contentDescription = loadingLabel }
-        else Modifier
-    Box(Modifier.alpha(if (visible) 1f else 0f).then(semantics)) {
-        SettingsGroup {
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (layoutReference != null) {
-                    Box(Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
-                        layoutReference()
+    OkouSkeletonGroup(visible, loadingLabel) { modifier ->
+        Box(modifier) {
+            SettingsGroup {
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (layoutReference != null) {
+                        Box(Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
+                            layoutReference()
+                        }
                     }
+                    SettingsRowPlaceholder()
                 }
-                SettingsRowPlaceholder()
             }
         }
     }
@@ -707,7 +722,7 @@ internal val ModelAccountProvider.title: Int
         }
 
 @Composable
-fun ColumnScope.ModelAccounts(
+internal fun ColumnScope.ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
     viewportHeight: Dp,
@@ -716,54 +731,23 @@ fun ColumnScope.ModelAccounts(
     disconnectAccount: (String) -> Unit = {},
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
-    resetAccount: (ModelAccountSubscription) -> Unit = {},
-    accountPromptOpen: Boolean = false,
+    requestReset: (String) -> Unit = {},
+    accountPrompt: AccountPrompt? = null,
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
-    var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
-    var pendingResetFocusAccountId by rememberPendingInteraction<String>(Unit)
+    val accountPromptOpen = accountPrompt != null
+    val resetDialogAccountId = (accountPrompt as? AccountPrompt.Reset)?.account?.id
+    // The model can retain the dialog while a configuration change recreates this page.
+    var pendingResetFocusAccountId by
+        remember(LocalDestinationInteractive.current) { mutableStateOf(resetDialogAccountId) }
     if (
         pendingResetFocusAccountId != null &&
             accounts.orEmpty().none { it.id == pendingResetFocusAccountId }
     ) {
         SideEffect { pendingResetFocusAccountId = null }
-    }
-    val reviewedReset = resetTarget
-    val confirmResetAccount = reviewedReset?.let { reviewed ->
-        accounts?.find { it.matchesReviewedAccount(reviewed) }
-    }
-    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
-    if (reviewedReset != null && confirmResetAccount != null && confirmResetCredits != null) {
-        val provider = confirmResetAccount.provider
-        val accountName =
-            reviewedReset.visibleName
-                ?: provider?.let { stringResource(it.title) }
-                ?: stringResource(R.string.settings_model_accounts)
-        val locale = LocalLocale.current.platformLocale
-        val remaining =
-            remember(locale) { NumberFormat.getIntegerInstance(locale) }.format(confirmResetCredits)
-        val resetBusy =
-            !actionsEnabled ||
-                confirmResetAccount.id in state.resetting ||
-                (provider != null && state.switching[provider] == confirmResetAccount.id)
-        OkouConfirmationDialog(
-            title = stringResource(R.string.settings_account_reset_title),
-            confirm = stringResource(R.string.settings_account_reset_action),
-            onDismiss = { resetTarget = null },
-            onConfirm = {
-                resetTarget = null
-                resetAccount(reviewedReset)
-            },
-            confirmEnabled = !resetBusy,
-            destructive = true,
-        ) {
-            Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
-        }
-    } else if (reviewedReset != null) {
-        SideEffect { resetTarget = null }
     }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
@@ -834,8 +818,7 @@ fun ColumnScope.ModelAccounts(
                                             switch == account.id,
                                             switch != null,
                                             account.id in state.resetting,
-                                            confirmResetAccount?.id == account.id &&
-                                                confirmResetCredits != null,
+                                            resetDialogAccountId == account.id,
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
                                             activateAccount,
@@ -844,7 +827,7 @@ fun ColumnScope.ModelAccounts(
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
                                             {
-                                                resetTarget = account
+                                                requestReset(account.id)
                                                 pendingResetFocusAccountId = account.id
                                             },
                                             {
@@ -1227,7 +1210,7 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-fun ModelAccountQuotaRow(
+internal fun ModelAccountQuotaRow(
     quota: ModelAccountQuota,
     nowMillis: Long,
     modifier: Modifier = Modifier,
@@ -1258,7 +1241,7 @@ fun ModelAccountQuotaRow(
 
 /** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
-fun rememberModelAccountResetClock(
+internal fun rememberModelAccountResetClock(
     account: ModelAccountSubscription,
     deadlines: List<Instant>,
     nowMillis: () -> Long = System::currentTimeMillis,

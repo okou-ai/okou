@@ -34,7 +34,7 @@ class ForYouRootApplication : TestOkouApplication() {
         chatService = feed.composer.workspace
         composerService = feed.composer.service
         workflows = feed.composer.workspace.workflowService
-        proactivePreferencesService = feed.composer.workspace.proactivePreferences
+        proactivePreferencesService = feed.composer.workspace.settings.proactivePreferences
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun source(id: String) =
@@ -189,10 +189,6 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
 
     protected fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.reloadCards() } }
-
-    protected fun awaitUnavailableSource(threadId: String) = waitIdle {
-        threadId in forYouModelOrNull()?.state?.value?.unavailableSourceIds.orEmpty()
-    }
 
     protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) =
         compose.waitUntil(10_000) {

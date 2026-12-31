@@ -5,10 +5,12 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlOwners
+import ai.okou.android.chat.composerMentions
 import ai.okou.android.foryou.ForYouModel
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** The same presentation can start with local data or open directly with verified access. */
 internal class PreparedWorkspace(
@@ -23,8 +25,22 @@ internal class PreparedWorkspace(
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
 ) {
-    fun cached(draft: ChatComposerModel) =
-        OpeningWorkspace.Cached(
+    fun cached(draft: ChatComposerModel): OpeningWorkspace.Cached {
+        // Keep the startup editor and its draft while membership verification is pending.
+        draft.bindCachedMentions(
+            owner.artifacts.directoryAvailable,
+            composerMentions(
+                chats = chats.list.uiState,
+                computers = null,
+                artifacts = owner.artifacts,
+                switches = entries.featureSwitches,
+                invalidations = emptyFlow(),
+                authorized = authorized,
+                sessionFailure = onFailure,
+                localOnly = true,
+            ),
+        )
+        return OpeningWorkspace.Cached(
             identity,
             chats.list,
             chats.history,
@@ -34,6 +50,7 @@ internal class PreparedWorkspace(
             entries,
             store.workspaceNamePresentation(),
         )
+    }
 
     fun authorize(
         organization: Organization?,

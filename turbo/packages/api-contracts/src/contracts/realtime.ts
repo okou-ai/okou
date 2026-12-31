@@ -1,7 +1,6 @@
 import { number, object, string, type infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { runnerGroupSchema } from "./runner-primitives";
 import {
   artifactChangedPayloadSchema,
   browserSessionChangedPayloadSchema,
@@ -48,10 +47,10 @@ export function computerUseHostChannelScope(
 export function computerUseHostChannelName(
   userId: string,
   orgId: string,
-  hostId: string,
-  connectionGeneration: number,
+  connectionId: string,
+  endpointId: string,
 ): string {
-  return `${computerUseHostChannelScope(userId, orgId)}:${hostId}:${connectionGeneration}`;
+  return `${computerUseHostChannelScope(userId, orgId)}:${connectionId}:${endpointId}`;
 }
 
 export type ConnectorChangedPayload = zInfer<
@@ -99,34 +98,6 @@ export const realtimeSubscriptionSchema = object({
 });
 
 export type RealtimeSubscription = zInfer<typeof realtimeSubscriptionSchema>;
-
-/**
- * Runner realtime token contract for /api/runners/realtime/token
- */
-export const runnerRealtimeTokenContract = c.router({
-  /**
-   * POST /api/runners/realtime/token
-   * Get an Ably token to subscribe to a runner group's control channel
-   */
-  create: {
-    method: "POST",
-    path: "/api/runners/realtime/token",
-    headers: authHeadersSchema,
-    body: object({
-      group: runnerGroupSchema,
-    }),
-    responses: {
-      200: ablyTokenRequestSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary: "Get Ably token for runner group control notifications",
-  },
-});
-
-export type RunnerRealtimeTokenContract = typeof runnerRealtimeTokenContract;
 
 /**
  * Platform realtime token contract for /api/realtime/token

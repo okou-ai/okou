@@ -14,9 +14,10 @@ import ai.okou.android.chat.ConnectorConversationAction as Action
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
 import ai.okou.android.connectors.ConnectorModelTestFixture
 import ai.okou.android.connectors.PermissionDuration
-import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -121,35 +122,6 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
         assertEquals(count, firewallReads.size)
     }
 
-    @Test fun resyncInBackoffIsCoveredByTheNextAttempt() = retryWithResync(late = false)
-
-    @Test fun changesAfterRetryDispatchRequireOneMoreRead() = retryWithResync(late = true)
-
-    private fun retryWithResync(late: Boolean) = withCards { api, cards, _ ->
-        val starts = mutableListOf<Long>()
-        val gate = SuspendGate()
-        // Fail each card's first request before HTTP, then hold the retry at the same boundary.
-        api.onToken = {
-            starts += currentTime
-            if (currentTime == 0L) throw ApiFailure.Network(IOException())
-            gate.hold()
-        }
-        cards.onChatChanges(resync)
-        advanceTimeBy(1_000)
-        if (!late) cards.onChatChanges(resync)
-        advanceTimeBy(2_000)
-        runCurrent()
-        assertEquals(listOf(0L, 0L, 0L, 3_000L, 3_000L, 3_000L), starts)
-        if (late) {
-            advanceTimeBy(500)
-            repeat(2) { cards.onChatChanges(resync) }
-        }
-        api.onToken = null
-        gate.release.complete(Unit)
-        cards.awaitReady()
-        api.assertCompletedReads(if (late) 2 else 1)
-    }
-
     @Test
     fun resyncDoesNotResetTheRetryAfterBudget() = withCards { api, cards, _ ->
         val attempts = mutableListOf<Long>()
@@ -162,11 +134,86 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
         cards.onChatChanges(resync)
         advanceTimeBy(17_000)
         runCurrent()
-        assertEquals(listOf(0L, 9_000L, 18_000L).flatMap { time -> List(3) { time } }, attempts)
-        val auth = cards.authorization.entries.value.getValue("auth")
+        cards.assertExhausted(attempts)
+    }
+
+    @Test fun pausePreservesRetryAfterAndBudget() = pauseDuringRetry(resumeAt = 2_000)
+
+    @Test
+    fun overdueRetryWaitsForTheCardToReturn() =
+        pauseDuringRetry(resumeAt = 14_000, conflictingMemberFirst = true)
+
+    private fun pauseDuringRetry(resumeAt: Long, conflictingMemberFirst: Boolean = false) =
+        withCards { api, cards, _ ->
+            val auth = cards.authorization.entries.value.getValue("auth").request
+            val approvals = cards.policy.entries.value.mapValues { it.value.request }
+            val attempts = mutableListOf<Long>()
+            api.onToken = {
+                attempts += currentTime
+                throw httpError(429, retryAfter = 9)
+            }
+            cards.onChatChanges(resync)
+            advanceTimeBy(1_000)
+            cards.authorization.deactivate("auth")
+            approvals.keys.forEach(cards.policy::deactivate)
+            advanceTimeBy(resumeAt - currentTime)
+            assertEquals(listOf(0L, 0L, 0L), attempts)
+
+            if (conflictingMemberFirst) {
+                cards.policy.activate("member", approvals.getValue("member").copy(prompt = "Other"))
+                runCurrent()
+                assertEquals(listOf(0L, 0L, 0L), attempts)
+            }
+            cards.authorization.activate("auth", auth)
+            for ((id, request) in approvals) cards.policy.activate(id, request)
+            val second = maxOf(9_000L, resumeAt)
+            advanceTimeBy(second + 9_000 - currentTime)
+            runCurrent()
+            cards.assertExhausted(attempts, second)
+            if (conflictingMemberFirst) cards.policy.deactivate("member")
+        }
+
+    @Test fun failingFinalAttemptDropsQueuedResync() = resyncDuringLastAttempt(fail = true)
+
+    @Test
+    fun successfulFinalAttemptFollowsUpOnQueuedResync() = resyncDuringLastAttempt(fail = false)
+
+    private fun resyncDuringLastAttempt(fail: Boolean) = withCards { api, cards, _ ->
+        val gate = SuspendGate()
+        val attempts = mutableListOf<Long>()
+        api.onToken = {
+            attempts += currentTime
+            if (currentTime < 18_000) throw httpError(429, retryAfter = 9)
+            gate.hold()
+            if (fail) throw httpError(429, retryAfter = 9)
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(18_000)
+        runCurrent()
+        assertEquals(9, attempts.size)
+        cards.onChatChanges(resync)
+        api.onToken = null
+        gate.release.complete(Unit)
+        if (fail) {
+            runCurrent()
+            cards.assertExhausted(attempts)
+            // A new signal after settlement can start a fresh read.
+            cards.onChatChanges(resync)
+        }
+        cards.awaitReady()
+        api.assertCompletedReads(if (fail) 1 else 2)
+    }
+
+    private fun ConnectorCardStores.assertExhausted(attempts: List<Long>, second: Long = 9_000) {
+        assertEquals(
+            listOf(0L, second, second + 9_000).flatMap { time -> List(3) { time } },
+            attempts,
+        )
+        val auth = authorization.entries.value.getValue("auth")
         assertEquals(Phase.ReadFailed, auth.phase)
         assertNotNull(auth.review)
-        for (entry in cards.policy.entries.value.values) {
+        for (id in listOf("member", "rules")) {
+            val entry = policy.entries.value.getValue(id)
             assertEquals(Phase.ReadFailed, entry.phase)
             assertEquals(PermissionDuration.Week, entry.chosenDuration)
         }
@@ -218,7 +265,9 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     private fun withAuthorization(
-        check: suspend (ConnectorApiFixture, ConnectorAuthorizationCardStore) -> Unit,
+        continuation: ConversationActionContinuation =
+            ConnectorTestContinuation().apply { rejectSend = true },
+        check: suspend TestScope.(ConnectorApiFixture, ConnectorAuthorizationCardStore) -> Unit,
     ) =
         runTest(timeout = 10.seconds) {
             val main = StandardTestDispatcher(testScheduler)
@@ -228,7 +277,7 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 val auth =
                     ConnectorAuthorizationCardStore(
                         api.service,
-                        ConnectorTestContinuation().apply { rejectSend = true },
+                        continuation,
                         ConversationConnectorAuthorization(model, ConnectorTestOverlays),
                         {},
                         { throw it },
@@ -237,6 +286,166 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 check(api, auth)
             }
         }
+
+    @Test
+    fun receiptRecordedJustBeforePauseCancelsTheWaitingRead() {
+        val request =
+            ConnectorConversationRequest(
+                "thread",
+                "Continue",
+                Action.Authorize(CONNECTOR_CALENDAR, null),
+            )
+        val flows =
+            mapOf(
+                "auth" to MutableStateFlow<FollowupDelivery?>(null),
+                "late" to MutableStateFlow<FollowupDelivery?>(null),
+            )
+        var pollingReceipt: FollowupDelivery? = null
+        val continuation =
+            object : ConversationActionContinuation {
+                override fun recorded(threadId: String, actionId: String): FollowupDelivery? =
+                    flows[actionId]?.value ?: pollingReceipt.takeIf { actionId == "polling" }
+
+                override fun observeRecorded(
+                    threadId: String,
+                    actionId: String,
+                ): Flow<FollowupDelivery?>? = flows[actionId]
+
+                override suspend fun send(
+                    threadId: String,
+                    actionId: String,
+                    prompt: String,
+                    sortEventId: String,
+                ): FollowupDelivery = error("Unexpected follow-up")
+            }
+        withAuthorization(continuation) { api, auth ->
+            var attempts = 0
+            api.onToken = {
+                attempts++
+                throw httpError(429, retryAfter = 9)
+            }
+
+            // Receipt becomes readable just before pause, before its observer runs.
+            auth.activate("auth", request)
+            advanceTimeBy(1_000)
+            flows.getValue("auth").value = FollowupDelivery.Sent
+            auth.deactivate("auth")
+            assertEquals(FollowupState.Sent, auth.entries.value["auth"]?.followup)
+            runCurrent()
+            assertEquals(0, flows.getValue("auth").subscriptionCount.value)
+            auth.activate("auth", request)
+            advanceTimeBy(9_000)
+            assertEquals(1, attempts)
+
+            // Overdue return followed immediately by a recorded receipt must not dispatch again.
+            auth.activate("late", request)
+            advanceTimeBy(1_000)
+            auth.deactivate("late")
+            advanceTimeBy(13_000)
+            auth.activate("late", request)
+            flows.getValue("late").value = FollowupDelivery.Sent
+            runCurrent()
+            advanceTimeBy(9_000)
+            assertEquals(FollowupState.Sent, auth.entries.value["late"]?.followup)
+            assertEquals(2, attempts)
+
+            // A continuation without observeRecorded still settles a paused retry on return.
+            auth.activate("polling", request)
+            advanceTimeBy(1_000)
+            auth.deactivate("polling")
+            pollingReceipt = FollowupDelivery.Sent
+            advanceTimeBy(1_000)
+            auth.activate("polling", request)
+            advanceTimeBy(18_000)
+            assertEquals(FollowupState.Sent, auth.entries.value["polling"]?.followup)
+            assertEquals(3, attempts)
+        }
+    }
+
+    @Test
+    fun closingPermissionReviewWithAReceiptStopsThePausedRetry() =
+        runTest(timeout = 10.seconds) {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            ConnectorApiFixture(transportDispatcher = dispatcher).use { api ->
+                val receipt = MutableStateFlow<FollowupDelivery?>(null)
+                val policy =
+                    ConnectorPolicyApprovalStore(
+                        api.service,
+                        ConnectorTestContinuation(receipt),
+                        { fail("Unexpected follow-up") },
+                        { throw it },
+                        backgroundScope,
+                    )
+                val request =
+                    ConnectorConversationRequest(
+                        "thread",
+                        "Continue",
+                        Action.Permissions(
+                            listOf(Permission(CONNECTOR_CALENDAR, "读取日历与日程")),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                policy.activate("rules", request)
+                val _ = policy.entries.first { it["rules"]?.phase == Phase.Ready }
+                policy.selectDuration("rules", PermissionDuration.Week)
+                assertEquals(PermissionDuration.Week, policy.currentEntry("rules")?.chosenDuration)
+                var attempts = 0
+                api.onToken = {
+                    attempts++
+                    throw httpError(429, retryAfter = 9)
+                }
+                policy.onChatChanges(resync)
+                advanceTimeBy(1_000)
+                policy.deactivate("rules")
+                receipt.value = FollowupDelivery.Sent
+                policy.clearChosenDuration("rules")
+                runCurrent()
+                assertNull(policy.currentEntry("rules")?.chosenDuration)
+                assertEquals(FollowupState.Sent, policy.currentEntry("rules")?.followup)
+                assertEquals(0, receipt.subscriptionCount.value)
+                policy.activate("rules", request)
+                advanceTimeBy(9_000)
+                assertEquals(1, attempts)
+            }
+        }
+
+    @Test
+    fun onlyConfirmationCanContinueSendingAfterTheCardLeaves() {
+        val messages = ConnectorTestContinuation().apply { rejectSend = true }
+        withAuthorization(messages) { api, auth ->
+            val request =
+                ConnectorConversationRequest(
+                    "thread",
+                    "Continue",
+                    Action.Authorize(CONNECTOR_CALENDAR, null),
+                )
+            auth.activate("auth", request)
+            val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }.getValue("auth")
+            api.onToken = { throw httpError(429, retryAfter = 9) }
+            auth.continueWithAccount("auth", ready)
+            advanceTimeBy(1_000)
+            auth.deactivate("auth")
+            api.onToken = null
+            advanceTimeBy(8_000)
+            val _ = auth.entries.first { it["auth"]?.followup == FollowupState.Failed }
+
+            auth.activate("auth", request)
+            val _ = auth.entries.first { it["auth"]?.canRetryFollowup == true }
+            messages.rejectSend = false
+            api.onToken = { throw httpError(429, retryAfter = 9) }
+            auth.retryFollowup("auth")
+            advanceTimeBy(1_000)
+            auth.deactivate("auth")
+            api.onToken = null
+            auth.activate("auth", request)
+            advanceTimeBy(8_000)
+            val checked = auth.entries.first { it["auth"]?.phase != Phase.Reading }.getValue("auth")
+            assertTrue(checked.canRetryFollowup)
+            assertTrue(messages.accepted.isEmpty())
+        }
+    }
 
     @Test
     fun customCardsCanRecoverByTheOtherConnectorIdentifier() = withAuthorization { api, auth ->

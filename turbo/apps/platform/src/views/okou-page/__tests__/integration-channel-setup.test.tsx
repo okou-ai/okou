@@ -41,6 +41,7 @@ import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { desktop } from "./desktop-chat-test-helpers.ts";
 import {
   findAction,
   getAction,
@@ -349,6 +350,7 @@ test("integrations-hub-status-005 Telegram accepts Alice through the official bo
 test("integrations-hub-status-007 the prefilled Messages link and QR lead to the phone that becomes linked", async () => {
   const number = "+19039853128";
   const code = "74290618";
+  const user = userEvent.setup({ delay: null });
   context.mocks.data.agentPhoneIntegration({
     linked: false,
     agentPhoneNumber: number,
@@ -389,7 +391,17 @@ test("integrations-hub-status-007 the prefilled Messages link and QR lead to the
     href,
   );
   expect(dialog).not.toHaveTextContent("+1,000");
-  click(await findFastControl("button", /Copy connection code/, dialog));
+  const target = body.getByText(code);
+  await user.pointer([
+    { target, offset: 0, keys: "[MouseLeft>]" },
+    { target, offset: 4 },
+    "[/MouseLeft]",
+  ]);
+  expect(document.getSelection()?.toString()).toBe(code.slice(0, 4));
+  expect(clipboard.writes).toStrictEqual([]);
+  await user.click(
+    await findFastControl("button", /Copy connection code/, dialog),
+  );
   await screen.findByText("Connection code copied");
   click(await findFastControl("button", /Copy .*903/, dialog));
   await screen.findByText("Phone number copied");
@@ -567,7 +579,9 @@ test.each([
     await expect(
       screen.findByText("Connected to Discord"),
     ).resolves.toBeInTheDocument();
-    await expect(findAction("link", "Open Discord")).resolves.toHaveAttribute(
+    const discordLink = await findAction("link", "Open Discord");
+    expect(discordLink).toHaveAttribute("data-mac-app-link");
+    expect(discordLink).toHaveAttribute(
       "href",
       "discord://-/channels/" + harbor.guild,
     );
@@ -1398,6 +1412,18 @@ test.each([
     expect(slack).toStrictEqual(["slack://open", "slack://open"]);
   },
 );
+
+test("Mac chat waits for Open Slack even when the workspace is already connected", async () => {
+  desktop();
+  mockSlackOrganization(slackConnectedStatus);
+  const slack = externalProtocolHandler("slack:");
+  await setupPage(slackPageOptions(slackSettingsPath));
+  const link = await findAction("link", "Open Slack");
+  expect(slack).toStrictEqual([]);
+  expect(link).toHaveAttribute("data-mac-app-link");
+  click(link);
+  expect(slack).toStrictEqual(["slack://open"]);
+});
 
 test("slack-connect-page-010 A linked identity can install its missing workspace bot", async () => {
   externalProtocolHandler("slack:");

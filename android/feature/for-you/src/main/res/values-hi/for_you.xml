@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">ऑटोमेशन रोका गया</string>
     <string name="for_you_automation_recovery">अपने आप ठीक करने की एक कोशिश तय की गई है।</string>
     <string name="for_you_enable">चालू करें</string>
+    <string name="for_you_reflection">Okou की नज़र में आप</string>
     <string name="for_you_empty">सब निपट गया</string>
     <string name="for_you_read_failed">आपके लिए सुझाव लोड नहीं हो सके</string>
     <string name="for_you_refresh_failed">“आपके लिए” रीफ़्रेश नहीं हो सका। पिछली बार लोड किए गए कार्ड दिखाए जा रहे हैं।</string>
@@ -15,6 +16,7 @@
     <string name="for_you_action_failed">यह कार्रवाई पूरी नहीं हो सकी</string>
     <string name="for_you_pending_action">नतीजे की पुष्टि करने के लिए पिछली कार्रवाई फिर से आज़माएँ</string>
     <string name="for_you_automation_enabled">ऑटोमेशन चालू हो गया</string>
+    <string name="for_you_automation_dismiss_failed">यह रिमाइंडर हटाया नहीं जा सका। फिर से कोशिश करें।</string>
     <string name="for_you_empty_detail">जब कुछ आपके समय के लायक होगा, Okou अगली चीज़ यहाँ ले आएगा।</string>
     <string name="for_you_source">स्रोत देखें</string>
     <string name="for_you_source_named">स्रोत देखें · %1$s</string>

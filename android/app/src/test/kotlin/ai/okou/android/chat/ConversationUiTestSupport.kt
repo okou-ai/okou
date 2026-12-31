@@ -7,8 +7,6 @@ import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.util.Base64
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
@@ -16,33 +14,6 @@ import java.util.TimeZone
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.Node
 import org.junit.Assert.*
-
-internal fun testAnimatedGifBytes(): ByteArray =
-    Base64.decode(
-        "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
-        Base64.DEFAULT,
-    )
-
-internal fun historyWithInput(
-    threadId: String,
-    eventId: String,
-    outcome: FollowupDelivery = FollowupDelivery.Sent,
-) =
-    ConversationUiState(
-        thread = testConfirmedChat(threadId),
-        transcript =
-            HistoryTranscript(
-                listOf(
-                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
-                ),
-                HistoryExecution.Idle,
-                0,
-                persistedIds = setOf(eventId),
-                pendingInputIds =
-                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = mapOf(eventId to outcome),
-            ),
-    )
 
 internal fun assertApproxDp(expected: Dp, actual: Dp) =
     assertEquals(expected.value, actual.value, 1f)
@@ -76,13 +47,6 @@ internal abstract class ConversationLinkFixture {
     protected val actionId = "22222222-2222-4222-8222-222222222222"
     protected val accountId = "33333333-3333-4333-8333-333333333333"
     protected val requestId = "44444444-4444-4444-8444-444444444444"
-    protected val authorizeUrl =
-        "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"
-    protected val customConnectUrl = "/connectors/_my-conn/connect?threadId=$threadId"
-    protected val reconnectUrl =
-        "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId"
-    protected val permissionsUrl =
-        "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review"
     protected val actionContext =
         ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
@@ -109,61 +73,6 @@ internal abstract class ConversationLinkFixture {
         assertEquals(url, ActionBlock.Unavailable(url), action(url))
 
     protected fun assertUnavailable(urls: List<String>) = urls.forEach(::assertUnavailable)
-}
-
-@Composable
-internal fun DraftAttachmentPreviewHost(
-    model: ChatComposerModel,
-    attachments: List<DraftChatAttachment>,
-    progress: Map<String, Int> = emptyMap(),
-    threadId: String = "",
-    openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
-    previewTarget: ComposerTarget? = null,
-    wide: Boolean = false,
-    openLocalPreview: (ChatDraftPreviewTarget) -> Unit = { preview ->
-        if (previewTarget != null) {
-            val chatDraftPreviewVisit =
-                ChatDraftPreviewVisit(
-                    composerTarget = previewTarget,
-                    draftKey = ServerDraftTarget().key,
-                    target = preview,
-                    restoreKeyboard = false,
-                )
-            model.showDraftPreview(chatDraftPreviewVisit)
-        } else {
-            error("Unexpected local preview")
-        }
-    },
-) {
-    val previews =
-        rememberWorkspaceComposerAttachmentPreviews(
-            model = model,
-            target = previewTarget ?: ComposerTarget(),
-            threadId = threadId,
-            inlineImages = null,
-            openUploadedAttachment = openUploaded,
-        )
-    ChatDraftAttachments(
-        model = model,
-        attachments = attachments,
-        progress = progress,
-        reselect = {},
-        previews = previews,
-        openLocalPreview = openLocalPreview,
-        restoreImage = null,
-        onImageFocusRestored = {},
-    )
-    if (previewTarget != null)
-        model.draftPreviewVisit?.let { visit ->
-            ChatDraftPreviewViewer(
-                model = model,
-                target = previewTarget,
-                visit = visit,
-                attachments = attachments,
-                wide = wide,
-                onBack = { model.showDraftPreview(null) },
-            )
-        }
 }
 
 internal val inResults = inTag("chat_search_results")

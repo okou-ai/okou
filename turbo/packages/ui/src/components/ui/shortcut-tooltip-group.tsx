@@ -12,6 +12,8 @@ const SHORTCUT_TOOLTIP_TIMING = isVitestEnvironment()
 
 interface ShortcutItem {
   readonly shortcut: string;
+  /** A toggle can describe the next action while keeping its accessible name stable. */
+  readonly tooltip?: string;
   readonly trigger: ReactElement<{
     "aria-label": string;
     disabled?: boolean;
@@ -31,17 +33,19 @@ export function ShortcutTooltipGroup({
         {items.map((item) => {
           return (
             <TooltipHint
-              key={item.shortcut}
+              key={item.trigger.props["aria-label"]}
               disabled={item.trigger.props.disabled}
               render={item.trigger}
               role="tooltip"
               side={side}
               className="flex flex-col items-center gap-1 py-1.5"
             >
-              <span>{item.trigger.props["aria-label"]}</span>
-              <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-                {getShortcutLabel(item.shortcut)}
-              </kbd>
+              <span>{item.tooltip ?? item.trigger.props["aria-label"]}</span>
+              {item.shortcut && (
+                <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
+                  {getShortcutLabel(item.shortcut)}
+                </kbd>
+              )}
             </TooltipHint>
           );
         })}

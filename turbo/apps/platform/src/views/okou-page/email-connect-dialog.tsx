@@ -176,6 +176,7 @@ export function EmailConnectDialog() {
             </span>
             {address ? (
               <a
+                data-mac-app-link=""
                 href={`mailto:${address}`}
                 className="break-all underline underline-offset-4 hover:text-foreground"
               >
@@ -331,6 +332,7 @@ function EmailConnectionCodePanel({
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <a
+            data-mac-app-link=""
             href={`mailto:${address}`}
             className="break-all underline-offset-4 hover:text-foreground hover:underline"
           >
@@ -349,6 +351,7 @@ function EmailConnectionCodePanel({
         </div>
       </div>
       <a
+        data-mac-app-link=""
         href={`mailto:${address}?subject=${encodeURIComponent(code.code)}&body=${encodeURIComponent(code.code)}`}
         className={buttonVariants()}
       >

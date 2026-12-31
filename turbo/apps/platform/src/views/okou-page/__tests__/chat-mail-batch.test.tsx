@@ -174,6 +174,45 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test("Folding a batch preserves the expanded draft and the reviewer's selection", async () => {
+  const id = batchMailId(1);
+  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, [id], "Proposal review"),
+    ),
+  });
+  const fixture = batchMailPageFixture();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.WorkspaceMode]: true,
+    },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  const selected = await within(panel).findByRole("checkbox", {
+    name: "Select Proposal 1",
+  });
+  click(selected);
+  click(await findMailButton("Expand all", panel));
+  const body = await within(panel).findByText("Message contents 1");
+  click(await findMailButton("Toggle right panel"));
+  await waitFor(() => {
+    expect(body).not.toBeVisible();
+  });
+  click(await findMailButton("Toggle right panel"));
+  await waitFor(() => {
+    expect(body).toBeVisible();
+  });
+  expect(selected).not.toBeChecked();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test.each(["collapse", "close"] as const)(
   "An expanded batch row drops its late MIME preview on %s",
   async (action) => {
@@ -436,7 +475,7 @@ test("The review shows stored counts and resolved rows in batch order while the 
     ).not.toBeInTheDocument();
     // The card's statuses come with the batch; no member draft is read.
     expect(mailbox.batchReads).toStrictEqual([
-      new URL(url).searchParams.get("batch"),
+      new URL(url).pathname.slice("/actions/".length),
     ]);
     expect(reads).toStrictEqual([]);
     const panel = await openBatch(card);
@@ -1098,7 +1137,7 @@ test("A credential notice updates the single email card after a send in the inde
   ]);
   installCapabilityChat({
     events: completedConversation(
-      `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id, batchMailId(2)], "Shared review")}`,
+      `${singleMailUrl(context, id)}\n\n${batchMailUrl(context, [id, batchMailId(2)], "Shared review")}`,
     ),
   });
   await setupPage({
@@ -1164,7 +1203,7 @@ test.each(["directly", "after viewing mail in another chat"])(
     });
     installCapabilityChat({
       events: completedConversation(
-        `${singleMailUrl(id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
+        `${singleMailUrl(context, id)}\n\n${batchMailUrl(context, [id], "Shared uncertainty")}`,
       ),
     });
     await setupPage({
@@ -1502,7 +1541,7 @@ test("Reopening a batch with updated members preserves existing row snapshots", 
     mailbox.drafts,
   );
   installCapabilityChat({
-    events: completedConversation(batchMailRefUrl(batchId)),
+    events: completedConversation(batchMailRefUrl(context, batchId)),
   });
   await setupPage({
     context,

@@ -72,6 +72,23 @@ const updateUserPreferencesInner$ = command(
       return body.response;
     }
 
+    if (body.data.imagePreviewMode !== undefined) {
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.ImagePreviewMode, switches)) {
+        return badRequestMessage("Image preview mode is not enabled");
+      }
+    }
+    if (body.data.shortcuts !== undefined) {
+      if (auth.tokenType !== "session") {
+        return badRequestMessage("Keyboard shortcuts require a human session");
+      }
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.CustomShortcuts, switches)) {
+        return badRequestMessage("Keyboard shortcuts are not enabled");
+      }
+    }
     if (
       body.data.presentationFormat !== undefined &&
       auth.tokenType !== "session"
@@ -79,6 +96,16 @@ const updateUserPreferencesInner$ = command(
       return badRequestMessage(
         "Presentation format preferences require a human session",
       );
+    }
+    if (
+      body.data.threadRecentsCollapsed !== undefined ||
+      body.data.threadRecentsExpandedRows !== undefined
+    ) {
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.ThreadRecents, switches)) {
+        return badRequestMessage("Thread Recents is not enabled");
+      }
     }
     if (body.data.debugRunDuration !== undefined) {
       if (

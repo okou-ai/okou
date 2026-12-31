@@ -2,19 +2,14 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.connectors.*
-import android.provider.Settings
 import android.view.WindowManager
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -38,6 +33,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 ConnectorServiceDetail(
                     entry = ConnectorEntry("sample", "Sample", "Sample", null, null, null),
                     methods = listOf(oauthMethod()),
+                    showGoogleWarning = true,
                     hasPermissions = false,
                 )
             var detailRead by mutableStateOf(ConnectorRead(data = detail))
@@ -86,71 +82,31 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     }
 
     @Test
-    @KeyboardInput
-    fun customConnectorOAuthStartUsesInButtonPendingStateRetainsFocusAndReservesFooterSpace() {
-        ConnectorApiFixture().use { fixture ->
-            val connector =
-                CustomConnectorDefinition(
-                    id = "44444444-4444-4444-8444-444444444444",
-                    slug = "_crm",
-                    displayName = "Internal CRM",
-                    iconDataUrl = null,
-                    authMode = CustomConnectorAuthMode.OAuth,
-                    fields = emptyList(),
-                    integrationManaged = false,
-                    managedStatus = null,
-                    updatedAt = Instant.parse("2026-12-14T00:00:00Z"),
-                )
-            var state by
-                mutableStateOf(
-                    CustomConnectorAuthorizationState(
-                        connector = connector,
-                        connectionId = null,
-                        accountLabel = null,
-                        missingRequiredFields = emptyList(),
-                        configuredFieldKeys = emptyList(),
-                    ),
-                )
-            compose.setContent {
-                val scope = rememberCoroutineScope()
-                val authorization = remember {
-                    CustomConnectorAuthorization(fixture.service, scope, { throw it })
-                }
-                OkouTheme(dark = false) {
-                    CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
-                }
-            }
-
-            assertOAuthSubmittingFooter(
-                startBusy = { state = state.copy(busy = true) },
-                failWithNetwork = {
-                    state = state.copy(busy = false, problem = ConnectorProblem.Network)
-                },
-            )
-        }
-    }
-
-    @Test
     fun connectorAccountAuthorizationHostKeepsSingleSheetAcrossLoadingReadyUnavailableAndFailure() {
         // Loading -> ready stays in the exact same Dialog without recreating SettingsSheet.
         val detailGate = CountDownLatch(1)
         ConnectorApiFixture().use { fixture ->
             fixture.detailReplyGate = detailGate
+            fixture.expectedCalendarReconnectId = null
             releaseLatches(detailGate) {
                 mountConnectorAuthorization(fixture, key = "host-loading")
                 compose.runOnIdle {}
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 5_000)
-                node(hasText("Connect account") and onSheet).assertIsDisplayed()
+                // The fixture already has Calendar accounts, even while the catalog is loading.
+                val adding = hasText("Add account") and onSheet
+                compose.waitUntilAtLeastOneExists(adding, 5_000)
+                node(adding).assertIsDisplayed()
                 node(hasText("Cancel") and onSheet).assertDisplayedAndEnabled()
                 val loadingDialog = checkNotNull(ShadowDialog.getLatestDialog())
 
                 detailGate.countDown()
-                val matcher = hasText("Connect account · Google Calendar") and onSheet
+                val matcher = hasText("Add account · Google Calendar") and onSheet
                 compose.waitUntilAtLeastOneExists(matcher, 10_000)
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Continue to provider") and onSheet,
+                    hasText("Check authorization") and onSheet,
                     10_000,
                 )
+                assertEquals(1, fixture.oauthStartRequests.get())
                 assertSame(loadingDialog, ShadowDialog.getLatestDialog())
             }
         }
@@ -183,35 +139,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             it.denyCatalogDetail = true
         }
     }
-
-    @Test
-    fun connectorAccountAuthorizationHostKeepsFormAndActiveStepOnBackgroundAccountReadFailure():
-        Unit =
-        ConnectorApiFixture().use { fixture ->
-            val model =
-                mountConnectorAuthorization(
-                    fixture,
-                    key = "host-bg-failure",
-                    connectionId = CONNECTOR_CALENDAR_SECONDARY,
-                )
-
-            val matcher = hasText("Continue to provider") and isEnabled() and onSheet
-            compose.waitUntilAtLeastOneExists(matcher, 10_000)
-
-            // Transient background accounts refresh failure while cached accounts exist keeps the
-            // form.
-            fixture.failAccountReads = true
-            fixture.accountRetryAfterSeconds = 0
-            compose.runOnIdle { model.resume() }
-            waitIdle(10_000) { model.uiState.value.accounts.failure != null }
-            node(hasText("Continue to provider") and onSheet).assertIsDisplayed()
-            node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
-
-            // Active browser authorization step also remains intact even if accounts later fail.
-            node(hasText("Continue to provider") and onSheet).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Check authorization") and onSheet, 10_000)
-            node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
-        }
 
     @Test
     fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose(): Unit =
@@ -295,154 +222,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 visible = it
             }
         }
-
-    @Test
-    fun bankingAccessSheetColorsRepairRowAsErrorAndDoesNotDuplicateFooterRepairNotice() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val request = BankingAccessRequest(CHAT_PERSONAL, "Review balances", "Continue")
-        val key = BankingCardKey("client-1", "sort-1")
-        val status = bankingStatusFixture(granted = true, repair = true)
-        var state by mutableStateOf(BankingState(status = status, reading = false))
-        val editor = BankingEditor(key, request)
-
-        BankingApiFixture().use { api ->
-            compose.setContent {
-                val scope = rememberCoroutineScope()
-                val model = remember { api.actionModel(scope) }
-                OkouTheme(dark = false) {
-                    BankingAccessSheet(
-                        model = model,
-                        key = key,
-                        request = request,
-                        state = state,
-                        editor = editor,
-                        followup = FollowupState.Idle,
-                        dismiss = {},
-                    )
-                }
-            }
-
-            val inSheet = hasAnyAncestor(isDialog())
-            val repairMatcher = hasText("Bank connection needs repair.") and inSheet
-            compose.onAllNodes(repairMatcher, useUnmergedTree = true).assertCountEquals(1)
-            unmergedNode(repairMatcher).assertIsDisplayed().assertTextColor(colors.error)
-
-            compose.runOnIdle { state = state.copy(activeWrite = BankingWrite.Save) }
-            unmergedNode(repairMatcher).assertTextColor(colors.onSurface.copy(alpha = 0.38f))
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun conversationResourceCardAndMessageArtifactCardGateFocusAndClicksOnInteractive() {
-        var interactive by mutableStateOf(false)
-        var cardClicks = 0
-        val openedArtifacts = mutableListOf<String>()
-        var restored = 0
-        val artifact =
-            ReplyArtifact(link = "https://files.example/report.pdf", title = "Quarterly report")
-        val turnKey = "turn-1"
-        val actions =
-            ChatArtifactActions(
-                open = { link, _ -> openedArtifacts += link },
-                restoreKey = artifact.turnFocusKey(turnKey),
-                restored = { restored++ },
-                threadId = CHAT_PERSONAL,
-            )
-
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                Column {
-                    ConversationResourceCard(
-                        contentModifier = Modifier.testTag("clickable-resource-card"),
-                        onClick = { cardClicks++ },
-                    ) { cardContent ->
-                        ConversationResourceCardHeader(
-                            modifier = cardContent,
-                            leading = {},
-                            trailing = {},
-                        ) {
-                            Text("Clickable card")
-                        }
-                    }
-                    val contentModifier = Modifier.testTag("deleted-resource-card")
-                    ConversationResourceCard(contentModifier = contentModifier) { cardContent ->
-                        ConversationResourceCardHeader(
-                            modifier = cardContent,
-                            leading = {},
-                            trailing = {},
-                        ) {
-                            Text("Deleted card")
-                        }
-                    }
-                    MessageArtifactCard(artifact, turnKey, actions)
-                }
-            }
-        }
-
-        val clickableCard = tag("clickable-resource-card")
-        val deletedCard = tag("deleted-resource-card")
-        val artifactCard = node(hasText("Quarterly report") and hasClickAction())
-
-        for (card in listOf(clickableCard, deletedCard, artifactCard)) {
-            card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
-            card.assertIsNotFocused()
-        }
-        clickThrough(clickableCard, artifactCard)
-        assertEachCount(0, cardClicks, restored)
-        assertTrue(openedArtifacts.isEmpty())
-
-        compose.runOnIdle { interactive = true }
-        artifactCard.assertIsFocused()
-        assertEquals(1, restored)
-
-        clickThrough(clickableCard, artifactCard)
-        assertEquals(1, cardClicks)
-        assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
-
-        deletedCard.focus()
-        deletedCard.assertIsFocused()
-    }
-
-    @Test
-    fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
-        val bounces =
-            listOf("one@example.com", "two@example.com", "three@example.com", "four@example.com")
-                .map { recipient ->
-                    MailDraftBounce(
-                        recipient = recipient,
-                        reason = MailDraftBounceReason.MAILBOX_FULL,
-                        bouncedAt = "2026-12-10T12:00:00.000Z",
-                    )
-                }
-        val draft = mailDraft("Bounce test").copy(bounces = bounces)
-        val resolver = compose.activity.contentResolver
-        val previousScale =
-            Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-        try {
-            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            compose.setOkouContent { MailBounceDetails(draft) }
-            partialText("three@example.com").assertDoesNotExist()
-            text("2 more bounced addresses").performClick()
-            assertDisplayed(partialText("three@example.com"), partialText("four@example.com"))
-            text("Show less").performClick()
-            partialText("three@example.com").assertDoesNotExist()
-
-            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
-            compose.activityRule.scenario.recreate()
-            compose.setOkouContent { MailBounceDetails(draft) }
-            text("2 more bounced addresses").performClick()
-            partialText("four@example.com").assertIsDisplayed()
-            text("Show less").performClick()
-            partialText("four@example.com").assertDoesNotExist()
-        } finally {
-            Settings.Global.putFloat(
-                resolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                previousScale,
-            )
-        }
-    }
 
     private fun assertOAuthSubmittingFooter(
         startBusy: () -> Unit,

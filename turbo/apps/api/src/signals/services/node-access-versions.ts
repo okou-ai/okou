@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
 import { and, eq, or, sql } from "drizzle-orm";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
@@ -10,7 +11,6 @@ import { recipientAccess } from "./remote-audience";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 
 export interface NodeAccessVersion {
-  generation: number;
   memberId?: string;
   control: number;
   network: number;
@@ -31,10 +31,11 @@ export const nodeAccessVersion$ = command(
     actor: RemoteDeviceOwner,
     signal: AbortSignal,
   ): Promise<NodeAccessVersion | null> => {
-    const generation = host.connectionGeneration;
+    if (!host.irohTransport) {
+      return null;
+    }
     if (host.userId === actor.userId) {
       return {
-        generation,
         control: host.controlRevocation,
         network: host.networkRevocation,
       };
@@ -50,7 +51,7 @@ export const nodeAccessVersion$ = command(
       );
     signal.throwIfAborted();
     if (existing) {
-      return { generation, ...existing };
+      return existing;
     }
     // Also covers browser-only members and grants predating the version table.
     const db = set(writeDb$);
@@ -74,7 +75,8 @@ export const nodeAccessVersion$ = command(
           .where(
             and(
               eq(hosts.id, host.id),
-              eq(hosts.connectionGeneration, generation),
+              eq(registeredEndpointSql, host.irohTransport.endpointId),
+              eq(hosts.status, "online"),
             ),
           )
           .for("share", { of: shares }),
@@ -85,19 +87,19 @@ export const nodeAccessVersion$ = command(
       })
       .returning(fields);
     signal.throwIfAborted();
-    return created ? { generation, ...created } : null;
+    return created ?? null;
   },
 );
 
 export const nodeMemberVersions$ = command(
-  async ({ get }, hostId: string, signal: AbortSignal) => {
+  async ({ get }, connectionId: string, signal: AbortSignal) => {
     const rows = await get(db$)
       .select(fields)
       .from(versions)
       .innerJoin(shares, eq(shares.connectionId, versions.connectionId))
       .where(
         and(
-          eq(versions.connectionId, hostId),
+          eq(versions.connectionId, connectionId),
           or(
             eq(shares.organization, true),
             sql`${versions.userId} = ANY(${shares.members})`,

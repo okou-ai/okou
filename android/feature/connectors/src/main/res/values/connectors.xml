@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">Permission update required</string>
     <string name="connector_needs_attention">Accounts need attention</string>
     <string name="connector_ready_attention">%1$s · Accounts need attention</string>
+    <string name="connector_scopes_added">New permissions</string>
+    <string name="connector_scopes_removed">Removed permissions</string>
+    <string name="connector_google_warning">Google may show a security warning for this connection. Review the requested access before continuing.</string>
     <string name="connector_update_permissions">Update permissions</string>
     <string name="connector_rename">Rename</string>
     <string name="connector_rename_title">Rename account</string>
@@ -269,4 +272,5 @@
     <string name="connector_category_memory">Memory / tracing</string>
     <string name="connector_category_memory_full">Memory / tracing / evaluation</string>
     <string name="connector_category_voice">Voice / audio</string>
+    <string name="connector_custom_share_revoke_skills">Other members will lose access. Their skills may stop working.</string>
 </resources>

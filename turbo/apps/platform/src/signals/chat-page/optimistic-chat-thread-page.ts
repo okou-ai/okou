@@ -1,4 +1,9 @@
-import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { activeRoute$ } from "../active-route.ts";
+import {
+  detachedNavigateTo$,
+  panelRouteParams$,
+  searchParams$,
+} from "../route.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -239,9 +244,14 @@ const routeMainChatThread$ = command(
     const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
     // The mobile compose parameter applies only on the start page.
     next.delete(PWA_COMPOSE_PARAM);
+    // The start page becomes this chat, so its panel stays open even unpinned.
+    const route = get(activeRoute$);
+    const continuesPage =
+      !args.searchParams && (route === "home" || route === "project");
     set(detachedNavigateTo$, "/chats/:threadId", {
       pathParams: { threadId: args.threadId },
       searchParams: next,
+      ...(continuesPage ? { panel: get(panelRouteParams$) } : {}),
     });
   },
 );
@@ -525,8 +535,7 @@ const sendNewThreadMessage$ = command(
       request,
       { threadId, clientEventId, chatThreadEventId },
       {
-        waitForCreation:
-          !createFirst && !!features[FeatureSwitchKey.RealtimeDrafts],
+        waitForCreation: !createFirst,
         modelSelection: resolvedModelSelection,
         userMessage: annotatedUserMessage,
       },

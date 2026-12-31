@@ -119,6 +119,33 @@ export function gmailActionQuestion(
   }
 }
 
+// Keep the product name stable throughout a member confirmation.
+export function approvalConnectorName(
+  slug: string | undefined,
+  label: string | undefined,
+  remediation: boolean,
+) {
+  if (remediation && slug === "google-workspace-drive-mcp") {
+    return "Google Drive";
+  }
+  if (remediation && slug === "google-workspace-slides-mcp") {
+    return "Google Slides";
+  }
+  if (remediation && slug === "google-workspace-docs-mcp") {
+    return "Google Docs";
+  }
+  if (remediation && slug === "google-workspace-sheets-mcp") {
+    return "Google Sheets";
+  }
+  if (remediation && slug === "google-workspace-calendar-mcp") {
+    return "Google Calendar";
+  }
+  if (remediation && slug === "google-workspace-people-mcp") {
+    return "Google Contacts";
+  }
+  return label ?? slug;
+}
+
 export function isGmail(slug: string) {
   return slug === "google-gmail-mcp" || slug === "gmail";
 }
@@ -219,6 +246,8 @@ function readsContent(toolName: string) {
     "read_slide_page",
     "read_slide_page_thumbnail",
     "get_document",
+    "read_doc",
+    "get_values",
     "get_spreadsheet",
     "get_presentation",
   ].includes(toolName);
@@ -279,7 +308,11 @@ function audienceLabel(
           return $.chat.elicitation.allowForwardRecipients;
         });
   }
-  if (source === "google-calendar" && toolName === "create_event") {
+  if (
+    (source === "google-calendar" ||
+      source === "google-workspace-calendar-mcp") &&
+    toolName === "create_event"
+  ) {
     return single
       ? t(($) => {
           return $.chat.elicitation.allowInviteRecipient;

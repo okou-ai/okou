@@ -97,6 +97,11 @@ interface CanonicalApi {
         @Body body: ConditionalThreadDraft,
     ): Response<DraftReceipt>
 
+    @GET("/api/feed/reflection")
+    suspend fun `forYouReflection`(
+        @Header("Authorization") token: String,
+    ): Response<ForYouReflection>
+
     @GET("/api/feed/summary")
     suspend fun `forYouSummary`(@Header("Authorization") token: String): Response<ForYouSummary>
 
@@ -182,6 +187,20 @@ interface CanonicalApi {
         @Path("eventId") `pathEventId`: String,
     ): Response<InputStatus>
 
+    @GET("/api/chat/actions/{actionId}")
+    suspend fun `getChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+        @Query("details") `queryDetails`: String? = null,
+    ): Response<ChatActionView>
+
+    @POST("/api/chat/actions/{actionId}/decision")
+    suspend fun `decideChatAction`(
+        @Header("Authorization") token: String,
+        @Path("actionId") `pathActionId`: String,
+        @Body body: ChatActionDecision,
+    ): Response<JsonObject>
+
     @GET("/api/org/members")
     suspend fun `orgMembersWire`(
         @Header("Authorization") token: String,
@@ -221,6 +240,7 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
         @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null,
         @Query("projectId") `queryProjectId`: String? = null,
+        @Query("includeRecents") `queryIncludeRecents`: String? = null,
     ): Response<Indicators>
 
     @GET("/api/chat-thread-drafts")

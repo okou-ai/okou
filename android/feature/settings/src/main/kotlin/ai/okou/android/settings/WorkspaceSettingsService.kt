@@ -154,6 +154,7 @@ interface CreditUsageService {
 }
 
 interface WorkspaceSettingsService :
+    AssistantRecoveryService,
     DefaultModelService,
     EmailSubscriptionService,
     FeatureSwitchService,
@@ -168,14 +169,7 @@ interface WorkspaceSettingsService :
     val builtInTools: BuiltInToolsService?
         get() = null
 
-    suspend fun recoverySubscriptions(): ModelAccountSubscriptions
-
     suspend fun activateModelAccount(accountId: String): ModelAccountActivation
-
-    suspend fun resetSubscription(
-        accountId: String,
-        idempotencyKey: String,
-    ): SubscriptionResetResult
 
     suspend fun featureSwitches(): EnabledFeatureSwitches
 }

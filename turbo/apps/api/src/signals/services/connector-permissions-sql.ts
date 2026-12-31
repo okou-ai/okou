@@ -1,6 +1,8 @@
+import { connectorPermissionMutation } from "./connector-mutation";
+import type { ActionWrite } from "./chat-action-continuation";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
-import { currentBinding } from "./connector-tool-route";
+import { currentBinding, matchingToolPolicy } from "./connector-tool-route";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -12,6 +14,7 @@ import {
   and,
   count,
   eq,
+  exists,
   gt,
   inArray,
   notInArray,
@@ -64,6 +67,7 @@ interface ToolApproval {
   catalogHash: string;
   connectionId: string;
   binding: string;
+  write?: ActionWrite;
   answerable: ReturnType<typeof and>;
   encryptedInvocation: string;
 }
@@ -85,16 +89,27 @@ function permissionWriteGuard(
     return sql`${account} LIMIT 1`;
   }
   const slug = owner.target.connectorSlug;
+  const unchanged = matchingToolPolicy(
+    slug,
+    approval.catalogHash,
+    connectorCatalog.hash,
+  );
   const active = sql`${account} AND EXISTS (
-    SELECT 1 FROM ${connectorCatalog} WHERE ${currentCatalogSchema} AND ${connectorCatalog.hash}=${approval.catalogHash})`;
+    SELECT 1 FROM ${connectorCatalog} WHERE ${currentCatalogSchema}
+      AND (${connectorCatalog.hash}=${approval.catalogHash} OR ${exists(unchanged)}))`;
   // Only the first answer can grant access. Commit both changes in one statement
   // so a lost response or a later resume can never reapply a revoked permission.
-  return sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation}
-    WHERE ${approval.answerable} AND EXISTS (${active}
+  const guard = sql`${approval.answerable} AND EXISTS (${active}
       AND ${connectors.id}=${approval.connectionId}
       AND NOT ${connectors.needsReconnect} AND ${memberConnectorAccountAllowedSql()}
-      AND ${currentBinding({ ...owner, slug })}=${approval.binding})
-    RETURNING id`;
+      AND ${currentBinding({ ...owner, slug })}=${approval.binding})`;
+  const write = approval.write;
+  const update = sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation} WHERE ${guard}`;
+  if (!write) {
+    return sql`${update} RETURNING id`;
+  }
+  return sql`${write.claim(sql`EXISTS (SELECT 1 FROM ${mcpElicitations} WHERE ${guard})`)})${write.continuation},
+   owned_connector AS MATERIALIZED (${update} AND EXISTS (SELECT 1 FROM claimed) RETURNING id`;
 }
 
 /** Patch or replace the member's explicit overlay in one owning statement. */
@@ -173,7 +188,7 @@ export function connectorPermissionMutationSql(
     WHERE ${connectorPermissionGrantOwner(owner)}
       AND ${connectorPermissionGrants.permission} = excluded.permission
       AND EXISTS (SELECT 1 FROM owned_connector) AND (${changed})
-    RETURNING ${auditPermission(undefined)} AS audit_event_id
+    RETURNING ${connectorPermissionMutation()} AS stream_seq, ${auditPermission(undefined)} AS audit_event_id
   )`
     : sql``;
   const saved =
@@ -188,14 +203,14 @@ export function connectorPermissionMutationSql(
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
         expires_at = ${savedExpiry}
       WHERE ${changed}
-      RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
-  return sql`WITH owned_connector AS MATERIALIZED (
+      RETURNING id, ${connectorPermissionMutation()} AS stream_seq, ${auditPermission(undefined)} AS audit_event_id`;
+  return sql`WITH ${approval?.write ? sql`claimed` : sql`owned_connector`} AS MATERIALIZED (
     ${permissionWriteGuard(owner, [...(apply.personal ?? [])], approval)}
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}
       AND ${apply.mode === "replace"}
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
-      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${auditPermission("default")} AS audit_event_id
+      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${connectorPermissionMutation(true)} AS stream_seq, ${auditPermission("default")} AS audit_event_id
   )${edited}, saved_connector_grants AS (${saved})
     SELECT id FROM owned_connector WHERE (SELECT ${count()} FROM saved_connector_grants) >= 0`;
 }

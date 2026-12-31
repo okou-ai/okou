@@ -57,13 +57,11 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             }
             CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    val context = ConversationActionContext(thread)
-                    ActionCardMarkdown(
-                        source,
-                        context,
-                        event,
-                        externalActions = WorkspaceExternalActions(gmailTriggersEnabled = true),
-                    )
+                    val card =
+                        androidx.compose.runtime.remember(source) {
+                            checkNotNull(GmailTriggerRequest.parse(thread, event, source))
+                        }
+                    GmailTriggerCard(card, Modifier)
                 }
             }
         }
@@ -170,16 +168,22 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
     fun accountAccessChangeChecksForCreationOnAnotherDeviceWithoutSendingAnything() =
         withMockApiTransport { server, transport ->
             server.enqueue(review())
-            server.enqueue(review(created = true))
             render(transport)
             compose.waitForCardText("Create trigger")
+            text("Create trigger").assertIsEnabled()
             onIdle {
                 ViewModelProvider(compose.activity)[ConversationActionCards::class.java]
                     .onChatChanges(ChatChanges(connectorAccountAccess = true))
             }
+            assertEquals(listOf("GET", "GET"), List(2) { server.requireRequest().method })
+            assertDisplayed("Track invoices", "work@example.org")
+            text("Create trigger").assertIsNotEnabled()
+            text("Cancel").assertIsEnabled()
+
+            server.enqueue(review(created = true))
             compose.waitForCardText("Gmail trigger created")
             assertMissing("Create trigger")
-            assertEquals(listOf("GET", "GET"), List(2) { server.requireRequest().method })
+            assertEquals(2, server.requestCount)
             assertTrue(composer.writes.isEmpty())
         }
 

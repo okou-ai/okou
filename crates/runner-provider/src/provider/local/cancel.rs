@@ -12,8 +12,8 @@ use tracing::{info, warn};
 use crate::local_queue;
 use crate::local_queue::{CancelTargetState, LocalQueue};
 #[cfg(test)]
-use crate::run_cancellation::RunCancellationRegistration;
-use crate::run_cancellation::{RunCancellationHandle, RunCancellationRegistry};
+use crate::run_control::RunRegistration;
+use crate::run_control::{RunCancellationHandle, RunControlRegistry};
 use runner_types::ids::RunId;
 
 use super::super::worker_join::join_retained_worker;
@@ -24,7 +24,7 @@ use super::watch::{QueueFileKind, RECONCILE_INTERVAL, ensure_watcher, next_chang
 #[derive(Clone)]
 pub(super) struct LocalCancelScanner {
     queue: LocalQueue,
-    cancel_tokens: RunCancellationRegistry,
+    run_registry: RunControlRegistry,
     owned_claims: Arc<tokio::sync::Mutex<HashSet<RunId>>>,
     deliveries: Arc<Mutex<PendingCancelDeliveries>>,
     delivery_queued: Arc<Notify>,
@@ -114,12 +114,12 @@ impl PendingCancelDeliveries {
 impl LocalCancelScanner {
     pub(super) fn new(
         queue: LocalQueue,
-        cancel_tokens: RunCancellationRegistry,
+        run_registry: RunControlRegistry,
         owned_claims: Arc<tokio::sync::Mutex<HashSet<RunId>>>,
     ) -> Self {
         Self {
             queue,
-            cancel_tokens,
+            run_registry,
             owned_claims,
             deliveries: Arc::new(Mutex::new(PendingCancelDeliveries::default())),
             delivery_queued: Arc::new(Notify::new()),
@@ -220,7 +220,7 @@ impl LocalCancelScanner {
         &self,
         cancel_ids: &[RunId],
     ) -> HashMap<RunId, RunCancellationHandle> {
-        self.cancel_tokens.handles_for(cancel_ids).await
+        self.run_registry.handles_for(cancel_ids).await
     }
 
     async fn snapshot_owned_claims(&self, cancel_ids: &[RunId]) -> HashSet<RunId> {
@@ -248,7 +248,7 @@ impl LocalCancelScanner {
             }
             owned.iter().copied().collect()
         };
-        let stale_ids = self.cancel_tokens.missing_run_ids(&owned_ids).await;
+        let stale_ids = self.run_registry.missing_run_ids(&owned_ids).await;
         if stale_ids.is_empty() {
             return;
         }

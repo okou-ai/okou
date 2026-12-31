@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.39.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.14...runner-executor-v0.39.15) (2026-12-31)
+
+
+### Bug Fixes
+
+* **runner:** skip real subscription requests for mock codex ([#61716](https://github.com/okou-ai/okou/issues/61716)) ([33d385f](https://github.com/okou-ai/okou/commit/33d385fd7d51514c9c2e648e326c7ef4d54bc4b3))
+
+## [0.39.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.13...runner-executor-v0.39.14) (2026-12-31)
+
+## [0.39.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.12...runner-executor-v0.39.13) (2026-12-30)
+
+## [0.39.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.11...runner-executor-v0.39.12) (2026-12-30)
+
+
+### Performance Improvements
+
+* **runner:** queue ordinary guest telemetry rpc batches asynchronously ([#61320](https://github.com/okou-ai/okou/issues/61320)) ([a9112b6](https://github.com/okou-ai/okou/commit/a9112b6b02ed6f432fd5db59d72ef4b1c8259c7d))
+
+## [0.39.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.10...runner-executor-v0.39.11) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
+## [0.39.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.9...runner-executor-v0.39.10) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
+## [0.39.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.8...runner-executor-v0.39.9) (2026-12-29)
+
+
+### Performance Improvements
+
+* **runner:** measure host cleanup before home handoff ([#60888](https://github.com/okou-ai/okou/issues/60888)) ([75edc46](https://github.com/okou-ai/okou/commit/75edc46db5b56fafe5e9afa45a760af02427f1cc))
+
+## [0.39.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.7...runner-executor-v0.39.8) (2026-12-29)
+
 ## [0.39.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.39.6...runner-executor-v0.39.7) (2026-12-29)
 
 

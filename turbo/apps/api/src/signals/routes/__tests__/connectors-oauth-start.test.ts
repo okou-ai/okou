@@ -402,7 +402,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
   it.each([
     [
       "google-workspace-drive-mcp",
-      "_googleDriveOAuthRemediation",
       "Google Drive",
       [
         "https://www.googleapis.com/auth/drive",
@@ -411,7 +410,6 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
     [
       "google-workspace-slides-mcp",
-      "_googleSlidesOAuthRemediation",
       "Google Slides",
       [
         "https://www.googleapis.com/auth/presentations",
@@ -419,8 +417,44 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       ],
     ],
     [
+      "google-workspace-docs-mcp",
+      "Google Docs",
+      [
+        "https://www.googleapis.com/auth/documents",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
+      "google-workspace-sheets-mcp",
+      "Google Sheets",
+      [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+    ],
+    [
+      "google-workspace-calendar-mcp",
+      "Google Calendar",
+      [
+        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+      "_googleCalendarOAuthRemediation",
+    ],
+    [
+      "google-workspace-people-mcp",
+      "Google Contacts",
+      [
+        "https://www.googleapis.com/auth/contacts.readonly",
+        "https://www.googleapis.com/auth/directory.readonly",
+        "https://www.googleapis.com/auth/userinfo.profile",
+        "https://www.googleapis.com/auth/userinfo.email",
+      ],
+      "_googleContactsOAuthRemediation",
+    ],
+    [
       "google-gmail-mcp",
-      "_googleOAuthRemediation",
       "Gmail",
       [
         "https://www.googleapis.com/auth/gmail.modify",
@@ -431,32 +465,26 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     ],
   ] as const)(
     "starts %s on its own callback only during remediation",
-    async (slug, key, label, scopes) => {
+    async (slug, label, scopes, separate?: string) => {
+      const rollout = separate ?? "_googleOAuthRemediation";
       configureClient("GOOGLE", "google-client-id");
       const member = signIn();
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
-        [key]: false,
+        [rollout]: false,
       });
       await requestStart(slug, { callbackTarget: "app" }, [400]);
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: false,
-        _googleDriveOAuthRemediation: false,
-        _googleSlidesOAuthRemediation: false,
-        [key]: true,
+        [rollout]: true,
       });
+      configureClient("GOOGLE_USER", "user");
       const { url, state } = await start(slug);
+      expect(url.searchParams.get("client_id")).toBe("google-client-id");
       expect(url.origin).toBe("https://accounts.google.com");
       expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
       expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual(scopes);
       expect(url.searchParams.get("access_type")).toBe("offline");
       await updateFeatureSwitchesForUser(context, member, {
-        _googleOAuthRemediation: true,
-        _googleDriveOAuthRemediation: true,
-        _googleSlidesOAuthRemediation: true,
-        [key]: false,
+        [rollout]: false,
       });
       await expect(
         callback(slug, { code: "stale-grant", state }),
@@ -577,6 +605,71 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
       expect(requests[0]?.body.get("client_secret")).toBe(`${client}-secret`);
     },
   );
+
+  it.each([
+    ["google-drive", "drive", true],
+    ["google-drive", "drive", false],
+    ["google-docs", "documents", true],
+    ["google-docs", "documents", false],
+    ["google-sheets", "spreadsheets", true],
+    ["google-sheets", "spreadsheets", false],
+    ["google-calendar", "calendar", true, "_googleCalendarOAuthRemediation"],
+    ["google-calendar", "calendar", false, "_googleCalendarOAuthRemediation"],
+    ["google-contacts", "contacts", true, "_googleContactsOAuthRemediation"],
+    ["google-contacts", "contacts", false, "_googleContactsOAuthRemediation"],
+  ] as const)(
+    "pins the %s client through callback for scope %s with remediation initially %s",
+    async (slug, scope, enabled, separate?: string) => {
+      const rollout = separate ?? "_googleOAuthRemediation";
+      configureClient("GOOGLE", "agent");
+      configureClient("GOOGLE_USER", "user");
+      mockEnv("ENV", "production");
+      const member = signIn();
+      await updateFeatureSwitchesForUser(context, member, {
+        [rollout]: enabled,
+      });
+      const requests = mockTokenEndpoint(
+        "https://oauth2.googleapis.com/token",
+        {
+          ...tokens,
+          scope:
+            "https://www.googleapis.com/auth/" +
+            scope +
+            " https://www.googleapis.com/auth/userinfo.email",
+        },
+      );
+      mockJson("get", "https://www.googleapis.com/oauth2/v2/userinfo", {
+        id: "drive-member",
+        email: "member@example.test",
+        name: "Member",
+      });
+      const { url, state } = await start(slug);
+      const client = enabled ? "user" : "agent";
+      expect(url.searchParams.get("client_id")).toBe(client);
+      expect(url.searchParams.get("redirect_uri")).toBe(appCallback(slug));
+      await updateFeatureSwitchesForUser(context, member, {
+        [rollout]: !enabled,
+      });
+      const result = await callback(slug, {
+        code: "authorized",
+        state,
+      });
+      expect(result.status).toBe("success");
+      expect(requests[0]?.body.get("client_id")).toBe(client);
+      expect(requests[0]?.body.get("client_secret")).toBe(`${client}-secret`);
+    },
+  );
+
+  it("requires a separate Drive user client for new consent", async () => {
+    configureClient("GOOGLE", "agent");
+    configureClient("GOOGLE_USER", "agent");
+    await signInWithSwitch(FeatureSwitchKey.GoogleOAuthRemediation);
+    const same = await requestStart("google-drive", {}, [403]);
+    expect(same.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+    mockOptionalEnv("GOOGLE_USER_OAUTH_CLIENT_SECRET", undefined);
+    const missing = await requestStart("google-drive", {}, [403]);
+    expect(missing.body).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
 
   it("does not start Gmail with the agent client when user credentials are incomplete", async () => {
     configureClient("GOOGLE", "agent");
@@ -1555,7 +1648,7 @@ describe("POST /api/connectors/:connectorSlug/oauth/start for launch-gated conne
       display_name: "Zoom User",
       email: "zoom-user@example.test",
     });
-    await signInWithSwitch(FeatureSwitchKey.ZoomConnector);
+    signIn();
 
     const started = await connectThroughApp("zoom");
 

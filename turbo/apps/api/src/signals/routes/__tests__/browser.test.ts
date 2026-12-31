@@ -1,3 +1,5 @@
+import { chatActionsRoutes } from "../chat-actions";
+import { chatActionsContract } from "@okouai/api-contracts/contracts/chat-actions";
 import { randomUUID } from "node:crypto";
 import {
   browserAuthorizationRequestsContract,
@@ -129,9 +131,12 @@ function isoAt(timestampMs: number): string {
   return formatted;
 }
 
+function approvalClient() {
+  return setupApp({ context, routes: chatActionsRoutes })(chatActionsContract);
+}
 function extractAuthorizationToken(authorizationUrl: string): string {
   const parsed = new URL(authorizationUrl);
-  const prefix = "/browser/authorize/";
+  const prefix = "/actions/";
   if (!parsed.pathname.startsWith(prefix)) {
     throw new Error(`Unexpected authorization URL path: ${parsed.pathname}`);
   }
@@ -702,7 +707,10 @@ async function setupSavedCloudBrowserPreference(defaultEnabled: boolean) {
     clearMockNow();
   });
 
-  const owned = await publicChatActor(context, { clockTime: START });
+  const owned = await publicChatActor(context, {
+    clockTime: START,
+    stripeTransport: "http",
+  });
   await accept(
     userPreferencesClient().update({
       headers: signIn(owned.actor),
@@ -719,7 +727,10 @@ async function setupBrowserAuthorizationScenario() {
     clearMockNow();
   });
 
-  const owned = await publicChatActor(context, { clockTime: START });
+  const owned = await publicChatActor(context, {
+    clockTime: START,
+    stripeTransport: "http",
+  });
   const launched = await owned.run(async () => {
     const sent = await chatApi.sendAndLaunch(owned.actor, {
       model: owned.model,
@@ -732,7 +743,7 @@ async function setupBrowserAuthorizationScenario() {
   const created = await accept(
     authorizationClient().create({
       headers: bearerHeaders(launched.execution.sandboxToken),
-      body: {},
+      body: { presentation: { title: "查询物流进度" } },
     }),
     [200],
   );
@@ -749,17 +760,17 @@ async function assertForeignAuthorizationIsolation(
   const foreignHeaders = signIn(makeForeignCaller(owned.actor));
   const [foreignGet, foreignApply] = await Promise.all([
     accept(
-      authorizationClient().get({
+      approvalClient().get({
         headers: foreignHeaders,
-        params: { requestToken },
+        params: { actionId: requestToken },
       }),
       [404],
     ),
     accept(
-      authorizationClient().apply({
+      approvalClient().decide({
         headers: foreignHeaders,
-        params: { requestToken },
-        body: {},
+        params: { actionId: requestToken },
+        body: { choice: "approve" },
       }),
       [404],
     ),
@@ -769,17 +780,19 @@ async function assertForeignAuthorizationIsolation(
   expect(foreignApply.body.error.code).toBe("NOT_FOUND");
 
   const ownerRead = await accept(
-    authorizationClient().get({
+    approvalClient().get({
       headers: signIn(owned.actor),
-      params: { requestToken },
+      params: { actionId: requestToken },
+      query: { details: "grouped" },
     }),
     [200],
   );
   expect(ownerRead.body).toMatchObject({
-    chatThreadId: launched.threadId,
+    dialog: { description: expect.stringContaining("查询物流进度") },
+    threadId: launched.threadId,
     expiresAt: created.expiresAt,
-    completedAt: null,
-    cloudBrowserEnabled: true,
+    status: "pending",
+    request: { actionType: "browser.authorize" },
   });
 
   const metadata = await chatApi.readThreadMetadata(
@@ -1466,7 +1479,10 @@ describe("Browser user-action, preference, isolation, and authorization routes",
         clearMockNow();
       });
 
-      const owned = await publicChatActor(context, { clockTime: START });
+      const owned = await publicChatActor(context, {
+        clockTime: START,
+        stripeTransport: "http",
+      });
       const launched = await owned.run(async () => {
         const sent = await chatApi.sendAndLaunch(owned.actor, {
           model: owned.model,
@@ -1495,11 +1511,9 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       for (const created of [sandboxCreated.body, okouCreated.body]) {
         const url = new URL(created.authorizationUrl);
         expect(url.origin).toBe("https://app.okou.ai");
-        expect(
-          extractAuthorizationToken(created.authorizationUrl).startsWith(
-            "vm0_browser_authorization_request_",
-          ),
-        ).toBeTruthy();
+        expect(extractAuthorizationToken(created.authorizationUrl)).toMatch(
+          /^[0-9a-f-]{36}$/u,
+        );
       }
 
       const requestToken = extractAuthorizationToken(
@@ -1507,44 +1521,46 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       );
       const ownerHeaders = signIn(owned.actor);
       const beforeApply = await accept(
-        authorizationClient().get({
+        approvalClient().get({
           headers: ownerHeaders,
-          params: { requestToken },
+          params: { actionId: requestToken },
         }),
         [200],
       );
       expect(beforeApply.body).toMatchObject({
-        chatThreadId: launched.threadId,
-        completedAt: null,
-        cloudBrowserEnabled: true,
+        threadId: launched.threadId,
+        status: "pending",
+        request: { actionType: "browser.authorize" },
       });
 
       const applied = await accept(
-        authorizationClient().apply({
+        approvalClient().decide({
           headers: ownerHeaders,
-          params: { requestToken },
-          body: {},
+          params: { actionId: requestToken },
+          body: { choice: "approve" },
         }),
         [200],
       );
-      expect(applied.body).toStrictEqual({
-        ok: true,
-        cloudBrowserEnabled: true,
+      expect(applied.body).toMatchObject({
+        status: "approved",
+        continued: true,
+        request: { actionType: "browser.authorize" },
       });
 
       const afterApply = await accept(
-        authorizationClient().get({
+        approvalClient().get({
           headers: ownerHeaders,
-          params: { requestToken },
+          params: { actionId: requestToken },
         }),
         [200],
       );
-      expect(afterApply.body).toStrictEqual({
-        id: beforeApply.body.id,
-        chatThreadId: launched.threadId,
+      expect(afterApply.body).toMatchObject({
+        actionId: beforeApply.body.actionId,
+        threadId: launched.threadId,
         expiresAt: beforeApply.body.expiresAt,
-        completedAt: isoAt(START),
-        cloudBrowserEnabled: true,
+        status: "approved",
+        continued: true,
+        request: { actionType: "browser.authorize" },
       });
     },
   );
@@ -1582,38 +1598,38 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       const ownerHeaders = signIn(owned.actor);
       mockNow(START + HOUR - 1);
       const beforeBoundary = await accept(
-        authorizationClient().get({
+        approvalClient().get({
           headers: ownerHeaders,
-          params: { requestToken },
+          params: { actionId: requestToken },
         }),
         [200],
       );
       expect(beforeBoundary.body).toMatchObject({
-        chatThreadId: launched.threadId,
-        completedAt: null,
-        cloudBrowserEnabled: true,
+        threadId: launched.threadId,
+        status: "pending",
+        request: { actionType: "browser.authorize" },
       });
 
       mockNow(START + HOUR);
       const [expiredRead, expiredApply] = await Promise.all([
         accept(
-          authorizationClient().get({
+          approvalClient().get({
             headers: ownerHeaders,
-            params: { requestToken },
+            params: { actionId: requestToken },
           }),
-          [410],
+          [200],
         ),
         accept(
-          authorizationClient().apply({
+          approvalClient().decide({
             headers: ownerHeaders,
-            params: { requestToken },
-            body: {},
+            params: { actionId: requestToken },
+            body: { choice: "approve" },
           }),
-          [410],
+          [409],
         ),
       ]);
-      expect(expiredRead.body.error.code).toBe("GONE");
-      expect(expiredApply.body.error.code).toBe("GONE");
+      expect(expiredRead.body.status).toBe("expired");
+      expect(expiredApply.body.error.code).toBe("CONFLICT");
 
       const metadata = await chatApi.readThreadMetadata(
         owned.actor,
@@ -1642,49 +1658,52 @@ describe("Browser user-action, preference, isolation, and authorization routes",
 
       mockNow(START + MINUTE);
       const firstApply = await accept(
-        authorizationClient().apply({
+        approvalClient().decide({
           headers: ownerHeaders,
-          params: { requestToken },
-          body: {},
+          params: { actionId: requestToken },
+          body: { choice: "approve" },
         }),
         [200],
       );
-      expect(firstApply.body).toStrictEqual({
-        ok: true,
-        cloudBrowserEnabled: true,
+      expect(firstApply.body).toMatchObject({
+        status: "approved",
+        continued: true,
+        request: { actionType: "browser.authorize" },
       });
       const firstRead = await accept(
-        authorizationClient().get({
+        approvalClient().get({
           headers: ownerHeaders,
-          params: { requestToken },
+          params: { actionId: requestToken },
         }),
         [200],
       );
-      expect(firstRead.body.completedAt).toBe(isoAt(START + MINUTE));
-      expect(firstRead.body.cloudBrowserEnabled).toBeTruthy();
+      expect(firstRead.body).toMatchObject({
+        status: "approved",
+        continued: true,
+      });
 
       mockNow(START + 2 * MINUTE);
       const secondApply = await accept(
-        authorizationClient().apply({
+        approvalClient().decide({
           headers: ownerHeaders,
-          params: { requestToken },
-          body: {},
+          params: { actionId: requestToken },
+          body: { choice: "approve" },
         }),
         [200],
       );
-      expect(secondApply.body).toStrictEqual({
-        ok: true,
-        cloudBrowserEnabled: true,
+      expect(secondApply.body).toMatchObject({
+        status: "approved",
+        continued: true,
+        request: { actionType: "browser.authorize" },
       });
       const secondRead = await accept(
-        authorizationClient().get({
+        approvalClient().get({
           headers: ownerHeaders,
-          params: { requestToken },
+          params: { actionId: requestToken },
         }),
         [200],
       );
-      expect(secondRead.body.completedAt).toBe(isoAt(START + 2 * MINUTE));
-      expect(secondRead.body.cloudBrowserEnabled).toBeTruthy();
+      expect(secondRead.body).toStrictEqual(firstRead.body);
 
       const metadata = await chatApi.readThreadMetadata(
         owned.actor,
@@ -1696,23 +1715,23 @@ describe("Browser user-action, preference, isolation, and authorization routes",
       mockNow(START + HOUR);
       const [expiredRead, expiredApply] = await Promise.all([
         accept(
-          authorizationClient().get({
+          approvalClient().get({
             headers: ownerHeaders,
-            params: { requestToken },
+            params: { actionId: requestToken },
           }),
-          [410],
+          [200],
         ),
         accept(
-          authorizationClient().apply({
+          approvalClient().decide({
             headers: ownerHeaders,
-            params: { requestToken },
-            body: {},
+            params: { actionId: requestToken },
+            body: { choice: "approve" },
           }),
-          [410],
+          [200],
         ),
       ]);
-      expect(expiredRead.body.error.code).toBe("GONE");
-      expect(expiredApply.body.error.code).toBe("GONE");
+      expect(expiredRead.body).toStrictEqual(firstRead.body);
+      expect(expiredApply.body).toStrictEqual(firstRead.body);
 
       const afterExpiryEvents = await listThreadEvents(owned.actor);
       const updatesAfterExpiry = afterExpiryEvents.filter((event) => {

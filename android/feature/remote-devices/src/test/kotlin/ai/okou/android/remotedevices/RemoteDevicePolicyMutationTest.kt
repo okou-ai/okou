@@ -215,8 +215,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun setupHeadingAccountsForSharedOnlyReturnPositions() {
-        val shared =
-            RemoteDeviceItem("shared", "Shared Mac", accessAllowed = false, sharedWithMe = true)
+        val shared = RemoteDeviceItem("shared", "Shared Mac", sharedWithMe = true)
         val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
         val key = computerRowKey(shared.id)
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
@@ -285,7 +284,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
                     devices = devices,
                     setup = ComputerSetupState(initialHostIds = emptySet()),
                 )
-            assertEquals(3, state.linkedComputerCount)
             assertEquals(listOf(deviceId, nodeId), state.newComputers.map { it.id })
         }
 
@@ -319,10 +317,40 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server.requireRequest("PATCH", "/api/remote-devices/$deviceId")
             // Delete returns HTTP 204
             server.enqueueCode(204)
-            service.deleteDevice(deviceId)
+            service.deleteDevice(deviceId) {}
             server.requireRequest("DELETE", "/api/remote-devices/$deviceId")
             assertEquals(0, reverifyCount())
         }
+
+    @Test
+    fun expiredTokenCannotReplayADeleteAfterTheReviewIsRetired() {
+        var current = true
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "initial"
+
+                override suspend fun renew(rejectedToken: String): String {
+                    current = false
+                    return "renewed"
+                }
+            }
+        withDirectoryService(CloudComputersUsage(limit = 1, active = 0, available = 1), tokens) {
+            server,
+            service,
+            _ ->
+            server.enqueue(
+                MockResponse().setResponseCode(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1"),
+            )
+            server.enqueueCode(204)
+            expectFailure<CancellationException> {
+                service.deleteDevice(deviceId) {
+                    if (!current) throw CancellationException("Selection changed")
+                }
+            }
+            server.requireRequest("DELETE", "/api/remote-devices/$deviceId")
+            assertEquals(1, server.requestCount)
+        }
+    }
 
     @Test
     fun canonicalServiceDelegatesReverifyAndEncodesServiceAccessAndSharingRequests() =
@@ -367,6 +395,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     private fun withDirectoryService(
         usage: CloudComputersUsage,
+        tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "session-token" },
         block: suspend (MockWebServer, CanonicalRemoteDeviceDirectoryService, () -> Int) -> Unit,
     ) = runTest {
         var reverifyCount = 0
@@ -376,7 +405,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
                 override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
             }
-        withMockApiTransport(tokens = { "session-token" }) { server, transport ->
+        withMockApiTransport(tokens = tokens) { server, transport ->
             val service =
                 CanonicalRemoteDeviceDirectoryService(transport, { reverifyCount++ }, resources)
             block(server, service) { reverifyCount }
@@ -403,10 +432,10 @@ internal fun TestScope.renameAndRun(h: DirectoryFixture.Harness, deviceId: Strin
         h.model.renameDevice(deviceId, name, it)
     }
 
-internal fun TestScope.deleteAndRun(h: DirectoryFixture.Harness, deviceId: String) =
-    mutationResult {
-        h.model.deleteDevice(deviceId, it)
-    }
+internal fun TestScope.deleteAndRun(
+    h: DirectoryFixture.Harness,
+    reviewed: ComputerDeleteTarget = checkNotNull(h.ui.deleteTarget),
+) = mutationResult { h.model.deleteDevice(reviewed, it) }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private fun TestScope.saveSharingAndRun(

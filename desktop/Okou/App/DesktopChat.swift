@@ -1,26 +1,23 @@
 import ClerkKit
-import Darwin
 import Foundation
 import OkouCore
 
-/// One private pipe per signed-in window. Closing the pipe retires the
-/// Chromium process and its nonpersistent session, including during startup.
+/// One verified native session owns one chat window. Every reply is scoped
+/// to its opening, even if the same user signs back in during a reload.
 @MainActor
 final class DesktopChat {
   private let previewCredential: String?
   private let usePreviewGateway: Bool
+  private let send: @MainActor @Sendable (DesktopEvent) -> Void
 
-  init(previewCredential: String?, usePreviewGateway: Bool) {
+  init(
+    previewCredential: String?, usePreviewGateway: Bool,
+    send: @escaping @MainActor @Sendable (DesktopEvent) -> Void
+  ) {
     self.previewCredential = previewCredential
     self.usePreviewGateway = usePreviewGateway
+    self.send = send
   }
-
-  private var child: Process?
-  private var input: FileHandle?
-  private var reader: Task<Void, Never>?
-  private var timeout: Task<Void, Never>?
-  private var owner: DesktopSessionIdentity?
-  private var ready = false
 
   struct Computer: Encodable, Equatable {
     let name: String
@@ -34,172 +31,177 @@ final class DesktopChat {
     let supportsLocalTerminal = true
     let supportsAgentViewer = true
     let supportsTerminalSession = true
+    let supportsInWindowSettings = true
     let canCheckForUpdates: Bool
+    let availableUpdateVersion: String?
     let busy: Bool
     let access: String?
+    let settings: Settings
   }
 
-  private var lastComputer: Computer?
-
-  func update(_ computer: Computer) {
-    guard ready, let input, lastComputer != computer else { return }
-    do {
-      let data = try JSONEncoder().encode(["computer": computer])
-      try input.write(contentsOf: data + Data([10]))
-      lastComputer = computer
-    } catch {
-      // EOF on the event pipe also retires a failed helper.
-    }
+  struct Settings: Encodable, Equatable {
+    let keepAwake: Bool
+    let accessibility: Bool
+    let screenRecording: Bool
+    let accessUpdating: Bool
+    let accessError: String?
+    let profiles: [ChromeProfile]
+    let chromeNotice: String?
+    let email: String
+    let workspace: String
   }
 
-  func showThread(_ id: String) {
-    guard ready, let input, UUID(uuidString: id) != nil,
-      let data = try? JSONEncoder().encode(["threadId": id])
-    else { return }
-    try? input.write(contentsOf: data + Data("\nshow\n".utf8))
-  }
-
-  private struct Handoff: Encodable {
+  struct Configuration: Encodable {
     let previewCredential: String?
     let usePreviewGateway: Bool
     let destination: URL
-    let transfer: URL
+    let transfer: URL?
     let userId: String
     let orgId: String
   }
 
-  private static func process(commands: Pipe, events: Pipe) -> Process {
-    let process = Process()
-    process.executableURL = Bundle.main.bundleURL.appendingPathComponent(
-      "Contents/Helpers/Okou Chat.app/Contents/MacOS/Electron")
-    process.standardInput = commands
-    process.standardOutput = events
-    process.standardError = FileHandle.nullDevice
-    process.environment = ProcessInfo.processInfo.environment.filter {
-      ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "PATH"].contains($0.key)
-    }
-    return process
+  private struct Reply: Decodable {
+    let id: UUID
+    let event: String
   }
 
-  static func smokeTest() throws {
-    let commands = Pipe()
-    let events = Pipe()
-    let process = Self.process(commands: commands, events: events)
-    process.arguments = ["--smoke-test"]
-    try process.run()
-    process.waitUntilExit()
-    let result = try events.fileHandleForReading.readToEnd()
-    guard process.terminationStatus == 0, result == Data("smoke-ok\n".utf8) else {
-      throw DesktopFailure("invalid_package", "Chat renderer failed its startup test")
-    }
+  private var window: UUID?
+  private var owner: DesktopSessionIdentity?
+  private var prepare: Task<Void, Never>?
+  private var timeout: Task<Void, Never>?
+  private var listener: ((String) -> Void)?
+  private var wantsSettings = false
+  private var lastComputer: Computer?
+  private(set) var ready = false
+
+  func receive(_ message: String) {
+    guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(message.utf8)),
+      reply.id == window
+    else { return }
+    listener?(reply.event)
+  }
+
+  func update(_ computer: Computer) {
+    guard ready, let window, lastComputer != computer else { return }
+    lastComputer = computer
+    send(.update(id: window, computer: computer))
+  }
+
+  func resumeConnector(_ result: DesktopConnectorReturn) {
+    guard ready, let window else { return }
+    send(.connector(id: window, result: result))
+  }
+
+  func showThread(_ id: String) {
+    guard ready, let window, UUID(uuidString: id) != nil else { return }
+    send(.thread(id: window, threadId: id))
   }
 
   func open(
-    identity: DesktopSessionIdentity, destination: URL, source: ClerkSessionSource,
+    identity: DesktopSessionIdentity, destination: URL, session: DesktopSessionCoordinator,
+    preferences: Preferences, settings: Bool,
     onRequest: @escaping (DesktopChatRequest) -> Void,
-    onOpened: @escaping () -> Void, onFailure: @escaping () -> Void
+    onOpened: @escaping () -> Void, onFailure: @escaping () -> Void,
+    allowSessionRetry: Bool = true
   ) {
-    @MainActor func stillSignedIn() -> Bool {
-      let snapshot = source.snapshot
-      return snapshot.active && snapshot.identity == identity
-    }
-    guard let orgId = identity.organizationId, stillSignedIn() else {
+    guard let orgId = identity.organizationId, session.validateChatSession(identity) else {
       stop()
-      onFailure()
       return
     }
-    if owner == identity, let input {
-      guard ready else { return }
-      do {
-        try input.write(contentsOf: Data("show\n".utf8))
+    if owner == identity, let window {
+      if ready {
+        send(.show(id: window, settings: settings))
         onOpened()
-      } catch {
-        stop()
-        onFailure()
+      } else if settings {
+        wantsSettings = true
       }
       return
     }
     stop()
-    let commands = Pipe()
-    let events = Pipe()
-    let process = Self.process(commands: commands, events: events)
-    let writer = commands.fileHandleForWriting
-    do {
-      guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-        onFailure()
-        return
-      }
-      try process.run()
-    } catch {
-      onFailure()
-      return
-    }
-    child = process
-    input = writer
+    let id = UUID()
+    window = id
     owner = identity
-    timeout = Task {
-      do { try await Task.sleep(for: .seconds(60)) } catch { return }
-      guard child === process, !ready else { return }
-      stop()
-      onFailure()
-    }
-    reader = Task {
-      do {
-        var sent = false
-        readEvents: for try await line in events.fileHandleForReading.bytes.lines {
-          guard child === process else { return }
-          guard stillSignedIn() else { break }
-          switch line {
-          case "prepare" where !sent:
-            let transfer = try await Clerk.shared.auth.prepareSessionTransfer(
-              destination: destination, presentation: .webView)
-            guard child === process, stillSignedIn() else { break readEvents }
-            let message = Handoff(
-              previewCredential: previewCredential, usePreviewGateway: usePreviewGateway,
-              destination: destination, transfer: transfer.url, userId: identity.userId, orgId: orgId)
-            try writer.write(contentsOf: JSONEncoder().encode(message) + Data([10]))
-            sent = true
-          case "ready" where sent && !ready:
-            timeout?.cancel()
-            ready = true
-            try writer.write(contentsOf: Data("show\n".utf8))
-            onOpened()
-          case "closed":
-            stop()
-            return
-          case "failed":
-            stop()
-            onFailure()
-            return
-          default:
-            if ready, let request = DesktopChatRequest.parse(line) { onRequest(request) }
-          }
+    wantsSettings = settings
+    let resume = allowSessionRetry && preferences.canResumeChat(for: identity)
+
+    @MainActor func recover(_ chat: DesktopChat, retry: Bool) {
+      let pendingSettings = chat.wantsSettings
+      chat.stop()
+      chat.prepare = Task { [weak chat] in
+        let result = await session.recoverChatSession(for: identity, allowRetry: retry)
+        guard !Task.isCancelled, let chat else { return }
+        switch result {
+        case .ignore: return
+        case .showFailure: onFailure()
+        case .reopen:
+          chat.open(
+            identity: identity, destination: destination, session: session,
+            preferences: preferences, settings: pendingSettings, onRequest: onRequest,
+            onOpened: onOpened, onFailure: onFailure, allowSessionRetry: false)
         }
-      } catch {
-        // Neither the transfer URL nor errors containing it belong in logs or UI.
       }
-      guard child === process else { return }
-      stop()
-      onFailure()
+    }
+
+    listener = { [weak self] event in
+      guard let self, self.window == id, session.validateChatSession(identity) else { return }
+      switch event {
+      case "ready" where !ready:
+        if !resume { try? preferences.setChatSession(identity) }
+        ready = true
+        onOpened()
+        send(.show(id: id, settings: wantsSettings))
+        wantsSettings = false
+      case "auth-failed":
+        try? preferences.setChatSession(nil)
+        recover(self, retry: allowSessionRetry && (resume || ready))
+      case "failed":
+        stop()
+        onFailure()
+      default:
+        guard ready, let request = DesktopChatRequest.parse(event) else { return }
+        if let current = request.currentOrgId, current != orgId { return }
+        onRequest(request)
+      }
+    }
+
+    // Bound the native transfer separately. Electron owns all page deadlines.
+    timeout = Task { [weak self] in
+      do { try await Task.sleep(for: .seconds(60)) } catch { return }
+      guard let self, window == id else { return }
+      listener?("failed")
+    }
+    prepare = Task { [weak self] in
+      var transfer: URL?
+      if !resume {
+        do {
+          let link = try await Clerk.shared.auth.prepareSessionTransfer(
+            destination: destination, presentation: .webView)
+          transfer = link.url
+        } catch {
+          if let self, window == id { recover(self, retry: false) }
+          return
+        }
+      }
+      guard let self, window == id, session.validateChatSession(identity) else { return }
+      timeout?.cancel()
+      let config = Configuration(
+        previewCredential: previewCredential, usePreviewGateway: usePreviewGateway,
+        destination: destination, transfer: transfer, userId: identity.userId, orgId: orgId)
+      send(.open(id: id, config: config))
     }
   }
 
   func stop() {
-    lastComputer = nil
+    if let window { send(.close(id: window)) }
+    window = nil
     owner = nil
     ready = false
+    listener = nil
+    wantsSettings = false
+    lastComputer = nil
     timeout?.cancel()
     timeout = nil
-    reader?.cancel()
-    reader = nil
-    try? input?.close()
-    input = nil
-    if let process = child {
-      Task {
-        try? await Task.sleep(for: .seconds(2))
-        if process.isRunning { process.terminate() }
-      }
-    }
-    child = nil
+    prepare?.cancel()
+    prepare = nil
   }
 }

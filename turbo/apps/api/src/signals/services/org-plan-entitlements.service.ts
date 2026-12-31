@@ -63,6 +63,15 @@ export function resolveStripeSubscriptionSnapshot(
   };
 }
 
+// Only outgoing API versions read this column. They expand it with
+// generate_series during registration, so preserve their bounded values
+// until they drain. Current registration never consults this projection.
+const legacyComputerSlots: Readonly<Record<OrgTier, number>> = {
+  "limited-free-1": 1,
+  pro: 5,
+  team: 100,
+};
+
 export function orgPlanEntitlementValues(
   args: UpsertOrgPlanEntitlementArgs,
   stripeSubscriptionSnapshot: ResolvedStripeSubscriptionSnapshot,
@@ -77,7 +86,7 @@ export function orgPlanEntitlementValues(
     orgId: args.orgId,
     planKey: args.tier,
     planRank: limits.planRank,
-    computerLimit: limits.computerLimit,
+    computerLimit: legacyComputerSlots[args.tier],
     reverificationAllowed: limits.reverificationAllowed,
     computerAccessLimitAllowed: limits.computerAccessLimitAllowed,
     cn2RelayAllowed: args.cn2RelayAllowed === true,

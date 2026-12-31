@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import jsQR from "jsqr";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -20,7 +21,8 @@ import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integrations-slack";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { test, expect, vi } from "vitest";
+import { test, expect, onTestFinished, vi } from "vitest";
+import { literal } from "zod";
 import {
   setupPage,
   click,
@@ -37,6 +39,8 @@ import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 const context = testContext();
 const clock = "2026-09-10T12:00:00.000Z";
 const TEST_GET_STARTED_REWARDS = {
+  presentation: { amount: 200, limit: 1, target: "user" },
+  website: { amount: 200, limit: 1, target: "user" },
   connector: { amount: 100, limit: 10, target: "user" },
   slack: { amount: 2000, limit: 1, target: "org" },
   imessage: { amount: 1000, limit: 1, target: "user" },
@@ -109,7 +113,7 @@ function servePanel(data: GetStartedStatus, gate?: () => Promise<void>) {
     return respond(200, data);
   });
 }
-async function home(admin = true) {
+async function home(admin = true, asSkills = false) {
   mockNow(new Date(clock), context.signal);
   const org = {
     id: "org_workshop",
@@ -127,6 +131,7 @@ async function home(admin = true) {
     context,
     path: "/",
     host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
     auth: {
       user: { id: "user_harbor", fullName: "Harbor reader" },
       organization: {
@@ -522,6 +527,31 @@ test("get-started-entry-018 browsing connectors leaves the quest dialog for the 
   });
   await screen.findByRole("heading", { name: "Connectors" });
 });
+
+test.each([
+  { asSkills: false, directory: "/workflows" },
+  { asSkills: true, directory: "/skills" },
+])(
+  "Get Started keeps the quest copy and opens $directory",
+  async ({ asSkills, directory }) => {
+    serve(rewards());
+    await home(true, asSkills);
+    await open();
+    const dialog = await intro("workflow");
+    expect(
+      within(dialog).getByText(
+        "Turn a job you repeat into a workflow the team can run.",
+      ),
+    ).toBeInTheDocument();
+    const browse = await findFastControl("link", "Browse workflows", dialog);
+    expect(browse).toHaveAttribute("href", directory);
+    click(browse);
+    await waitFor(() => {
+      expect(location.pathname).toBe(directory);
+      expect(dialog).not.toBeInTheDocument();
+    });
+  },
+);
 
 test("Choosing a suggested workflow closes its introduction and fills the composer with its prompt", async () => {
   serve(rewards());
@@ -1130,4 +1160,134 @@ test("dismissing a loading menu keeps focus and applies the newer progress witho
   });
   expect(entry).toHaveFocus();
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test.each([
+  ["presentation", "Create a presentation", "group", "Presentation templates"],
+  ["website", "Build a website", "region", "Website examples"],
+] as const)(
+  "opens the %s creation tools from the rewards menu",
+  async (key, title, role, label) => {
+    serve(rewards(["presentation", "website", "checkin"]));
+    await home();
+    await open();
+    const row = await quest(key);
+    expect(row).toHaveTextContent(title);
+    expect(row).toHaveTextContent("+200");
+    expect(screen.queryByText("Connect a connector")).not.toBeInTheDocument();
+    click(row);
+    await expect(
+      screen.findByRole(role, { name: label }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+async function messagingChoice() {
+  const data = rewards(["imessage", "checkin"]);
+  Object.assign(record(data, "imessage"), {
+    rewardAmount: 50,
+    offersSlackAlternative: true,
+  });
+  serve(data);
+  phone({ linked: false });
+  slackStatus({ installed: false, url: oauth });
+  await home();
+  await open();
+  await expect(quest("imessage")).resolves.toHaveTextContent(
+    "Add to iMessage or Slack",
+  );
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
+  const dialog = await intro("imessage");
+  expect(dialog).toHaveTextContent("50");
+  return dialog;
+}
+
+test("opens the phone QR code from the shared messaging quest", async () => {
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to iMessage", dialog));
+  await expect(
+    screen.findByTestId("agentphone-link-qr"),
+  ).resolves.toBeVisible();
+});
+
+test("opens Slack authorization from the shared messaging quest", async () => {
+  context.mocks.http.get(
+    new URL(oauth).origin + new URL(oauth).pathname,
+    () => {
+      return new Response("<title>Slack connection</title>", {
+        headers: { "Content-Type": "text/html" },
+      });
+    },
+  );
+  const tabs = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
+  const dialog = await messagingChoice();
+  click(await findFastControl("button", "Add to Slack", dialog));
+  const dest = new URL(oauth);
+  dest.searchParams.set("_t", String(Date.parse(clock)));
+  await waitFor(() => {
+    expect(
+      tabs.mock.results.map((r) => {
+        return r.value.url;
+      }),
+    ).toContain(dest.href);
+  });
+  for (const tab of tabs.mock.results) {
+    await tab.value.close();
+  }
+});
+
+test("the rewards menu skips an unknown quest and keeps known quests usable", async () => {
+  // Vitest validates the response against the server schema. Model a newer
+  // server for this request while keeping the App's quest catalog unchanged.
+  const { responses } = getStartedContract.status;
+  const status = responses[200];
+  const row = status.shape.quests.element;
+  const futureRow = row.extend({
+    key: row.shape.key.or(literal("future-quest")),
+  });
+  onTestFinished(() => {
+    responses[200] = status;
+  });
+  Object.assign(responses, {
+    200: status.extend({ quests: futureRow.array() }),
+  });
+
+  const data = rewards(["presentation", "workflow", "checkin"]);
+  Object.assign(record(data, "presentation"), { key: "future-quest" });
+  serve(data);
+  await home();
+  await open();
+
+  await expect(screen.findByText("1,100 to go")).resolves.toBeInTheDocument();
+  expect(screen.queryByText("+200")).not.toBeInTheDocument();
+  const dialog = await intro("workflow");
+  expect(dialog).toHaveTextContent("Automate a task your team repeats");
+});
+
+test("shows the creation catalog with the remaining balance and settled credits", async () => {
+  const data = rewards([
+    "presentation",
+    "website",
+    "imessage",
+    "workflow",
+    "checkin",
+  ]);
+  for (const key of ["imessage", "workflow"] as const) {
+    const amount = key === "workflow" ? 200 : 50;
+    Object.assign(record(data, key), {
+      rewardAmount: amount,
+      earnedCredits: amount,
+      completedCount: 1,
+      claimedCount: 1,
+      canEarnMore: false,
+    });
+  }
+  serve(data);
+  await home();
+  const entry = await open();
+  expect(entry).toHaveTextContent("2/5");
+  await screen.findByText("500 to go");
+  await expect(quest("workflow")).resolves.toHaveTextContent("+200");
+  expect(screen.queryByTestId("get-started-quest-slack")).toBeNull();
+  await expect(quest("imessage")).resolves.toHaveTextContent("+50");
 });

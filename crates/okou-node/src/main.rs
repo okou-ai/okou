@@ -21,6 +21,7 @@ use okou_node::config::{
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
+use okou_node::node::files::transfer::tree;
 use okou_node::node::iroh::cli::IrohCommand;
 use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
@@ -38,8 +39,26 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Trust the public key displayed in Agent sessions for this computer.
+    AgentPair {
+        connection: uuid::Uuid,
+        browser_key: String,
+        /// Withdraw this browser's directory access.
+        #[arg(long)]
+        revoke: bool,
+    },
     #[command(flatten)]
     Dialer(dialer::Command),
+    #[command(name = "__fs", hide = true)]
+    FileTransfer {
+        socket: PathBuf,
+        direction: tree::Direction,
+        local: PathBuf,
+        remote: String,
+        reason: String,
+        #[arg(long)]
+        stats: bool,
+    },
     #[cfg(all(target_os = "macos", bundled_node_app))]
     #[command(hide = true)]
     PrepareApp,
@@ -161,7 +180,27 @@ enum Command {
     Logout,
 }
 
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static ALLOCATOR: okou_node::allocator::MmapThresholdAllocator =
+    okou_node::allocator::MmapThresholdAllocator;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn configure_allocator() {
+    // Keep glibc from dynamically inflating M_MMAP_THRESHOLD up to 32 MiB after
+    // transient multi-megabyte transfer buffers, which otherwise strands freed
+    // blocks inside per-thread arenas across Tokio workers.
+    const MMAP_THRESHOLD: libc::c_int = 128 * 1024;
+    // SAFETY: mallopt is valid at process startup before spawning threads, and
+    // setting M_MMAP_THRESHOLD disables glibc's dynamic threshold adjustment.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD);
+    }
+}
+
 fn main() -> ExitCode {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    configure_allocator();
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(target_os = "macos")]
     if let Some(origin) = std::env::args()
@@ -238,7 +277,49 @@ fn init_tracing(quiet: bool) {
 
 async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
+        Command::AgentPair {
+            connection,
+            browser_key,
+            revoke,
+        } => okou_node::node::pair_agent_browser(connection, &browser_key, revoke)
+            .map_err(|err| err.to_string()),
         Command::Dialer(remote) => return dialer::run(remote).await,
+        Command::FileTransfer {
+            socket,
+            direction,
+            local,
+            remote,
+            reason,
+            stats,
+        } => {
+            let start = Instant::now();
+            // Drop private download stages on SIGINT/SIGTERM just as on an I/O error.
+            let result = tokio::select! {
+                () = wait_for_shutdown_signal() => return Err("Transfer cancelled. The destination may be partial.".into()),
+                result = tree::via_daemon(&socket, direction, &local, &remote, &reason) => result
+                    .map_err(|err| format!("Transfer failed. The destination may be partial. {err}"))?,
+            };
+            if stats {
+                let elapsed = start.elapsed();
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "elapsedMs": elapsed.as_millis(),
+                        "bytes": result.bytes,
+                        "files": result.files,
+                        "skipped": result.skipped,
+                        "batches": result.batches,
+                        "payloadBytes": result.payload_bytes,
+                        "manifestFrames": result.manifest_frames,
+                        "manifestWindows": result.manifest_windows,
+                        "comparisonBatches": result.comparison_batches,
+                        "controlBytes": result.control_bytes,
+                        "bytesPerSecond": result.bytes as f64 / elapsed.as_secs_f64(),
+                    })
+                );
+            }
+            Ok(())
+        }
         Command::ApplyUpdate { generation } => okou_node::update::apply(Some(generation))
             .await
             .map_err(|e| e.to_string()),
@@ -249,6 +330,11 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         Command::PrepareApp => mac_bundle::prepare().map(|_| ()).map_err(|e| e.to_string()),
         // Run through runtime initialization before the updater promotes this binary.
         Command::ProbeUpdate => {
+            #[cfg(all(target_os = "macos", bundled_node_app))]
+            tokio::task::spawn_blocking(mac_bundle::verify_bundled_app)
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
             println!("{NODE_VERSION}");
             Ok(())
         }
@@ -446,6 +532,7 @@ async fn run_login(
                 // Use the short-lived OAuth access token strictly in memory to enroll
                 // this host and mint a per-host credential; never write OAuth tokens to disk.
                 let enroll_body = HostRegisterBody {
+                    has_local_agent_session: None,
                     installation_id: cfg.installation_id.clone(),
                     host_name: cfg.resolved_host_name(None),
                     app_version: NODE_VERSION.to_string(),
@@ -469,7 +556,7 @@ async fn run_login(
                             )
                         )
                     })?;
-                cfg.host_id = Some(enrolled.host_id);
+                cfg.connection_id = Some(enrolled.connection_id);
                 cfg.host_credential = Some(enrolled.host_credential);
                 cfg.save(&path).map_err(|err| err.to_string())?;
                 println!("{}", tr("✓ Signed in", "✓ 登录成功"));
@@ -540,8 +627,11 @@ async fn start_node(
             )
         );
     }
-    let token_manager =
-        Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
+    let token_manager = Arc::new(if service && NodeConfig::credential_override().is_none() {
+        TokenManager::saved_service_token(credential, path.clone())
+    } else {
+        TokenManager::static_token(credential).map_err(|err| err.to_string())?
+    });
     let home = home_dir().map_err(|err| err.to_string())?;
 
     let shutdown = CancellationToken::new();
@@ -635,12 +725,7 @@ async fn run_install(name: Option<String>, mode: InstallMode) -> Result<(), Stri
             return Err("Custom config path: use `okou-node run` or `install --no-start` and configure the service environment.".into());
         }
         let config = NodeConfig::load_or_default(&path).map_err(|e| e.to_string())?;
-        let credential = config
-            .host_credential
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(sign_in_first)?;
+        let credential = config.saved_credential().ok_or_else(sign_in_first)?;
         let identity = Identity::new(
             &config.api_url,
             &config.installation_id,
@@ -824,8 +909,8 @@ fn run_status(output: StatusOutput) -> Result<(), String> {
     println!("API URL:         {}", cfg.api_url);
     println!("Host name:       {name}");
     println!("Installation ID: {}", cfg.installation_id);
-    if let Some(ref host_id) = cfg.host_id {
-        println!("Host ID:         {host_id}");
+    if let Some(ref connection_id) = cfg.connection_id {
+        println!("Connection ID:   {connection_id}");
     }
     println!(
         "Enrolled:        {}",
@@ -868,16 +953,18 @@ fn run_status(output: StatusOutput) -> Result<(), String> {
 async fn run_logout() -> Result<(), String> {
     let path = migrate_config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
-    if let (Some(host_id), Some(credential)) = (cfg.host_id.clone(), cfg.resolved_credential()) {
+    if let (Some(connection_id), Some(credential)) =
+        (cfg.connection_id.clone(), cfg.resolved_credential())
+    {
         let tokens =
             Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
         if let Ok(api) = ApiClient::with_token_manager(&cfg.api_url, tokens) {
-            if let Err(err) = api.revoke_host(&host_id).await {
+            if let Err(err) = api.revoke_host(&connection_id).await {
                 eprintln!(
                     "Warning: failed to revoke host credential on server ({err}); clearing local config anyway"
                 );
             } else {
-                println!("Revoked host credential on server for host {host_id}");
+                println!("Revoked host credential on server for connection {connection_id}");
             }
         }
     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,17 +21,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 
@@ -187,9 +196,76 @@ internal fun composerTextAlignment(expansion: () -> Float) = Alignment { size, s
 private enum class SurfaceSlot {
     Leading,
     Content,
+    CompactHint,
+    OpenHint,
     TrailingOpen,
     Trailing,
     BottomBar,
+}
+
+/** Fully covered actions must leave hit testing and TalkBack. Opaque ones need no fade layer. */
+private fun Placeable.PlacementScope.placeVisible(
+    child: Placeable,
+    x: Int,
+    y: Int,
+    opacity: Float,
+    zIndex: Float = 0f,
+) {
+    when {
+        opacity >= 1f -> child.placeRelative(x, y, zIndex)
+        opacity > 0f -> child.placeRelativeWithLayer(x, y, zIndex) { alpha = opacity }
+    }
+}
+
+/** Clip from the logical start without changing the native editor's line breaks. */
+private class DraftViewport(private val width: Int, private val height: Int) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+        return Outline.Rectangle(Rect(left, 0f, left + width, height.toFloat()))
+    }
+}
+
+/** Keep the measured height continuous when a suggestion arrives or disappears in motion. */
+private class SurfaceHeights {
+    var resting = 0
+    private var progress = 0f
+    private var height = 0f
+    private var followingHint = false
+
+    fun measure(
+        compact: Int,
+        expanded: Int,
+        fraction: Float,
+        open: Boolean,
+        hasHint: Boolean,
+        transitionHeight: Int?,
+    ): Int {
+        if (transitionHeight != null || fraction == 0f) {
+            progress = 0f
+            followingHint = false
+            return transitionHeight ?: compact
+        }
+        // Record ordinary frames too. A late suggestion must start from the visible height,
+        // including the first frame of a fold while the fraction is still one.
+        val settled = open && fraction == 1f
+        followingHint = hasHint || (followingHint && !settled)
+        height =
+            when {
+                settled -> expanded.toFloat()
+                !followingHint || progress == 0f ->
+                    lerp(compact.toFloat(), expanded.toFloat(), fraction)
+                fraction > progress ->
+                    lerp(height, expanded.toFloat(), (fraction - progress) / (1f - progress))
+                fraction < progress -> lerp(compact.toFloat(), height, fraction / progress)
+                else -> height
+            }
+        progress = fraction
+        return height.roundToInt()
+    }
 }
 
 /**
@@ -206,7 +282,8 @@ private enum class SurfaceSlot {
  * rested at, so text that arrives in one piece, such as a transcript, does not make it jump.
  *
  * [bottomBar] takes the toolbar's place, or the whole capsule when [hidesContent], as
- * [bottomBarProgress] goes to 1. It fades in over the same slots, so the surface keeps its height.
+ * [bottomBarProgress] goes to 1. It shares the toolbar's space unless larger text needs more
+ * height.
  */
 @Composable
 internal fun OkouComposerSurfaceLayout(
@@ -218,6 +295,7 @@ internal fun OkouComposerSurfaceLayout(
     openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
     compactContentHeight: Dp = 0.dp,
     openContentHeight: Dp = 0.dp,
+    draftLineHeight: () -> Dp? = { null },
     contentInset: Dp = OkouComposerSurfaceDefaults.openTextInset,
     leading: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
@@ -225,27 +303,41 @@ internal fun OkouComposerSurfaceLayout(
     bottomBar: (@Composable () -> Unit)? = null,
     bottomBarProgress: () -> Float = { 0f },
     hidesContent: Boolean = false,
+    followup: (@Composable (FollowupPresentation) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     // Read and written only while measuring, so it needs no snapshot state.
-    val restingHeight = remember { IntArray(1) }
+    val heights = remember { SurfaceHeights() }
+    // Only an interactive preview belongs above the editor. A dismissed tray can still be fading.
+    val actionable =
+        followup != null &&
+            open &&
+            bottomBar == null &&
+            remember(expansion) { derivedStateOf { expansion() >= 1f } }.value
     Layout(
         content = {
             Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
             Box(Modifier.layoutId(SurfaceSlot.Content), propagateMinConstraints = true) {
                 content()
             }
+            if (followup != null) {
+                Box(Modifier.layoutId(SurfaceSlot.CompactHint)) {
+                    followup(FollowupPresentation.Compact)
+                }
+                Box(Modifier.layoutId(SurfaceSlot.OpenHint)) {
+                    followup(
+                        if (actionable) FollowupPresentation.Actionable
+                        else FollowupPresentation.Preview,
+                    )
+                }
+            }
             if (trailingOpen != null)
                 Box(Modifier.layoutId(SurfaceSlot.TrailingOpen)) { trailingOpen() }
             Box(Modifier.layoutId(SurfaceSlot.Trailing)) { trailing() }
             if (bottomBar != null)
                 Box(
-                    Modifier.layoutId(SurfaceSlot.BottomBar).pointerInput(Unit) {
-                        // The controls under the bar are still mounted while it fades.
-                        awaitPointerEventScope {
-                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                        }
-                    },
+                    // Shield the fading controls underneath without consuming button gestures.
+                    Modifier.layoutId(SurfaceSlot.BottomBar).pointerInput(Unit) {},
                     propagateMinConstraints = true,
                 ) {
                     bottomBar()
@@ -275,13 +367,23 @@ internal fun OkouComposerSurfaceLayout(
         val compactEnd = trailing.width + OkouSpace.xs.roundToPx()
         val start = lerp(compactStart, textInset, fraction)
         val openTopPx = openTop.roundToPx()
-        val openBottomPx = openBottom.roundToPx()
+        // At one line a taller (larger text) editor keeps its actions on the bottom edge.
+        val inset = lerp(0, toolbarInset, fraction)
+        val bar =
+            slot(SurfaceSlot.BottomBar)?.let {
+                val barWidth = (width - inset * 2).coerceAtLeast(0)
+                it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
+            }
+        // A two-line accessible timer can be taller than the toolbar it replaces.
+        val barHeight = bar?.height ?: 0
+        val openBottomPx =
+            openBottom.roundToPx() +
+                (barHeight - OkouControl.minimumTarget.roundToPx()).coerceAtLeast(0)
         // Measure the editor at its target width (matching iOS OkouComposerSurface) so open/fold
         // animations do not relayout BasicTextField on every frame.
-        val contentWidth =
-            (if (open) width - textInset * 2 else width - compactStart - compactEnd).coerceAtLeast(
-                0,
-            )
+        val compactWidth = (width - compactStart - compactEnd).coerceAtLeast(0)
+        val openWidth = (width - textInset * 2).coerceAtLeast(0)
+        val contentWidth = if (open) openWidth else compactWidth
         val contentMaxHeight =
             if (constraints.hasBoundedHeight) {
                 val verticalChrome = if (open) openTopPx + openBottomPx else 0
@@ -302,38 +404,52 @@ internal fun OkouComposerSurfaceLayout(
         val compactHeight =
             maxOf(
                 OkouControl.composerCompactHeight.roundToPx(),
-                if (open) restingHeight[0] else content.height,
+                if (open) heights.resting else content.height,
                 leading.height,
                 trailing.height,
+                barHeight,
             )
-        if (!open) restingHeight[0] = content.height
+        if (!open) heights.resting = content.height
+        // Both hints keep their final line breaks, even when folding reverses mid-frame.
+        // Only the open measurement includes the downward extension of the Use target.
+        val compactHint =
+            slot(SurfaceSlot.CompactHint)?.measure(loose.copy(maxWidth = compactWidth))
+        val hintTop = OkouComposerSurfaceDefaults.OpenTop.roundToPx()
+        val hintPadding = hintTop - openTopPx
+        val openHint =
+            slot(SurfaceSlot.OpenHint)
+                ?.measure(
+                    loose
+                        .copy(maxWidth = openWidth)
+                        .offset(vertical = -(hintTop + openBottomPx + hintPadding)),
+                )
         val openHeight =
             maxOf(
                 OkouComposerSurfaceDefaults.OpenMinHeight.roundToPx(),
                 openTopPx +
                     maxOf(content.height, openContentHeightPx.coerceAtMost(contentMaxHeight)) +
                     openBottomPx,
+                if (openHint == null) 0 else hintTop + openHint.height + openBottomPx + hintPadding,
             )
         val transitionHeight =
             motion?.transition?.measure(open, if (open) openHeight else compactHeight)
+        val measuredHeight =
+            heights.measure(
+                compactHeight,
+                openHeight,
+                fraction,
+                open = open,
+                hasHint = openHint != null,
+                transitionHeight = transitionHeight,
+            )
+        // A tall keyboard can switch to the capsule while the toolbar is still
+        // below the editor. Keep room for the new text and the remaining insets.
         val height =
-            when {
-                transitionHeight == null -> lerp(compactHeight, openHeight, fraction)
-                open -> transitionHeight
-                // A tall keyboard can switch to the capsule while the toolbar is still
-                // below the editor. Keep room for the new text and the remaining insets.
-                else -> {
+            (if (transitionHeight != null && !open) {
                     val paddedHeight = openTopPx + content.height + openBottomPx
-                    maxOf(transitionHeight, lerp(compactHeight, paddedHeight, fraction))
-                }
-            }.coerceIn(constraints.minHeight, constraints.maxHeight)
-        // At one line a taller (larger text) editor keeps its actions on the bottom edge.
-        val inset = lerp(0, toolbarInset, fraction)
-        val bar =
-            slot(SurfaceSlot.BottomBar)?.let {
-                val barWidth = (width - inset * 2).coerceAtLeast(0)
-                it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
-            }
+                    maxOf(measuredHeight, lerp(compactHeight, paddedHeight, fraction))
+                } else measuredHeight)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(width, height) {
             motion?.placed(fraction, height)
             val contentY =
@@ -343,48 +459,73 @@ internal fun OkouComposerSurfaceLayout(
                     fraction,
                 )
             val trailingX = width - inset - trailing.width
-            if (bar == null) {
-                content.placeRelative(start, contentY)
-                leading.placeRelative(inset, height - inset - leading.height)
-                trailing.placeRelative(trailingX, height - inset - trailing.height)
-                if (openOnly != null && fraction > 0f) {
-                    val openOnlyX = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
-                    val openOnlyY = height - inset - openOnly.height
-                    if (fraction < 1f) {
-                        openOnly.placeRelativeWithLayer(openOnlyX, openOnlyY) { alpha = fraction }
-                    } else {
-                        openOnly.placeRelative(openOnlyX, openOnlyY)
-                    }
-                }
-            } else {
-                val covered = bottomBarProgress().coerceIn(0f, 1f)
-                val shown = 1f - covered
-                if (hidesContent) {
-                    content.placeRelativeWithLayer(start, contentY) { alpha = shown }
-                } else {
-                    content.placeRelative(start, contentY)
-                }
-                // Fully covered controls are not placed, so neither touch nor TalkBack finds them.
-                if (shown > 0f) {
-                    leading.placeRelativeWithLayer(inset, height - inset - leading.height) {
-                        alpha = shown
-                    }
-                    trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
-                        alpha = shown
-                    }
-                    if (openOnly != null && fraction > 0f) {
-                        openOnly.placeRelativeWithLayer(
-                            trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
-                            height - inset - openOnly.height,
-                        ) {
-                            alpha = fraction * shown
-                        }
-                    }
-                }
-                bar.placeRelativeWithLayer(inset, height - inset - bar.height, zIndex = 1f) {
-                    alpha = covered
-                }
+            val bottom = height - inset
+            val toolbarY = bottom - trailing.height
+            val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
+            val shown = 1f - covered
+
+            // BasicTextField can draw an edit before the host recomposes. Decide which text
+            // owns the first line once, from the live draft at placement.
+            val draft = draftLineHeight()
+            val showHint = draft == null && compactHint != null && openHint != null
+            // Editing can resume during a send. The card may still be growing to fit the
+            // new draft even when the editor is already at its full expansion.
+            val draftLine =
+                if (open && bar == null && (fraction < 1f || height < openHeight))
+                    draft?.roundToPx()
+                else null
+            val line = if (showHint) compactHint.height else draftLine
+            val lineTop =
+                if (line == null) contentY else lerp((compactHeight - line) / 2, hintTop, fraction)
+            fun revealAfter(textHeight: Int): Float {
+                val room = openHeight - trailing.height - hintTop - textHeight
+                if (room <= 0) return fraction
+                val clear = toolbarY + toolbarInset - lineTop - textHeight
+                return (clear.toFloat() / room).coerceIn(0f, 1f)
             }
+            val modelAlpha = line?.let { revealAfter(it) } ?: fraction
+            if (showHint) {
+                // The bottom of the button target is empty. Only its visible line needs clearance.
+                val target = OkouControl.minimumTarget.roundToPx()
+                val lines = openHint.height - (target - compactHint.height).coerceAtLeast(0)
+                val reveal = revealAfter(lines)
+                if (reveal < 1f) placeVisible(compactHint, start, lineTop, shown, zIndex = -2f)
+                placeVisible(
+                    openHint,
+                    start,
+                    lineTop,
+                    reveal * shown,
+                    zIndex = if (actionable) 1f else -1f,
+                )
+            }
+            if (draftLine != null) {
+                // Fit the first line between the controls until the toolbar clears it. Reveal
+                // subsequent lines only in the space above the toolbar, without rewrapping.
+                val top = if (content.height > compactHeight) lineTop - hintPadding else contentY
+                val firstBottom = lineTop + draftLine
+                val end =
+                    if (firstBottom > toolbarY) trailingX - OkouSpace.xs.roundToPx()
+                    else width - textInset
+                val viewport =
+                    DraftViewport(
+                        (end - start).coerceIn(0, content.width),
+                        (maxOf(firstBottom, toolbarY) - top).coerceIn(0, content.height),
+                    )
+                content.placeRelativeWithLayer(start, top) {
+                    shape = viewport
+                    clip = true
+                }
+            } else if (bar != null && hidesContent) {
+                content.placeRelativeWithLayer(start, contentY) { alpha = shown }
+            } else content.placeRelative(start, contentY)
+
+            placeVisible(leading, inset, bottom - leading.height, shown)
+            placeVisible(trailing, trailingX, toolbarY, shown)
+            if (openOnly != null) {
+                val x = trailingX - OkouSpace.xs.roundToPx() - openOnly.width
+                placeVisible(openOnly, x, bottom - openOnly.height, modelAlpha * shown)
+            }
+            bar?.placeRelativeWithLayer(inset, bottom - bar.height, zIndex = 1f) { alpha = covered }
         }
     }
 }

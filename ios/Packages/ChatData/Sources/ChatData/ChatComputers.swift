@@ -106,17 +106,9 @@ public struct ChatComputerDirectory: Sendable, Equatable {
 
   public var mine: [ChatComputer] { computers.filter { !$0.shared } }
   public var shared: [ChatComputer] { computers.filter(\.shared) }
-  public var used: Int { mine.filter { $0.connection != nil }.count }
-  public func full(limit: Int?) -> Bool { limit.map { used >= $0 } ?? false }
 }
 
 extension ChatRemoteDevices {
-  private struct Allowance: Decodable, Sendable { let computerLimit: Int }
-
-  public func computerLimit() async throws -> Int {
-    try await client.request("/api/org", as: Allowance.self).computerLimit
-  }
-
   public func checkComputer(_ computer: ChatComputer) async throws -> ChatComputer {
     guard !computer.shared, let connection = computer.connection else { return computer }
     let host = try await client.request(

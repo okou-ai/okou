@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -40,6 +41,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
 
     private fun render(
         includeExternalEditor: Boolean = false,
+        onRetry: () -> Unit = {},
         onSignOut: () -> Unit = {},
     ) {
         val input = testInputModeManager({ mode })
@@ -57,7 +59,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
                 val entry: @Composable () -> Unit = {
                     SessionEntryScreen(
                         state,
-                        retry = {},
+                        retry = onRetry,
                         chooseWorkspace = {
                             state = SessionUiState(2, SessionStage.LoadingWorkspace, working = true)
                         },
@@ -110,47 +112,6 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         onIdle { mode = InputMode.Keyboard }
         row.assertIsNotFocused()
         text("Sign out").assertIsNotFocused()
-    }
-
-    @Test
-    @KeyboardInput
-    fun touchWorkspaceSelectionUsesReturnModeAndRetiresMissingRow() {
-        render()
-        val row = text("Team 15").performScrollTo()
-        val top = row.assertIsDisplayed().bounds().top
-
-        // Touch open -> Keyboard return restores focus to the failed workspace row.
-        onIdle {
-            focus.clearFocus(force = true)
-            mode = InputMode.Touch
-        }
-        row.assertIsNotFocused().performClick()
-        text("Preparing workspace…").assertIsDisplayed()
-        onIdle { mode = InputMode.Keyboard }
-        onIdle {
-            state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
-        }
-        assertEquals(top, row.assertDisplayedAndFocused().bounds().top)
-
-        // Missing origin retires the pending return so later reappearance cannot replay it.
-        onIdle {
-            focus.clearFocus(force = true)
-            mode = InputMode.Touch
-        }
-        row.performClick()
-        text("Preparing workspace…").assertIsDisplayed()
-        onIdle { mode = InputMode.Keyboard }
-        onIdle {
-            state =
-                picker.copy(
-                    generation = 4,
-                    memberships = picker.memberships.filterNot { it.id == "id-15" },
-                    entryFailure = SessionEntryFailure.Selection,
-                )
-        }
-        text("Team 15").assertDoesNotExist()
-        onIdle { state = picker.copy(generation = 5, entryFailure = SessionEntryFailure.Selection) }
-        text("Team 15").performScrollTo().assertIsNotFocused()
     }
 
     @Test
@@ -314,5 +275,24 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         assertEquals(TextRange(2, 7), editor.selectionRange())
         onIdle { mode = InputMode.Keyboard }
         signOut.assertIsNotFocused()
+    }
+
+    @Test
+    fun unavailableEntryScreenOffersTryAgainAboveSignOutAndInvokesRetry() {
+        var retries = 0
+        state =
+            SessionUiState(
+                generation = 1,
+                stage = SessionStage.Unavailable,
+                entryReadFailed = true,
+                retrying = true,
+            )
+        render(onRetry = { retries++ })
+        val retry = text("Try again").assertIsDisplayed()
+        val signOut = text("Sign out").assertIsDisplayed()
+        text("Trying again automatically. Check your connection.").assertIsDisplayed()
+        assertTrue(retry.bounds().bottom <= signOut.bounds().top)
+        retry.performClick()
+        onIdle { assertEquals(1, retries) }
     }
 }

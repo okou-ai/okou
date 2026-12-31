@@ -138,7 +138,9 @@ function cdpCommandResult(
     const objectId = String(command.params.objectId ?? "");
     return {
       node: {
-        backendNodeId: objectId.endsWith("2") ? 43 : 42,
+        backendNodeId: objectId.startsWith("ref-object-")
+          ? 41 + Number(objectId.slice("ref-object-".length))
+          : 42,
         nodeName: options.nodeName ?? "INPUT",
       },
     };
@@ -310,6 +312,111 @@ describe("okou browser user-action commands", () => {
     consoleError.mockRestore();
     processExit.mockRestore();
   });
+
+  const codeField = {
+    key: "code",
+    label: "Code",
+    fieldKind: "one_time_code",
+    required: true,
+  };
+
+  function requestFields(...fields: readonly object[]) {
+    return browserCommand.parseAsync([
+      "node",
+      "okou",
+      "input-request",
+      "--title",
+      "Verify account",
+      "--reason",
+      "The website requires verification.",
+      ...fields.flatMap((field) => {
+        return ["--field", JSON.stringify(field)];
+      }),
+      "--callback-prompt",
+      "Continue verification",
+      "--json",
+    ]);
+  }
+
+  it("captures ordered targets under one key and keeps the next field independent", async () => {
+    installCdp();
+    let sent: unknown;
+    installCreateRoute((body) => {
+      sent = body;
+    });
+    const name = {
+      key: "name",
+      label: "Name",
+      fieldKind: "text",
+      required: false,
+    };
+    await requestFields(
+      { ...codeField, targets: ["@e1", "@e2", "@e3", "@e4", "@e5", "@e6"] },
+      { ...name, target: "@e7" },
+    );
+    expect(sent).toMatchObject({
+      fields: [
+        { ...codeField, backendNodeIds: [42, 43, 44, 45, 46, 47] },
+        { ...name, backendNodeId: 48 },
+      ],
+    });
+    expect(JSON.stringify(sent)).not.toContain("@e");
+  });
+
+  it.each([
+    { field: { key: "", target: "#private" }, property: "key" },
+    { field: { key: "name", target: "  " }, property: "target" },
+    {
+      field: { key: "pair", targets: ["#private", " "] },
+      property: "targets[1]",
+    },
+    {
+      field: { key: "pair", targets: [42, "#private"] },
+      property: "targets[0]",
+    },
+  ])(
+    "reports the invalid $property on a field following a group",
+    async ({ field, property }) => {
+      await expect(
+        requestFields(
+          { ...codeField, targets: ["@e1", "@e2"] },
+          { ...field, label: "Name", fieldKind: "text", required: true },
+        ),
+      ).rejects.toThrow("process.exit called");
+      const output = consoleError.mock.calls.flat().join("\n");
+      expect(JSON.parse(output)).toMatchObject({
+        error: {
+          code: "BROWSER_INPUT_INVALID_FIELD",
+          message: expect.stringContaining(`--field 2: ${property} must be`),
+        },
+      });
+      expect(output).not.toContain("#private");
+      expect(spawnSyncMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [{ ...codeField, target: "@e1", targets: ["@e1", "@e2"] }],
+    [{ ...codeField, targets: ["@e1"] }],
+    [{ ...codeField, fieldKind: "checkbox", targets: ["@e1", "@e2"] }],
+    [
+      {
+        ...codeField,
+        targets: ["@e1", "@e2", "@e3", "@e4", "@e5", "@e6", "@e7", "@e8"],
+      },
+      { ...codeField, key: "last", target: "@e9" },
+    ],
+  ])(
+    "rejects an ambiguous or unsupported group before capture %#",
+    async (...fields) => {
+      await expect(requestFields(...fields)).rejects.toThrow(
+        "process.exit called",
+      );
+      expect(consoleError.mock.calls.flat().join("\n")).toContain(
+        "BROWSER_INPUT_INVALID_FIELD",
+      );
+    },
+  );
 
   it.each(["password", "one_time_code", "number"])(
     "offers connected-email login only for login input (%s)",

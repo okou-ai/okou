@@ -21,6 +21,7 @@ use super::job_activation::{
 };
 use super::job_spawn::JobResult;
 use crate::SharedFactory;
+use crate::activation::HomeCheckout;
 use crate::executor::BlankPoolSelection;
 use crate::job_acceptance::{
     AcceptanceRequest, AcceptedJob, AcceptedResource, LocalAcceptanceOutcome,
@@ -94,6 +95,7 @@ impl AcceptanceTasks {
                 },
                 work.deadline,
                 work.completed_predecessor_run_id,
+                work.home_checkout.map(|home| home.source),
                 &context.resources(),
                 acceptance_ready,
             )
@@ -101,8 +103,7 @@ impl AcceptanceTasks {
             let outcome = match acceptance {
                 SuppliedAcceptance::Accepted(acceptance) => {
                     work.settle(Disposition::Accepted(acceptance.accepted_at));
-                    prepare_accepted(*acceptance, profile, context, work.preferred_home_source)
-                        .await
+                    prepare_accepted(*acceptance, profile, context, work.home_checkout).await
                 }
                 SuppliedAcceptance::Rejected => {
                     work.settle(Disposition::Rejected);
@@ -274,7 +275,7 @@ async fn prepare_accepted(
     acceptance: AcceptedJob,
     profile: ExecutionProfile,
     context: Arc<AcceptanceContext>,
-    preferred_home_source: Option<RunId>,
+    home_checkout: Option<HomeCheckout>,
 ) -> AcceptanceTaskOutcome {
     let AcceptedJob {
         job,
@@ -299,7 +300,7 @@ async fn prepare_accepted(
                     job,
                     cancellation,
                     handoff_context,
-                    preferred_home_source,
+                    home_checkout,
                     accepted_at,
                     profile_name,
                     rootfs_hash,
@@ -320,7 +321,7 @@ async fn prepare_accepted(
     let spawn_ctx = &context.spawn_ctx;
     let prepared = prepare_accepted_job(
         SandboxAcceptedJob {
-            preferred_home_source,
+            home_checkout,
             job,
             resource,
             cancellation,
@@ -333,7 +334,7 @@ async fn prepare_accepted(
             idle_pool: &spawn_ctx.idle_pool,
             status: &spawn_ctx.status,
             mode_rx: &context.mode_rx,
-            cancel_tokens: &context.cancel_tokens,
+            run_registry: &context.run_registry,
             spawn_ctx,
         },
     );

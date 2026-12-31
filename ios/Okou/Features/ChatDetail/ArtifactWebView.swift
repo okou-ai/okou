@@ -4,6 +4,9 @@ import WebKit
 /// Generated HTML runs in its own ephemeral WebKit session, with no app tokens or native bridge.
 struct ArtifactWebView: UIViewRepresentable {
   let url: URL
+  /// How much of each edge the controls over a full-screen page take. The page starts below the
+  /// top ones and runs on under the bottom ones to the edge of the screen.
+  var covered = EdgeInsets()
   let didFail: @MainActor (String, Int?) -> Void
   let loadingChanged: @MainActor (Bool) -> Void
   @Environment(\.openURL) private var openURL
@@ -29,7 +32,15 @@ struct ArtifactWebView: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ view: WKWebView, context: Context) {}
+  func updateUIView(_ view: WKWebView, context: Context) {
+    // The bottom stays out: WebKit fills an obscured edge with one color sampled from the page, and
+    // space past the page's end shows as a band. Both cut the page off at the controls.
+    let insets = UIEdgeInsets(
+      top: covered.top, left: covered.leading, bottom: 0, right: covered.trailing)
+    guard view.obscuredContentInsets != insets else { return }
+    view.obscuredContentInsets = insets
+    view.scrollView.contentInset = insets
+  }
 
   static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
     view.stopLoading()

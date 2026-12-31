@@ -9,6 +9,7 @@ import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.chat.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.entry.*
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
@@ -746,15 +747,17 @@ class StatusChatsWidgetSnapshotTest {
             subject.renderCurrent { finalRender = it }
             assertEquals(listOf("t1"), finalRender?.chats?.map { it.threadId })
             assertEquals(0, finalRender?.unreadCount)
+            assertEquals(1_000L, finalRender?.updatedAtMillis)
         }
         withStore(file) { fresh ->
             val persisted = checkNotNull(fresh.read())
             assertEquals(listOf("t1"), persisted.chats.map { it.threadId })
             assertEquals(0, persisted.unreadCount)
+            assertEquals(1_000L, persisted.updatedAtMillis)
         }
 
-        // 2. Store whose cache mutates before cancellation: previously published key A must not
-        // cause subsequent confirmations of A (or clear) to skip after cancelled push/publish.
+        // 2. A cancelled push or publish can mutate the cache before persistence.
+        // The next confirmation or clear must still reconcile it.
         val cacheStore = InMemoryWidgetSnapshotStore()
         val cacheRefreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val cachePublisher =
@@ -786,6 +789,7 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf(0), cacheRefreshes.map { it?.unreadCount })
         assertEquals(listOf("t-archived", "t1"), cacheStore.read()?.chats?.map { it.threadId })
         assertEquals(1, cacheStore.read()?.unreadCount)
+        assertEquals(cacheRefreshes.single(), cachePublisher.readCurrent())
 
         cachePublisher.publish(identity, idleA)
         cachePublisher.publish(identity, idleA)
@@ -796,7 +800,7 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf("t1"), reconciledPushRender?.chats?.map { it.threadId })
         assertEquals(0, reconciledPushRender?.unreadCount)
 
-        // Regular publish cancelled after cache mutation also invalidates lastPublishedKey.
+        // A cancelled regular publish also leaves the cache unconfirmed.
         val publishCacheGate = SuspendGate()
         cacheStore.afterCacheUpdate = { publishCacheGate.hold() }
         var publishCancelled = false
@@ -1026,6 +1030,10 @@ class StatusChatsWidgetSnapshotTest {
                 assertEquals(3, faultStore.updateCalls)
                 assertTrue(publisher.clear())
                 assertEquals(3, faultStore.updateCalls)
+                assertEquals(
+                    listOf("private-A", null),
+                    refreshes.map { it?.chats?.single()?.title },
+                )
             } finally {
                 sync.close()
                 syncScope.cancel()
@@ -1063,7 +1071,7 @@ class StatusChatsWidgetSnapshotTest {
     }
 
     @Test
-    fun clearIfMismatchAndPublishRetryAfterPersistenceFailuresAndRejectSessionMismatch() = runTest {
+    fun clearIfMismatchRetriesFailedClearsAndRejectsSessionMismatchAfterReadFailure() = runTest {
         val file = temp.newFolder().resolve("widget-mismatch-recovery.preferences_pb")
         val confirmed = confirmedThread()
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -1098,22 +1106,6 @@ class StatusChatsWidgetSnapshotTest {
             assertEquals(1, faultStore.updateCalls)
         }
         withStore(readFailFile) { reopened -> assertNull(reopened.read()) }
-
-        // Failed write keeps dedup key unset so a subsequent identical publish retries persistence.
-        val writeFailFile = temp.newFolder().resolve("widget-write-fail.preferences_pb")
-        withFaultStore(writeFailFile) { faultStore, snapshotStore ->
-            val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
-            faultStore.failWrites = true
-            publisher.publish(identity, confirmed)
-            assertEquals(1, faultStore.updateCalls)
-
-            faultStore.failWrites = false
-            publisher.publish(identity, confirmed)
-            assertEquals(2, faultStore.updateCalls)
-        }
-        withStore(writeFailFile) { reopened ->
-            assertEquals(listOf("t1"), reopened.read()?.chats?.map { it.threadId })
-        }
     }
 
     @Test
@@ -1356,6 +1348,9 @@ class StatusChatsWidgetSnapshotTest {
             val orgBIdentity = identity.copy(workspaceId = "org-b")
             subject.publish(orgBIdentity, confirmed)
             assertEquals("org-b", subject.readCurrent()?.workspaceId)
+            // A late confirmation from the previous workspace cannot replace or clear this one.
+            subject.publish(identity, confirmed)
+            assertEquals("org-b", subject.readCurrent()?.workspaceId)
         }
         withStore(writeWinsFile) { check -> assertEquals("org-b", check.read()?.workspaceId) }
 
@@ -1433,40 +1428,431 @@ class StatusChatsWidgetSnapshotTest {
             withContext(NonCancellable) { job.cancelAndJoin() }
         }
     }
+}
 
-    private suspend fun TestScope.withFaultStore(
-        file: File,
-        block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
-    ) {
-        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
-        try {
-            val raw =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = scope,
-                    produceFile = { file },
+private suspend fun TestScope.withFaultStore(
+    file: File,
+    block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
+) {
+    val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+    val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+    try {
+        val raw =
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                scope = scope,
+                produceFile = { file },
+            )
+        val faultStore = FaultInjectingDataStore(raw)
+        block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
+    } finally {
+        withContext(NonCancellable) { job.cancelAndJoin() }
+    }
+}
+
+private suspend fun StatusChatsWidgetPublisher.readCurrent(
+    authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
+): StatusChatsWidgetSnapshot? {
+    val rendered = mutableListOf<StatusChatsWidgetSnapshot?>()
+    renderCurrent(authReadyTimeoutMillis) { rendered += it }
+    return rendered.single()
+}
+
+private fun publisher(
+    store: WidgetSnapshotStore,
+    onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
+    clock: () -> Long = System::currentTimeMillis,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    authentication: Authentication? = null,
+) =
+    StatusChatsWidgetPublisher(
+        store,
+        { "New chat" },
+        onChanged,
+        clock,
+        ioDispatcher,
+        authentication,
+    )
+
+class StatusChatsWidgetDisplayRefreshTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private fun confirmed(at: Long) =
+        ChatListUiState(
+            threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha")),
+            confirmedAt = at,
+            indicators =
+                Indicators(
+                    threads = mapOf("t1" to IndicatorsThreadsValue.ACTIVE),
+                    unreadAt = emptyMap(),
+                ),
+        )
+
+    @Test
+    fun firstConfirmationAfterRestartRefreshesOnceWithTheStoredUpdateTime() = runTest {
+        val file = temp.newFolder().resolve("widget-restart.preferences_pb")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val auth = TestAuthentication(testAuthenticationState())
+        val firstUpdate = 1_000L
+        val nextDay = firstUpdate + TimeUnit.DAYS.toMillis(1)
+
+        withFaultStore(file) { _, store ->
+            publisher(
+                    store,
+                    clock = { firstUpdate },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
                 )
-            val faultStore = FaultInjectingDataStore(raw)
-            block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
-        } finally {
-            withContext(NonCancellable) { job.cancelAndJoin() }
+                .publish(homeSurfaceIdentity, confirmed(firstUpdate))
+        }
+
+        withFaultStore(file) { writes, store ->
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { nextDay },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+            assertFalse(store.hasCachedValue)
+            assertTrue(subject.clearIfMismatch(homeSurfaceIdentity))
+            subject.publish(homeSurfaceIdentity, confirmed(nextDay))
+            subject.publish(homeSurfaceIdentity, confirmed(nextDay + 1))
+
+            val displayed = checkNotNull(refreshes.single())
+            assertEquals(1, displayed.workingCount)
+            assertEquals(firstUpdate, displayed.updatedAtMillis)
+            assertEquals(displayed, store.read())
+            assertEquals(0, writes.updateCalls)
         }
     }
 
-    private fun publisher(
-        store: WidgetSnapshotStore,
-        onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
-        clock: () -> Long = System::currentTimeMillis,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-        authentication: Authentication? = null,
-    ) =
-        StatusChatsWidgetPublisher(
-            store,
-            { "New chat" },
-            onChanged,
-            clock,
-            ioDispatcher,
-            authentication,
-        )
+    @Test
+    fun partialLauncherUpdateRetriesEvenIfTheClockFormatSwitchesBack() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        var use24Hour = true
+        val first = mutableListOf<Boolean>()
+        val second = mutableListOf<Boolean>()
+        var failSecond = false
+        val subject =
+            StatusChatsWidgetPublisher(
+                store = store,
+                untitledLabel = { "New chat" },
+                onChanged = {
+                    first += use24Hour
+                    if (failSecond) error("Second widget update failed")
+                    second += use24Hour
+                },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                is24HourFormat = { use24Hour },
+            )
+
+        subject.publish(homeSurfaceIdentity, confirmed(1))
+        use24Hour = false
+        failSecond = true
+        subject.publish(homeSurfaceIdentity, confirmed(2))
+        subject.publish(homeSurfaceIdentity, confirmed(3))
+        assertEquals(listOf(true, false, false), first)
+        assertEquals(listOf(true), second)
+
+        use24Hour = true
+        failSecond = false
+        subject.publish(homeSurfaceIdentity, confirmed(4))
+        subject.publish(homeSurfaceIdentity, confirmed(5))
+        assertEquals(listOf(true, false, false, true), first)
+        assertEquals(listOf(true, true), second)
+        assertEquals(1, store.writeCount)
+    }
+
+    @Test
+    fun identicalConfirmationRestoresANewWidgetAfterItsFirstRenderFails() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val updates = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val subject =
+            publisher(
+                store,
+                onChanged = { updates += it },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+            )
+        subject.publish(homeSurfaceIdentity, confirmed(1))
+        val original = checkNotNull(updates.single())
+        updates.clear()
+
+        // The launcher adds a widget after the last successful update to all existing widgets.
+        val failure = IllegalStateException("New widget update failed")
+        val thrown = runCatching { subject.renderCurrent { throw failure } }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+        assertEquals(failure.message, thrown?.message)
+
+        subject.publish(homeSurfaceIdentity, confirmed(2))
+        assertEquals("Alpha", updates.single()?.chats?.single()?.title)
+        subject.renderCurrent { assertEquals(original, it) }
+        subject.publish(homeSurfaceIdentity, confirmed(3))
+        assertEquals(listOf(original), updates)
+        assertEquals(1, store.writeCount)
+    }
+
+    @Test
+    fun repeatedSignOutRetriesOnlyTheIncompleteLauncherClear() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val first = mutableListOf<String?>()
+        val second = mutableListOf<String?>()
+        var failSecond = false
+        val subject =
+            publisher(
+                store,
+                onChanged = {
+                    val title = it?.chats?.single()?.title
+                    first += title
+                    if (failSecond) error("Second widget update failed")
+                    second += title
+                },
+                ioDispatcher = dispatcher,
+            )
+        val sync = HomeScreenSync(backgroundScope, { null }, { subject }, dispatcher)
+        val owner = Any()
+        try {
+            subject.publish(homeSurfaceIdentity, confirmed(1))
+            failSecond = true
+            sync.clearAndAwait(owner)
+            assertNull(store.read())
+            assertNull(subject.readCurrent())
+            assertNull(first.last())
+            assertEquals("Alpha", second.last())
+
+            failSecond = false
+            sync.clearAndAwait(owner)
+            sync.clearAndAwait(owner)
+            assertEquals(listOf("Alpha", null, null), first)
+            assertEquals(listOf("Alpha", null), second)
+            assertEquals(1, store.clearCount)
+        } finally {
+            sync.close()
+        }
+    }
+
+    @Test
+    fun retryAfterMidnightPersistsTheTimeAlreadyShownForTheSameContent() = runTest {
+        val file = temp.newFolder().resolve("widget-write-fail.preferences_pb")
+        val firstUpdate = 1_000L
+        var now = firstUpdate
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        withFaultStore(file) { writes, store ->
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    authentication = TestAuthentication(testAuthenticationState()),
+                )
+            writes.failWrites = true
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            val displayed = checkNotNull(refreshes.single())
+            assertEquals(1, displayed.workingCount)
+            assertEquals(firstUpdate, displayed.updatedAtMillis)
+            assertEquals(1, writes.updateCalls)
+
+            writes.failWrites = false
+            now += TimeUnit.DAYS.toMillis(1)
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            subject.publish(homeSurfaceIdentity, confirmed(now + 1))
+            assertEquals(listOf(displayed, displayed), refreshes)
+            assertEquals(2, writes.updateCalls)
+        }
+        withFaultStore(file) { _, reopened ->
+            val saved = checkNotNull(reopened.read())
+            assertEquals(listOf("t1"), saved.chats.map { it.threadId })
+            assertEquals(firstUpdate, saved.updatedAtMillis)
+        }
+    }
+
+    @Test
+    fun reopeningTheNewWorkspaceRetriesItsSnapshotAfterBothClearAndWriteFail() = runTest {
+        val file = temp.newFolder().resolve("widget-switch-retry.preferences_pb")
+        val auth = TestAuthentication()
+        val next = homeSurfaceIdentity.copy(workspaceId = "org-b")
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        withFaultStore(file) { writes, store ->
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    authentication = auth,
+                )
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            auth.state.value = testAuthenticationState(workspace = next.workspaceId)
+            writes.failWrites = true
+            assertFalse(subject.clearIfMismatch(next))
+            assertNull(refreshes.last())
+            refreshes.clear()
+            now = 2_000L
+            subject.publish(next, confirmed(now))
+            val displayed = checkNotNull(refreshes.single())
+            assertEquals(next.workspaceId, displayed.workspaceId)
+            assertEquals(now, displayed.updatedAtMillis)
+
+            // Reopening the workspace checks its identity before the next chat confirmation.
+            assertFalse(subject.clearIfMismatch(next))
+            assertEquals(listOf(displayed), refreshes)
+            writes.failWrites = false
+            now += TimeUnit.DAYS.toMillis(1)
+            assertTrue(subject.clearIfMismatch(next))
+            assertEquals(displayed, subject.readCurrent())
+            subject.publish(next, confirmed(now))
+            assertEquals(listOf(displayed, displayed), refreshes)
+            assertEquals(5, writes.updateCalls)
+        }
+        withFaultStore(file) { _, reopened -> assertEquals(refreshes.last(), reopened.read()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun revocationDuringWorkspaceRecoveryClearsTheWidgetQueuedReadAndDisk() = runTest {
+        val file = temp.newFolder().resolve("widget-switch-revoked.preferences_pb")
+        val auth = TestAuthentication()
+        val next = homeSurfaceIdentity.copy(workspaceId = "org-b")
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        withFaultStore(file) { writes, store ->
+            val subject =
+                publisher(
+                    store,
+                    onChanged = { refreshes += it },
+                    clock = { now },
+                    ioDispatcher = StandardTestDispatcher(testScheduler),
+                    authentication = auth,
+                )
+            subject.publish(homeSurfaceIdentity, confirmed(now))
+            auth.state.value = testAuthenticationState(workspace = next.workspaceId)
+            writes.failWrites = true
+            assertFalse(subject.clearIfMismatch(next))
+            subject.publish(next, confirmed(now))
+            assertEquals(next.workspaceId, refreshes.last()?.workspaceId)
+            assertEquals("Alpha", refreshes.last()?.chats?.single()?.title)
+            refreshes.clear()
+
+            // The old workspace is still on disk when the new one reopens after midnight.
+            now += TimeUnit.DAYS.toMillis(1)
+            writes.failWrites = false
+            val retry = SuspendGate()
+            writes.beforeUpdate = { retry.hold() }
+            val reopening = async { subject.clearIfMismatch(next) }
+            val queuedRead = async {
+                retry.started.await()
+                subject.readCurrent()
+            }
+            completeOnExit(retry.release) {
+                retry.started.await()
+                runCurrent()
+                assertFalse(queuedRead.isCompleted)
+                auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+            }
+            assertTrue(reopening.await())
+            assertNull(queuedRead.await())
+            subject.publish(next, confirmed(now))
+            assertNull(refreshes.single())
+            assertNull(store.read())
+        }
+        withFaultStore(file) { _, reopened -> assertNull(reopened.read()) }
+    }
+
+    @Test
+    fun identicalConfirmationStillClearsRevokedContentInTheSameTimeContext() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val auth = TestAuthentication()
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val subject =
+            publisher(
+                store,
+                onChanged = { refreshes += it },
+                clock = { 1_000L },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                authentication = auth,
+            )
+        subject.publish(homeSurfaceIdentity, confirmed(1_000L))
+        auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
+        subject.publish(homeSurfaceIdentity, confirmed(2_000L))
+
+        assertEquals(listOf("Alpha", null), refreshes.map { it?.chats?.single()?.title })
+        assertNull(store.read())
+    }
+
+    @Test
+    fun accessLostBeforeOrDuringRetryClearsTheWidgetAndDisk() = runTest {
+        val revoked = testAuthenticationState().copy(membershipAccess = emptyList())
+        for (duringWrite in listOf(false, true)) {
+            val file = temp.newFolder().resolve("widget-revoked.preferences_pb")
+            val auth = TestAuthentication(testAuthenticationState())
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            withFaultStore(file) { writes, store ->
+                val subject =
+                    publisher(
+                        store,
+                        onChanged = { refreshes += it },
+                        ioDispatcher = StandardTestDispatcher(testScheduler),
+                        authentication = auth,
+                    )
+                writes.failWrites = true
+                subject.publish(homeSurfaceIdentity, confirmed(1_000L))
+                assertEquals("Alpha", refreshes.single()?.chats?.single()?.title)
+
+                writes.failWrites = false
+                if (duringWrite) {
+                    writes.beforeUpdate = { auth.state.value = revoked }
+                } else {
+                    auth.state.value = revoked
+                }
+                subject.publish(homeSurfaceIdentity, confirmed(2_000L))
+                subject.publish(homeSurfaceIdentity, confirmed(3_000L))
+                assertNull(refreshes.drop(1).single())
+                assertNull(store.read())
+                assertEquals(if (duringWrite) 3 else 2, writes.updateCalls)
+            }
+            withFaultStore(file) { _, reopened -> assertNull(reopened.read()) }
+        }
+    }
+
+    @Test
+    fun dateRolloverClearsUnauthorizedRowsAndAllowsRepublishAfterSignIn() = runTest {
+        val store = InMemoryWidgetSnapshotStore()
+        val auth = TestAuthentication(testAuthenticationState())
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        var now = 1_000L
+        val subject =
+            publisher(
+                store = store,
+                onChanged = { refreshes += it },
+                clock = { now },
+                ioDispatcher = StandardTestDispatcher(testScheduler),
+                authentication = auth,
+            )
+        val confirmed =
+            ChatListUiState(
+                threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha")),
+                confirmedAt = now,
+            )
+        subject.publish(homeSurfaceIdentity, confirmed)
+        assertEquals("Alpha", refreshes.single()?.chats?.single()?.title)
+
+        auth.state.value = AuthenticationState(initialized = true)
+        now += TimeUnit.DAYS.toMillis(1)
+        subject.publish(homeSurfaceIdentity, confirmed)
+        assertNull(refreshes.last())
+        assertNull(store.read())
+        assertEquals(1, store.writeCount)
+
+        auth.state.value = testAuthenticationState()
+        subject.publish(homeSurfaceIdentity, confirmed)
+        assertEquals("Alpha", refreshes.last()?.chats?.single()?.title)
+        assertEquals(now, store.read()?.updatedAtMillis)
+    }
 }

@@ -30,6 +30,16 @@ import { androidPushRegistrationsContract } from "../../contracts/android-push-r
 import { remoteDevicesContract } from "../../contracts/remote-devices";
 
 describe("selected Kotlin wire generation", () => {
+  it("keeps a nullable reflection inside a non-null Retrofit response", () => {
+    const files = renderKotlinFiles();
+    expect(files.get("CanonicalApi.kt")).toContain(
+      "Response<ForYouReflection>",
+    );
+    expect(files.get("ApiModels.kt")).toContain(
+      "value class ForYouReflection(val value: ForYouReflectionValue?)",
+    );
+  });
+
   it("binds native banking status and mutations to the current workspace contract", () => {
     const files = renderKotlinFiles();
     const api = files.get("CanonicalApi.kt");
@@ -390,7 +400,7 @@ describe("selected Kotlin wire generation", () => {
       "package ai.okou.android.api.generated.artifacts",
     );
     expect(artifactsApi).toContain("interface ArtifactsApi {");
-    expect(artifactsApi).toContain('@GET("/api/artifacts/catalog")');
+    expect(artifactsApi).toContain('@GET("/api/artifacts/sync")');
     expect(artifactsApi).toContain(
       '@GET("/api/artifact-references/{reference}/download")',
     );
@@ -407,7 +417,7 @@ describe("selected Kotlin wire generation", () => {
       "import ai.okou.android.api.generated.CanonicalTrue",
     );
     expect(artifactsModels).toContain("sealed interface ArtifactDownload");
-    expect(artifactsModels).toContain("data class ArtifactCatalog(");
+    expect(artifactsModels).toContain("data class ArtifactSyncPage(");
     expect(artifactsModels).not.toContain("data object CanonicalTrue");
 
     expect(bankingApi).toContain(
@@ -554,9 +564,7 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(remoteApi).toContain("interface RemoteDevicesApi {");
     expect(remoteApi).toContain('@GET("/api/remote-devices/directory")');
-    expect(remoteApi).toContain(
-      '@POST("/api/chat-threads/{threadId}/remote-connection-approval")',
-    );
+    expect(remoteApi).toContain('@POST("/api/remote-devices/batch-approval")');
     expect(remoteApi).toContain(
       '@PUT("/api/remote-devices/{deviceId}/service-access")',
     );
@@ -714,7 +722,6 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
-    expect(coreApi).not.toContain("/remote-connection-approval");
     expect(coreModels).not.toContain("ComposerWorkflow");
     expect(coreModels).toContain("data class ChatUploadedFile(");
     expect(coreModels).not.toContain("data class ConnectedConnectors(");
@@ -725,7 +732,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class AndroidUpgradeRequired(");
     expect(coreModels).not.toContain("data class SessionOutputDelta(");
     expect(coreModels).not.toContain("data object CanonicalTrue");
-    expect(coreModels).not.toContain("data class ArtifactCatalog(");
+    expect(coreModels).not.toContain("data class ArtifactSyncPage(");
     expect(coreModels).not.toContain("sealed interface ArtifactDownload");
     expect(coreModels).not.toContain("data class BankingWorkspaceStatus(");
     expect(coreModels).not.toContain(

@@ -21,6 +21,7 @@ import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.chat.trimJsWhitespace
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
@@ -205,7 +206,7 @@ internal fun verificationOnlySheetSpec(
     verify: (() -> Unit)?,
 ): ConnectorSheetSpec =
     ConnectorSheetSpec(
-        title = stringResource(UiR.string.conversation_action_unavailable_title),
+        title = stringResource(CardsR.string.conversation_action_unavailable_title),
         onDismiss = cancel,
         contentKey = Unit,
         dismissible = canDismiss,
@@ -272,6 +273,17 @@ fun ConnectorAuthorizationSheet(
     )
 }
 
+internal fun ConnectorAuthMethod.canStartWithoutForm(): Boolean =
+    manualFields.isEmpty() &&
+        startOptions.isEmpty() &&
+        when (grantKind) {
+            ConnectorAuthGrantKind.None,
+            ConnectorAuthGrantKind.OpenIdAuth,
+            ConnectorAuthGrantKind.AuthCode,
+            ConnectorAuthGrantKind.Automatic -> true
+            else -> false
+        }
+
 @Composable
 internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     model: ConnectorModel,
@@ -292,7 +304,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     contentKey: Any? = null,
     accessLost: State<Boolean>? = null,
 ): ConnectorSheetSpec {
-    val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
+    val targetReady =
+        !waitingForAccount &&
+            !accountUnavailable &&
+            !accountsFailed &&
+            (!reauthorizing || account != null)
     val step =
         action?.authorization.takeIf {
             (targetReady && detail.data != null) || it is ConnectorAuthorization.Receipt
@@ -314,10 +330,9 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         )
     }
     val actionLabel =
-        remember(account?.id, account?.status, reauthorizing) {
+        remember(account?.id, account?.scopeMismatch, reauthorizing, addingAccount) {
             when {
-                account?.status == ConnectorAccountStatus.UpdatePermissions ->
-                    R.string.connector_update_permissions
+                account?.scopeMismatch == true -> R.string.connector_update_permissions
                 account != null || reauthorizing -> UiR.string.okou_action_reconnect
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
@@ -335,6 +350,17 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         } else emptyList()
     var selectedId by remember(service, account?.id) { mutableStateOf<String?>(null) }
     val method = methods.firstOrNull { it.id == selectedId } ?: methods.firstOrNull()
+    val builtinSlug = (detail.data?.entry?.target as? ConnectorTarget.Builtin)?.slug
+    val reviewScopes = account?.scopeMismatch == true
+    var changes by
+        remember(builtinSlug, account?.id, reviewScopes) {
+            mutableStateOf(ConnectorRead<ConnectorScopeChanges>())
+        }
+    if (reviewScopes && builtinSlug != null && step == null && targetReady) {
+        LaunchedWhenInteractive(builtinSlug, account.id) {
+            changes = model.readScopeChanges(builtinSlug, account.id)
+        }
+    }
     val methodReceipt = step is ConnectorAuthorization.Receipt && step.fromMethodForm
     val showMethodForm = step == null || methodReceipt
     val methodSubmitLabel =
@@ -381,6 +407,17 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     val stravaNativeAuthorizer = LocalStravaNativeAuthorizer.current
     val openStrava = { attemptId: String ->
         model.openStravaNative(attemptId) { stravaNativeAuthorizer.launch(context, it) }
+    }
+    fun start(method: ConnectorAuthMethod, values: Map<String, String>) {
+        val allowNativeApp =
+            when {
+                builtinSlug == null ||
+                    method.grantKind != ConnectorAuthGrantKind.AuthCode ||
+                    method.id != "oauth" -> false
+                isStravaNativeConnector(builtinSlug) -> stravaNativeAuthorizer.isAvailable(context)
+                else -> googleNativeAuthorizer.isAvailable(context)
+            }
+        model.startAuthorization(account?.id, method.id, values, allowNativeApp = allowNativeApp)
     }
     if (step is ConnectorAuthorization.StravaNative) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
@@ -478,6 +515,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     (awaitingExternalReceipt || codeLength in 1..CONNECTOR_EXTERNAL_CODE_LIMIT)
             null ->
                 canModify &&
+                    (!reviewScopes || changes.data != null) &&
                     action?.problem != ConnectorProblem.AuthorizationUnconfirmed &&
                     method != null &&
                     method.manualFields.all {
@@ -486,6 +524,21 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
             else -> canContinue
         }
+    // Only a fresh, user-opened panel may initiate a request. Subsequent attempts are explicit.
+    var started by remember(contentKey, builtinSlug, account?.id) { mutableStateOf(false) }
+    val direct =
+        methods.singleOrNull()?.takeIf {
+            it.canStartWithoutForm() && !reviewScopes && detail.data?.showGoogleWarning != true
+        }
+    val startingDirectly = direct != null && canSubmit && action == null && !started
+    if (startingDirectly) {
+        LaunchedWhenInteractive(direct.id, account?.id) {
+            if (accessLost?.value != true) {
+                started = true
+                start(direct, emptyMap())
+            }
+        }
+    }
     var helpProblem by
         remember(service, account?.id, method?.id, step, idle) {
             mutableStateOf<ConnectorProblem?>(null)
@@ -543,28 +596,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                                 if (method != null) {
                                     val values =
                                         options + fields.mapValues { it.value.text.toString() }
-                                    val builtinSlug =
-                                        (detail.data?.entry?.target as? ConnectorTarget.Builtin)
-                                            ?.slug
-                                    val allowNativeApp =
-                                        when {
-                                            builtinSlug == null -> false
-                                            isGoogleNativeConnector(builtinSlug) ->
-                                                googleNativeAuthorizer.isAvailable(context)
-                                            isStravaNativeConnector(builtinSlug) ->
-                                                stravaNativeAuthorizer.isAvailable(context)
-                                            else -> false
-                                        }
-                                    model.startAuthorization(
-                                        account?.id,
-                                        method.id,
-                                        values.filterValues { it.isNotBlank() },
-                                        allowNativeApp = allowNativeApp,
-                                    )
+                                    start(method, values.filterValues { it.isNotBlank() })
                                 }
                         }
                     },
-                    confirmEnabled = canSubmit,
+                    confirmEnabled = canSubmit && !startingDirectly,
                     cancelEnabled = canDismiss,
                     confirmLayoutLabels =
                         when {
@@ -616,7 +652,10 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                             else -> emptyList()
                         },
                     confirmPending =
-                        !idle || waitingForDevice || step is ConnectorAuthorization.GoogleNative,
+                        startingDirectly ||
+                            !idle ||
+                            waitingForDevice ||
+                            step is ConnectorAuthorization.GoogleNative,
                     secondaryAction = {
                         if (browserVerification || browserReceipt)
                             OkouActionButton(
@@ -634,6 +673,12 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
         },
     ) {
         ConnectorAuthorizationAccount(accountLabel)
+        if (step == null && detail.data?.showGoogleWarning == true) {
+            SettingsSheetDescription(stringResource(R.string.connector_google_warning))
+        }
+        if (step == null && reviewScopes) {
+            ConnectorScopeReview(changes)
+        }
         if (
             step is ConnectorAuthorization.Browser ||
                 step is ConnectorAuthorization.StravaNative ||
@@ -729,6 +774,28 @@ private val connectorAuthorizationStatusLabels =
             ConnectorProblem.VerificationNetwork,
         )
         .map(::connectorActionProblemMessage)
+
+@Composable
+private fun ConnectorScopeReview(read: ConnectorRead<ConnectorScopeChanges>) {
+    val changes = read.data
+    if (changes == null) {
+        SettingsSheetDescription(
+            stringResource(
+                if (read.failure == null) R.string.connector_loading_permissions
+                else R.string.connector_permissions_failed,
+            ),
+        )
+        return
+    }
+    if (changes.added.isNotEmpty()) {
+        SettingsSheetDescription(stringResource(R.string.connector_scopes_added))
+        SettingsSheetDescription(changes.added.joinToString("\n") { "+ $it" })
+    }
+    if (changes.removed.isNotEmpty()) {
+        SettingsSheetDescription(stringResource(R.string.connector_scopes_removed))
+        SettingsSheetDescription(changes.removed.joinToString("\n") { "− $it" })
+    }
+}
 
 @Composable
 internal fun ConnectorAuthorizationFeedback(
@@ -930,7 +997,7 @@ internal fun ConnectorInput(
 
 /** Provider UI shared with inline approvals that already collected the account decision. */
 @Composable
-fun ConnectorOAuthLaunch(
+internal fun ConnectorOAuthLaunch(
     model: ConnectorModel,
     action: ConnectorAction?,
     step: ConnectorAuthorization? = action?.authorization,

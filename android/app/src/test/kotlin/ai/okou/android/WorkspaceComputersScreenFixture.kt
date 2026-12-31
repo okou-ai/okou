@@ -10,9 +10,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.flow.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h900dp")
@@ -63,9 +60,6 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
             )
             .sessions
 
-    protected fun connectHost(body: String): String =
-        Json.parseToJsonElement(body).jsonObject.getValue("connectionId").jsonPrimitive.content
-
     protected fun sharedDevice() =
         ownedDevice().copy(id = "dev-shared", displayName = "Shared Build Mac", sharedWithMe = true)
 
@@ -74,11 +68,9 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
         initialType: WorkspaceSearchType = WorkspaceSearchType.Computers,
         chatsState: ChatListUiState = ChatListUiState(confirmedAt = 1),
         initialComputerId: String? = null,
-        computerLimit: () -> Int? = { null },
         isWorkspaceAdmin: Boolean = false,
         onManageCloudLimit: (() -> Boolean)? = { false },
         actionsEnabled: () -> Boolean = { true },
-        startupRecovery: (@Composable () -> Unit)? = null,
         fontScale: Float? = null,
     ) = compose.setContent {
         val content: @Composable () -> Unit = {
@@ -89,11 +81,9 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
                     computers = computers,
                     initialComputerId = initialComputerId,
                     currentUserId = "user-1",
-                    computerLimit = computerLimit(),
                     isWorkspaceAdmin = isWorkspaceAdmin,
                     onManageCloudLimit = onManageCloudLimit,
                     actionsEnabled = actionsEnabled(),
-                    startupRecovery = startupRecovery,
                 )
             }
         }

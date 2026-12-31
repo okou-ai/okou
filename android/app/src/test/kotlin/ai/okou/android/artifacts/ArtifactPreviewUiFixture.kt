@@ -129,15 +129,17 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         interactive: Boolean = true,
     ) = mountLocalViewer(listOf(item), scopeTitle = scopeTitle, interactive = interactive)
 
-    protected fun createModel(api: ChatListApiFixture): ArtifactCatalogModel =
-        compose.runOnUiThread {
-            ViewModelProvider(
-                compose.activity,
-                viewModelFactory {
-                    initializer { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) }
-                },
-            )[ArtifactCatalogModel::class.java]
-        }
+    protected fun createModel(
+        api: ChatListApiFixture,
+        cache: ArtifactCatalogCache? = null,
+    ): ArtifactCatalogModel = compose.runOnUiThread {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts, cache) {} }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
 
     protected fun awaitViewIntent(
         expectedType: String? = null,
@@ -166,14 +168,6 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
             )
         }
     }
-
-    protected fun backToDirectory(backDescription: String, filename: String, rowTag: String) =
-        compose.runWithManualClock {
-            desc(backDescription).performClick()
-            val title = hasTestTag("artifact_preview_title") and hasText(filename)
-            compose.mainClock.advanceTimeUntil(1_000) { hasAny(title) }
-            tag(rowTag).assertExists()
-        }
 
     protected fun withRemoteArtifactPreview(
         id: String,

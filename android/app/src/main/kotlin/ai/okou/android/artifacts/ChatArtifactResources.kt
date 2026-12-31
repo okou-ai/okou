@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.chat.ChatResourceOrigin
+import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
@@ -8,8 +9,20 @@ import ai.okou.android.chat.link
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R as WorkflowsR
+import ai.okou.android.workflowLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+
+internal fun List<ConfirmedChat>.visibleRelatedChatTitles(ids: Set<String>): Map<String, String?> {
+    if (ids.isEmpty()) return emptyMap()
+    return buildMap(minOf(ids.size, size)) {
+        for (chat in this@visibleRelatedChatTitles) {
+            if (chat.hidden == true || chat.id !in ids) continue
+            put(chat.id, chat.title)
+            if (size == ids.size) break
+        }
+    }
+}
 
 @Composable
 internal fun ConversationUiState.resourceHistory(
@@ -45,7 +58,11 @@ internal fun ConversationUiState.resourceHistory(
                 onOpenWorkflow?.let { open ->
                     ChatResourceHistory.Workflows(
                         ids = references.workflowIds,
-                        fallbackTitle = WorkflowsR.string.workspace_workflows,
+                        fallbackTitle =
+                            workflowLabel(
+                                WorkflowsR.string.workspace_workflows,
+                                WorkflowsR.string.workspace_skills,
+                            ),
                         subtitle = WorkflowsR.string.workflow_automations,
                         open = open,
                     )

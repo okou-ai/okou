@@ -2,13 +2,12 @@ import ChatDomain
 import Foundation
 
 public enum VoiceDraftError: LocalizedError {
-  case unavailable, changed, durationLimit
+  case unavailable, changed
 
   public var errorDescription: String? {
     switch self {
     case .unavailable: "Cannot restore this recording. Discard it to start another."
     case .changed: "This recording changed. Reopen the draft and try again."
-    case .durationLimit: "The one-hour recording limit was reached. Your recording is saved."
     }
   }
 }
@@ -18,7 +17,7 @@ public struct VoiceDraftStorage: Sendable {
 
   public init(directory: URL) { self.directory = directory }
 
-  /// Isolated temporary recording storage for ephemeral composers such as For you and Fork.
+  /// Isolated temporary recording storage for ephemeral composers such as Fork.
   /// The directory is created only when recording begins and removed when the draft is discarded.
   public static func ephemeral(id: UUID = UUID()) -> VoiceDraftStorage {
     VoiceDraftStorage(
@@ -36,35 +35,21 @@ public struct VoiceDraftStorage: Sendable {
   }
 }
 
-/// Audio bytes and completed segments survive process exit independently of HTTP work.
+/// Local recordings survive process exit independently of HTTP work.
 /// One composer owns a session; cancellation never removes its recovery files.
 public actor VoiceDraftSession {
   public static let sampleRate = 16_000
-  private static let segmentSamples = 15 * sampleRate
-  private static let overlapSamples = 2 * sampleRate
-  private static let maximumBytes = 60 * 60 * sampleRate * 2
+  private static let maximumBytes = 25 * 1024 * 1024 - 44
 
-  private struct Segment: Codable {
-    let endSample: Int
-    let transcript: String
-    let vadPolicyVersion: String?
-  }
   private struct Record: Codable {
     let id: UUID
-    let context: VoiceEditorContext
-    var asVoiceMessage: Bool?
     var uploadedClipID: String?
-    var segments: [Segment] = []
-    var text: String?
   }
 
   public nonisolated let restoredRecordingID: UUID?
-  public nonisolated let restoredAsVoiceMessage: Bool
   public nonisolated let restoredDuration: Double
-  public var hasPreparedText: Bool { record?.text != nil }
   private let storage: VoiceDraftStorage
   private let client: VoiceInputClient
-  private let activityDetection: any VoiceActivityDetection
   private var record: Record?
   private var sampleCount: Int
   private var encoder: VoiceOpusEncoder?
@@ -73,41 +58,32 @@ public actor VoiceDraftSession {
   deinit { staging?.cancel() }
 
   public init(
-    client: VoiceInputClient, storage: VoiceDraftStorage,
-    activityDetection: any VoiceActivityDetection
+    client: VoiceInputClient, storage: VoiceDraftStorage
   ) throws {
     self.client = client
     self.storage = storage
-    self.activityDetection = activityDetection
     if storage.hasRecording {
-      var saved = try JSONDecoder().decode(
+      let saved = try JSONDecoder().decode(
         Record.self, from: Data(contentsOf: storage.directory.appendingPathComponent("record.json"))
       )
       let size =
         try storage.directory.appendingPathComponent("audio.pcm")
         .resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-      guard size.isMultiple(of: 2), size <= Self.maximumBytes,
-        (saved.segments.last?.endSample ?? 0) <= size / 2
-      else { throw VoiceDraftError.unavailable }
-      // A changed detector must reconsider locally skipped audio, including a
-      // cached final text. Later segments depend on that transcript context.
-      if let stale = saved.segments.firstIndex(where: {
-        $0.vadPolicyVersion != nil && $0.vadPolicyVersion != activityDetection.policyVersion
-      }) {
-        saved.segments.removeSubrange(stale...)
-        saved.text = nil
+      // Older drafts can be an hour long. Keep them recoverable. uploadClip
+      // checks the current message limit before reading the audio.
+      guard size.isMultiple(of: 2), size <= 60 * 60 * Self.sampleRate * 2 else {
+        throw VoiceDraftError.unavailable
       }
       record = saved
       sampleCount = size / 2
     } else {
       sampleCount = 0
     }
-    restoredAsVoiceMessage = record?.asVoiceMessage == true
     restoredRecordingID = record?.id
     restoredDuration = Double(sampleCount) / Double(Self.sampleRate)
   }
 
-  public func begin(context: VoiceEditorContext, asVoiceMessage: Bool = false) throws -> UUID {
+  public func begin() throws -> UUID {
     guard record == nil, !storage.hasRecording else { throw VoiceDraftError.changed }
     try FileManager.default.createDirectory(
       at: storage.directory, withIntermediateDirectories: true,
@@ -119,20 +95,19 @@ public actor VoiceDraftSession {
     try Data().write(
       to: directory.appendingPathComponent("audio.pcm"),
       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-    let saved = Record(id: UUID(), context: context, asVoiceMessage: asVoiceMessage)
+    let saved = Record(id: UUID())
     try save(saved)
     record = saved
     sampleCount = 0
-    encoder = asVoiceMessage ? VoiceOpusEncoder() : nil
+    encoder = VoiceOpusEncoder()
     return saved.id
   }
 
   public func append(_ pcm: Data, recordingID: UUID) throws -> Double {
     guard record?.id == recordingID else { throw VoiceDraftError.changed }
     guard pcm.count.isMultiple(of: 2) else { throw VoiceDraftError.unavailable }
-    let maximum = record?.asVoiceMessage == true ? 25 * 1024 * 1024 - 44 : Self.maximumBytes
-    let remaining = maximum - sampleCount * 2
-    let bytes = pcm.prefix(remaining)
+    let remaining = Self.maximumBytes - sampleCount * 2
+    let bytes = pcm.prefix(max(0, remaining))
     let file = try FileHandle(forWritingTo: storage.directory.appendingPathComponent("audio.pcm"))
     defer { try? file.close() }
     try file.seekToEnd()
@@ -152,78 +127,10 @@ public actor VoiceDraftSession {
       }
     }
     if bytes.count < pcm.count {
-      if record?.asVoiceMessage == true {
-        throw ChatError.invalidContract(
-          "Voice recordings can contain up to 25 MiB. Your recording is saved.")
-      }
-      throw VoiceDraftError.durationLimit
+      throw ChatError.invalidContract(
+        "Voice recordings can contain up to 25 MiB. Your recording is saved.")
     }
     return Double(sampleCount) / Double(Self.sampleRate)
-  }
-
-  public func transcribeAvailable(recordingID: UUID, finished: Bool = false) async throws {
-    while let current = record, current.id == recordingID {
-      let previousEnd = current.segments.last?.endSample ?? 0
-      guard previousEnd < sampleCount else { return }
-      let start = max(0, previousEnd - Self.overlapSamples)
-      let end = min(sampleCount, start + Self.segmentSamples)
-      if !finished && end - start < Self.segmentSamples { return }
-      let file = try FileHandle(
-        forReadingFrom: storage.directory.appendingPathComponent("audio.pcm"))
-      let pcm: Data
-      do {
-        try file.seek(toOffset: UInt64(start * 2))
-        pcm = try file.read(upToCount: (end - start) * 2) ?? Data()
-        try file.close()
-      } catch {
-        try? file.close()
-        throw error
-      }
-      // Earlier overlap cannot establish that this segment contains new speech.
-      // Preserve the original segment bytes when speech is weak or uncertain.
-      let overlap = previousEnd - start
-      let mayContainSpeech = try await activityDetection.mayContainSpeech(
-        Data(pcm.dropFirst(overlap * 2)))
-      try Task.checkCancellation()
-      guard record?.id == recordingID,
-        (record?.segments.last?.endSample ?? 0) == previousEnd
-      else { throw VoiceDraftError.changed }
-      let transcript: String
-      if mayContainSpeech {
-        let previous = String(
-          current.segments.map(\.transcript).joined(separator: " ").suffix(1_000))
-        transcript = try await client.transcribe(
-          pcm: pcm, previousTranscript: previous,
-          overlapSeconds: Double(overlap) / Double(Self.sampleRate),
-          totalSeconds: Double(sampleCount) / Double(Self.sampleRate), context: current.context)
-      } else {
-        transcript = ""
-      }
-      try Task.checkCancellation()
-      guard var updated = record, updated.id == recordingID,
-        (updated.segments.last?.endSample ?? 0) == previousEnd
-      else { throw VoiceDraftError.changed }
-      updated.segments.append(
-        Segment(
-          endSample: end, transcript: transcript,
-          vadPolicyVersion: mayContainSpeech ? nil : activityDetection.policyVersion))
-      try save(updated)
-      record = updated
-    }
-    throw CancellationError()
-  }
-
-  public func finish(recordingID: UUID) async throws -> String {
-    try await transcribeAvailable(recordingID: recordingID, finished: true)
-    guard let current = record, current.id == recordingID else { throw VoiceDraftError.changed }
-    if let text = current.text { return text }
-    let text = try await client.polish(current.segments.map(\.transcript))
-    try Task.checkCancellation()
-    guard var updated = record, updated.id == recordingID else { throw VoiceDraftError.changed }
-    updated.text = text
-    try save(updated)
-    record = updated
-    return text
   }
 
   private func stage(_ id: UUID) async throws {
@@ -249,7 +156,7 @@ public actor VoiceDraftSession {
   }
 
   /// The composer owns the discard request across recording session replacements.
-  public func discardStaging(recordingID id: UUID) -> Task<Void, Never>? {
+  private func discardStaging(recordingID id: UUID) -> Task<Void, Never>? {
     guard record?.id == id else { return nil }
     let needsCleanup = staging != nil || (encoder?.offset ?? 0) > 0
     stop()
@@ -297,7 +204,7 @@ public actor VoiceDraftSession {
   public func uploadClip(recordingID: UUID) async throws -> String {
     guard let current = record, current.id == recordingID, sampleCount > 0
     else { throw VoiceDraftError.unavailable }
-    guard sampleCount * 2 + 44 <= 25 * 1024 * 1024 else {
+    guard sampleCount * 2 <= Self.maximumBytes else {
       throw ChatError.invalidContract(
         "Voice recordings can contain up to 25 MiB. Your recording is saved.")
     }

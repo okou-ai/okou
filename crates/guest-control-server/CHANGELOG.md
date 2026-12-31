@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.25.80](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.79...guest-control-server-v0.25.80) (2026-12-31)
+
+## [0.25.79](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.78...guest-control-server-v0.25.79) (2026-12-30)
+
+## [0.25.78](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.77...guest-control-server-v0.25.78) (2026-12-29)
+
+## [0.25.77](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.76...guest-control-server-v0.25.77) (2026-12-29)
+
+
+### Performance Improvements
+
+* **guest:** wake the idle managed task listener on shutdown ([#60880](https://github.com/okou-ai/okou/issues/60880)) ([4a3746c](https://github.com/okou-ai/okou/commit/4a3746cac94bd6edcf46d9e2a06f4a8931bedbbb))
+
 ## [0.25.76](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.75...guest-control-server-v0.25.76) (2026-12-28)
 
 ## [0.25.75](https://github.com/okou-ai/okou/compare/guest-control-server-v0.25.74...guest-control-server-v0.25.75) (2026-12-28)

@@ -20,41 +20,11 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.mockwebserver.*
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.*
 import org.robolectric.annotation.*
 
-internal const val ElicitationTestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-internal const val ElicitationFixtureFields =
-    """
-    "choice":{"type":"string","title":"Access","oneOf":[{"const":"once","title":"Allow once"}]},
-    "tags":{"type":"array","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}},
-    "include":{"type":"boolean"},
-    "limit":{"type":"integer","minimum":0,"maximum":10},
-    "reference":{"type":"string","format":"uri"},
-    "when":{"type":"string","format":"date-time"}
-"""
-
-internal fun elicitationFixtureLink(
-    fields: String = "",
-    required: String = "",
-    thread: String = CHAT_PERSONAL,
-): String {
-    val payload =
-        """{"v":1,"source":"Example tool","title":"Review  request","message":"確認してください 🔎","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
-    return elicitationLink(payload, thread)
-}
-
-internal fun elicitationLink(payload: String, thread: String = CHAT_PERSONAL) =
-    "/elicitation/$ElicitationTestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
-
 internal fun elicitationFixtureRequest(fields: String = "", required: String = "") =
-    (classifyConversationActionUrl(
-            elicitationFixtureLink(fields, required),
-            ActionContext(CHAT_PERSONAL),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+    elicitationModelRequest(ordinaryFormPayload(fields, required))
 
 internal fun memberConfirmationFixtureLink(
     payload: String = """{"v":1,"confirmation":"member"}""",
@@ -64,13 +34,7 @@ internal fun memberConfirmationFixtureLink(
 internal fun memberConfirmationFixtureRequest(
     payload: String = """{"v":1,"confirmation":"member"}""",
     thread: String = CHAT_PERSONAL,
-): ElicitationActionRequest =
-    (classifyConversationActionUrl(
-            memberConfirmationFixtureLink(payload, thread),
-            ActionContext(thread),
-        )
-            as ConversationActionBlock.Elicitation)
-        .request
+): ElicitationActionRequest = elicitationModelRequest(payload, thread)
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),
@@ -285,17 +249,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     /** A form's card puts its status and its source on one line. */
     protected fun awaitSubmitted() = await(hasText("Response submitted", substring = true))
 
-    protected fun awaitEnabled(label: String) = await(hasText(label) and isEnabled())
-
-    protected fun awaitIn(label: String, scope: SemanticsMatcher) = await(hasText(label) and scope)
-
     protected fun awaitTag(testTag: String) = await(hasTestTag(testTag))
-
-    protected fun withHeldSend(block: () -> Unit) {
-        val release = CompletableDeferred<Unit>()
-        api.send = { release.await() }
-        completeOnExit(release) { block() }
-    }
 
     protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit = onIdle {
         before()
@@ -304,12 +258,10 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
 }
 
 internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
-    private val resetThreadId = "10000000-0000-7000-8000-000000000001"
     protected val resetAccountId = "22222222-2222-4222-8222-222222222222"
     protected val resetKey = "33333333-3333-4333-8333-333333333333"
     protected val resetRequest = CodexResetRequest(resetAccountId, resetKey)
     protected val resetIdentity = "codex-team-account@example.test"
-    private val resetLink = "/subscriptions/$resetAccountId/reset?idempotencyKey=$resetKey"
     private val activeCardsJob = AtomicReference<Job?>(null)
     protected val activeResetModel = AtomicReference<CodexResetModel?>(null)
 
@@ -354,9 +306,8 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
         invalidations: Flow<Unit> = emptyFlow(),
         showCard: () -> Boolean = { true },
     ): Unit =
-        compose.renderMarkdownActionCard(
-            threadId = resetThreadId,
-            markdown = "[Reset usage]($resetLink)",
+        compose.renderConversationCard(
+            content = { CodexResetCard(resetRequest) },
             invalidations = invalidations.map { ChatChanges(runModels = true) },
             fontScale = fontScale,
             includeOverlayHost = true,

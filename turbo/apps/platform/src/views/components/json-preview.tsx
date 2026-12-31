@@ -104,16 +104,12 @@ function JsonRow({
             return toggle(node.offset, row.expanded);
           }}
         >
-          {row.expanded ? (
-            <ChevronDown size={16} />
-          ) : (
-            <ChevronRight size={16} />
-          )}
+          {row.expanded ? <ChevronDown /> : <ChevronRight />}
         </Button>
       ) : (
         <span className="w-8 shrink-0" />
       )}
-      <div className="min-w-0 flex-1 break-all py-1.5 font-mono text-sm whitespace-pre-wrap">
+      <div className="min-w-0 flex-1 break-all py-1.5 font-mono text-sm whitespace-pre-wrap mac-window:select-text">
         <span className="text-foreground">{node.label}</span>
         {": "}
         {container ? (

@@ -1,6 +1,6 @@
+import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { chatThreadArtifactsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -9,7 +9,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatThreadRoutes } from "../chat-threads";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createHostBddApi } from "./helpers/api-bdd-host";
@@ -21,15 +20,16 @@ import {
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { createPublicAutomationRunApi } from "./helpers/public-automation-run";
+import {
+  taskProgress,
+  useCreationRewards,
+} from "./helpers/get-started-progress";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const host = createHostBddApi(context);
 const callbacks = createWebhookCallbackApi(context);
-const catalogApi = setupApp({ context, routes: artifactCatalogRoutes })(
-  artifactCatalogContract,
-);
 const threadArtifactsApi = setupApp({ context, routes: chatThreadRoutes })(
   chatThreadArtifactsContract,
 );
@@ -223,20 +223,10 @@ test(
     );
     const [catalogAll, catalogForThread, legacyThreadArtifacts] =
       await Promise.all([
-        accept(
-          catalogApi.list({
-            headers: sessionHeaders,
-            query: {},
-          }),
-          [200],
-        ),
-        accept(
-          catalogApi.list({
-            headers: sessionHeaders,
-            query: { chatThreadId: run.threadId },
-          }),
-          [200],
-        ),
+        readPersonalArtifacts(context, sessionHeaders),
+        readPersonalArtifacts(context, sessionHeaders, {
+          chatThreadId: run.threadId,
+        }),
         accept(
           threadArtifactsApi.list({
             headers: sessionHeaders,
@@ -252,8 +242,8 @@ test(
       sourceUrl: completed.artifactUrl,
       aliasUrl: completed.aliasUrl,
     });
-    expect(catalogAll.body.artifacts).toContainEqual(expectedEntry);
-    expect(catalogForThread.body.artifacts).toContainEqual(expectedEntry);
+    expect(catalogAll.artifacts).toContainEqual(expectedEntry);
+    expect(catalogForThread.artifacts).toContainEqual(expectedEntry);
     expect(legacyThreadArtifacts.body).toStrictEqual({ runs: [] });
 
     const done = await callbacks.requestAgentComplete(
@@ -268,3 +258,30 @@ test(
     expect(done.status).toBe(200);
   },
 );
+
+test("credits a published website once and distinguishes it from a slide deck", async () => {
+  const owner = await publicChatActor(context);
+  storage();
+  const { bearer } = await publishInput(owner, "Build a website");
+  useCreationRewards(context);
+  const html = "<main>Release</main>";
+  const staged = await host.prepareHostedSite(bearer, requestBody(html));
+  await expect(
+    taskProgress(context, owner.actor, "website"),
+  ).resolves.toMatchObject({ completedCount: 0, rewardAmount: 200 });
+  await uploadHostedTextFiles(staged, { "/index.html": html });
+  await host.completeHostedSite(bearer, staged.deploymentId);
+  await expect(
+    taskProgress(context, owner.actor, "website"),
+  ).resolves.toMatchObject({
+    completedCount: 1,
+    canEarnMore: false,
+    earnedCredits: 0,
+  });
+  await expect(
+    taskProgress(context, owner.actor, "presentation"),
+  ).resolves.toMatchObject({ completedCount: 0 });
+  await expect(
+    taskProgress(context, owner.actor, "connector"),
+  ).resolves.toBeUndefined();
+});

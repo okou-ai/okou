@@ -1,12 +1,20 @@
 package ai.okou.android.api
 
 import ai.okou.android.*
+import java.io.IOException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -23,6 +31,12 @@ private interface PrimaryTransportTestService {
 
     @POST("/items/empty")
     suspend fun writeEmpty(@Header("Authorization") auth: String): Response<Unit>
+
+    @POST("/voice/transcribe")
+    suspend fun transcribe(
+        @Header("Authorization") auth: String,
+        @Body body: MultipartBody,
+    ): Response<JsonObject>
 }
 
 private interface SecondaryTransportTestService {
@@ -159,6 +173,157 @@ class ApiTransportTest {
     }
 
     @Test
+    fun renews401OnceOnTokenExpiredWritesIncludingMultipartBody() {
+        val renewals = mutableListOf<String>()
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "initial"
+
+                override suspend fun renew(rejectedToken: String): String {
+                    renewals += rejectedToken
+                    return "renewed"
+                }
+            }
+        withTransport(tokens = tokens) { server, transport, service ->
+            fun expired401() =
+                MockResponse().setResponseCode(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1")
+            server.enqueue(expired401())
+            server.enqueue(MockResponse().setResponseCode(201).setBody("""{"ok":true}"""))
+            server.enqueue(expired401())
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(expired401())
+            server.enqueueBody("""{"transcript":"hello"}""")
+
+            val created = transport.write(service, success = 201) { createItem(it) }
+            assertEquals("true", created["ok"]?.jsonPrimitive?.content)
+            transport.writeNoContent(service) { writeEmpty(it) }
+            val multipart =
+                MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart(
+                        "file",
+                        "segment.wav",
+                        "RIFFaudio".toByteArray().toRequestBody("audio/wav".toMediaType()),
+                    )
+                    .addFormDataPart("options", "{}")
+                    .build()
+            val transcribed =
+                transport.sendWrite(
+                    service,
+                    success = 200,
+                    renewOnUnauthorized = false,
+                    allowNoContent = true,
+                ) {
+                    transcribe(it, multipart)
+                }
+            assertEquals("hello", transcribed.body()?.get("transcript")?.jsonPrimitive?.content)
+            assertEquals(listOf("initial", "initial", "initial"), renewals)
+
+            assertEquals("Bearer initial", server.requireRequest().getHeader("Authorization"))
+            assertEquals("Bearer renewed", server.requireRequest().getHeader("Authorization"))
+            assertEquals("Bearer initial", server.requireRequest().getHeader("Authorization"))
+            assertEquals("Bearer renewed", server.requireRequest().getHeader("Authorization"))
+            val firstVoice = server.requireRequest()
+            val retriedVoice = server.requireRequest()
+            assertEquals("Bearer initial", firstVoice.getHeader("Authorization"))
+            assertEquals("Bearer renewed", retriedVoice.getHeader("Authorization"))
+            val firstPayload = firstVoice.body.readUtf8()
+            val retriedPayload = retriedVoice.body.readUtf8()
+            assertTrue(firstPayload.contains("RIFFaudio"))
+            assertTrue(retriedPayload.contains("RIFFaudio"))
+            assertEquals(firstPayload, retriedPayload)
+        }
+    }
+
+    @Test
+    fun doesNotReplayWrite401WhenTokenExpiredHeaderIsMissingOrNotOne() {
+        val renewals = mutableListOf<String>()
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "initial"
+
+                override suspend fun renew(rejectedToken: String): String {
+                    renewals += rejectedToken
+                    return "renewed"
+                }
+            }
+        withTransport(tokens = tokens) { server, transport, service ->
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(
+                MockResponse().setResponseCode(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "0"),
+            )
+            val missingHeader =
+                expectFailure<ApiFailure.Http> {
+                    transport.write(service, success = 201) { createItem(it) }
+                }
+            val wrongHeader =
+                expectFailure<ApiFailure.Http> {
+                    transport.write(service, success = 201) { createItem(it) }
+                }
+            assertEquals(401, missingHeader.status)
+            assertFalse(missingHeader.sessionTokenExpired)
+            assertEquals(401, wrongHeader.status)
+            assertFalse(wrongHeader.sessionTokenExpired)
+            assertTrue(renewals.isEmpty())
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun propagatesNetworkFailureWhenTokenRenewalFailsOnExpiredWrite401() {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "initial"
+
+                override suspend fun renew(rejectedToken: String): String =
+                    throw ApiFailure.Network(IOException("clerk timeout"))
+            }
+        withTransport(tokens = tokens) { server, transport, service ->
+            server.enqueue(
+                MockResponse().setResponseCode(401).setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1"),
+            )
+            val failure =
+                expectFailure<ApiFailure.Network> {
+                    transport.write(service, success = 201) { createItem(it) }
+                }
+            assertEquals("clerk timeout", failure.cause?.message)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun rethrowsTokenExpired401WithoutReplayWhenRenewalFailsAuthOrRepeatsToken() {
+        val outcomes =
+            listOf<suspend (String) -> String?>(
+                { throw ApiFailure.Unauthenticated() },
+                { "initial" },
+            )
+        for (renewOutcome in outcomes) {
+            val tokens =
+                object : WorkspaceTokenProvider {
+                    override suspend fun token() = "initial"
+
+                    override suspend fun renew(rejectedToken: String): String? =
+                        renewOutcome(rejectedToken)
+                }
+            withTransport(tokens = tokens) { server, transport, service ->
+                server.enqueue(
+                    MockResponse()
+                        .setResponseCode(401)
+                        .setHeader(SESSION_TOKEN_EXPIRED_HEADER, "1"),
+                )
+                val failure =
+                    expectFailure<ApiFailure.Http> {
+                        transport.write(service, success = 201) { createItem(it) }
+                    }
+                assertEquals(401, failure.status)
+                assertTrue(failure.sessionTokenExpired)
+                assertEquals(1, server.requestCount)
+            }
+        }
+    }
+
+    @Test
     fun decodesHttpErrorEnvelopesStrictlyAndRejectsNonStringPrimitives() =
         withTransport { server, transport, service ->
             val cases =
@@ -254,6 +419,27 @@ class ApiTransportTest {
                 assertEquals(1, server.requestCount)
             } finally {
                 transport.close()
+            }
+        }
+    }
+
+    @Test
+    fun shutdownWaitsForTheResponseCallbackAfterReadCancellation() = runTest {
+        FixtureHttpsServer().use { fixture ->
+            val server = fixture.server
+            server.enqueueBody("ok")
+            transportFor(server).use { transport ->
+                val request = Request.Builder().url(server.url("/items")).build()
+                val callback = RequestBarrier()
+                callback.run {
+                    val read = launch { transport.executeRead(request) { callback.hold() } }
+                    callback.await()
+                    read.cancelAndJoin()
+                    assertThrows(IllegalStateException::class.java) {
+                        transport.closeAndAwaitTermination(Duration.ZERO)
+                    }
+                }
+                transport.closeAndAwaitTermination(5.seconds)
             }
         }
     }

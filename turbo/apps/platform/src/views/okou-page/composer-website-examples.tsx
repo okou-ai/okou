@@ -1,12 +1,16 @@
-import { Button, cn, Input, RailViewport, TabsContent } from "@okouai/ui";
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
+import { RailViewport, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
+import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
-import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  WEBSITE_CARD_PREVIEW_SIZE,
+  websitePreview,
+} from "./composer-template-catalog.ts";
 import {
   buildAllHolidayWebsites,
   type HolidayWebsiteEntry,
@@ -40,14 +44,13 @@ const EXAMPLE_GRID =
   "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
 
 /**
- * Website's examples under their purposes. The purposes and the search share
- * one line above the examples' window.
+ * Website's examples under their purposes on the template page.
  */
 export function ComposerWebsiteExamples({
   signals,
   page,
 }: {
-  readonly page?: TemplatePage;
+  readonly page: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -61,17 +64,12 @@ export function ComposerWebsiteExamples({
   const filters = signals.taskChips.websiteExamples;
   const category = useGet(filters.category$);
   const selectCategory = useSet(filters.selectCategory$);
-  const trayQuery = useGet(filters.query$);
-  const resetFilters = useSet(filters.resetFilters$);
   const bindPreviews = useSet(bindWebsitePreviews$);
   const commitPreviews = useSet(commitWebsitePreviews$);
-  // A page searches from its first line, like every other type; the legacy
-  // tray keeps its own field on the purposes' line.
-  const query = page ? page.query : trayQuery;
   const matches = useWebsiteExampleMatches(
     catalog?.websites ?? [],
     category,
-    query,
+    page.query,
   );
   const waitingForCatalog = category !== "holiday" && isLoading;
   const catalogFailed = category !== "holiday" && catalog === null;
@@ -80,23 +78,18 @@ export function ComposerWebsiteExamples({
     <section
       aria-label={copy.title}
       aria-busy={waitingForCatalog || undefined}
-      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
+      className={TEMPLATE_PAGE_FILL}
     >
       <TemplateCategoryFilter
-        page={page}
         value={category}
         onValueChange={selectCategory}
         label={copy.categoryLabel}
         categories={WEBSITE_EXAMPLE_CATEGORIES.map((value) => {
           return { value, label: copy.categories[value] };
         })}
-        search={<WebsiteExampleSearch filters={filters} label={copy.search} />}
       >
-        <TabsContent
-          value={category}
-          className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
-        >
-          <TemplateCategoryBody page={page}>
+        <TabsContent value={category} className={TEMPLATE_PAGE_FILL}>
+          <TemplateCategoryBody>
             <div className="@container">
               {waitingForCatalog ? (
                 <div className={EXAMPLE_GRID}>
@@ -108,26 +101,8 @@ export function ComposerWebsiteExamples({
                 </div>
               ) : catalogFailed ? (
                 <BuiltinTemplateError />
-              ) : matches.length === 0 && page ? (
-                <TemplateSearchEmpty message={copy.empty} />
               ) : matches.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 py-8">
-                  <p role="status" className="text-sm text-muted-foreground">
-                    {copy.empty}
-                  </p>
-                  {(query !== "" || category !== "all") && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="neutral"
-                      onClick={() => {
-                        resetFilters();
-                      }}
-                    >
-                      {copy.reset}
-                    </Button>
-                  )}
-                </div>
+                <TemplateSearchEmpty message={copy.empty} />
               ) : (
                 <RailViewport
                   className={EXAMPLE_GRID}
@@ -142,10 +117,8 @@ export function ComposerWebsiteExamples({
                   {matches.map((match) => {
                     return (
                       <WebsiteExampleCard
-                        page={!!page}
                         key={match.key}
                         match={match}
-                        useLabel={copy.use}
                         signals={signals}
                       />
                     );
@@ -184,7 +157,7 @@ type WebsiteExampleMatch =
  * category label.
  */
 function useWebsiteExampleMatches(
-  websites: readonly BuiltinWebsiteTemplateItem[],
+  websites: BuiltinTemplateCatalog["websites"],
   category: WebsiteExampleCategory,
   query: string,
 ): readonly WebsiteExampleMatch[] {
@@ -213,13 +186,20 @@ function useWebsiteExampleMatches(
           if (category !== "all" && category !== purpose) {
             return [];
           }
-          return matchesTemplateQuery(query, example.title, [
-            item.title,
-            item.slug,
-            item.description,
-            example.prompt,
-            copy.categories[purpose],
-          ])
+          return matchesTemplateQuery(
+            query,
+            [
+              example.title,
+              ENGLISH_TEMPLATE_SEARCH.websites[item.slug].title,
+              item.englishTitle,
+            ],
+            [
+              item.slug,
+              item.description,
+              example.prompt,
+              copy.categories[purpose],
+            ],
+          )
             ? [
                 {
                   kind: "catalog" as const,
@@ -240,13 +220,17 @@ function useWebsiteExampleMatches(
             return holidayCopy[season];
           });
           if (
-            !matchesTemplateQuery(query, site.title, [
-              site.slug,
-              site.description,
-              site.sample,
-              copy.categories.holiday,
-              ...seasonLabels,
-            ])
+            !matchesTemplateQuery(
+              query,
+              [site.title, site.englishTitle],
+              [
+                site.slug,
+                site.description,
+                site.sample,
+                copy.categories.holiday,
+                ...seasonLabels,
+              ],
+            )
           ) {
             return [];
           }
@@ -272,44 +256,11 @@ function useWebsiteExampleMatches(
   return [...catalogMatches, ...holidayMatches];
 }
 
-function WebsiteExampleSearch({
-  filters,
-  label,
-}: {
-  readonly filters: ComposerSignals["taskChips"]["websiteExamples"];
-  readonly label: string;
-}) {
-  const query = useGet(filters.query$);
-  const search = useSet(filters.search$);
-  return (
-    <div className="relative min-w-0">
-      <Search
-        aria-hidden
-        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        type="search"
-        aria-label={label}
-        placeholder={label}
-        value={query}
-        onChange={(event) => {
-          search(event.currentTarget.value);
-        }}
-        className="h-8 pl-8"
-      />
-    </div>
-  );
-}
-
 function WebsiteExampleCard({
   match,
-  useLabel,
-  page,
   signals,
 }: {
   readonly match: WebsiteExampleMatch;
-  readonly useLabel: string;
-  readonly page: boolean;
   readonly signals: ComposerSignals;
 }) {
   const preview = useSet(signals.template.previewRecommendation$);
@@ -317,13 +268,12 @@ function WebsiteExampleCard({
   const lifetime = useViewSignal();
   if (match.kind === "holiday") {
     const { site, referencePrompt } = match;
-    const coverUrl = r2ImageTransformUrl(site.previewImageUrl, {
-      width: 416,
-      height: 234,
-    });
+    const coverUrl = r2ImageTransformUrl(
+      site.previewImageUrl,
+      WEBSITE_CARD_PREVIEW_SIZE,
+    );
     return (
       <TemplateSuggestionCard
-        page={page}
         previewTitle={site.title}
         onPreview={() => {
           preview({
@@ -337,33 +287,20 @@ function WebsiteExampleCard({
               ...(site.iframeAllow === undefined
                 ? {}
                 : { iframeAllow: site.iframeAllow }),
-              fromPage: page,
             },
           });
         }}
         title={site.title}
-        label={site.title}
         description={site.sample}
         ratio="aspect-video"
         onSelect={() => {
-          detach(
-            choose(null, referencePrompt, page, lifetime),
-            Reason.DomCallback,
-          );
+          detach(choose(null, referencePrompt, lifetime), Reason.DomCallback);
         }}
       >
         <TemplateCoverImage
           coverUrl={coverUrl}
           previewVideoUrl={site.previewVideoUrl}
         />
-        {!page && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex [@media(hover:hover)]:group-hover/tile:inline-flex"
-          >
-            {useLabel} <ArrowUpRight size={13} />
-          </span>
-        )}
       </TemplateSuggestionCard>
     );
   }
@@ -371,34 +308,24 @@ function WebsiteExampleCard({
   const selection = websitePreview(item);
   return (
     <TemplateSuggestionCard
-      page={page}
-      previewTitle={page ? title : item.title}
+      previewTitle={title}
       onPreview={() => {
         preview({
           type: "website",
-          item: { ...item, examplePrompt: prompt, fromPage: page },
+          item: { ...item, examplePrompt: prompt },
         });
       }}
       title={title}
-      label={title}
       description={prompt}
       ratio="aspect-video"
       onSelect={() => {
-        detach(choose(selection, prompt, page, lifetime), Reason.DomCallback);
+        detach(choose(selection, prompt, lifetime), Reason.DomCallback);
       }}
     >
       <TemplateCoverImage
         coverUrl={selection.coverUrl}
         previewVideoUrl={item.previewVideoUrl}
       />
-      {!page && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute bottom-2 left-2 hidden items-center gap-1 rounded-md bg-card px-2 py-1 text-xs font-medium text-foreground group-focus-visible/tile:inline-flex [@media(hover:hover)]:group-hover/tile:inline-flex"
-        >
-          {useLabel} <ArrowUpRight size={13} />
-        </span>
-      )}
     </TemplateSuggestionCard>
   );
 }

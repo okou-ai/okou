@@ -1,12 +1,5 @@
-import {
-  UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicies,
-  type FirewallPolicyValue,
-} from "@okouai/connectors/firewall-contracts";
-import {
-  permissionGrantsToFirewallPolicies,
-  resolveFirewallMetadataPolicies,
-} from "@okouai/connectors/firewall-metadata/policy";
+import type { FirewallPolicies } from "@okouai/connectors/firewall-contracts";
+import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { now } from "../lib/time.ts";
 import type {
@@ -51,14 +44,6 @@ function activeUserPermissionGrants(
   });
 }
 
-function userPermissionGrantsToActiveFirewallPolicies(
-  grants: readonly PlatformUserPermissionGrant[],
-): FirewallPolicies | null {
-  return permissionGrantsToFirewallPolicies(
-    activeUserPermissionGrants(grants, now()),
-  );
-}
-
 export function activeUserPermissionGrantSnapshot(
   grants: readonly PlatformUserPermissionGrant[],
 ): {
@@ -70,18 +55,4 @@ export function activeUserPermissionGrantSnapshot(
     grants: activeGrants,
     policies: permissionGrantsToFirewallPolicies(activeGrants),
   };
-}
-
-export function resolveActiveUserPermissionGrantPolicy(
-  grants: readonly PlatformUserPermissionGrant[],
-  metadata: PlatformConnectorPermissionMetadata,
-  permission: string,
-): FirewallPolicyValue | undefined {
-  const policies = resolveFirewallMetadataPolicies(
-    userPermissionGrantsToActiveFirewallPolicies(grants),
-    [metadata],
-  )?.[metadata.connectorSlug];
-  return permission === UNKNOWN_PERMISSION_GRANT
-    ? policies?.unknownPolicy
-    : policies?.policies[permission];
 }

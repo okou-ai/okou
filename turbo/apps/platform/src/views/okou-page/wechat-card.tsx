@@ -115,7 +115,7 @@ export function WechatCard() {
                   }
                   disabled={!status?.configured}
                 >
-                  <Link2 size={16} aria-hidden="true" />
+                  <Link2 aria-hidden="true" />
                 </DialogTrigger>
               )}
               {status && status.status !== "disconnected" ? (

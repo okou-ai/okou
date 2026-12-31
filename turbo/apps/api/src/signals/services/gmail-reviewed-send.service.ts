@@ -12,7 +12,8 @@ import {
   tuple,
   type infer as zInfer,
 } from "zod";
-import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
+import { callGmailMcp } from "./gmail-mcp";
+import { decodedResult, workspacePromptSchema } from "./google-workspace-mcp";
 import {
   gmailResponseRequiresReconnect,
   isGmailReadTimeout,
@@ -157,7 +158,7 @@ function callGmail(
   name: "get_draft" | "send_message",
   replay: object,
   signal: AbortSignal,
-  messageFormat: "METADATA_ONLY" | "MINIMAL" = "METADATA_ONLY",
+  messageFormat: "METADATA_ONLY" | "MINIMAL" | "RAW" = "METADATA_ONLY",
 ) {
   return callGmailMcp(
     args.accessToken,
@@ -349,7 +350,7 @@ const saveApproval$ = command(
       args.kind === "gmail-reviewed-trash" && challenge.tool === "get_draft"
         ? unverified
         : stale;
-    const request = gmailPromptSchema.safeParse(challenge.result).data;
+    const request = workspacePromptSchema.safeParse(challenge.result).data;
     if (!request) {
       return invalidPrompt;
     }
@@ -442,6 +443,41 @@ function isCompleteRead(result: Record<string, unknown>) {
     result.requestState === undefined &&
     (result.resultType === undefined || result.resultType === "complete")
   );
+}
+
+// Gmail only returns RAW for simple body-only drafts. A failed read can
+// also mean an inline image or a large body, so it proves nothing either way.
+export async function isBodyOnlyGmailDraft(
+  args: Pick<Review, "accessToken" | "draftId"> & {
+    readonly threadId: string;
+    readonly messageId: string;
+  },
+  signal: AbortSignal,
+) {
+  const check = await settle(
+    callGmail(
+      args,
+      "get_draft",
+      {},
+      AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+      "RAW",
+    ),
+    signal,
+  );
+  if (!check.ok || !isCompleteRead(check.value)) {
+    return false;
+  }
+  const proof = safeSync(() => {
+    return object({
+      id: literal(args.draftId),
+      threadId: literal(args.threadId),
+      messageId: literal(args.messageId),
+      raw: string().trim().min(1),
+      attachments: tuple([]).optional(),
+      attachmentIds: tuple([]).optional(),
+    }).parse(decodedResult(check.value));
+  });
+  return !("error" in proof);
 }
 
 function reviewedDraftBlock(
@@ -714,8 +750,12 @@ export const readReviewedGmail$ = command(
         return { ...readFailure, reason: "timeout" as const };
       }
       if (call.error instanceof HttpStatusError) {
+        const { response } = call.error;
+        if (response.status === 429 || response.status >= 500) {
+          return { ...readFailure, reason: "transient" as const };
+        }
         const reconnect = await settle(
-          gmailResponseRequiresReconnect(call.error.response, signal),
+          gmailResponseRequiresReconnect(response, signal),
           signal,
         );
         signal.throwIfAborted();

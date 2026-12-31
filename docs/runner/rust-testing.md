@@ -241,6 +241,24 @@ pass: `--all-features` can enable fixture lint allowances, while `--all-targets`
 also activates development dependencies. Cargo resolves normal dependency
 features across the selected workspace in each pass.
 
+### Claude Code archive resume
+
+The archive round trip requires Python 3 and the Claude Code version pinned in
+[`build-template.sh`](../../crates/runner/scripts/build-template.sh). From
+`crates/`, set `CLAUDE_TEST_BIN` if the binary is outside `/usr/local/bin/claude`.
+
+```bash
+cargo test --locked -p runner-storage --lib \
+  session_archive::tests::prune::claude_continues_after_two_archive_restores \
+  -- --ignored --exact
+```
+
+The test uses a small archive limit and synthetic JSONL. It packs and restores
+twice, feeding the first CLI continuation into the second backup. A loopback
+Messages endpoint checks the resumed roles, tool IDs and message order without
+provider credentials. Crates CI selects this test separately for changes to
+archive handling, the Guest CLI pin, the probe or its CI setup.
+
 ### Native terminal saving
 
 The [guarded idle fixture](../../crates/runner/tests/guarded_idle_native/README.md)

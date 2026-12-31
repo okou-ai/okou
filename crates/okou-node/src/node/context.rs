@@ -76,7 +76,7 @@ struct UpdateState {
     preparing: bool,
 }
 
-pub(super) struct Activity(Arc<UpdateWindow>);
+pub(crate) struct Activity(Arc<UpdateWindow>);
 
 impl UpdateWindow {
     pub fn subscribe(&self) -> watch::Receiver<usize> {
@@ -128,13 +128,12 @@ pub struct NodeContext {
     pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
     #[cfg(not(target_os = "android"))]
     pub(super) directory_pages: Arc<super::files::DirectoryPages>,
+    pub(super) agent_sessions: watch::Sender<bool>,
     pub(super) terminals: super::terminal::Hub,
     pub(super) desktops: super::screen::Hub,
     // Dialers must never enumerate, attach to or take a human viewer's shell.
     pub(super) agent_terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
-    #[cfg(target_os = "macos")]
-    pub(crate) screen_check: std::sync::OnceLock<crate::doctor::mac::ScreenChecks>,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
@@ -159,6 +158,18 @@ impl NodeContext {
         Self::with_clock(options, Arc::new(now_unix))
     }
 
+    pub(crate) fn with_native_screen(
+        options: NodeContextOptions,
+        native_screen: watch::Sender<bool>,
+    ) -> Arc<Self> {
+        Self::build(
+            options,
+            Arc::new(now_unix),
+            Default::default(),
+            native_screen,
+        )
+    }
+
     pub fn with_clock(
         options: NodeContextOptions,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
@@ -170,6 +181,15 @@ impl NodeContext {
         options: NodeContextOptions,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
         handlers: super::embedded::Handlers,
+    ) -> Arc<Self> {
+        Self::build(options, clock, handlers, watch::channel(false).0)
+    }
+
+    fn build(
+        options: NodeContextOptions,
+        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+        handlers: super::embedded::Handlers,
+        native_screen: watch::Sender<bool>,
     ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
@@ -187,13 +207,12 @@ impl NodeContext {
             fs_index: Default::default(),
             #[cfg(not(target_os = "android"))]
             directory_pages: Default::default(),
+            agent_sessions: watch::channel(false).0,
             terminals: super::terminal::Hub::new(updates.clone(), options.directories.clone()),
             agent_terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
             desktops: Default::default(),
-            native_screen: watch::channel(false).0,
-            #[cfg(target_os = "macos")]
-            screen_check: Default::default(),
+            native_screen,
             shell_env: Default::default(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
@@ -339,6 +358,11 @@ impl NodeContext {
         self.terminals.clear();
         self.agent_terminals.clear();
         self.shutdown.cancel();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hold_update_activity(&self) -> Option<Activity> {
+        self.updates.enter()
     }
 
     pub fn services(&self) -> Vec<&'static str> {

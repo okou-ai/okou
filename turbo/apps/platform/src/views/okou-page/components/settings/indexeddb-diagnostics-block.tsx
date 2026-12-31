@@ -1,3 +1,7 @@
+import {
+  preventActivationOnSelection,
+  startControlSelection,
+} from "../../../components/selects-control-text.ts";
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import { Button } from "@okouai/ui/components/ui/button";
 import { Badge } from "@okouai/ui";
@@ -50,7 +54,11 @@ function IndexedDbDiagnosticsSummary({
   const numberFormat = useGet(numberFormat$);
 
   return (
-    <summary className="flex w-full cursor-default list-none items-start gap-4 p-4 text-left transition-colors hover:bg-state-hover [&::-webkit-details-marker]:hidden">
+    <summary
+      onPointerDown={startControlSelection}
+      onClick={preventActivationOnSelection}
+      className="flex w-full cursor-default list-none items-start gap-4 p-4 text-left transition-colors hover:bg-state-hover [&::-webkit-details-marker]:hidden"
+    >
       <span className="flex h-7 w-7 shrink-0 items-center justify-center">
         <Database size={22} className="text-muted-foreground" />
       </span>
@@ -68,7 +76,7 @@ function IndexedDbDiagnosticsSummary({
             return $.settings.preferences.debug.indexedDb.description;
           })}
         </span>
-        <span className="flex flex-wrap gap-1.5 font-mono text-[11px] text-foreground">
+        <span className="flex flex-wrap gap-1.5 font-mono text-[11px] text-foreground mac-window:select-text">
           <Badge>
             {t(($) => {
               return $.settings.preferences.debug.indexedDb.schema;
@@ -147,7 +155,10 @@ function SnapshotMeasurement() {
         </Button>
       </div>
       {measurement.state === "hasError" && (
-        <p role="status" className="text-xs text-destructive">
+        <p
+          role="status"
+          className="text-xs text-destructive mac-window:select-text"
+        >
           {t(($) => {
             return $.settings.preferences.debug.indexedDb
               .measurementUnavailable;
@@ -162,7 +173,7 @@ function SnapshotMeasurement() {
         </p>
       )}
       {result && (
-        <dl className="grid gap-3 rounded-md bg-muted/30 p-3 sm:grid-cols-3">
+        <dl className="grid gap-3 rounded-md bg-muted/30 p-3 sm:grid-cols-3 mac-window:select-text">
           <div>
             <dt className="text-xs text-muted-foreground">
               {t(($) => {
@@ -223,13 +234,16 @@ function IndexedDbDiagnosticsContent({
         </div>
       </div>
       {failed && (
-        <p role="status" className="text-xs text-destructive">
+        <p
+          role="status"
+          className="text-xs text-destructive mac-window:select-text"
+        >
           {t(($) => {
             return $.settings.preferences.debug.indexedDb.unavailable;
           })}
         </p>
       )}
-      <dl className="overflow-hidden rounded-md bg-muted/30 font-mono text-[11px]">
+      <dl className="overflow-hidden rounded-md bg-muted/30 font-mono text-[11px] mac-window:select-text">
         {diagnostics.stores.map((store) => {
           return (
             <div

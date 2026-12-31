@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import {
   Button,
+  DropdownChevron,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -21,6 +22,7 @@ import {
 } from "../../signals/okou-page/composer-tools.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import { isExploreTask } from "./composer-capabilities.ts";
 import { getToolCapabilityIcon } from "../components/tool-capability-icons.ts";
 
 function ToolsLoadStatus({ failed = false }: { readonly failed?: boolean }) {
@@ -200,19 +202,17 @@ function ToolsPopover() {
             type="button"
             variant="quiet"
             size="sm"
-            // Beside a narrow composer's actions a long translation of the
-            // label truncates; at the width rule it never gives way.
-            className="min-w-0 gap-1.5 px-2 text-muted-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground composer-wide:shrink-0"
+            className="min-w-0 gap-1.5 px-2 text-muted-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground task-wide:shrink-0"
           />
         }
       >
-        <SlidersHorizontal size={16} aria-hidden />
-        <span className="min-w-0 truncate">
+        <SlidersHorizontal aria-hidden />
+        <span className="min-w-0 truncate @max-[7rem]/task:sr-only">
           {t(($) => {
             return $.settings.dialog.sections.tools.title;
           })}
         </span>
-        <ChevronDown size={12} aria-hidden />
+        <DropdownChevron className="@max-[9rem]/task:hidden" />
       </PopoverTrigger>
       <ToolsContent />
     </Popover>
@@ -227,7 +227,5 @@ export function ComposerTools({
 }) {
   const identity = useGet(authenticatedSessionKey$);
   const task = useGet(signals.taskChips.home.task$);
-  return task === "search" || task === "research" ? (
-    <ToolsPopover key={identity} />
-  ) : null;
+  return isExploreTask(task) ? <ToolsPopover key={identity} /> : null;
 }

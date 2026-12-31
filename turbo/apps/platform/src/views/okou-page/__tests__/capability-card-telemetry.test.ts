@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
@@ -51,7 +52,7 @@ function mockCardLayout(cardRect: (card: HTMLElement) => DOMRect) {
   );
 }
 
-test("the first visible frame reports all four cards without a click or scroll", async () => {
+test("the first visible frame reports all three Home cards without a click or scroll", async () => {
   const events = captureCards();
   mockCardLayout(() => {
     return new DOMRect(0, 100, 420, 180);
@@ -59,7 +60,7 @@ test("the first visible frame reports all four cards without a click or scroll",
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   await screen.findByRole("region", { name: "Create" });
   await waitFor(() => {
-    expect(events("shown")).toHaveLength(4);
+    expect(events("shown")).toHaveLength(3);
   });
   fireEvent.resize(window);
   expect(
@@ -68,7 +69,7 @@ test("the first visible frame reports all four cards without a click or scroll",
         return entry?.card;
       })
       .sort(),
-  ).toStrictEqual(["create", "find_people", "research", "workflow"]);
+  ).toStrictEqual(["build", "create", "research"]);
   expect(events("clicked")).toStrictEqual([]);
 });
 
@@ -98,7 +99,7 @@ test("a foreground card records one impression until the user leaves the grid", 
     { surface: "home", card: "research", impression_id: expect.any(String) },
   ]);
   const [shown] = events("shown");
-  const back = await openCard("Research", "Explore");
+  const back = await openCard("Research", "Start research");
   expect(events("clicked")).toStrictEqual([{ ...shown, action: "explore" }]);
   click(back);
   await waitFor(() => {
@@ -145,7 +146,12 @@ test.each([
   "$name distinguishes its cover from each choice",
   async ({ name, card, choices }) => {
     const events = captureCards();
-    await setupPage({ context, path: "/", host: "app.okou.ai" });
+    await setupPage({
+      context,
+      path: "/",
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.UnifiedBuildHome]: false },
+    });
     const back = await openCard(name);
     if (card === "workflow") {
       click(await findFastControl("tab", "Triggers"));
@@ -176,7 +182,7 @@ test("opening Research from the Add menu does not count as a card click", async 
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   await screen.findByRole("region", { name: "Research" });
   await clickComposerAddMenuItem("Research");
-  await screen.findByText("Compare website traffic");
+  await screen.findByText("Compare competitor traffic");
   expect(events("clicked")).toStrictEqual([]);
 });
 
@@ -199,7 +205,11 @@ test("a quick click in an empty conversation carries its own impression without 
   const events = captureCards();
   const threadId = crypto.randomUUID();
   mockChatLifecycle(context, { threadId, chatEvents: [] });
-  await setupPage({ context, path: "/chats/" + threadId, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: "/chats/" + threadId,
+    host: "app.okou.ai",
+  });
   await openCard("Workflow", "Scheduled");
   expect(events("shown")).toStrictEqual([
     {

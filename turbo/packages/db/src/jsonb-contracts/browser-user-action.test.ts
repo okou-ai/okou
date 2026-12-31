@@ -25,6 +25,50 @@ const inputTarget = {
 };
 
 describe("Browser user-action JSONB payload", () => {
+  it("preserves ordered group fingerprints and rejects overlapping or incompatible controls", () => {
+    const first = {
+      backendNodeId: 45,
+      fingerprint: { tagName: "INPUT", inputType: "number" },
+    };
+    const second = {
+      backendNodeId: 39,
+      fingerprint: { tagName: "INPUT", inputType: "tel" },
+    };
+    const field = {
+      key: "code",
+      label: "Code",
+      fieldKind: "one_time_code",
+      required: true,
+    };
+    const decode = (fields: unknown[]) => {
+      return parseBrowserUserActionPayload({
+        version: 1,
+        kind: "input",
+        callbackIds,
+        target: { ...inputTarget, fields },
+      });
+    };
+    const group = { ...field, targets: [first, second] };
+    expect(decode([group]).target.fields).toEqual([group]);
+    expect(() => {
+      decode([group, { ...field, key: "other", ...second }]);
+    }).toThrow();
+    expect(() => {
+      decode([
+        {
+          ...field,
+          targets: [
+            first,
+            {
+              ...second,
+              fingerprint: { tagName: "INPUT", inputType: "password" },
+            },
+          ],
+        },
+      ]);
+    }).toThrow();
+  });
+
   it("seals a shared instance and native window and rejects malformed identities", () => {
     const window = {
       instanceId: "55555555-5555-4555-8555-555555555555",

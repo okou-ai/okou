@@ -3,8 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.remotedevices.ApproveRemoteBatchRequest
 import ai.okou.android.api.generated.remotedevices.ApproveRemoteBatchRequestExpiresIn
-import ai.okou.android.api.generated.remotedevices.ApproveRemoteConnectionRequest
-import ai.okou.android.api.generated.remotedevices.RemoteDevice
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectory
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
@@ -75,10 +73,8 @@ data class RemoteDeviceResourcePolicy(
 data class RemoteDeviceDirectoryEntry(
     val id: String,
     val displayName: String,
-    val accessAllowed: Boolean,
-    val accessExpiresAt: String? = null,
-    val unifiedAccess: Boolean? = null,
-    val batchAccess: Boolean? = null,
+    val unifiedAccess: Boolean = false,
+    val batchAccess: Boolean = false,
     val services: List<RemoteDeviceServicePolicy>? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
     val accessDurations: List<String>? = null,
@@ -89,26 +85,17 @@ data class RemoteDeviceDirectorySnapshot(
     val devices: List<RemoteDeviceDirectoryEntry>,
 )
 
-data class ApprovedRemoteDevice(
-    val id: String,
-    val displayName: String,
-    val accessAllowed: Boolean,
-    val accessExpiresAt: String? = null,
-)
-
 interface RemoteDeviceActionService {
     suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot
 
     suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState
 
-    suspend fun approveRemoteConnection(threadId: String, deviceId: String): ApprovedRemoteDevice
-
-    suspend fun approveRemoteDeviceService(
-        deviceId: String,
+    /** Call [requireCurrent] immediately before the authenticated service or batch write. */
+    suspend fun approveAccess(
+        request: RemoteDeviceRequest,
         target: RemoteDeviceAccessTarget,
-        threadId: String,
         duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
-        batch: RemoteDeviceRequest? = null,
+        requireCurrent: () -> Unit,
     )
 }
 
@@ -128,52 +115,39 @@ class CanonicalRemoteDeviceActionService(
     override suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState =
         transport.readHostPresence(service, hostId).state
 
-    override suspend fun approveRemoteConnection(
-        threadId: String,
-        deviceId: String,
-    ): ApprovedRemoteDevice {
-        reverify()
-        return transport
-            .write(service) {
-                approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
-            }
-            .toDomain()
-    }
-
-    override suspend fun approveRemoteDeviceService(
-        deviceId: String,
+    override suspend fun approveAccess(
+        request: RemoteDeviceRequest,
         target: RemoteDeviceAccessTarget,
-        threadId: String,
         duration: RemoteDeviceDuration,
-        batch: RemoteDeviceRequest?,
+        requireCurrent: () -> Unit,
     ) {
         reverify()
-        if (batch != null) {
-            transport.writeNoContent(service) {
+        transport.writeNoContent(service) { token ->
+            requireCurrent()
+            val batch = request.batch
+            if (batch != null) {
                 approveRemoteBatch(
-                    it,
+                    token,
                     ApproveRemoteBatchRequest(
-                        batch.actionId,
-                        threadId,
-                        requireNotNull(batch.batch).encoded,
-                        requireNotNull(batch.callbackPrompt),
+                        request.actionId,
+                        request.threadId,
+                        batch.encoded,
+                        requireNotNull(request.callbackPrompt),
                         duration.toBatchExpiresIn(),
                     ),
                 )
+            } else {
+                setRemoteDeviceServiceAccess(
+                    token,
+                    request.deviceId,
+                    SetRemoteDeviceServiceAccessRequestVariant4(
+                        service = target.toApproveService(),
+                        expiresIn = duration.toApproveExpiresIn(),
+                        action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
+                        threadId = request.threadId,
+                    ),
+                )
             }
-            return
-        }
-        transport.writeNoContent(service) {
-            setRemoteDeviceServiceAccess(
-                it,
-                deviceId,
-                SetRemoteDeviceServiceAccessRequestVariant4(
-                    service = target.toApproveService(),
-                    expiresIn = duration.toApproveExpiresIn(),
-                    action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
-                    threadId = threadId,
-                ),
-            )
         }
     }
 }
@@ -187,22 +161,12 @@ private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEn
     RemoteDeviceDirectoryEntry(
         id = id,
         displayName = displayName,
-        accessAllowed = accessAllowed,
-        accessExpiresAt = accessExpiresAt,
-        unifiedAccess = unifiedAccess,
-        batchAccess = batchAccess,
+        unifiedAccess = unifiedAccess == true,
+        batchAccess = batchAccess == true,
         services = services?.map { it.toPolicy() },
         resourcePolicy = resourcePolicy?.toPolicy(),
         accessDurations = accessDurations,
         ownedDesktopHostIds = if (sharedWithMe == true) emptyList() else connections.map { it.id },
-    )
-
-private fun RemoteDevice.toDomain(): ApprovedRemoteDevice =
-    ApprovedRemoteDevice(
-        id = id,
-        displayName = displayName,
-        accessAllowed = accessAllowed,
-        accessExpiresAt = accessExpiresAt,
     )
 
 private fun RemoteDeviceDuration.toBatchExpiresIn(): ApproveRemoteBatchRequestExpiresIn =

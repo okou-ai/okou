@@ -102,7 +102,7 @@ object OkouMotion {
     /** The hold-to-talk panel opening from the button, which iOS does not have. */
     const val holdRevealMillis = 400
 
-    /** One dictation level sample; the waveform scrolls one bar per sample. */
+    /** One recording level sample; the waveform scrolls one bar per sample. */
     const val waveformSampleMillis = 50
 
     /** One sweep of a skeleton's shimmer. */

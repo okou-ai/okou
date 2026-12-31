@@ -273,7 +273,10 @@ async function inspect(
     readonly connectionId: string;
     readonly target: ConnectorAccountTarget;
   }[],
-  query?: { readonly includeReconnectAction?: "true" },
+  query?: {
+    readonly includeReconnectAction?: "true";
+    readonly includeSetup?: "true";
+  },
 ) {
   const response = await accept(
     accounts().inspect({
@@ -744,6 +747,18 @@ describe("connector account lifecycle routes", () => {
       available,
     ]);
     expect(JSON.stringify(initial)).not.toContain("sk-");
+    const checked = await inspect(as(owner), selections, {
+      includeSetup: "true",
+    });
+    expect(checked[1]).toMatchObject({
+      ...available,
+      setup: {
+        scopeMismatch: false,
+        tokenExpiresAt: null,
+      },
+    });
+    expect(checked[2]).toStrictEqual({ kind: "unavailable", ...selections[2] });
+    expect(JSON.stringify(checked)).not.toContain("sk-");
 
     await rename(owner, OPENAI, id, "Renamed");
     const renamed = await inspect(as(owner), selections);

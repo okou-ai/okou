@@ -15,12 +15,7 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import {
-  EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-  STAFF_ORG_ID_FINGERPRINTS,
-  STAFF_ORG_ID_HASHES,
-  fnv1a,
-} from "./identity-hash";
+import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -49,18 +44,18 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.DeveloperOnboarding]: {
-    maintainer: "ming@okou.ai",
+  [FeatureSwitchKey.WorkflowAsSkills]: {
+    maintainer: "lancy@okou.ai",
     description:
-      "Offer subscription and local computer setup on the developer onboarding link.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ForYouReflection]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
+      "Show workflows as Skills in the app. Existing workflows and automations keep working.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.UnifiedBuildHome]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Show Research, Create and Build on every Home visit. Find customers is in Research, and Workflow is in the Add menu.",
+    enabled: true,
   },
   [FeatureSwitchKey.SessionRestore]: {
     maintainer: "liangyou@okou.ai",
@@ -71,28 +66,27 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.LocalCodingAgents]: {
     maintainer: "ethan@okou.ai",
-    description: "Open local coding agent sessions in the computer panel.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    description: "Show Agent sessions above the home composer.",
+    enabled: true,
   },
-  [FeatureSwitchKey.KeepPanelOnNavigation]: {
-    maintainer: "ethan@okou.ai",
-    description: "Keep the side panel open when switching chats or pages.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SmoothMailDraftExpansion]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Wait for each email draft to load before expanding its row in a batch.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ComposerVoiceOnly]: {
+  [FeatureSwitchKey.WorkspaceMode]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Keep recordings as audio and hide transcription in the chat composer.",
+      "Browse chats, connectors, devices and artifacts in one desktop sidebar. Toggle the right panel and pin it across chats and pages.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.CustomShortcuts]: {
+    maintainer: "ethan@okou.ai",
+    description: "Customize keyboard shortcuts in installed desktop apps.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ThreadRecents]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show chats below the chat list in order of when their last run ended.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
@@ -100,52 +94,43 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ArtifactMentionRanking]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Suggest only presentations, websites, documents and spreadsheets in @ mentions. Prefer the current chat, then its project, then recently updated items.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.QwenImage35]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Use Qwen Image 3.5 for image generation and editing in place of Qwen Image 3.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ApprovalPresentation]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Include task context written by the agent in approval details.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ImageModelGuidance]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show a short description of what each image model is suited for in the picker.",
+      "Show what each image model is best for and explain when subscriptions can still generate images if Okou’s tool is off.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ImageGenerationNativeCopy]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Clarify native subscription fallback and off-state copy for built-in image generation in Settings and the composer picker.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ComposerImageCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Browse posters, illustrations and custom image templates by category in the composer.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChallengeTemplates]: {
-    maintainer: "bingjie@okou.ai",
+    maintainer: "scarlettx@okou.ai",
     description:
-      "Open challenge templates in Create to customize and download event sites, judge cards and invitations.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.HolidayTemplates]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Open Christmas templates from the Create card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.NewYear]: {
-    maintainer: "bingjie@okou.ai",
-    description: "Open New Year templates from the Create card.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ComposerWebsiteCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Filter website examples by purpose, search them, and autoplay muted previews on visible cards.",
+      "Open Campaign in Create to customize and download event sites, judge cards and invitations.",
     enabled: true,
   },
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
-    enabled: true,
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatMediaQuote]: {
     maintainer: "bingjie@okou.ai",
@@ -160,18 +145,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ImagePanelThumbnails]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Select images from a thumbnail strip in the chat preview panel.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
     description:
       "Open chat images in a dialog or the sidebar and remember the last view.",
-    enabled: false,
-    enabledUserHashes: ["3723789b"],
+    enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -187,36 +165,41 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ConnectorLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Read built-in connector accounts and permissions from a local directory.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show saved personal computers while the live directory is unavailable.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Open an uploaded original in Google Drive from the artifact download menu.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ArtifactThreePointTiming]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
-  [FeatureSwitchKey.HostedSiteAccountSwitch]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Choose an account already signed in to this browser when a website denies access.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactUploadFormat]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Include file format and run identifiers in request logs for newly uploaded agent artifacts.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.DesktopWebChat]: {
     maintainer: "lancy@okou.ai",
     description:
-      "Open chat as the main Mac window and manage this Mac in Settings.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.DesktopOnboarding]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Connect a subscription and open a local project during Mac setup.",
+      "After sign-in, open chat as the main window on Mac. Turn this off to keep the Status window and open chat in your browser.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -226,12 +209,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "View and control other computers from the Computers tab in Okou Desktop.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteAgentSessions]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Allow short-lived agent sessions to request and use device access outside Chat.",
-    enabled: false,
   },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
@@ -254,6 +231,20 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerRoundControls]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Round the composer's action buttons, seat them 8px from the card, and line the message text up with the Add icon.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.IosComposerTemplates]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Start slides, websites, images and documents from a template in the iOS composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -263,7 +254,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HideChatReplyAvatar]: {
     maintainer: "ethan@okou.ai",
-    description: "Hide Okou’s avatar in chat replies on Web, iOS and Android.",
+    description:
+      "On Web, replace Okou’s avatar with the model icon in chat replies and the new chat greeting. On iOS and Android, hide the avatar in chat replies.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatExternalLinkCopy]: {
@@ -292,19 +284,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
-  [FeatureSwitchKey.PresentationTemplatePage]: {
-    maintainer: "tongx@okou.ai",
-    description:
-      "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.PresentationColorThemes]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Preview presentation templates from card color swatches, remember confirmed themes in local storage, and sync template card covers, swatches, and direct selection.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",
     description:
@@ -322,18 +301,17 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Enable the DocuSign e-signature connector",
     enabled: false,
   },
-  [FeatureSwitchKey.AppStoreConnect]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Manage Apple app listings, TestFlight builds, reviews and releases.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ChromeWebStoreOAuth]: {
     maintainer: "lancy@okou.ai",
     description: "Sign in with Google to manage Chrome Web Store extensions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.GooglePostmasterConnector]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Enable read-only access to Gmail delivery statistics and sender compliance through Google Postmaster Tools.",
+    enabled: true,
   },
   [FeatureSwitchKey.PayPalConnector]: {
     maintainer: "yuma@okou.ai",
@@ -379,28 +357,23 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Request filter access when connecting or reconnecting Gmail.",
     enabled: false,
   },
-  [FeatureSwitchKey.GoogleDriveOAuthRemediation]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Enable the new Google Drive connection and Drive agent policy.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Enable the new Google Slides connection and Slides agent policy.",
-    enabled: false,
-  },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description: "Use the new Google connection and agent policy for Gmail.",
+    description:
+      "Use the new Google connections and agent policy for Gmail, Drive, Slides, Docs and Sheets.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ZoomConnector]: {
+  [FeatureSwitchKey.GoogleCalendarOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
     description:
-      "Enable the Zoom connector (OAuth 2.0) for meetings, past participants, and cloud recordings access",
+      "Enable the new Google Calendar connection and Calendar agent policy.",
+    enabled: false,
+  },
+  [FeatureSwitchKey.GoogleContactsOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Enable the new Google Contacts connection and Contacts agent policy.",
     enabled: false,
   },
   [FeatureSwitchKey.RealAgentInPreview]: {
@@ -412,8 +385,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.GeminiAntigravity]: {
     maintainer: "lancy@okou.ai",
     description: "Allow adding a personal Google AI subscription.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
@@ -439,10 +411,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
+  },
+  [FeatureSwitchKey.SubscriptionUsageReminder]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Ask the agent to wrap up when subscription quota is running low.",
+    enabled: true,
   },
 };
 
@@ -534,16 +508,6 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
-}
-
-/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
-export function staffRolloutFingerprints(key: FeatureSwitchKey) {
-  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
-    return hashes?.includes(hash);
-  }).map(({ sha256 }) => {
-    return sha256;
-  });
 }
 
 /**

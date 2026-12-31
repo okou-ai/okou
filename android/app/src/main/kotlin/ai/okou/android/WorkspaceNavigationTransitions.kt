@@ -311,13 +311,16 @@ internal fun resolveShowWorkspaceBack(
         forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id && forYouReturnThread != null ||
         !wide && !workspaceSearchOpen && target != WorkspaceTarget.List
 
+internal val WorkspaceTarget.NewChat.draftTarget: ComposerTarget
+    get() = ComposerTarget(projectId = projectId)
+
 internal fun resolveDraftTarget(
     destination: WorkspaceTarget,
     wide: Boolean,
     hasComposer: Boolean,
 ): ComposerTarget? =
     when (destination) {
-        is WorkspaceTarget.NewChat -> ComposerTarget(projectId = destination.projectId)
+        is WorkspaceTarget.NewChat -> destination.draftTarget
         WorkspaceTarget.List -> if (wide && hasComposer) ComposerTarget() else null
         else -> null
     }
@@ -325,7 +328,9 @@ internal fun resolveDraftTarget(
 internal fun resolveActiveComposerKey(
     target: WorkspaceTarget,
     newTarget: ComposerTarget?,
-): String? = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" } ?: newTarget?.key
+): String? =
+    (target as? WorkspaceTarget.Chat)?.let { ComposerTarget(threadId = it.id).key }
+        ?: newTarget?.key
 
 internal fun resolveProvisionalChatDestination(
     threadId: String,
@@ -343,12 +348,7 @@ internal fun resolveProvisionalChatDestination(
 internal fun resolveDeepLinkOriginComposerKey(
     target: WorkspaceTarget,
     wide: Boolean,
-): String? =
-    (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
-        ?: (target as? WorkspaceTarget.NewChat)?.let {
-            ComposerTarget(projectId = it.projectId).key
-        }
-        ?: ComposerTarget().key.takeIf { wide && target == WorkspaceTarget.List }
+): String? = resolveActiveComposerKey(target, resolveDraftTarget(target, wide, hasComposer = true))
 
 internal fun dismissOverlaysNavigation(navigation: WorkspaceNavigation): WorkspaceNavigation =
     navigation.copy(

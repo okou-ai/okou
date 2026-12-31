@@ -19,7 +19,10 @@ import {
   mockCustomConnectorOAuth2Provider,
 } from "./helpers/api-bdd-connectors";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
-import { taskProgress } from "./helpers/get-started-progress";
+import {
+  taskProgress,
+  useCreationRewards,
+} from "./helpers/get-started-progress";
 import { createRouteMocks } from "./helpers/route-test";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
@@ -228,5 +231,29 @@ describe("Get Started task events", () => {
       claimedCount: 0,
       earnedCredits: 0,
     });
+  });
+
+  it("counts only the installer’s Slack connection towards their single messaging step", async () => {
+    integrations.configureSlackAppMocks();
+    integrations.configureAgentPhoneProvider();
+    const admin = integrations.user({ orgRole: "org:admin" });
+    await integrations.installSlackWorkspace(admin, {
+      installerSlackUserId: uniqueSlackUserId(),
+    });
+    useCreationRewards(context);
+    await expect(taskProgress(context, admin, "slack")).resolves.toMatchObject({
+      completedCount: 1,
+      canEarnMore: false,
+    });
+    await expect(
+      taskProgress(context, admin, "imessage"),
+    ).resolves.toBeUndefined();
+    const colleague = integrations.user({
+      orgId: admin.orgId,
+      orgRole: "org:admin",
+    });
+    const personal = await taskProgress(context, colleague, "imessage");
+    expect(personal).toMatchObject({ completedCount: 0, canEarnMore: true });
+    expect(personal?.offersSlackAlternative).toBeUndefined();
   });
 });

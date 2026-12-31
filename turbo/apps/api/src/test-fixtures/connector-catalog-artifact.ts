@@ -530,6 +530,62 @@ function connector(args: ConnectorArgs): ConnectorCatalogArtifactConnector {
   };
 }
 
+function workspaceMcpConnector(
+  server: string,
+  label: string,
+  scopes: string[],
+  reads: string[],
+  writes: string[],
+) {
+  const connectorSlug = "google-workspace-" + server + "-mcp";
+  const prefix = "GOOGLE_" + server.toUpperCase() + "_MCP";
+  const token = prefix + "_TOKEN";
+  return connector({
+    connectorSlug,
+    label,
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug,
+        prefix,
+        tokenEnvironmentNames: [token],
+        scopes: [
+          ...scopes.map((scope) => {
+            return "https://www.googleapis.com/auth/" + scope;
+          }),
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: {
+      servers: [
+        {
+          id: server,
+          transport: "streamable-http",
+          endpoint:
+            server === "people"
+              ? "https://people.googleapis.com/mcp/v1"
+              : "https://" + server + "mcp.googleapis.com/mcp/v1",
+          auth: {
+            headers: { Authorization: "Bearer " + secretTemplate(token) },
+          },
+          permissions: [
+            ...reads.map((name) => {
+              return { name, defaultPolicy: "allow" as const };
+            }),
+            ...writes.map((name) => {
+              return { name, defaultPolicy: "deny" as const };
+            }),
+          ],
+        },
+      ],
+    },
+  });
+}
+
+const notionAuth = Object.freeze({
+  headers: { Authorization: `Bearer ${secretTemplate("NOTION_TOKEN")}` },
+});
+
 const openAiMethod = manualMethod({
   label: "API Key",
   description: "Enter an OpenAI API key.",
@@ -1172,6 +1228,32 @@ const connectors = [
     ),
   }),
   connector({
+    connectorSlug: "microsoft-365",
+    label: "Microsoft 365",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "microsoft-365",
+        prefix: "MICROSOFT_365",
+        tokenEnvironmentNames: ["MICROSOFT_365_TOKEN", "MICROSOFT_GRAPH_TOKEN"],
+        scopes: [
+          "User.Read",
+          "offline_access",
+          "Files.ReadWrite.All",
+          "Sites.ReadWrite.All",
+        ],
+      }),
+    ],
+    firewall: httpFirewall([
+      bearerApi("https://graph.microsoft.com", "MICROSOFT_365_TOKEN", [
+        {
+          name: "Files.ReadWrite.All",
+          rules: ["ANY /v1.0/drives/{drive-id}/{path*}"],
+        },
+        { name: "Sites.ReadWrite.All", rules: ["ANY /v1.0/sites/{path*}"] },
+      ]),
+    ]),
+  }),
+  connector({
     connectorSlug: "outlook-mail",
     label: "Outlook Mail",
     authMethods: [
@@ -1247,7 +1329,7 @@ const connectors = [
           },
           description: "Gmail",
           permissions: [
-            { name: "get_draft", defaultPolicy: "allow" },
+            { name: "get_draft", defaultPolicy: "allow", category: "Mail" },
             { name: "create_draft", defaultPolicy: "deny" },
             { name: "trash_message", defaultPolicy: "deny" },
             { name: "trash_thread", defaultPolicy: "deny" },
@@ -1321,6 +1403,29 @@ const connectors = [
     ]),
   }),
   connector({
+    connectorSlug: "google-contacts",
+    label: "Google Contacts",
+    authMethods: [
+      standardOauthMethod({
+        connectorSlug: "google-contacts",
+        prefix: "GOOGLE_CONTACTS",
+        tokenEnvironmentNames: ["GOOGLE_CONTACTS_TOKEN"],
+        scopes: [
+          "https://www.googleapis.com/auth/contacts",
+          "https://www.googleapis.com/auth/userinfo.email",
+        ],
+      }),
+    ],
+    firewall: httpFirewall([
+      bearerApi("https://people.googleapis.com", "GOOGLE_CONTACTS_TOKEN", [
+        {
+          name: "people.searchContacts",
+          rules: ["GET /v1/people:searchContacts"],
+        },
+      ]),
+    ]),
+  }),
+  connector({
     connectorSlug: "google-docs",
     label: "Google Docs",
     authMethods: [
@@ -1348,75 +1453,62 @@ const connectors = [
       bearerApi("https://www.googleapis.com/drive", "GOOGLE_DRIVE_TOKEN"),
     ]),
   }),
-  connector({
-    connectorSlug: "google-workspace-drive-mcp",
-    label: "Google Drive",
-    authMethods: [
-      standardOauthMethod({
-        connectorSlug: "google-workspace-drive-mcp",
-        prefix: "GOOGLE_DRIVE_MCP",
-        tokenEnvironmentNames: ["GOOGLE_DRIVE_MCP_TOKEN"],
-        scopes: [
-          "https://www.googleapis.com/auth/drive",
-          "https://www.googleapis.com/auth/userinfo.email",
-        ],
-      }),
+  workspaceMcpConnector(
+    "drive",
+    "Google Drive",
+    ["drive"],
+    ["search_files"],
+    ["share_file", "create_file"],
+  ),
+  workspaceMcpConnector(
+    "slides",
+    "Google Slides",
+    ["presentations"],
+    ["read_presentation"],
+    ["update_presentation"],
+  ),
+  workspaceMcpConnector(
+    "docs",
+    "Google Docs",
+    ["documents"],
+    ["read_doc"],
+    ["update_doc"],
+  ),
+  workspaceMcpConnector(
+    "sheets",
+    "Google Sheets",
+    ["spreadsheets"],
+    ["get_spreadsheet", "get_values"],
+    [
+      "append_values",
+      "batch_clear_values",
+      "copy_sheet_to_another_spreadsheet",
+      "insert_dimension",
+      "update_formulas",
+      "update_spreadsheet",
+      "update_values",
     ],
-    firewall: {
-      servers: [
-        {
-          id: "drive",
-          transport: "streamable-http",
-          endpoint: "https://drivemcp.googleapis.com/mcp/v1",
-          auth: {
-            headers: {
-              Authorization:
-                "Bearer " + secretTemplate("GOOGLE_DRIVE_MCP_TOKEN"),
-            },
-          },
-          permissions: [
-            { name: "search_files", defaultPolicy: "allow" },
-            { name: "share_file", defaultPolicy: "deny" },
-            { name: "create_file", defaultPolicy: "deny" },
-          ],
-        },
-      ],
-    },
-  }),
-  connector({
-    connectorSlug: "google-workspace-slides-mcp",
-    label: "Google Slides",
-    authMethods: [
-      standardOauthMethod({
-        connectorSlug: "google-workspace-slides-mcp",
-        prefix: "GOOGLE_SLIDES_MCP",
-        tokenEnvironmentNames: ["GOOGLE_SLIDES_MCP_TOKEN"],
-        scopes: [
-          "https://www.googleapis.com/auth/presentations",
-          "https://www.googleapis.com/auth/userinfo.email",
-        ],
-      }),
+  ),
+  workspaceMcpConnector(
+    "calendar",
+    "Google Calendar",
+    ["calendar.calendarlist.readonly", "calendar.events"],
+    [
+      "get_event",
+      "list_calendars",
+      "list_events",
+      "search_events",
+      "suggest_time",
     ],
-    firewall: {
-      servers: [
-        {
-          id: "slides",
-          transport: "streamable-http",
-          endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
-          auth: {
-            headers: {
-              Authorization:
-                "Bearer " + secretTemplate("GOOGLE_SLIDES_MCP_TOKEN"),
-            },
-          },
-          permissions: [
-            { name: "read_presentation", defaultPolicy: "allow" },
-            { name: "update_presentation", defaultPolicy: "deny" },
-          ],
-        },
-      ],
-    },
-  }),
+    ["create_event", "delete_event", "respond_to_event", "update_event"],
+  ),
+  workspaceMcpConnector(
+    "people",
+    "Google Contacts",
+    ["contacts.readonly", "directory.readonly", "userinfo.profile"],
+    ["get_user_profile", "search_contacts", "search_directory_people"],
+    [],
+  ),
   connector({
     connectorSlug: "google-forms",
     label: "Google Forms",
@@ -1895,15 +1987,65 @@ const connectors = [
         tokenEnvironmentNames: ["NOTION_TOKEN"],
       }),
     ],
-    firewall: httpFirewall([
-      bearerApi("https://api.notion.com", "NOTION_TOKEN", [
+    firewall: {
+      billable: false,
+      categories: null,
+      defaultAllowed: ["read_content"],
+      defaultUnknownPolicy: "deny",
+      apis: [
         {
-          name: "read_content",
-          description: "Read fixture content.",
-          rules: ["GET /v1/pages/{page_id}"],
+          base: "https://files.notion.com",
+          auth: notionAuth,
+          permissions: [
+            {
+              name: "read_content",
+              description: "Read fixture content.",
+              rules: ["GET /files/{id}"],
+            },
+          ],
         },
-      ]),
-    ]),
+        {
+          base: "https://api.notion.com",
+          auth: notionAuth,
+          permissions: [
+            { name: "read_page", rules: ["GET /v1/pages/{id}"] },
+            { name: "read_content", rules: ["GET /v1/blocks/{id}"] },
+          ],
+        },
+      ],
+      servers: [
+        ...["tasks", "notes"].map((id) => {
+          return {
+            id,
+            transport: "streamable-http" as const,
+            endpoint: "https://mcp.notion.com/" + id,
+            auth: notionAuth,
+            ...(id === "tasks" ? { permissions: [] } : {}),
+          };
+        }),
+        {
+          id: "comments",
+          transport: "streamable-http",
+          endpoint: "https://mcp.notion.com/comments",
+          auth: {
+            headers: {
+              Authorization: `Token ${secretTemplate("NOTION_TOKEN")}`,
+            },
+          },
+          permissions: [
+            { name: "read_comment", defaultPolicy: "allow" },
+            { name: "read_page", defaultPolicy: "deny" },
+          ],
+        },
+        {
+          id: "pages",
+          transport: "streamable-http",
+          endpoint: "https://mcp.notion.com/mcp",
+          auth: notionAuth,
+          permissions: [{ name: "read_page", defaultPolicy: "deny" }],
+        },
+      ],
+    },
   }),
   connector({
     connectorSlug: "openai",

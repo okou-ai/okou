@@ -4,6 +4,7 @@ import {
   refreshWorkspaceLayout$,
 } from "../chat-page/workspace-layout.ts";
 
+import { desktopWorkspaceMode$ } from "./workspace-sidebar-mode.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import {
   detach,
@@ -72,7 +73,24 @@ export const chatListWidth$ = computed((get) => {
   const stored = Number(get(chatListWidthStorage.get$));
   return Number.isFinite(stored) && stored > 0
     ? clampChatListWidth(stored)
-    : CHAT_LIST_DEFAULT_WIDTH;
+    : get(desktopWorkspaceMode$)
+      ? 288
+      : CHAT_LIST_DEFAULT_WIDTH;
+});
+
+// The single sidebar may be narrower than its saved preference to leave
+// space for the editor. Both dividers start at the actual painted position.
+export const readChatListWidth$ = command(({ get }, element: HTMLElement) => {
+  if (get(desktopWorkspaceMode$)) {
+    const list = element
+      .closest('[data-slot="workspace-sheet"]')
+      ?.querySelector('[data-sidebar-layout-owner="chat-list"]');
+    const measured = list?.getBoundingClientRect().width;
+    if (measured !== undefined) {
+      return measured;
+    }
+  }
+  return get(chatListWidth$);
 });
 
 export const previewChatListLayout$ = command(
@@ -298,7 +316,7 @@ const startChatListResize$ = command(
     ownerSignal.throwIfAborted();
     const dragSignal = set(resetWorkspaceResize$, ownerSignal);
     const startedHidden = get(storedChatListHidden$);
-    const startWidth = startedHidden ? 0 : get(chatListWidth$);
+    const startWidth = startedHidden ? 0 : set(readChatListWidth$, handle);
     handle.setPointerCapture(pointerId);
     const mask = createResizeMask("data-chat-list-resize-mask");
 
@@ -427,7 +445,7 @@ export const chatListResizeHandle = createWorkspaceResizeHandle(
     }
     const next = chatListKeyWidth(
       input.key,
-      get(chatListWidth$),
+      set(readChatListWidth$, handle),
       input.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP,
       get(storedChatListHidden$),
     );

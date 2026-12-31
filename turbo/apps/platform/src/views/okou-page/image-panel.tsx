@@ -1,15 +1,15 @@
 import { useDesktopFileMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import {
+  Panel,
+  PanelBody,
   cn,
-  panelSurfaceClassName,
   ScrollArea,
   ScrollBar,
   ToggleButton,
 } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { imagePanelThumbnails$ } from "../../signals/external/feature-switch.ts";
 import {
   imageFullscreen$,
   imageGallery$,
@@ -23,7 +23,10 @@ import {
 } from "../../signals/chat-page/image-panel.ts";
 import { closeWorkspacePanel$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { emptyPreviewItem$ } from "../../signals/chat-page/chat-artifact-preview.ts";
-import { ArtifactSidebarContent } from "./artifact-sidebar.tsx";
+import {
+  PendingArtifactPanel,
+  ArtifactSidebarContent,
+} from "./artifact-sidebar.tsx";
 import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
@@ -33,7 +36,6 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
   const fullscreen = useGet(imageFullscreen$);
-  const showThumbnails = useGet(imagePanelThumbnails$);
   const gallery = useLoadable(imageGallery$);
   const loading =
     gallery.state === "loading" ||
@@ -41,26 +43,38 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
   const { current, thumbnails, previous, next } = selectGalleryEntry(
     gallery.state === "hasData" ? gallery.data : null,
     location.imageId,
-    showThumbnails,
   );
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
+  if (!current && loading) {
+    return (
+      <PendingArtifactPanel
+        image
+        attachmentId={location.imageId}
+        onClose={close}
+        fullscreenState={{ active: fullscreen, toggle }}
+      >
+        <PanelBody scrollable={false} />
+      </PendingArtifactPanel>
+    );
+  }
   if (!current) {
     return (
-      <aside className={panelSurfaceClassName} aria-busy={loading}>
+      <Panel aria-busy={false}>
         <ThreadPanelHeader
+          image
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
           onClose={close}
         />
-        {!loading && (
+        <PanelBody scrollable={false} className="flex">
           <p className="m-auto text-sm text-muted-foreground">
             {t(($) => {
               return $.artifacts.sidebar.unavailable;
             })}
           </p>
-        )}
-      </aside>
+        </PanelBody>
+      </Panel>
     );
   }
   return (
@@ -68,19 +82,15 @@ export function ImagePanel({ location }: { readonly location: ImageLocation }) {
       artifactRef={current}
       threadId={location.threadId}
       item={detail.state === "hasData" ? detail.data : undefined}
-      actionsPending={detail.state === "loading"}
       readOwner$={readImageOwner$}
       imageCanvasSignals={imagePanelCanvas}
-      imagePosition={
-        thumbnails && `${thumbnails.index + 1} / ${thumbnails.images.length}`
-      }
       imageThumbnails={
         thumbnails && (
           <ImageThumbnails {...thumbnails} threadId={location.threadId} />
         )
       }
       imageNavigation={{
-        keyboardOnly: Boolean(thumbnails),
+        keyboardOnly: true,
         onPrevious: previous
           ? () => {
               move(previous);
@@ -131,6 +141,9 @@ function ImageThumbnails({
   const move = useSet(navigateGallery$);
   return (
     <ScrollArea.Root className="group relative shrink-0 bg-muted/30 px-4 pb-2">
+      <span role="status" className="sr-only">
+        {index + 1} / {images.length}
+      </span>
       <ScrollArea.Viewport
         focusable={false}
         className={cn(

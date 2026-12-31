@@ -210,59 +210,36 @@ object ArtifactCatalogArtifactsItemSerializer : KSerializer<ArtifactCatalogArtif
 }
 
 @Serializable
-data class ArtifactCatalog(
-    val `artifacts`: List<ArtifactCatalogArtifactsItem>,
-    val `nextCursor`: String?,
-    val `projectId`: String? = null,
+data class ArtifactSyncPageUpsertsItem(
+    val `threadId`: String?,
+    val `artifact`: ArtifactCatalogArtifactsItem,
 )
 
 @Serializable
-data class ArtifactMentionResultsArtifactsItemSourceChatThread(
-    val `id`: String,
-    val `title`: String?,
+data class ArtifactSyncPageFavoritesUpsertsItem(
+    val `artifactId`: String,
+    val `createdAt`: String,
 )
 
 @Serializable
-data class ArtifactMentionResultsArtifactsItem(
-    val `id`: String,
-    val `title`: String,
-    val `sourceChatThread`: ArtifactMentionResultsArtifactsItemSourceChatThread,
+data class ArtifactSyncPageFavorites(
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageFavoritesUpsertsItem>,
+    val `deletes`: List<String>,
 )
 
 @Serializable
-data class ArtifactMentionResults(
-    val `artifacts`: List<ArtifactMentionResultsArtifactsItem>,
-)
-
-@Serializable
-enum class ArtifactMentionCandidatesArtifactsItemKind {
-    @SerialName("file") FILE,
-    @SerialName("hosted-site") HOSTED_SITE,
-    @SerialName("image") IMAGE,
-    @SerialName("avatar") AVATAR,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("shared-thread") SHARED_THREAD,
-}
-
-@Serializable
-data class ArtifactMentionCandidatesArtifactsItemSourceChatThread(
-    val `id`: String,
-    val `title`: String?,
-)
-
-@Serializable
-data class ArtifactMentionCandidatesArtifactsItem(
-    val `id`: String,
-    val `title`: String,
-    val `kind`: ArtifactMentionCandidatesArtifactsItemKind,
-    val `sourceChatThread`: ArtifactMentionCandidatesArtifactsItemSourceChatThread,
-)
-
-@Serializable
-data class ArtifactMentionCandidates(
-    val `projectId`: String?,
-    val `artifacts`: List<ArtifactMentionCandidatesArtifactsItem>,
-    val `nextCursor`: String?,
+data class ArtifactSyncPage(
+    val `userId`: String,
+    val `orgId`: String,
+    val `reset`: Boolean,
+    val `throughSeq`: Long,
+    val `more`: Boolean,
+    val `upserts`: List<ArtifactSyncPageUpsertsItem>,
+    val `deletes`: List<String>,
+    val `favorites`: ArtifactSyncPageFavorites? = null,
 )
 
 @Serializable(with = ArtifactDetailSerializer::class) sealed interface ArtifactDetail
@@ -310,6 +287,7 @@ data class ArtifactDetailVariant1GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant1GoogleDriveSync
 
 @Serializable
@@ -336,8 +314,16 @@ enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant1GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -346,9 +332,17 @@ enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant1GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant1GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -624,6 +618,7 @@ data class ArtifactDetailVariant2GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant2GoogleDriveSync
 
 @Serializable
@@ -650,8 +645,16 @@ enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant2GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -660,9 +663,17 @@ enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant2GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant2GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -940,6 +951,7 @@ data class ArtifactDetailVariant3GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant3GoogleDriveSync
 
 @Serializable
@@ -966,8 +978,16 @@ enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant3GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -976,9 +996,17 @@ enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant3GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant3GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1256,6 +1284,7 @@ data class ArtifactDetailVariant4GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant4GoogleDriveSync
 
 @Serializable
@@ -1282,8 +1311,16 @@ enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant4GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1292,9 +1329,17 @@ enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant4GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant4GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1571,6 +1616,7 @@ data class ArtifactDetailVariant5GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant5GoogleDriveSync
 
 @Serializable
@@ -1597,8 +1643,16 @@ enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant5GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1607,9 +1661,17 @@ enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant5GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant5GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1886,6 +1948,7 @@ data class ArtifactDetailVariant6GoogleDriveSyncVariant1(
     val `webViewLink`: String?,
     val `mimeType`: String? = null,
     val `originalUploaded`: Boolean? = null,
+    val `originalWebViewLink`: String? = null,
 ) : ArtifactDetailVariant6GoogleDriveSync
 
 @Serializable
@@ -1912,8 +1975,16 @@ enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1(
     val `action`: ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1Action,
+    val `connectorSlug`:
+        ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant1ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant6GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -1922,9 +1993,17 @@ enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2Action {
 }
 
 @Serializable
+enum class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug {
+    @SerialName("google-workspace-drive-mcp") GOOGLE_WORKSPACE_DRIVE_MCP,
+}
+
+@Serializable
 data class ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2(
     val `action`: ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2Action,
     val `connectionId`: String,
+    val `connectorSlug`:
+        ArtifactDetailVariant6GoogleDriveSyncVariant3RecoveryVariant2ConnectorSlug? =
+        null,
 ) : ArtifactDetailVariant6GoogleDriveSyncVariant3Recovery
 
 @Serializable
@@ -2231,7 +2310,6 @@ data class ArtifactFavoritesFavoritesItem(
 data class ArtifactFavorites(
     val `favorites`: List<ArtifactFavoritesFavoritesItem>,
     val `nextCursor`: String?,
-    val `projectId`: String? = null,
 )
 
 @Serializable
@@ -2668,47 +2746,6 @@ data class ArtifactSiteUrl(
 )
 
 @Serializable
-enum class ArtifactCatalogQueryKind {
-    @SerialName("file") FILE,
-    @SerialName("hosted-site") HOSTED_SITE,
-    @SerialName("image") IMAGE,
-    @SerialName("avatar") AVATAR,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("shared-thread") SHARED_THREAD,
-    @SerialName("video") VIDEO,
-}
-
-@Serializable
-enum class ArtifactCatalogQueryCategory {
-    @SerialName("document") DOCUMENT,
-    @SerialName("presentation") PRESENTATION,
-    @SerialName("website") WEBSITE,
-    @SerialName("spreadsheet") SPREADSHEET,
-    @SerialName("image") IMAGE,
-    @SerialName("video") VIDEO,
-    @SerialName("audio") AUDIO,
-    @SerialName("other") OTHER,
-}
-
-@Serializable
-enum class ArtifactCatalogQueryDirection {
-    @SerialName("asc") ASC,
-    @SerialName("desc") DESC,
-}
-
-@Serializable
-data class ArtifactCatalogQuery(
-    val `limit`: Long? = null,
-    val `cursor`: String? = null,
-    val `kind`: ArtifactCatalogQueryKind? = null,
-    val `category`: ArtifactCatalogQueryCategory? = null,
-    val `projectId`: String? = null,
-    val `chatThreadId`: String? = null,
-    val `keyword`: String? = null,
-    val `direction`: ArtifactCatalogQueryDirection? = null,
-)
-
-@Serializable
 enum class ArtifactDetailQuerySourceKind {
     @SerialName("shared-thread") SHARED_THREAD,
 }
@@ -2742,7 +2779,6 @@ data class ArtifactFavoritesQuery(
     val `limit`: Long? = null,
     val `cursor`: String? = null,
     val `category`: ArtifactFavoritesQueryCategory? = null,
-    val `projectId`: String? = null,
     val `keyword`: String? = null,
 )
 

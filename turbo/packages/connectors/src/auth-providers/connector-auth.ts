@@ -82,11 +82,12 @@ import { googleCalendarProvider } from "./connectors/google-calendar/provider";
 import { googleCloudProvider } from "./connectors/google-cloud/provider";
 import { googleContactsProvider } from "./connectors/google-contacts/provider";
 import { googleDocsProvider } from "./connectors/google-docs/provider";
-import { googleFileProvider } from "./connectors/google-drive/provider";
+import { googleWorkspaceProvider } from "./connectors/google-drive/provider";
 import { googleFormsProvider } from "./connectors/google-forms/provider";
 import { googlePlayProvider } from "./connectors/google-play/provider";
 import { googleMapsProvider } from "./connectors/google-maps/provider";
 import { googleMeetProvider } from "./connectors/google-meet/provider";
+import { googlePostmasterProvider } from "./connectors/google-postmaster/provider";
 import { googleSearchConsoleProvider } from "./connectors/google-search-console/provider";
 import { googleSheetsProvider } from "./connectors/google-sheets/provider";
 import { larkProvider } from "./connectors/lark/provider";
@@ -986,22 +987,47 @@ const CONNECTOR_AUTH_METHOD_PROVIDER_ENTRIES = [
   authCodeRefreshProviderEntry(
     "google-drive",
     "oauth",
-    googleFileProvider("google-drive"),
+    googleWorkspaceProvider("google-drive"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-drive-mcp",
     "oauth",
-    googleFileProvider("google-workspace-drive-mcp"),
+    googleWorkspaceProvider("google-workspace-drive-mcp"),
   ),
   authCodeRefreshProviderEntry(
     "google-workspace-slides-mcp",
     "oauth",
-    googleFileProvider("google-workspace-slides-mcp"),
+    googleWorkspaceProvider("google-workspace-slides-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-docs-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-docs-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-sheets-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-sheets-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-calendar-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-calendar-mcp"),
+  ),
+  authCodeRefreshProviderEntry(
+    "google-workspace-people-mcp",
+    "oauth",
+    googleWorkspaceProvider("google-workspace-people-mcp"),
   ),
   authCodeRefreshProviderEntry("google-forms", "oauth", googleFormsProvider),
   authCodeRefreshProviderEntry("google-maps", "oauth", googleMapsProvider),
   authCodeRefreshProviderEntry("google-meet", "oauth", googleMeetProvider),
   authCodeRefreshProviderEntry("google-play", "oauth", googlePlayProvider),
+  authCodeRefreshProviderEntry(
+    "google-postmaster",
+    "oauth",
+    googlePostmasterProvider,
+  ),
   authCodeRefreshProviderEntry(
     "google-search-console",
     "oauth",

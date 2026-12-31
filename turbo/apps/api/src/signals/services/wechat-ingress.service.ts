@@ -1,9 +1,10 @@
-import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { wakeThreadInput$ } from "./runner-input.service";
 import { writeDb$ } from "../external/db";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
+import { sendWechatQueueWaitNotice$ } from "./wechat-notice.service";
 import { wechatAttachments } from "../external/wechat-media";
 import { MAX_WECHAT_FILE_SIZE_BYTES } from "@okouai/api-contracts/contracts/integrations-wechat-files";
 import {
@@ -405,12 +406,18 @@ export const receiveWechatMessage$ = command(
       );
     }
 
-    await set(notifyRunningChatRunOfPendingInput$, threadId, signal);
+    await set(wakeThreadInput$, threadId, signal);
 
     await set(
       pickEnqueuedChatThread$,
       { orgId: connection.orgId, chatThreadId: threadId },
       signal,
     );
+    signal.throwIfAborted();
+    // A replay can resume an interrupted pick without repeating the notice.
+    if (inserted.length > 0) {
+      const input = { ...args, chatThreadId: threadId, eventId: id };
+      await set(sendWechatQueueWaitNotice$, input, signal);
+    }
   },
 );

@@ -50,9 +50,9 @@ clears the selection and sign-in information.
 ### Workflow detail
 
 Open full-screen on phones or in the detail pane. Above pinned `Instructions`
-and `Automations` tabs show the Title 3 name, muted purpose,
-[command badge](../shared/foundations.md#color-exceptions) with `8` corners and
-`4 × 8` padding, and scope. Show instructions as text. Keep each tab’s scroll
+and `Automations` tabs show the Title 3 name, muted purpose, read-only command
+badge (`OnSurface` text on `SurfaceContainerHigh`, `8` corners, `4 × 8`
+padding), and scope. Show instructions as text. Keep each tab’s scroll
 position and use the
 [tab transition](../shared/motion.md#in-place-transitions).
 
@@ -67,7 +67,7 @@ unfinished handoff. Returning restores the prior tab.
 
 Only owners manage `Sharing` from the overflow. Choose `Only me`, workspace
 viewers or workspace editors. Explain that unsharing removes others’ access.
-Follow the [sharing edit rules](../shared/state-and-feedback.md#sharing-edits)
+Follow the [sharing edit rules](sharing.md#sharing-edits)
 when the role changes. After an uncertain result keep the choice pending
 confirmation. Reflect confirmed visibility in detail and catalog.
 
@@ -187,10 +187,31 @@ destination, connection and availability across chat, detail and directory.
   reading position and draft.
 - `Run now` requests one run even when paused, leaving schedule and status
   unchanged. Keep the action in place while pending. Confirm queueing with a
-  Snackbar. Follow progress in the chat and [Queue](conversation-tools.md#automation-queue).
+  Snackbar. Follow progress in the chat and [Queue](#automation-queue).
   If uncertain, ask the user to check the chat before retrying. Show failures
   before queued confirmations. Keep readable rows after rejection, remove
   missing items on refresh and clear the list if chat access is lost.
+
+### Automation Queue
+
+Show `Queue` in the [conversation app bar](conversation.md#transcript-and-app-bar)
+only while automation triggers await delivery. Place a `20`-unit `clock` in a
+[floating circle](../shared/components.md#floating-controls) `4` before `⋮`.
+Cap the upper-end badge (`OnSurface` container with `Surface` numeral so it
+stays neutral across workspace palettes) at `99+` and announce the exact count.
+
+Open an [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+of stable height with one grouped card and inset dividers. Each row has a
+`clock`, up to two summary lines, and a trailing `x` labelled `Skip this
+automation`. Disable Skip for a trigger that replaces an earlier one.
+
+Hide the row as soon as the user taps Skip. Show `No queued items` when empty.
+If the chat confirms the same trigger is still waiting, restore its row with
+Skip enabled and show `Couldn’t skip the automation.` Keep the draft and
+remaining Snackbar time across opening and dismissal, presenting conversation
+feedback inside the panel and suspending Send and Retry. On keyboard dismissal
+return focus to Queue or, if empty, the timeline; touch dismissal leaves both
+unfocused.
 
 ## Schedule editor
 
@@ -229,8 +250,9 @@ comparing equivalent durations or preset and saved cron spellings.
   sharing edit and revocation with a draft.
 - Verify file limits, replacement review, cancellation and conflicting changes.
 - Verify paused creation, explicit all-mail selection and connection recovery.
-- Open an automation from its delivery chat, run it while paused and return
-  to the original draft. Check the schedule and queue confirmation.
+- Open an automation from its delivery chat, run it while paused, skip the last
+  queued trigger (including failure recovery and keyboard/touch focus return),
+  and return to the original draft.
 - Check invalid dates, repeated or missing local times, expired occurrences and
   switching frequencies.
 - Verify accessible status labels, wrapping, keyboard navigation and the

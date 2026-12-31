@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -76,6 +77,14 @@ function app(actor: ApiTestUser) {
 
 function threads(actor: ApiTestUser) {
   return app(actor)(chatThreadsContract);
+}
+
+async function indicatorsWithRecents(actor: ApiTestUser) {
+  const { body } = await accept(
+    threads(actor).indicators({ headers, query: { includeRecents: "true" } }),
+    [200],
+  );
+  return body;
 }
 
 async function createThread(
@@ -600,12 +609,13 @@ describe("CHAT-01 run state and thread read cursors", () => {
         orgRole: "org:member",
       });
       const inOtherOrg = fixture.bdd.user({ userId: member.userId });
-      await expect(fixture.chat.listThreadUnreads(peer)).resolves.toStrictEqual(
-        [],
-      );
-      await expect(
-        fixture.chat.listThreadUnreads(inOtherOrg),
-      ).resolves.toStrictEqual([]);
+      for (const other of [peer, inOtherOrg]) {
+        await expect(indicatorsWithRecents(other)).resolves.toStrictEqual({
+          threads: {},
+          unreadAt: {},
+          recentThreadIds: [],
+        });
+      }
 
       const readCursorTopic = {
         channel: memberChannel(member),
@@ -660,6 +670,11 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.listUnreadChatThreadIds(member),
       ).resolves.toStrictEqual([sibling.threadId]);
       await fixture.chat.markThreadRead(member, sibling.threadId);
+      await expect(indicatorsWithRecents(member)).resolves.toStrictEqual({
+        threads: {},
+        unreadAt: {},
+        recentThreadIds: [sibling.threadId],
+      });
       await fixture.chat.requestSetThreadMuted(
         member,
         muted.threadId,
@@ -792,13 +807,14 @@ describe("CHAT-01 run state and thread read cursors", () => {
       const withUnread = await accept(
         threads(actor).indicators({
           headers,
-          query: { includeActiveUnread: "true" },
+          query: { includeActiveUnread: "true", includeRecents: "true" },
         }),
         [200],
       );
       expect(withUnread.body).toStrictEqual({
         threads: { [threadId]: "active" },
         unreadAt: { [threadId]: unreadAt },
+        recentThreadIds: [threadId],
       });
     },
   );
@@ -828,8 +844,15 @@ describe("CHAT-01 run state and thread read cursors", () => {
       await complete(recent);
       mockNow(realNow);
 
-      const { threads: indicators, unreadAt } =
-        await fixture.chat.listIndicators(owner.actor);
+      const {
+        threads: indicators,
+        unreadAt,
+        recentThreadIds,
+      } = await indicatorsWithRecents(owner.actor);
+      expect(recentThreadIds).toStrictEqual([
+        recent.threadId,
+        expired.threadId,
+      ]);
       expect(indicators).toStrictEqual({
         [recent.threadId]: "unread",
         [active.threadId]: "active",
@@ -1092,7 +1115,7 @@ async function publishedFiles(
     authorization,
     prepared.deploymentId,
   );
-  const catalog = await fixture.chat.listArtifactCatalog(session.actor, {
+  const catalog = await fixture.chat.listPersonalArtifacts(session.actor, {
     chatThreadId: session.run.threadId,
   });
   expect(catalog.artifacts).toHaveLength(1);
@@ -1690,9 +1713,12 @@ const artifactDetails = setupApp({ context, routes: artifactCatalogRoutes })(
 );
 
 async function driveArtifactDetail(session: DriveRun, uploadedFileId: string) {
-  const { artifacts } = await fixture.chat.listArtifactCatalog(session.actor, {
-    chatThreadId: session.run.threadId,
-  });
+  const { artifacts } = await fixture.chat.listPersonalArtifacts(
+    session.actor,
+    {
+      chatThreadId: session.run.threadId,
+    },
+  );
   const [artifact] = artifacts;
   if (artifacts.length !== 1 || !artifact) {
     throw new Error(`Expected one artifact for upload ${uploadedFileId}`);
@@ -1922,35 +1948,56 @@ describe("Chat artifact fidelity and Drive recovery", () => {
         "text/plain",
         Buffer.from("Report"),
       );
+      const editable = previousDriveCopy(artifact, {
+        id: "editable-report",
+        mimeType: docsMime,
+      });
+      const original = {
+        ...previousDriveCopy(artifact, {
+          id: "original-report",
+          mimeType: "text/plain",
+        }),
+        webViewLink: "https://drive.google.com/file/d/original-report/view",
+      };
       mockGoogleDriveFilesList(() => {
-        return {
-          status: 200,
-          files: [
-            previousDriveCopy(artifact, {
+        return { status: 200, files: [editable, original] };
+      });
+      const detail = await driveArtifactDetail(session, artifact);
+      expect(detail.body.googleDriveSync).toStrictEqual({
+        status: "synced",
+        id: editable.id,
+        name: editable.name,
+        originalUploaded: true,
+        mimeType: docsMime,
+        webViewLink: "https://docs.google.com/document/d/editable-report/edit",
+      });
+
+      await fixture.connectors.updateFeatureSwitches(session.actor, {
+        [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: true,
+      });
+      for (const files of [
+        [editable, original],
+        [original, editable],
+      ]) {
+        mockGoogleDriveFilesList(() => {
+          return { status: 200, files };
+        });
+        await expect(
+          driveArtifactDetail(session, artifact),
+        ).resolves.toMatchObject({
+          body: {
+            googleDriveSync: {
+              status: "synced",
               id: "editable-report",
+              originalUploaded: true,
+              originalWebViewLink: original.webViewLink,
               mimeType: docsMime,
-            }),
-            previousDriveCopy(artifact, {
-              id: "original-report",
-              mimeType: "text/plain",
-            }),
-          ],
-        };
-      });
-      await expect(
-        driveArtifactDetail(session, artifact),
-      ).resolves.toMatchObject({
-        body: {
-          googleDriveSync: {
-            status: "synced",
-            id: "editable-report",
-            originalUploaded: true,
-            mimeType: docsMime,
-            webViewLink:
-              "https://docs.google.com/document/d/editable-report/edit",
+              webViewLink:
+                "https://docs.google.com/document/d/editable-report/edit",
+            },
           },
-        },
-      });
+        });
+      }
     },
   );
 });

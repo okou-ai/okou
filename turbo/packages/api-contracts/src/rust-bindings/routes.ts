@@ -1,5 +1,4 @@
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
-import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerBrowserContract } from "../contracts/runner-browser";
 import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
@@ -68,6 +67,11 @@ export const rustRouteBindings = [
     rustConstName: "SUGGESTIONS",
   },
   {
+    route: runInnerVoiceContract.subscriptionUsage,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUBSCRIPTION_USAGE",
+  },
+  {
     route: runnersSteerContract.next,
     rustModulePath: [
       "runners",
@@ -110,11 +114,6 @@ export const rustRouteBindings = [
     route: runnersHeartbeatContract.heartbeat,
     rustModulePath: ["runners", "heartbeat"],
     rustConstName: "HEARTBEAT",
-  },
-  {
-    route: runnerRealtimeTokenContract.create,
-    rustModulePath: ["runners", "realtime", "token"],
-    rustConstName: "CREATE",
   },
   {
     route: runWebhookContract.events,

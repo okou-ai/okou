@@ -33,16 +33,18 @@ const emailChatSourceColumns = Object.freeze({
   runFailureId: canonicalChatEventRunFailureId(),
 });
 
-export const deliverEmailChatAdmissionFailure$ = command(
+export interface EmailChatReply {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly chatThreadId: string;
+  readonly target: EmailDeliveryTarget;
+  readonly chatEventId: string;
+}
+
+export const deliverEmailChatReply$ = command(
   async (
     { get, set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly chatThreadId: string;
-      readonly target: EmailDeliveryTarget;
-      readonly chatEventId: string;
-    },
+    args: EmailChatReply & { readonly waitNotice?: string },
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
@@ -76,7 +78,8 @@ export const deliverEmailChatAdmissionFailure$ = command(
       .where(eq(emailChannelMessages.id, args.target.emailMessageId))
       .limit(1);
     signal.throwIfAborted();
-    if (!source?.content) {
+    const text = args.waitNotice ?? source?.content;
+    if (!source || !text) {
       return;
     }
     const user = await findClerkUser(get(clerk$), args.userId, signal);
@@ -103,19 +106,23 @@ export const deliverEmailChatAdmissionFailure$ = command(
     if (role.kind !== "member") {
       return;
     }
-    const content = await set(
-      formatIntegrationChatMessage$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        content: source.content,
-        error: source.error,
-        runFailureId: source.runFailureId,
-        chatEventId: args.chatEventId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
+    let content = text;
+    if (args.waitNotice === undefined) {
+      content = await set(
+        formatIntegrationChatMessage$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          content: text,
+          error: source.error,
+          runFailureId: source.runFailureId,
+          chatEventId: args.chatEventId,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+    // Use the input event for the notice so it cannot deduplicate the result.
     const id = uuidv5(
       `${args.target.emailMessageId}:${args.chatEventId}`,
       OUTPUT_NAMESPACE,

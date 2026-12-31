@@ -6,6 +6,10 @@ function okouEnvironmentValue(suffix: string): string | undefined {
   return environmentValue(`OKOU_${suffix}`);
 }
 
+export function workflowAsSkills() {
+  return okouEnvironmentValue("WORKFLOW_AS_SKILLS") === "1";
+}
+
 export function workspaceMcpOnly() {
   return okouEnvironmentValue("WORKSPACE_MCP_ONLY") === "1";
 }
@@ -16,6 +20,10 @@ export function googleAgentRequirements() {
     gmailMcpOnly: workspaceMcpOnly(),
     driveMcpOnly: okouEnvironmentValue("GOOGLE_DRIVE_MCP_ONLY") === "1",
     slidesMcpOnly: okouEnvironmentValue("GOOGLE_SLIDES_MCP_ONLY") === "1",
+    docsMcpOnly: okouEnvironmentValue("GOOGLE_DOCS_MCP_ONLY") === "1",
+    sheetsMcpOnly: okouEnvironmentValue("GOOGLE_SHEETS_MCP_ONLY") === "1",
+    calendarMcpOnly: okouEnvironmentValue("GOOGLE_CALENDAR_MCP_ONLY") === "1",
+    contactsMcpOnly: okouEnvironmentValue("GOOGLE_CONTACTS_MCP_ONLY") === "1",
   };
 }
 

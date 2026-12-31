@@ -20,7 +20,7 @@ import type {
 } from "../okou-page/chat-feedback.ts";
 import { writeToClipboard } from "../okou-page/clipboard.ts";
 
-import { ASSISTANT_NAME } from "../branding.ts";
+import type { ComposerSignals } from "../okou-page/composer-signals.ts";
 import {
   chatThreadMetaMap$,
   eventDrivenChatThreads$,
@@ -28,10 +28,8 @@ import {
 } from "./chat-thread-event-sourcing.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import type {
-  ChatForwardTarget,
   ChatForwardContext,
   ChatForwardSelection,
-  ChatForwardComposerState,
 } from "./chat-forward.ts";
 
 // Assistant messages and other agent-produced content, such as linked email
@@ -127,8 +125,7 @@ export interface ChatThreadFeedbackSignals {
   readonly close$: Command<void, []>;
   readonly copy$: Command<Promise<void>, [AbortSignal]>;
   readonly forwardSelection$: Computed<ChatForwardContext | null>;
-  readonly forwardTarget$: Computed<ChatForwardTarget | null>;
-  readonly forwardComposer$: Computed<Promise<ChatForwardComposerState> | null>;
+  readonly forwardComposer$: Computed<Promise<ComposerSignals> | null>;
   readonly startForward$: Command<
     Promise<boolean>,
     [ChatForwardSelection | null, AbortSignal]
@@ -552,19 +549,17 @@ function createStartFeedback(
  * construction because that composer is itself built from the thread graph.
  */
 export type ChatForwardComposerFactory = (
-  target: ChatForwardTarget,
   forward: ChatForwardContext,
   onOptimisticSend: () => void,
   projectId?: string,
 ) => {
   readonly prepare$: Command<
-    ChatForwardComposerState | Promise<ChatForwardComposerState>,
+    ComposerSignals | Promise<ComposerSignals>,
     [AbortSignal]
   >;
 };
 
 interface ForwardComposerRequest {
-  readonly target: ChatForwardTarget;
   readonly forward: ChatForwardContext;
   readonly projectId?: string;
 }
@@ -596,9 +591,7 @@ function createForwardState(
   closeSelection$: Command<void, []>,
   createComposer: ChatForwardComposerFactory,
 ) {
-  const preparationResult$ = state<Promise<ChatForwardComposerState> | null>(
-    null,
-  );
+  const preparationResult$ = state<Promise<ComposerSignals> | null>(null);
   const request$ = state<
     | (ForwardComposerRequest & {
         /** Ends the forward once the target composer's send is accepted. */
@@ -610,7 +603,6 @@ function createForwardState(
     const request = get(request$);
     return request
       ? createComposer(
-          request.target,
           request.forward,
           request.onOptimisticSend,
           request.projectId,
@@ -620,9 +612,6 @@ function createForwardState(
   const resetTarget$ = resetSignal();
   const forwardSelection$ = computed((get) => {
     return get(request$)?.forward ?? null;
-  });
-  const forwardTarget$ = computed((get) => {
-    return get(request$)?.target ?? null;
   });
   const forwardComposer$ = computed((get) => {
     return get(preparationResult$);
@@ -663,7 +652,6 @@ function createForwardState(
   );
   return {
     forwardSelection$,
-    forwardTarget$,
     forwardComposer$,
     prepareRequest$,
     closeForward$,
@@ -706,7 +694,6 @@ function createStartForward(
       await set(
         forward.prepareRequest$,
         {
-          target: { title: ASSISTANT_NAME },
           forward: forwardContextFrom(captured, source),
           projectId:
             get(eventDrivenChatThreads$).find((thread) => {
@@ -1038,7 +1025,6 @@ export function createChatThreadFeedbackSignals(
       startForward$,
     ),
     forwardSelection$: forward.forwardSelection$,
-    forwardTarget$: forward.forwardTarget$,
     forwardComposer$: forward.forwardComposer$,
     startForward$,
     closeForward$: forward.closeForward$,

@@ -13,6 +13,10 @@ import {
 import { command, computed, state } from "ccstate";
 import { openIsolatedWindow } from "@okouai/ui";
 import {
+  authorizeDesktopConnector,
+  connectorStartHeaders,
+} from "../../connectors-page/desktop-connector-authorization.ts";
+import {
   normalizeConnectorIcon,
   type ConnectorIconError,
 } from "../../../lib/normalize-connector-icon.ts";
@@ -60,7 +64,11 @@ import type {
   CustomConnectorAccountMutationOptions,
 } from "./connector-account-dialogs.ts";
 import { showCreatedDirectoryConnector$ } from "./connector-directory-route.ts";
-import { replaceSearchParams$, searchParams$ } from "../../route.ts";
+import {
+  replaceSearchParams$,
+  searchParams$,
+  sidebarSection$,
+} from "../../route.ts";
 
 const internalReload$ = state(0);
 export function canEditCustomConnector(connector: CustomConnectorResponse) {
@@ -133,9 +141,11 @@ const finishCustomConnectorMutation$ = command(
     toast.success(args.toastMessage);
     if (get(internalDialog$) === args.dialog) {
       set(closeCustomConnectorDialog$);
-      if (args.createdId) {
-        // The create dialog lives in the connector directory, which reveals
-        // the new connector in its custom scope.
+      if (
+        args.createdId &&
+        args.dialog.kind === "create" &&
+        args.dialog.origin === "directory"
+      ) {
         set(showCreatedDirectoryConnector$, args.createdId);
       }
     }
@@ -369,6 +379,7 @@ async function startCustomConnectorOAuth(
       apiBase: "api",
     }).start({
       params: { id },
+      extraHeaders: connectorStartHeaders(),
       body: { account, completion: { mode: "web" } },
       fetchOptions: { signal },
     }),
@@ -432,18 +443,19 @@ const requestCustomConnectorAuthorizationWindow$ = command(
   },
 );
 
-const authorizeCustomConnector$ = command(
+const launchCustomConnectorAuthorization$ = command(
   async (
     { get, set },
     args: CustomConnectorAuthorizationArgs,
     signal: AbortSignal,
-  ): Promise<ConfirmedConnectorConnection | false> => {
+  ) => {
     // Open synchronously in the user gesture. An identity prompt renders on
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
-    let authWindow = get(reverificationExpected$)
-      ? null
-      : openCustomConnectorAuthorizationWindow();
+    let authWindow =
+      window.okouDesktop?.connector || get(reverificationExpected$)
+        ? null
+        : openCustomConnectorAuthorizationWindow();
     const closeWindow = () => {
       authWindow?.close();
     };
@@ -479,6 +491,9 @@ const authorizeCustomConnector$ = command(
       if (startResult.result === "connected") {
         return { kind: "connected" as const, startResult, account };
       }
+      if (window.okouDesktop?.connector) {
+        return { kind: "desktop" as const, startResult, account };
+      }
       if (authWindow) {
         authWindow.location.href = startResult.authorizationUrl;
         navigated = true;
@@ -511,11 +526,25 @@ const authorizeCustomConnector$ = command(
         authWindow: opened,
       };
     };
-    const launched = await launch().finally(() => {
+    return await launch().finally(() => {
       if (!navigated) {
         closeWindow();
       }
     });
+  },
+);
+
+const authorizeCustomConnector$ = command(
+  async (
+    { get, set },
+    args: CustomConnectorAuthorizationArgs,
+    signal: AbortSignal,
+  ): Promise<ConfirmedConnectorConnection | false> => {
+    const launched = await set(
+      launchCustomConnectorAuthorization$,
+      args,
+      signal,
+    );
     signal.throwIfAborted();
     if (launched.kind === "dismissed") {
       return false;
@@ -531,24 +560,39 @@ const authorizeCustomConnector$ = command(
       );
       set(bumpReload$);
     } else {
-      await waitForCustomConnectorAuthorizationWindow(
-        launched.authWindow,
-        signal,
-      );
+      const target = { kind: "custom" as const, customConnectorId: args.id };
+      if (launched.kind === "desktop") {
+        connectionId = await authorizeDesktopConnector(
+          get(apiClient$),
+          launched.startResult,
+          target,
+          account,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (connectionId === null) {
+          return false;
+        }
+      } else {
+        await waitForCustomConnectorAuthorizationWindow(
+          launched.authWindow,
+          signal,
+        );
+        connectionId = await readConnectorOAuthCompletion(
+          get(apiClient$),
+          target,
+          account,
+          launched.startResult.oauthAttemptId,
+          signal,
+        );
+        signal.throwIfAborted();
+      }
       set(bumpReload$);
       const connectors = await get(customConnectors$);
       signal.throwIfAborted();
       connector = connectors.find((candidate) => {
         return candidate.id === args.id;
       });
-      connectionId = await readConnectorOAuthCompletion(
-        get(apiClient$),
-        { kind: "custom", customConnectorId: args.id },
-        account,
-        launched.startResult.oauthAttemptId,
-        signal,
-      );
-      signal.throwIfAborted();
       if (connectionId === null) {
         return false;
       }
@@ -570,14 +614,39 @@ const authorizeCustomConnector$ = command(
 const resetCustomConnectorAuthorizationSignal$ = resetSignal();
 const resetCustomConnectorConnectionSignal$ = resetSignal();
 
-export const connectCustomConnectorAuthorization$ = command(
+export function canConnectCustomDirectly(connector: CustomConnectorResponse) {
+  return (
+    connector.authMode === "oauth" ||
+    connector.authMode === "automatic" ||
+    (connector.authMode === "none" && connector.fields.length === 0)
+  );
+}
+
+export const connectCustomConnectorDirectly$ = command(
   (
     { set },
-    args: CustomConnectorAuthorizationArgs,
+    args: Omit<CustomConnectorAuthorizationArgs, "id"> & {
+      readonly connector: CustomConnectorResponse;
+    },
     parentSignal: AbortSignal,
   ) => {
+    if (args.connector.authMode === "none") {
+      return set(
+        submitCustomConnectorConnection$,
+        {
+          connector: args.connector,
+          accountOptions: { account: args.account },
+          values: [],
+        },
+        parentSignal,
+      );
+    }
     const signal = set(resetCustomConnectorAuthorizationSignal$, parentSignal);
-    return set(authorizeCustomConnector$, args, signal);
+    return set(
+      authorizeCustomConnector$,
+      { ...args, id: args.connector.id },
+      signal,
+    );
   },
 );
 
@@ -627,7 +696,7 @@ export const submitCustomConnectorConnection$ = command(
 
 type DialogState =
   | { kind: "none" }
-  | { kind: "create" }
+  | { kind: "create"; origin: "directory" | "workspace" }
   | { kind: "edit"; connector: CustomConnectorResponse }
   | { kind: "share"; connector: CustomConnectorResponse; mode: AccessMode }
   | { kind: "delete"; connector: CustomConnectorResponse };
@@ -707,9 +776,15 @@ const openCustomConnectorFormDialog$ = command(
   },
 );
 
-export const openCustomConnectorCreateDialog$ = command(({ set }) => {
-  set(openCustomConnectorFormDialog$, { kind: "create" }, CREATE_FORM_DEFAULTS);
-});
+export const openCustomConnectorCreateDialog$ = command(
+  ({ set }, origin: "directory" | "workspace" = "directory") => {
+    set(
+      openCustomConnectorFormDialog$,
+      { kind: "create", origin },
+      CREATE_FORM_DEFAULTS,
+    );
+  },
+);
 export const openCustomConnectorEditDialog$ = command(
   ({ set }, connector: CustomConnectorResponse) => {
     set(
@@ -756,7 +831,11 @@ export const openLinkedCustomConnector$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const params = get(searchParams$);
     const id = params.get("editCustomConnector");
-    if (!id || params.get("scope") !== "custom") {
+    if (
+      !id ||
+      (params.get("scope") !== "custom" &&
+        get(sidebarSection$) !== "connectors")
+    ) {
       return;
     }
     const dialog = get(internalDialog$);

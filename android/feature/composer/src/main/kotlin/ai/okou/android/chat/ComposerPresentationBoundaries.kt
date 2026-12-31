@@ -4,10 +4,8 @@ import ai.okou.android.artifacts.LocalFileState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import java.io.File
 
 /**
  * Host-supplied model status, picker content, and send-time policy for the composer. Provider
@@ -158,32 +156,3 @@ interface ComposerConversationHost {
 
     fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?)
 }
-
-/**
- * Host-supplied voice playback coordination and compact draft-clip player. Keeps voice playback
- * with the message UI while preserving exclusive microphone/playback ownership.
- */
-@Stable
-interface ComposerVoicePlayback {
-    val isRecording: Boolean
-
-    fun beginCapture(owner: Any)
-
-    fun endCapture(owner: Any)
-
-    fun stopPlayback()
-
-    @Composable
-    fun DraftClip(
-        fileIds: List<String>,
-        localFile: File?,
-        durationSeconds: Int?,
-        modifier: Modifier,
-        enabled: Boolean,
-        onRetry: (() -> Unit)?,
-    )
-}
-
-val LocalComposerVoiceOnly = staticCompositionLocalOf { false }
-
-val LocalComposerVoicePlayback = staticCompositionLocalOf<ComposerVoicePlayback?> { null }

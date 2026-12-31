@@ -9,7 +9,7 @@ import { chatThreadSnapshots } from "@okouai/db/schema/chat-thread-snapshot";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { putImmutableS3Object } from "../external/s3";
+import { putImmutableS3Object$ } from "../external/s3";
 import { chatThreadSnapshotObjectKey } from "./chat-thread-snapshot-object";
 
 const gzipAsync = promisify(gzip);
@@ -90,7 +90,7 @@ const publishChatThreadSnapshot$ = command(
 
 export const storeChatThreadSnapshot$ = command(
   async (
-    { get, set },
+    { set },
     candidate: SnapshotPublication,
     threads: readonly EventDrivenChatThread[],
     verifiedDigest: string | null,
@@ -118,14 +118,16 @@ export const storeChatThreadSnapshot$ = command(
       ? previous.objectKey
       : chatThreadSnapshotObjectKey(candidate);
     if (!unchanged) {
-      await get(
-        putImmutableS3Object(
-          env("R2_USER_STORAGES_BUCKET_NAME"),
-          objectKey,
-          compressed,
-          "application/json",
-          { signal, contentEncoding: "gzip" },
-        ),
+      await set(
+        putImmutableS3Object$,
+        {
+          bucket: env("R2_USER_STORAGES_BUCKET_NAME"),
+          key: objectKey,
+          body: compressed,
+          contentType: "application/json",
+          contentEncoding: "gzip",
+        },
+        signal,
       );
       signal.throwIfAborted();
     }

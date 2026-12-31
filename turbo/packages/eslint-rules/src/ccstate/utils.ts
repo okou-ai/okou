@@ -24,6 +24,8 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
 };
 
 const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
+  "icon-button-style":
+    "https://github.com/okou-ai/okou/blob/main/docs/app/styles.md#action-icons",
   "no-with-cleanup":
     "https://github.com/okou-ai/okou/blob/main/docs/apps/withCleanup.md",
   "no-mutate-computed-input":

@@ -50,6 +50,7 @@
       let parts = url.path.split(separator: "/").map(String.init)
       guard parts.first == "api" else { return "{}" }
       let segments = Array(parts.dropFirst())
+      if let action = accountConfirmationJSON(segments) { return action }
       if segments == ["chat", "search"] { return searchResponse(url) }
       if segments == ["workflows"] { return "[]" }
       if segments == ["artifacts", "catalog"] { return #"{"artifacts":[]}"# }
@@ -311,7 +312,9 @@
 
     private func githubCatalogJSON() -> String {
       """
-      {"connector":{"slug":"github","label":"GitHub",
+      {"connector":{"slug":"github","label":"GitHub","category":"Development",
+      "permissionSummary":{"hasPermissions":false},
+      "icon":{"url":"https://static.vm0.io/platform/views/zero-page/components/settings/icons/github-4a739019d805.svg","invertInDarkMode":true},
       "description":"Read repositories, create pull requests, and review CI checks.",
       "authMethods":[
         {"id":"oauth","label":"OAuth","description":"Sign in with your GitHub account.",
@@ -521,6 +524,33 @@
       data.append(UInt8((value >> 8) & 0xff))
       data.append(UInt8((value >> 16) & 0xff))
       data.append(UInt8((value >> 24) & 0xff))
+    }
+  }
+
+  extension ChatCardsPreviewTransport {
+    private func accountConfirmationJSON(_ segments: [String]) -> String? {
+      if segments.count == 3, segments.prefix(2) == ["chat", "actions"] {
+        let id = segments[2]
+        let attempt = id.replacingOccurrences(of: "75000000-", with: "76000000-")
+        let status = id.hasSuffix("4") ? "expired" : id.hasSuffix("5") ? "completed" : "pending"
+        let target =
+          id.hasSuffix("2")
+          ? #"{"kind":"custom","customConnectorId":"75000000-0000-4000-8000-000000000010"}"#
+          : id.hasSuffix("3") ? "null" : #"{"kind":"builtin","connectorSlug":"github"}"#
+        return """
+          {"actionId":"\(id)","schemaVersion":1,"threadId":"\(Self.threadID)",
+           "request":{"actionType":"connector.authorize","arguments":{"attemptId":"\(attempt)"}},
+           "dialog":{"title":"Connect account","description":"Review","details":[],"actions":[],
+                     "connectorTarget":\(target)},
+           "status":"\(status)","continued":false}
+          """
+      }
+      if segments == ["custom-connectors", "75000000-0000-4000-8000-000000000010"] {
+        return """
+          {"id":"\(segments[1])","iconDataUrl":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAgUlEQVR4nO3WMQ7AIAwDQN7Q13bh7XTqUhUSm0CIFEuMOIdAastV7+a5SgISEBrwxgXwzVZAL1sAUpYCtFkCQGMKkIbMIESAtpxFDAFoKYPoAtgTofvOBbhfwRGPUFvODlcDRkNmhkMABIF0xvoYWdy5CeAPwfbE/SWzWglIgDvgAU1leYC8S7EDAAAAAElFTkSuQmCC"}
+          """
+      }
+      return nil
     }
   }
 

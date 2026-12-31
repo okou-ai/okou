@@ -255,17 +255,6 @@ function planName(tier: UsagePackPlanTier): string {
       });
 }
 
-/* Both caps are printed. ORG_PLAN_ENTITLEMENT_TIER_VALUES gives Pro and Team
-   exactly five differing fields, and audioDailyDurationSeconds is one of them,
-   so a column that hid it would be dropping a fifth of what the upgrade buys. */
-function planVoiceRequests(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 300 : 500;
-}
-
-function planVoiceMinutes(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 200 : 500;
-}
-
 function legacyPlanMonthlyCredits(tier: UsagePackPlanTier): number {
   return tier === "pro" ? 20_000 : 120_000;
 }
@@ -1034,18 +1023,6 @@ function planHighlights(
   ];
 }
 
-function teamVoiceDetails(numberFormat: Intl.NumberFormat): string {
-  return i18n.t(
-    ($) => {
-      return $.billing.plans.highlights.voiceInput;
-    },
-    {
-      minutes: numberFormat.format(planVoiceMinutes("team")),
-      requests: numberFormat.format(planVoiceRequests("team")),
-    },
-  );
-}
-
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
   return tier === "team"
     ? i18n.t(
@@ -1059,9 +1036,6 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
-const PRO_CONNECTED_COMPUTER_LIMIT = 5;
-const TEAM_CONNECTED_COMPUTER_LIMIT = 100;
-
 function PlanHighlights({
   plan,
   entryPoint,
@@ -1072,18 +1046,6 @@ function PlanHighlights({
   const numberFormat = useGet(numberFormat$);
   const { tier } = plan;
   const baseHighlights = planHighlights(plan, numberFormat);
-  const connectedComputers = i18n.t(
-    ($) => {
-      return $.billing.plans.highlights.connectedComputers;
-    },
-    {
-      limit: numberFormat.format(
-        tier === "team"
-          ? TEAM_CONNECTED_COMPUTER_LIMIT
-          : PRO_CONNECTED_COMPUTER_LIMIT,
-      ),
-    },
-  );
   let highlights: readonly (string | null)[];
   if (tier === "team") {
     const fullAuditLogs = i18n.t(($) => {
@@ -1095,50 +1057,33 @@ function PlanHighlights({
     const securityControl = `${verificationTitle} · ${i18n.t(($) => {
       return $.settings.workspace.security.computerLimit;
     })}`;
-    const teamTail = [
-      teamVoiceDetails(numberFormat),
-      i18n.t(($) => {
-        return $.billing.plans.highlights.teamCompliance;
-      }),
-    ];
+    const teamCompliance = i18n.t(($) => {
+      return $.billing.plans.highlights.teamCompliance;
+    });
     if (entryPoint === "workspace_security") {
       highlights = [
         securityControl,
         ...baseHighlights,
         fullAuditLogs,
-        connectedComputers,
-        ...teamTail,
+        teamCompliance,
       ];
     } else if (entryPoint === "audit_upgrade") {
       highlights = [
         fullAuditLogs,
         ...baseHighlights,
-        connectedComputers,
         securityControl,
-        ...teamTail,
-      ];
-    } else if (entryPoint === "computer_limit") {
-      highlights = [
-        connectedComputers,
-        ...baseHighlights,
-        fullAuditLogs,
-        securityControl,
-        ...teamTail,
+        teamCompliance,
       ];
     } else {
       highlights = [
         ...baseHighlights,
         fullAuditLogs,
-        connectedComputers,
         securityControl,
-        ...teamTail,
+        teamCompliance,
       ];
     }
   } else {
-    highlights =
-      entryPoint === "computer_limit"
-        ? [connectedComputers, ...baseHighlights]
-        : [...baseHighlights, connectedComputers];
+    highlights = baseHighlights;
   }
   return (
     <div className="mt-5">
@@ -1307,7 +1252,7 @@ function PricingBackButton({ onBack }: { readonly onBack: () => void }) {
                 return $.billing.common.back;
               })}
             >
-              <ArrowLeft size={20} />
+              <ArrowLeft />
             </Button>
           }
         />
@@ -1711,6 +1656,7 @@ function EnterprisePlanCard() {
 
       <div className="mt-auto pt-6">
         <a
+          data-mac-app-link=""
           href={`mailto:${BRAND_PRESENTATION.contactEmail}`}
           className={cn(
             buttonVariants({ variant: "outline" }),
@@ -1729,14 +1675,12 @@ function EnterprisePlanCard() {
 
 function PlanSelectionStep({
   catalog,
-  currentTier,
   onAction,
   resolveAction,
   showEnterprise = false,
 }: {
   readonly showEnterprise?: boolean;
   readonly catalog: readonly MemberUsagePackOption[] | null;
-  readonly currentTier?: BillingTier;
   readonly onAction?: (
     plan: UsagePackPlanTier,
     action: PlanSelectionAction,
@@ -1747,9 +1691,7 @@ function PlanSelectionStep({
 }) {
   const entryPoint = useGet(billingEntryAttribution$)?.entry_point;
   const highlightTeam =
-    entryPoint === "workspace_security" ||
-    entryPoint === "audit_upgrade" ||
-    (entryPoint === "computer_limit" && currentTier === "pro");
+    entryPoint === "workspace_security" || entryPoint === "audit_upgrade";
   const [pro, team] = useUsagePackPlans();
   const plans = [pro, team];
   return (
@@ -3486,7 +3428,6 @@ export function UsagePackPricingContent({
     <PlanSelectionStep
       showEnterprise
       catalog={catalog}
-      currentTier={currentTier}
       onAction={(plan, action) => {
         if (action === "disabled" || action === "unavailable") {
           return;

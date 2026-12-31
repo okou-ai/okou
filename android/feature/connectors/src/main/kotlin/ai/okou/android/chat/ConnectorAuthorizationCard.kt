@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConnectorConversationAction.CustomReconnect
 import ai.okou.android.connectors.ConnectorAuthorizationSheet
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.CustomConnectorAuthorizationHost
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.material3.SnackbarHostState
@@ -50,7 +51,8 @@ internal fun ConnectorAuthorizationCard(
     val title =
         when (action) {
             is Authorize ->
-                if (action.connectionId != null || account?.connected == false)
+                if (account?.scopeMismatch == true) ConnectorsR.string.connector_update_permissions
+                else if (action.connectionId != null || account?.connected == false)
                     UiR.string.okou_action_reconnect
                 else ConnectorsR.string.connector_connect
             is CustomConnect ->
@@ -97,7 +99,8 @@ internal fun ConnectorAuthorizationCard(
                         entry?.customAccount?.connected == false
             }
     val button =
-        if (reuseAccount) UiR.string.conversation_action_continue.takeIf { request.prompt != null }
+        if (reuseAccount)
+            CardsR.string.conversation_action_continue.takeIf { request.prompt != null }
         else title
     val status =
         connectorCardStatus(
@@ -112,9 +115,14 @@ internal fun ConnectorAuthorizationCard(
     val statusLabel =
         listOfNotNull(
                 stringResource(ConnectorsR.string.connector_connected).takeIf { connected },
-                stringResource(ConnectorsR.string.connector_needs_auth).takeIf {
-                    needsAuthorization
-                },
+                stringResource(
+                        if (account?.scopeMismatch == true)
+                            ConnectorsR.string.connector_needs_permissions
+                        else ConnectorsR.string.connector_needs_auth,
+                    )
+                    .takeIf {
+                        needsAuthorization
+                    },
                 // "Reconnect required" already says what a tap does.
                 status.label().takeUnless {
                     connected && button == null || needsAuthorization && status.note == null

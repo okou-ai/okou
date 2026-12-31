@@ -174,10 +174,8 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
     "Slides, docs, images, sites & charts · Download & export",
   );
   expect(pro).toHaveTextContent("≈ 200 everyday tasks or ≈ 80 research tasks");
-  expect(pro).toHaveTextContent("Up to 5 connected computers per member");
   expect(team).toHaveTextContent("Up to 10 active Okou Computers");
   expect(team).toHaveTextContent("Full audit logs");
-  expect(team).toHaveTextContent("Up to 100 connected computers per member");
   expect(team).toHaveTextContent("Require verification for sensitive actions");
   expect(pro).toHaveTextContent("Scheduled & app automations");
   expect(pro).toHaveTextContent("from $20/month · 21,234 credits");

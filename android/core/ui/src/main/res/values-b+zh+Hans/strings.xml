@@ -43,22 +43,10 @@
     <string name="conversation_table_copy_failed">无法复制表格</string>
     <string name="history_missing">此会话已删除或不可用。</string>
     <string name="mail_app_unavailable">未能打开邮件应用</string>
-    <string name="conversation_action_followup_sent">后续消息已发送</string>
-    <string name="chat_followup_rejected">后续消息已被拒绝</string>
-    <string name="chat_followup_revoked">后续消息已撤回</string>
-    <string name="conversation_action_unavailable_title">操作不可用</string>
-    <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
-    <string name="chat_remote_authorization_unavailable">此远程访问链接已失效。请让 Okou 重新申请远程设备访问权限。</string>
-    <string name="conversation_action_checking">正在检查请求…</string>
-    <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
-    <string name="conversation_action_cancelled">已取消请求</string>
-    <string name="conversation_action_check_failed">无法检查此请求。</string>
-    <string name="conversation_action_continue">继续</string>
     <string name="composer_sending">正在发送…</string>
     <string name="access_duration">授权时长</string>
     <string name="okou_retry">重试</string>
     <string name="composer_send">发送</string>
-    <string name="conversation_action_check_status">检查状态</string>
     <string name="chat_project_checking">正在检查…</string>
     <string name="settings_account_reconnect">需要重新连接</string>
     <string name="settings_timezone">时区</string>
@@ -72,7 +60,6 @@
     <string name="okou_action_edit">编辑</string>
     <string name="okou_label_password">密码</string>
     <string name="okou_action_open">打开</string>
-    <string name="chat_connector_followup_failed">无法发送后续消息。</string>
     <string name="settings_account">账户</string>
     <string name="okou_field_required">此项为必填。</string>
     <string name="okou_action_submitting">正在提交…</string>
@@ -136,11 +123,6 @@
     <string name="updates_required_description">当前版本已不受支持。请更新到新版本，继续你的工作。</string>
     <string name="settings_support">客服</string>
     <string name="okou_action_select">确定</string>
-    <string name="conversation_action_done">完成</string>
-    <string name="conversation_approval_waiting">等待你确认</string>
-    <string name="conversation_approval_loading">正在加载请求…</string>
-    <string name="conversation_approval_continues">确认后聊天将继续。</string>
-    <string name="conversation_action_cancel_request">取消请求</string>
     <string name="for_you">为你推荐</string>
     <string name="recovery_retry">重试</string>
     <string name="chat_attachment_done">完成</string>
@@ -160,7 +142,6 @@
     <string name="updates_open_settings">前往设置</string>
     <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
     <string name="voice_message">语音消息</string>
-    <string name="approval_service">服务</string>
     <string name="browser_input_clear">清除</string>
     <string name="browser_input_choose_date">选择日期</string>
     <string name="browser_input_choose_time">选择时间</string>
@@ -178,4 +159,5 @@
     <string name="chat_manage">管理聊天</string>
     <string name="chat_sync_failed">无法更新聊天</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
+    <string name="chat_search_skill_match">技能</string>
 </resources>

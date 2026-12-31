@@ -1809,17 +1809,16 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
-  it.each([
-    { gmail: true, drive: false, slides: false },
-    { gmail: false, drive: true, slides: false },
-    { gmail: false, drive: false, slides: true },
-    { gmail: true, drive: true, slides: true },
-  ])(
-    "routes file and mail tasks independently with Gmail $gmail, Drive $drive and Slides $slides",
-    async ({ gmail, drive, slides }) => {
+  it.each([true, false])(
+    "rechecks independent Calendar and Contacts access alongside the five shared services on a live Run with shared remediation initially %s",
+    async (shared) => {
       const harness = await readyRunHarness();
       const { actor } = harness;
       const connections = createPublicFirewallConnections(context);
+      await connections.googleOAuth(actor, "google-docs", {
+        accessToken: "docs-access",
+        expiresIn: 3600,
+      });
       await connections.googleOAuth(actor, "google-sheets", {
         accessToken: "sheets-access",
         expiresIn: 3600,
@@ -1832,16 +1831,34 @@ describe("FW-6: Test OAuth token resolution", () => {
         accessToken: "gmail-access",
         expiresIn: 3600,
       });
+      for (const service of ["google-calendar", "google-contacts"] as const) {
+        await connections.googleOAuth(actor, service, {
+          accessToken: service + "-access",
+          expiresIn: 3600,
+        });
+      }
       const connectors = createConnectorBddApi(context);
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: slides,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: shared,
+        _googleCalendarOAuthRemediation: !shared,
+        _googleContactsOAuthRemediation: shared,
+        // An older client can submit conflicting personal editor overrides.
+        _googleDocsOAuthRemediation: !shared,
+        _googleSheetsOAuthRemediation: !shared,
       });
       const { execution } = await harness.launchRun(
         "Read a spreadsheet and mail",
       );
       const definitions = {
+        "google-calendar": [
+          "GOOGLE_CALENDAR_TOKEN",
+          "https://www.googleapis.com/calendar",
+        ],
+        "google-contacts": [
+          "GOOGLE_CONTACTS_TOKEN",
+          "https://people.googleapis.com",
+        ],
+        "google-docs": ["GOOGLE_DOCS_TOKEN", "https://docs.googleapis.com"],
         "google-sheets": [
           "GOOGLE_SHEETS_TOKEN",
           "https://sheets.googleapis.com",
@@ -1879,43 +1896,71 @@ describe("FW-6: Test OAuth token resolution", () => {
           },
         });
       };
-      const sheets = await accept(directAuth("google-sheets"), [200]);
-      expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
-      for (const api of [0, 1, 2]) {
-        await accept(directAuth("google-drive", api), [drive ? 424 : 200]);
+      const initialStatus = shared ? 424 : 200;
+      const switchedStatus = shared ? 200 : 424;
+      for (const server of ["docs", "sheets"] as const) {
+        const slug = server === "docs" ? "google-docs" : "google-sheets";
+        if (shared) {
+          await accept(directAuth(slug), [424]);
+        } else {
+          const result = await accept(directAuth(slug), [200]);
+          expect(result.body.headers.Authorization).toBe(
+            "Bearer " + server + "-access",
+          );
+        }
       }
-      await accept(directAuth("google-drive", 3), [slides ? 424 : 200]);
-      if (drive || slides) {
+      for (const api of [0, 1, 2, 3]) {
+        await accept(directAuth("google-drive", api), [initialStatus]);
+      }
+      if (shared) {
         await accept(directAuth("google-drive", 4), [424]);
       }
-      await accept(directAuth("gmail"), [gmail ? 424 : 200]);
+      await accept(directAuth("gmail"), [initialStatus]);
+      await accept(directAuth("google-calendar"), [switchedStatus]);
+      await accept(directAuth("google-contacts"), [initialStatus]);
       const prompt = execution.appendSystemPrompt;
-      expect(prompt?.includes("google-workspace-drive-mcp")).toBe(drive);
-      expect(prompt?.includes("google-workspace-slides-mcp")).toBe(slides);
+      expect(prompt?.includes("google-workspace-calendar-mcp")).toBe(!shared);
+      expect(prompt?.includes("google-workspace-people-mcp")).toBe(shared);
+      expect(execution.platformEnvironment.OKOU_GOOGLE_CALENDAR_MCP_ONLY).toBe(
+        shared ? undefined : "1",
+      );
+      expect(execution.platformEnvironment.OKOU_GOOGLE_CONTACTS_MCP_ONLY).toBe(
+        shared ? "1" : undefined,
+      );
+      const flag = shared ? "1" : undefined;
+      for (const server of ["drive", "slides", "docs", "sheets"]) {
+        expect(prompt?.includes("google-workspace-" + server + "-mcp")).toBe(
+          shared,
+        );
+        expect(
+          execution.platformEnvironment[
+            "OKOU_GOOGLE_" + server.toUpperCase() + "_MCP_ONLY"
+          ],
+        ).toBe(flag);
+      }
+      expect(prompt?.includes("An existing link needs no Drive search")).toBe(
+        shared,
+      );
       expect(
         prompt?.includes(
           "Never use direct REST, scripts or bearer tokens for Gmail data.",
         ),
-      ).toBe(gmail);
-      expect(execution.platformEnvironment.OKOU_GOOGLE_DRIVE_MCP_ONLY).toBe(
-        drive ? "1" : undefined,
-      );
-      expect(execution.platformEnvironment.OKOU_GOOGLE_SLIDES_MCP_ONLY).toBe(
-        slides ? "1" : undefined,
-      );
-      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
-        gmail ? "1" : undefined,
-      );
+      ).toBe(shared);
+      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(flag);
 
-      // Re-evaluate a live Run, including the sibling service on the same account.
+      // Re-evaluate a live Run, including both routes on the Drive account.
       await connectors.updateFeatureSwitches(actor, {
-        [FeatureSwitchKey.GoogleOAuthRemediation]: !gmail,
-        [FeatureSwitchKey.GoogleDriveOAuthRemediation]: !drive,
-        [FeatureSwitchKey.GoogleSlidesOAuthRemediation]: !slides,
+        [FeatureSwitchKey.GoogleOAuthRemediation]: !shared,
+        _googleCalendarOAuthRemediation: shared,
+        _googleContactsOAuthRemediation: !shared,
       });
-      await accept(directAuth("google-drive"), [drive ? 200 : 424]);
-      await accept(directAuth("google-drive", 3), [slides ? 200 : 424]);
-      await accept(directAuth("gmail"), [gmail ? 200 : 424]);
+      await accept(directAuth("google-calendar"), [initialStatus]);
+      await accept(directAuth("google-contacts"), [switchedStatus]);
+      await accept(directAuth("google-drive"), [switchedStatus]);
+      await accept(directAuth("google-drive", 3), [switchedStatus]);
+      await accept(directAuth("google-docs"), [switchedStatus]);
+      await accept(directAuth("google-sheets"), [switchedStatus]);
+      await accept(directAuth("gmail"), [switchedStatus]);
     },
   );
 

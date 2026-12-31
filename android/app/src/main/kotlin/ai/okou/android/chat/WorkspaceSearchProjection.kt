@@ -42,24 +42,25 @@ internal class WorkspaceSearchProjection(
     fun topMatches(): List<SearchItem> =
         if (grouped) topSearchMatches(keyword, workflows, connectors, computers) else emptyList()
 
-    fun chats(
+    fun titleMatches(
         threadsByRecency: List<ConfirmedChat>,
-        recentlyOpened: List<String>,
         untitled: String,
-    ): List<ConfirmedChat> =
-        when {
-            !showChats -> emptyList()
-            keyword.isEmpty() -> recentSearchChats(threadsByRecency, recentlyOpened)
-            else ->
-                threadsByRecency.filter {
-                    it.hidden != true &&
-                        it.searchTitle(untitled).contains(keyword, ignoreCase = true)
-                }
+    ): SearchChatMatches {
+        if (!showChats) return SearchChatMatches(emptyList())
+        val rows = mutableListOf<ConfirmedChat>()
+        var total = 0
+        for (chat in threadsByRecency) {
+            if (chat.hidden == true) continue
+            if (!chat.searchTitle(untitled).contains(keyword, ignoreCase = true)) continue
+            total++
+            if (!grouped || total <= GroupedSearchResultLimit) rows += chat
         }
+        return SearchChatMatches(rows, total)
+    }
 
     fun groups(
         list: ChatListUiState,
-        chats: List<ConfirmedChat>,
+        chats: SearchChatMatches,
         messages: SearchMessageGroups,
         topMatches: List<SearchItem>,
     ): List<SearchItem> = buildList {
@@ -71,9 +72,10 @@ internal class WorkspaceSearchProjection(
                 list.listPhase != ChatReadPhase.Loading
         addGroup(
             WorkspaceSearchType.Chats,
-            chats,
+            chats.rows,
             grouped,
-            count = if (chatsSettled) SearchCount(chats.size) else null,
+            more = chats.total > chats.rows.size,
+            count = if (chatsSettled) SearchCount(chats.total) else null,
             item = { SearchItem.Chat(it) },
         )
         addGroup(
@@ -108,10 +110,46 @@ internal class WorkspaceSearchProjection(
     }
 }
 
+internal data class SearchChatMatches(val rows: List<ConfirmedChat>, val total: Int = rows.size)
+
 internal data class SearchMessageGroups(
     val rows: List<SearchItem.Message>,
     val missingChatIds: Set<String>,
-)
+    val resolvedChatIds: Set<String> = emptySet(),
+) {
+    fun withoutResolvedMissing(resolved: Set<String>): SearchMessageGroups {
+        if (missingChatIds.isEmpty() || resolved.isEmpty()) return this
+        val missing = missingChatIds - resolved
+        return if (missing.size == missingChatIds.size) this else copy(missingChatIds = missing)
+    }
+}
+
+/**
+ * Keep committed chat order and labels while composing, omitting deleted rows and masking newly
+ * hidden ones so title and message matching drop them without creating missing-chat lookups.
+ */
+internal fun List<ConfirmedChat>.visibleSearchChats(
+    current: List<ConfirmedChat>,
+): List<ConfirmedChat> {
+    if (this === current || isEmpty()) return this
+    if (current.isEmpty()) return emptyList()
+    val liveById = HashMap<String, ConfirmedChat>(current.size * 2)
+    for (chat in current) liveById[chat.id] = chat
+    var changed = false
+    val retained = ArrayList<ConfirmedChat>(size)
+    for (chat in this) {
+        val live = liveById[chat.id]
+        when {
+            live == null -> changed = true
+            live.hidden == true && chat.hidden != true -> {
+                changed = true
+                retained += chat.copy(hidden = true)
+            }
+            else -> retained += chat
+        }
+    }
+    return if (changed) retained else this
+}
 
 internal fun groupSearchMessages(
     threadsByRecency: List<ConfirmedChat>,
@@ -125,7 +163,7 @@ internal fun groupSearchMessages(
         val chat = chats[threadId] ?: return@mapNotNull null
         if (chat.hidden == true) null else SearchItem.Message(matches.first(), chat, matches.size)
     }
-    return SearchMessageGroups(rows, byThread.keys - chats.keys)
+    return SearchMessageGroups(rows, byThread.keys - chats.keys, chats.keys)
 }
 
 internal enum class SearchOutcome {
@@ -410,7 +448,7 @@ internal fun List<SearchItem>.withLoading(loading: SearchItem.Loading?): List<Se
     return take(index) + heading + loading + following
 }
 
-private fun recentSearchChats(
+internal fun recentSearchChats(
     threadsByRecency: List<ConfirmedChat>,
     recentlyOpened: List<String>,
 ): List<ConfirmedChat> {

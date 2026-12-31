@@ -269,14 +269,19 @@ impl RegistryPublication {
         if self.target.is_none() {
             return;
         }
-        match self.apply().await {
+        let started = tokio::time::Instant::now();
+        let result = self.apply().await;
+        let observation_ms = started.elapsed().as_secs_f64() * 1000.0;
+        match result {
             Ok(receipt) => info!(
                 registry_digest = %self.digest.0,
+                observation_ms,
                 application = ?receipt,
                 "observed addon registry application"
             ),
             Err(error) => info!(
                 registry_digest = %self.digest.0,
+                observation_ms,
                 %error,
                 "registry published; addon application outcome not confirmed"
             ),

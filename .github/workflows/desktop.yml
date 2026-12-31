@@ -357,12 +357,12 @@ jobs:
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          # Use the same verified Electron runtime as the helper. Keep the
+          # Use the same verified Electron runtime as the app. Keep the
           # local fixture outside the signed app and its resource whitelist.
           runner="$(mktemp -d "$RUNNER_TEMP/chat-menu.XXXXXX")"
           ditto -x -k desktop/.cache/electron-*-darwin-arm64.zip "$runner"
           "$runner/Electron.app/Contents/MacOS/Electron" desktop/Chat/context-menu.smoke.cjs \
-            "desktop/out/Okou Dev-darwin-arm64/Okou Dev.app/Contents/Helpers/Okou Chat.app/Contents/Resources/app"
+            "desktop/out/Okou Dev-darwin-arm64/Okou Dev.app/Contents/Resources/app"
 
       - name: Stage preview package
         if: github.event_name == 'pull_request'
@@ -385,10 +385,11 @@ jobs:
           cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
           workspace="$(mktemp -d)"
           cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
-          for mode in foreground service install; do
+          for mode in foreground service install probe-update; do
             args=(run)
             if [[ "$mode" == service ]]; then args+=(--service); fi
             if [[ "$mode" == install ]]; then args=(install --no-start); fi
+            if [[ "$mode" == probe-update ]]; then args=(probe-update); fi
             if HOME="$workspace" "$workspace/okou-node" "${args[@]}" 2>"$workspace/result"; then
               exit 1
             fi

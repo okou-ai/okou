@@ -8,6 +8,7 @@ import {
   number,
   object,
   string,
+  uuid,
   enum as zEnum,
   type infer as zInfer,
 } from "zod";
@@ -63,6 +64,7 @@ const agentPhoneWebhookHeadersSchema = object({
 const agentPhoneLinkStatusResponseSchema = discriminatedUnion("linked", [
   object({
     linked: literal(true),
+    linkAttemptId: uuid().optional(),
     phoneHandle: string(),
     agentPhoneNumber: string().nullable(),
     configured: boolean(),
@@ -84,6 +86,7 @@ const agentPhoneStartLinkResponseSchema = object({
 });
 
 const agentPhoneLinkCodeResponseSchema = object({
+  linkAttemptId: uuid().optional(),
   code: string().regex(/^\d{8}$/u),
   expiresAt: iso.datetime(),
 });

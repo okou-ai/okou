@@ -152,6 +152,8 @@ private struct ArtifactPreviewContent: View {
       if let url = preview.artifact.source.websiteShareURL {
         ShareLink(item: url) { OkouToolbarIcon("share") }
           .accessibilityLabel("Share website link")
+      } else if artifact.kind == .image, value.data == nil {
+        MessageImageDownloadStatus(error: value.error, retry: viewer.retry)
       } else if let content = value.data, content.downloadAllowed {
         if let file = (download.data ?? nil) ?? content.shareableFile {
           Button {
@@ -160,6 +162,10 @@ private struct ArtifactPreviewContent: View {
             OkouToolbarIcon("share")
           }
           .accessibilityLabel("Share or save to Files")
+        } else if artifact.kind == .image, let error = download.error {
+          MessageImageDownloadStatus(error: error) {
+            viewer.downloadForSharing(previewID: preview.id, retry: true)
+          }
         } else if case .loading = download {
           ProgressView().accessibilityLabel("Downloading file")
         } else {

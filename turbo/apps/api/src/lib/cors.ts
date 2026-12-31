@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
 import {
   CLIENT_HEADER_NAMES,
+  CONNECTOR_RETURN_HEADER,
   SESSION_TOKEN_EXPIRED_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 
@@ -89,6 +90,8 @@ const firstPartyCors: MiddlewareHandler = cors({
     "Authorization",
     "Range",
     "X-Vercel-Protection-Bypass",
+    CONNECTOR_RETURN_HEADER,
+    "X-Okou-Chat-Action",
     // Previously loaded App tabs can still send this header until reload.
     // It has no effect on routing.
     "X-Okou-API-Route",

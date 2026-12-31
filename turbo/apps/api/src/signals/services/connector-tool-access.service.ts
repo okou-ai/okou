@@ -22,11 +22,12 @@ import {
 import { db$ } from "../external/db";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { toolRulesWhere } from "./connector-tool-policy";
-import { isOriginalGmailOAuthClient } from "./connector-oauth-request.service";
+import { isOriginalGoogleOAuthClient } from "./connector-oauth-request.service";
 import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
   currentBinding,
+  matchingToolPolicy,
   toolPolicyCondition,
   type ToolOwner,
 } from "./connector-tool-route";
@@ -89,6 +90,31 @@ export interface ToolView {
   binding: string;
   catalogHash: string;
 }
+
+export const toolApprovalMatches$ = command(
+  async (
+    { get },
+    slug: string,
+    approved: Pick<ToolView, "binding" | "catalogHash">,
+    view: ToolView,
+    signal: AbortSignal,
+  ) => {
+    if (approved.binding !== view.binding) {
+      return false;
+    }
+    if (approved.catalogHash === view.catalogHash) {
+      return true;
+    }
+    const policy = matchingToolPolicy(
+      slug,
+      approved.catalogHash,
+      view.catalogHash,
+    ).as("matching_policy");
+    const [match] = await get(db$).select({ slug: policy.slug }).from(policy);
+    signal.throwIfAborted();
+    return !!match;
+  },
+);
 
 // Credential lookups bind the selected account and endpoint. Only approval
 // requests need a grant, and neither path needs tool descriptions or HTTP rules.
@@ -170,7 +196,7 @@ export const runningToolAccount$ = command(
     // the current grant at admission even if the Run still lists this tool.
     if (
       owner.slug === "gmail" &&
-      !isOriginalGmailOAuthClient(row.oauthClientId)
+      !isOriginalGoogleOAuthClient(row.oauthClientId)
     ) {
       return null;
     }

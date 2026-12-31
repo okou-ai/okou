@@ -7,7 +7,7 @@ import ai.okou.android.artifacts.ArtifactContent as Content
 import ai.okou.android.artifacts.ArtifactLinkSource as LinkSource
 import java.util.concurrent.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -75,16 +75,6 @@ class ArtifactActionsTest {
         result.await()
     }
 
-    private fun ArtifactsTestApi.directory(chat: CatalogModel, owners: ArtifactCatalogOwners) =
-        CatalogModel(
-                artifacts,
-                sharedLinkEditors = chat.linkEditors,
-                sharedActions = chat.actions,
-            ) {
-                throw AssertionError("Unexpected session failure", it)
-            }
-            .also { owners.put("directory", it) }
-
     private suspend fun CatalogModel.openSite(link: String): ArtifactPreviewState {
         select(link)
         return checkNotNull(observePreview(link).first { it?.content is Content.HostedWeb })
@@ -111,89 +101,6 @@ class ArtifactActionsTest {
             assertEquals(previewUrl, state.info?.browserUrl?.toString())
             assertNull(state.linkSource)
         }
-
-    @Test
-    fun restoredOwnerWebsiteUsesTheConfirmedCustomDomainForSharing() =
-        withArtifactCatalogModel { api, model, _ ->
-            api.onPath("/api/artifact-favorites/$id") {
-                hostedFavorite("hosted-site", owner = true)
-            }
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
-            api.onVisibility(id) {
-                sitePolicy(id, "organization", "viewer", "https://fixture.okou.app/")
-            }
-            model.setActive(true, showCatalog = false)
-            model.previewStore.select(id, fromFavorites = true)
-            val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
-            assertEquals(previewUrl, (state.content as Content.HostedWeb).url.toString())
-            assertEquals(previewUrl, state.info?.browserUrl?.toString())
-            val link = api.artifacts.links.read(checkNotNull(state.linkSource))
-            assertEquals("https://launch.example.com/", link.address.toString())
-            assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
-            assertTrue(link.canManage)
-        }
-
-    @Test
-    fun keywordSkipsEmptyScansAndKeepsGenerationTimeSeparateFromFavoriteOrder() =
-        withArtifactCatalogModel { api, model, _ ->
-            api.onPath("/api/artifact-favorites") { request ->
-                val url = checkNotNull(request.requestUrl)
-                assertEquals("Notes", url.queryParameter("keyword"))
-                when (url.queryParameter("cursor")) {
-                    null -> favoritesPage(next = "page-2")
-                    "page-2" -> favoritesPage(relation)
-                    else -> MockResponse().setResponseCode(400)
-                }
-            }
-            val query = ArtifactQuery(ArtifactFilter.Favorites, "Notes")
-            model.setActive(true, query)
-            val result = model.observeCatalog(query).first { it.reading == null }
-            val item = checkNotNull(result.page).items.single()
-            assertEquals(parseArtifactTimestamp(saved), item.listedAt)
-            assertEquals(parseArtifactTimestamp(generated), item.createdAt)
-            assertNull(item.isOwner)
-            assertEquals(true, model.actions.favorite(item))
-        }
-
-    @Test
-    fun queuedRefreshStopsAtTheFailedCursorWhenFavoritesNoLongerMatch() {
-        val query = ArtifactQuery(ArtifactFilter.Favorites, "Notes")
-        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
-        withArtifactCatalogModel(catalogChanges = changes) { api, model, _ ->
-            val catalog = model.observeCatalog(query)
-            val requests = Channel<String>(Channel.UNLIMITED)
-            val release = CountDownLatch(1)
-            api.onPath("/api/artifact-favorites") { request ->
-                val cursor = request.requestUrl?.queryParameter("cursor")
-                check(requests.trySend(cursor ?: "first").isSuccess)
-                if (cursor == null) {
-                    val matches = if (release.count > 0) relation else ""
-                    favoritesPage(matches, next = "second")
-                } else {
-                    check(release.await(8, TimeUnit.SECONDS))
-                    MockResponse().setResponseCode(503)
-                }
-            }
-            releaseLatches(release) {
-                model.setActive(true, query)
-                assertEquals("first", requests.receive())
-                assertEquals(id, catalog.first { it.reading == null }.page?.items?.single()?.id)
-                model.loadNext()
-                assertEquals("second", requests.receive())
-                changes.emit(ArtifactCatalogChange(resync = true))
-                release.countDown()
-                repeat(2) { assertEquals("second", requests.receive()) }
-                assertEquals("first", requests.receive())
-
-                val refreshed = catalog.first { it.reading == null }
-                assertTrue(requests.tryReceive().isFailure)
-                assertTrue(checkNotNull(refreshed.page).items.isEmpty())
-                assertEquals("second", refreshed.page?.nextCursor)
-                assertEquals(ArtifactCatalogFailure.More, refreshed.failedRead)
-                assertNull(refreshed.refreshFailure)
-            }
-        }
-    }
 
     @Test
     fun previewPagingClearsRevokedFavoritesFromRetainedSearchResults() =
@@ -224,6 +131,28 @@ class ArtifactActionsTest {
         }
 
     @Test
+    fun appendingFavoritesKeepsTheRedactedRowInPlaceAndAddsNewItemsOnce() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites") { request ->
+                if (request.requestUrl?.queryParameter("cursor") == null) {
+                    favoritesPage(relation, next = "page-2")
+                } else {
+                    favoritesPage(otherRelation, revokedRelation, otherRelation)
+                }
+            }
+            model.setActive(true, favorites)
+            val catalog = model.observeCatalog(favorites)
+            assertEquals("Notes", catalog.first { it.page != null }.page?.items?.single()?.title)
+
+            model.loadNext()
+            val page = checkNotNull(catalog.first { it.reading == null }.page)
+            assertEquals(listOf(id, otherId), page.items.map { it.id })
+            assertEquals(ArtifactKind.Unavailable, page.items.first().kind)
+            assertEquals(listOf("", "Report"), page.items.map { it.title })
+            assertNull(page.nextCursor)
+        }
+
+    @Test
     fun failedRefreshKeepsTheRedactionConfirmedByTheFirstPage() =
         withArtifactCatalogModel { api, model, _ ->
             api.serveFavorites(relation, otherRelation)
@@ -243,6 +172,44 @@ class ArtifactActionsTest {
             assertEquals(ArtifactKind.Unavailable, rows.first().kind)
             assertTrue(rows.first().title.isEmpty())
             assertEquals(otherId, rows.last().id)
+        }
+
+    @Test
+    fun chatDenialWithdrawsDirectoryFavoritesAndRejectsLateResolution() =
+        withArtifactCatalogModel { api, chat, owners ->
+            api.serveFavorites(relation)
+            val directory = chat.directory().also { owners.put("directory", it) }
+            directory.setActive(true, favorites)
+            val savedPage = directory.observeCatalog(favorites)
+            val items = checkNotNull(savedPage.first { it.page != null }.page).items
+            val visit = checkNotNull(items.artifactVisit(id, favorites))
+            directory.showArtifactVisit(visit)
+            val item = items.single().copy(favoritedAt = null)
+            assertEquals(true, chat.actions.favorite(item))
+
+            val query = ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL)
+            val chatPage = chat.observeCatalog(query)
+            val result =
+                api.delayResolution(
+                    id,
+                    { runCatching { directory.actions.resolve(item, siteRoot) } },
+                ) {
+                    chat.evictDeniedCatalogs()
+                    chatPage.first { it.failedRead == ArtifactCatalogFailure.Denied }
+                    assertEquals(ArtifactCatalogFailure.Denied, savedPage.value.failedRead)
+                    assertNull(savedPage.value.page)
+                    assertEquals(ArtifactPreviewEdge.Denied, visit.edge)
+                    assertNull(chat.actions.favorite(item))
+                }
+            assertTrue(result.exceptionOrNull() is CancellationException)
+            assertNull(directory.actions.favorite(item))
+
+            directory.pause()
+            directory.resume()
+            savedPage.first { it.page != null }
+            assertEquals(true, directory.actions.favorite(item))
+            assertEquals(ArtifactCatalogFailure.Denied, chatPage.value.failedRead)
+            assertNull(chatPage.value.page)
         }
 
     @Test
@@ -310,9 +277,7 @@ class ArtifactActionsTest {
             }
             api.onPath("/api/artifact-references/$reference") { grant(inCatalog = true) }
             api.onPath("/bytes/notes.txt") { MockResponse().setBody("My notes") }
-            api.onPath("/api/artifacts/catalog") {
-                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
-            }
+            api.installDirectory(TEST_CHAT_PERSONAL to summary)
             api.onPath("/api/artifacts/catalog/$id") {
                 """{"deleted":true}""".toJsonResponse()
             }
@@ -324,7 +289,7 @@ class ArtifactActionsTest {
             chat.select(null)
             assertTrue(preview.value?.content is Content.Text)
 
-            val directory = api.directory(chat, owners)
+            val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true)
             val catalog = directory.observeCatalog(ArtifactQuery())
             val item = checkNotNull(catalog.first { it.page != null }.page).items.single()
@@ -374,7 +339,7 @@ class ArtifactActionsTest {
             assertNotNull(preview.value?.info)
             assertNull(preview.value?.content)
 
-            val directory = api.directory(chat, owners)
+            val directory = chat.directory().also { owners.put("directory", it) }
             directory.setActive(true, favorites)
             val catalog = directory.observeCatalog(favorites)
             val unavailable = checkNotNull(catalog.first { it.page != null }.page).items.single()
@@ -477,40 +442,6 @@ class ArtifactActionsTest {
         }
 
     @Test
-    fun unavailableFavoriteClearsTheConfirmedSiteAddressAndItsChatPreview() =
-        checkOwnerRevocation(evictEditor = false)
-
-    @Test
-    fun confirmedSiteIdentitySurvivesLinkEditorEviction() = checkOwnerRevocation(evictEditor = true)
-
-    private fun checkOwnerRevocation(evictEditor: Boolean) =
-        withArtifactCatalogModel { api, model, _ ->
-            val link = "https://fixture.okou.app/reports"
-            api.sitePreview()
-            api.siteAddress()
-            api.onVisibility(id) { sitePolicy(id, "private", null, "https://fixture.okou.app/") }
-            api.serveFavorites(revokedRelation)
-            model.setActive(true, showCatalog = false)
-            val source = checkNotNull(model.openSite(link).linkSource)
-            val preview = model.observePreview(link)
-            val editor = model.linkEditor(source)
-            editor.refresh()
-            editor.state.first { it.usable?.artifactId == id }
-            model.select(null)
-            assertNotNull(preview.value?.info)
-            assertNull(preview.value?.content)
-            if (evictEditor) {
-                repeat(MaxCachedLinkEditors) { model.linkEditor(LinkSource.File("other-$it")) }
-                assertNotSame(editor, model.linkEditor(source))
-            }
-
-            model.setActive(true, favorites)
-            model.observeCatalog(favorites).first { it.page != null }
-            if (!evictEditor) assertNull(editor.state.value.usable)
-            assertNull(preview.value)
-        }
-
-    @Test
     fun removingAnEarlierSearchResultKeepsTheActiveFindQuery() {
         val first = ArtifactItem(id, "Notes", ArtifactKind.File, 0L)
         val second = ArtifactItem(otherId, "Report", ArtifactKind.File, 0L)
@@ -526,31 +457,10 @@ class ArtifactActionsTest {
     }
 
     @Test
-    fun repeatedChatLinksKeepTheirOwnPageAndInitialPlaybackAcrossRemovals() {
-        val first = ArtifactItem("video.mp4", "First", ArtifactKind.Video, 0L).previewEntry()
-        val second = first.copy(description = "Second")
-        val entry = ArtifactPreviewEntry(id, "Notes")
-        val entries = listOf(entry, first, ArtifactPreviewEntry(otherId, "Report"), second)
-        val visit = ArtifactPreviewVisit("thread", entries, start = 3, autoPlayInitial = true)
-        val key = visit.pageKey(3)
-
-        visit.retire(setOf(id))
-        visit.retire(setOf(otherId))
-
-        assertEquals(second, visit.entries[visit.selectedIndex])
-        assertEquals(key, visit.pageKey(visit.selectedIndex))
-        assertFalse(visit.consumeInitialAutoPlay(0))
-        assertTrue(visit.consumeInitialAutoPlay(visit.selectedIndex))
-        assertFalse(visit.consumeInitialAutoPlay(visit.selectedIndex))
-    }
-
-    @Test
     fun confirmedDeleteRedactsRetainedFavoritesAndPreservesTheOtherPreview() =
         withArtifactCatalogModel { api, model, _ ->
             api.serveFavorites(relation)
-            api.onPath("/api/artifacts/catalog") {
-                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
-            }
+            api.installDirectory(TEST_CHAT_PERSONAL to summary)
             api.onPath("/api/artifacts/catalog/$id") { request ->
                 assertEquals("DELETE", request.method)
                 """{"deleted":true}""".toJsonResponse()

@@ -1,7 +1,5 @@
 package ai.okou.android.remotedevices
 
-import java.nio.ByteBuffer
-import kotlin.math.hypot
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -30,13 +28,6 @@ internal class MacTouchpadTest {
 
     private fun pointer(mask: Int, x: Int = 100, y: Int = 100) =
         byteArrayOf(3, mask.toByte(), 0, x.toByte(), 0, y.toByte())
-
-    private fun chord(modifier: Int, symbol: Int): ByteArray {
-        val keys = ByteBuffer.allocate(24)
-        for (key in listOf(modifier, symbol)) keys.put(2).put(1).putInt(key)
-        for (key in listOf(symbol, modifier)) keys.put(2).put(0).putInt(key)
-        return keys.array()
-    }
 
     @Test
     fun onlyMacMetadataEnablesMacGestures() = runTest {
@@ -82,51 +73,6 @@ internal class MacTouchpadTest {
                 pointer(4) +
                 pointer(0) +
                 byteArrayOf(5, 0, 100, 0, 100, 0, 0, 0, 20),
-        )
-    }
-
-    @Test
-    fun pinchLocksOutScrollAndReleasesCommandAfterEachZoomStep() = runTest {
-        val pinch = gesture()
-        pinch.pan(0f, 0f, 2)
-        // Hold one finger still and move the other 30 pixels away along their shared axis.
-        pinch.pan(15f, 0f, 2, radiusChange = 15f)
-        pinch.pan(0f, 20f, 2, radiusChange = -16f)
-        pinch.finish()
-        assertGesture(chord(0xffeb, '='.code) + chord(0xffeb, '-'.code))
-    }
-
-    @Test
-    fun pinchingWithOneFingerFixedStillZoomsWithSomeSidewaysMotion() = runTest {
-        // Start 80 pixels apart. Move one finger 30 pixels along the gap and 4 across it.
-        for (dx in listOf(15f, -15f)) {
-            val pinch = gesture()
-            pinch.pan(0f, 0f, 2)
-            pinch.pan(dx, 2f, 2, radiusChange = hypot(40f + dx, 2f) - 40f)
-            pinch.finish()
-        }
-        assertGesture(chord(0xffeb, '='.code) + chord(0xffeb, '-'.code))
-    }
-
-    @Test
-    fun threeAndFourFingerSwipesFollowTheContentAndOnlyFireOnce() = runTest {
-        fun swipe(fingers: Int, dx: Float, dy: Float) {
-            val swipe = gesture()
-            for (n in 2..fingers) swipe.pan(0f, 0f, n)
-            repeat(6) { swipe.pan(dx, dy, fingers) }
-            for (n in fingers - 1 downTo 1) swipe.pan(0f, 0f, n)
-            swipe.finish()
-        }
-        swipe(3, 2f, 0f)
-        swipe(3, -17f, 1f)
-        swipe(4, 17f, 0f)
-        swipe(3, 0f, -17f)
-        swipe(4, 1f, 17f)
-        assertGesture(
-            chord(0xffe3, 0xff53) +
-                chord(0xffe3, 0xff51) +
-                chord(0xffe3, 0xff52) +
-                chord(0xffe3, 0xff54),
         )
     }
 

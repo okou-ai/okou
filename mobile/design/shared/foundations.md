@@ -2,12 +2,12 @@
 
 ## Sources of values
 
-| Source                            | Responsibility                                                                                                                                                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared Okou brand & mobile design | Shared mobile page hierarchy and shipped copy across Android and iOS, shared Web color roles, Geist and Geist Mono, Lucide icons, and Okou's signature surfaces ([Android Design System](../../../docs/android/android-design-system.md), [Mobile Design System](../../../docs/ios/mobile-design-system.md)) |
+| Source                            | Responsibility                                                                                                                                                                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared Okou brand & mobile design | Shared mobile hierarchy and shipped English copy, shared Web color roles, Geist and Geist Mono, Lucide icons, and Okou's signature surfaces ([Android Design System](../../../docs/android/android-design-system.md), [Mobile Design System](../../../docs/ios/mobile-design-system.md)) |
 | Platform UI & OS mechanics        | **Android:** Material 3 system chrome themed with Okou tokens, window size classes, insets and IME, nonlinear font scaling, Long Press timing, system pickers, predictive Back, and TalkBack. **iOS:** Apple HIG controls, Liquid Glass, Dynamic Type, safe areas, system pickers, interactive edge-swipe pop, haptics, and VoiceOver. |
-| Okou product values               | Explicit dimensions, thresholds, semantic role mappings, contrast floors, and registered exceptions defined in this specification                                                                                                                    |
-| Runtime data                      | Confirmed content, permissions, capabilities, versions, progress, quotas, and model multipliers                                                                                                                                                      |
+| Okou product values               | Explicit dimensions, thresholds, semantic role mappings, contrast floors, and cross-surface overrides defined in this specification                                                                                                                         |
+| Runtime data                      | Confirmed content, permissions, capabilities, versions, progress, quotas, and model multipliers                                                                                                                                                             |
 
 Evaluate platform library defaults when upgrading UI frameworks rather than
 duplicating unmodified library constants in feature chapters.
@@ -17,424 +17,254 @@ duplicating unmodified library constants in feature chapters.
 Use **Geist** for interface text (with each platform's system font fallback
 chain for CJK and missing glyphs) and **Geist Mono** for code (`85%` of Body on
 a `1.45` line height in Markdown and code blocks, plus monospaced Body and
-Caption roles). Author UI styles using only the four standard weights—Normal
-(400), Medium (500), SemiBold (600), and Bold (700)—and avoid ad-hoc sizes,
-line heights, or intermediate weights (such as 550 or 650).
+Caption roles). Use only the four standard weights—Normal (400), Medium (500),
+SemiBold (600), and Bold (700)—without ad-hoc sizes, line heights, or
+intermediate weights (such as 550 or 650).
 
 ### Shared mobile type scale
 
 Both platforms share one 11-step mobile text scale (at default content size, in
 `sp` on Android and `pt` on iOS):
 
-| Mobile role | Default size | Weight         | Primary uses                                                                                   |
-| ----------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------- |
-| Large title | `34`         | SemiBold (600) | Standalone full-screen title when no navigation bar names the screen (reserved)                |
-| Title       | `28`         | SemiBold (600) | Full-screen entry and new-chat welcome titles, sign-in and subscription headers, Markdown H1   |
-| Title 2     | `22`         | SemiBold (600) | Page headings, For You header, compact dialog/entry/welcome titles, device codes, Markdown H2  |
-| Title 3     | `20`         | SemiBold (600) | Headings inside a page over reading text (subject cards, connector detail)                     |
-| Headline    | `17`         | SemiBold (600) | App-bar and sheet titles, workspace header, dense row/card headings, Markdown H3–H6           |
-| Body        | `17`         | Normal (400) / Medium (500) | Conversation replies, composer and form inputs, list/settings titles, sheet explanations (Normal); empty/error titles and unread Inbox titles (Medium) |
-| Callout     | `16`         | Normal (400)   | Controls inside the composer, transcript card titles, quiet text beside body                   |
-| Subheadline | `15`         | Normal (400) / Medium (500) | Supporting copy, subtitles, list descriptions (Normal); section headings, buttons, chips, menus (Medium) |
-| Footnote    | `13`         | Normal (400)   | Field labels and supporting text, status lines, banners, timestamps, metadata, code headers    |
-| Caption     | `12`         | Normal (400)   | App-bar subtitles, reading jump pill, compact labels, short badges                             |
-| Caption 2   | `11`         | Normal (400)   | Floor size for numeric badge counts and quote source labels; never used for sentences          |
+| Mobile role | Size | Weight                      | Primary uses                                                                                                                                           |
+| ----------- | ---- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Large title | `34` | SemiBold (600)              | Standalone full-screen title when no navigation bar names the screen (reserved)                                                                        |
+| Title       | `28` | SemiBold (600)              | Full-screen entry, sign-in, and subscription headers, Markdown H1                                                                                      |
+| Title 2     | `22` | SemiBold (600)              | Page headings, new-chat greeting, For You header, compact dialog/entry titles, device codes, Markdown H2                                               |
+| Title 3     | `20` | SemiBold (600)              | Headings inside a page over reading text (subject cards, detail titles)                                                                                |
+| Headline    | `17` | SemiBold (600)              | App-bar and sheet titles, workspace header, dense row/card headings, Markdown H3–H6                                                                    |
+| Body        | `17` | Normal (400) / Medium (500) | Replies, composer and form inputs, list/settings titles, sheet explanations (Normal); empty/error titles and unread Inbox titles (Medium)              |
+| Callout     | `16` | Normal (400)                | Controls inside the composer, transcript card titles, quiet text beside body                                                                           |
+| Subheadline | `15` | Normal (400) / Medium (500) | Supporting copy, subtitles, list descriptions (Normal); section headings, buttons, chips, menus, floating feedback messages (Medium)                   |
+| Footnote    | `13` | Normal (400)                | Field labels and supporting text, status lines, banners, timestamps, metadata, code headers                                                            |
+| Caption     | `12` | Normal (400)                | App-bar subtitles, reading jump pill, compact labels, short badges                                                                                     |
+| Caption 2   | `11` | Normal (400)                | Floor size for numeric badge counts and quote source labels; never used for sentences                                                                  |
 
 ### Typography composition rules
 
-- **Build a surface on one neighbor set:** A reading surface (chat, sheet, or
-  subject card) builds on Body (Title 3 heading, Body copy, Subheadline
-  secondary line, Footnote metadata only). A dense surface (list rows, banners,
-  compact cards) builds one step down (Headline, Subheadline, Footnote). Use at
-  most three sizes on one surface (short Caption labels do not count toward the
-  three-size cap).
-- **Do not mix sets:** Pick the set by what the surface is for, then take its
-  neighbors. A one-line subtitle tagging a heading (such as a connector tagline
-  or empty-state sentence) may sit in Subheadline under any heading.
-- **Separate nearby lines with weight and color before adding another size:**
-  Use SemiBold for headings, Medium for control or row emphasis, Regular for
-  body text, primary foreground for the lead line, and muted foreground for the
-  secondary line.
-- **Keep text readable:** Keep sentences at Footnote (`13`) or larger; Caption
-  is for a word or two or one short label line. Because CJK reads denser at the
-  same size, prefer Subheadline (`15`) or larger for CJK reading text and keep
-  Footnote (`13`) as the smallest sentence.
-- **Never shrink text to fit:** Let long text wrap, truncate with a way to see
-  the full value, or scroll. Screen readers (TalkBack and VoiceOver) must
-  announce complete labels, titles, and statuses even when truncated visually.
+- **Build on one neighbor set:** Reading surfaces (chat, sheet, subject card)
+  build on Body (Title 3, Body, Subheadline, Footnote); dense surfaces (list
+  rows, banners, compact cards) build one step down (Headline, Subheadline,
+  Footnote). Use at most three sizes per surface (excluding short Caption
+  labels) without mixing sets; a one-line Subheadline subtitle may sit under any
+  heading.
+- **Weight and color before size:** Use SemiBold for headings, Medium for
+  control or row emphasis, Regular for body text, primary foreground for the
+  lead line, and muted foreground for the secondary line.
+- **Readability and scaling:** Keep sentences at Footnote (`13`) or larger
+  (prefer Subheadline `15`+ for CJK reading text; Caption is for a word or two
+  or one short label). Never shrink text to fit—wrap, truncate with a way to see
+  the full value, or scroll, and always expose complete labels, titles, and
+  statuses to TalkBack and VoiceOver.
 
 ### Platform differences (Typography)
 
-- **Android:** Measured in `sp` (text and line height) and `dp` (geometry),
-  mapped onto Material 3 typography slots at Geist's `1.3` line height and
-  `0sp` tracking (`Title` → `headlineMedium`, `Title 2` → `titleLarge`,
-  `Headline` → `titleMedium`, `Body` → `bodyLarge`, `Subheadline` →
-  `bodyMedium`, `Subheadline` Medium → `titleSmall` / `labelLarge`, `Footnote`
-  → `bodySmall`, `Caption` → `labelMedium`, `Caption 2` → `labelSmall`;
-  `Display`, `headlineLarge`, and `headlineSmall` keep Material's sizes).
-  Convert `em` responsive thresholds from scaled `16sp` and support up to
-  `200%` font scaling.
-  - Weight overrides within existing Android Material roles: `headlineSmall`
-    Medium (`500`) on Credits balance & KPIs; `headlineMedium` / `titleLarge` /
-    `titleMedium` SemiBold (`600`) on Markdown H1 / H2 / H3–H6; `bodyLarge`
-    Medium (`500`) for unread Inbox rows and SemiBold (`600`) for detail section
-    headings; `bodyMedium` Medium (`500`) on Snackbar copy; `labelLarge` Bold
-    (`700`) for matched search characters; `Callout` Medium (`500`) for
-    [conversation resource card titles](../features/conversation-cards.md#conversation-resource-cards);
-    and SemiBold (`600`) within existing roles for conversation links, Markdown
-    table headers, integration/automation names in detail sections, the account
-    name being disconnected, and plain preview failure titles.
-- **iOS:** Measured in `pt` through Dynamic Type text styles so all ordinary
-  copy scales with system accessibility sizes. Fixed point sizes are used only
-  for already scaled measurements or constrained artwork.
-
-### Inline references
-
-In [composer text](../features/composer-tools.md#at-sign-mention-suggestions)
-and [user messages](../features/conversation.md#structured-feedback-and-inline-references),
-inline references stay inline on the surrounding paragraph baseline without
-breaking selection or Find, and never trigger network calls or navigation until
-tapped. In drafts on both platforms and sent messages on Android, join the
-computer name and saved Chrome profile names with `" · "` in selection order.
-
-- **Android (composer and sent messages):** Keep the localized type and name on
-  the surrounding baseline in Medium weight, using consistent single-paragraph
-  user-message body metrics (`16/24sp`, distinct from `17sp` `bodyLarge`)
-  throughout the message editor, send
-  transition, and ordinary user bubble (including comments on quotes) so
-  inserting or removing a reference never resizes the line (preserving smaller
-  roles in compact previews). Center a decorative outlined symbol at `1.125×`
-  the actual scaled local font size (`18dp` at default `16sp`) within the
-  existing line. At default size leave about `3dp` on each side of the symbol
-  and `6dp` on each side of the short `1dp` vertical rule between type and name,
-  centered in their respective gaps. Above `1.3×` font scale, use the natural
-  width of the enlarged spaces without extra padding so short labels still fit
-  with punctuation. Keep a thin space after the name in the editor and before
-  following content, omitting it when the reference ends a paragraph in a sent
-  message so it cannot wrap onto an empty colored line (all spacing is visual
-  only). Draw a rounded accent wash behind the occupied text on each line
-  (`PrimaryContainer` with `OnPrimaryContainer` for the symbol, type, and name)
-  with no outer stroke—at default size a `21dp` band within the `24dp` line and
-  `4dp` corners, scaling with text while keeping space between lines clear and
-  drawing native selection above it. Decorations never increase line height or
-  add an accessibility stop. Move short references to a fresh line together when
-  possible; start a leading reference on the first line even at `200%`; keep the
-  type with the start of a longer name while letting the full name or path wrap;
-  allow a break after the reference; announce type and name once; and keep copy,
-  selection, and Find free of decorative marks. In a sent message or note, taps
-  open addresses and available chats, projects, artifacts, and computers by
-  their bound identity.
-- **iOS:** Composer drafts render rounded `muted`-fill inline pills (`6pt`
-  thumbnail radius) containing a muted icon (`message-circle`, `monitor`,
-  `folder`, `file`, `terminal`, or `package`) and title only (no localized type
-  label or vertical rule). Show workspace files and folders by path without
-  a leading `@`. In sent messages and quote notes, use Medium text on a
-  `muted` fill without an icon, type label, vertical rule or Chrome profiles.
-  Prefix workspace files and computers with `@` and skills with `/`. Taps open
-  `http`/`https` links, chats and projects by their bound identity. Display
-  other saved snapshots inline.
+- **Android:** Measured in `sp`/`dp` at Geist's `1.3` line height and `0sp`
+  tracking; convert `em` responsive thresholds from scaled `16sp` and support up
+  to `200%` font scaling. Within existing roles, use SemiBold (`600`) for detail
+  section headings, inline emphasis (links, Markdown table headers, named
+  targets in confirmations/details), and plain preview failure titles. Material
+  3 role mappings live in
+  [Android Design System — Type roles](../../../docs/android/android-design-system.md#type-roles).
+- **iOS:** Measured in `pt` via Dynamic Type text styles so all ordinary copy
+  scales with system accessibility sizes; reserve fixed point sizes for already
+  scaled measurements or constrained artwork.
 
 ### Registered typography exceptions
 
-| Surface                                                                                                                                                              | Override and rationale                                                                                                                                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Compact actions](components.md#tool-directories-and-actions) (Android) | Use SemiBold Subheadline (`15sp`) for compact action buttons, including preview recovery. |
-| [Personal instructions](../features/settings.md#personal-instructions) (Android) | Editable Markdown headings use Bold `titleLarge` for H1 and Bold `titleMedium` for H2–H6 so heading markers stay legible within the input. |
-| [Saved workflow recaps](../features/conversation-cards.md#workflow-recaps)                                                                      | Step titles use `bodyMedium` Medium (`500`) to separate them from descriptions. Use `labelMedium` for summary, connector, and output labels.                                                                        |
-| [Inbox filter capsule](../features/inbox.md#home-toolbar) | Use `Callout` Medium (`16`, `500`) for the active filter name so the scope stays legible beside the workspace name. |
-| [Status and Chats widget](../features/home-screen.md#status-and-chats-widget) | Android uses a `14sp` Bold summary, `12sp` muted clock and Bold unread titles. iOS uses SemiBold unread titles in compact rows. |
-| [Workspace avatar monogram](../features/workspace.md#workspace-identity-and-switching)                                                          | `SemiBold` (`600`), `0` tracking, sized at `44%` of diameter for wide glyphs and `50%` otherwise.                                                                                                                   |
-| [Custom connector](../features/custom-connectors.md#catalog-and-detail-presentation) & [credit member](../features/credits.md#member-balances) monograms | `Medium` (`500`), `0` tracking, sized at `45%` of circle diameter with a `10`-unit floor and matching line height. The decorative initial stays centered at all font scales. The surrounding row announces the name. |
-| [Markdown `<sup>`, `<sub>` and footnote references](../features/conversation-content.md#markdown-formatting)                                      | `75%` of surrounding text size with raised or lowered baseline.                                                                                                                                                     |
-| [Inline references](#inline-references)                                                                                                                              | Use a dedicated `16/24sp` user-message body role (distinct from `17sp` `bodyLarge` on Android) for the entire editable or sent user paragraph to fit the `21`-unit band and leave clear space between lines, with `0` tracking. |
+Cross-surface typography overrides (single-feature exceptions live in their
+owning `features/` chapter):
+
+| Surface                                                               | Override and rationale                                                                                                                                                            |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Compact actions](components.md#tool-directories-and-actions) (Android) | SemiBold Subheadline (`15sp`) for compact action buttons, including preview recovery.                                                                                             |
+| Circular member and custom-connector monograms                        | `Medium` (`500`), `0` tracking, `45%` of circle diameter (`10`-unit floor, matching line height); decorative initial stays centered at all font scales while the row names the item. |
 
 ## Spacing, shape, and accessibility
 
-- **Spacing scale (shared across `dp` on Android and `pt` on iOS):** Hairline
-  `0.5`; compact gaps `1`, `2`, `3`, `4`, `6`, `8`, and `10`; content and
-  section spacing `12`, `16`, `20`, `24`, `32`, `40`, and `48`.
-- **Corner radii (shared):** Inline code `4`; thumbnails `6`; code cards and
-  Markdown tables `8`; controls (text fields, menus, buttons) `14`; chat bubbles
-  and transcript, action, and resource cards `16`; general cards and Snackbar
-  cards `20`; inset grouped cards `26` (`26dp` on Android, native inset-grouped
-  on iOS); open composer, sheets, adaptive panels, and confirmation dialogs
-  `28`. Search fields, filter chips, floating controls, and the one-line
-  composer are full capsules/circles.
-- **Shared control dimensions:** Large form control `52`, sidebar/chat row
-  `48`, status column `22`, grouped-row leading slot `28`, filter chip `36`,
-  segment track `48`, catalog logo tiles `44` / `64` (`32` add control), unread
-  dot `8`, transcript media tile `200 × 180`, result card width cap `400` with
-  `16:9` cover, readable single-column width `440`, reply action pitch `32`,
-  empty-state mark circle `52` and text width cap `300`.
-- [Credit usage](../features/credits.md#credit-usage) uses a `40` account-sized
-  thread tile to align with member avatars. The entire row is the touch target.
+- **Spacing scale (`dp` / `pt`):** Hairline `0.5`; compact gaps `1`, `2`, `3`,
+  `4`, `6`, `8`, `10`; content and section spacing `12`, `16`, `20`, `24`, `32`,
+  `40`, `48`.
+- **Corner radii:** Inline code `4`; thumbnails `6`; code cards and Markdown
+  tables `8`; controls (text fields, menus, buttons) `14`; chat bubbles and
+  transcript/action/resource cards `16`; general cards and Snackbar cards `20`;
+  inset grouped cards `26` (`26dp` Android, native inset-grouped iOS); open
+  composer, sheets, adaptive panels, and confirmation dialogs `28`. Search
+  fields, filter chips, floating controls, and the one-line composer are full
+  capsules/circles.
+- **Shared control dimensions:** Large form control `52`, sidebar/chat row `48`,
+  status column `22`, grouped-row leading slot `28`, filter chip `36`, segment
+  track `48`, catalog logo tiles `44` / `64` (`32` add control), unread dot `8`,
+  transcript media tile `200 × 180`, result card width cap `400` (`16:9` cover),
+  readable single-column width `440`, empty-state mark circle `52`, and
+  empty-state text width cap `300`.
 - **Row-owned selection & focus:** When a selection control belongs to a row,
   the entire row is one touch and accessibility target exposing one selection
-  state. Communicate state with text, shape, or weight in addition to color.
-  Place keyboard focus inside open overlays and restore it to the trigger (or a
-  surviving peer) on dismissal.
+  state. Pair color with text, shape, or weight. Place keyboard focus inside
+  open overlays and restore it to the trigger (or a surviving peer) on
+  dismissal.
 
 ### Platform differences (Spacing, shape, and accessibility)
 
-- **Android:**
-  - Minimum standalone interactive touch target `48 × 48dp` with icon centered.
-  - One-line composer height `48dp`; grouped list row height `56dp`; compact
-    page inset `16dp` (`24dp` at `>= 600dp`).
-  - Independent keyboard focus outlines use `2dp` in the surface's main text
-    color (`OnSurface` on neutral surfaces and Snackbars; ink foreground inside
-    filled amber controls).
-  - _Registered touch-target exceptions (Android):_
-    - The inline [reply action bar](../features/conversation.md#reply-actions)
-      uses a `32dp` horizontal pitch while preserving `48dp` vertical
-      touch-target expansion.
-    - The compact unified [Status and Chats widget](../features/home-screen.md#status-and-chats-widget)
-      uses a `36dp` minimum row height (growing with font scale) on full-width
-      list rows and a `48 × 36dp` compact header `New chat` pill so 3–4 rows
-      remain scannable in `4×2` widgets.
-- **iOS:**
-  - Minimum standalone interactive touch target `44 × 44pt`; inline content
-    actions `36pt` tall × `44pt` wide.
-  - Medium and large [Status widgets](../features/home-screen.md#status-and-chats-widget)
-    use a `36pt` circular New chat link and `36–52pt` full-width chat rows to
-    fit the system widget bounds.
-  - One-line composer height `44pt`; grouped list row height `52pt`; screen
-    page inset `24pt`.
-  - Subtle floating elevation (`8%` black, radius `16`, y `6`) only on floating
-    suggestion panels over the transcript and selected segment lift (`8%`
-    black, radius `1.5`, y `1`). Keep in-flow content flat except for the
-    [For You deck](../features/for-you.md#detail-deck-and-dock). One shadow
-    under the whole stack (`6%` black, radius `10`, y `4`) separates the
-    layers from the page without darkening individual cards.
+- **Android:** Minimum standalone touch target `48 × 48dp` (icon centered);
+  one-line composer `48dp`; grouped list row `56dp`; page inset `16dp` (`24dp`
+  at `>= 600dp`); `2dp` independent keyboard focus outlines in the surface's
+  main text color (`OnSurface` on neutral surfaces and Snackbars; ink inside
+  filled amber controls).
+- **iOS:** Minimum standalone touch target `44 × 44pt` (inline content actions
+  `36pt` tall × `44pt` wide); one-line composer `44pt`; grouped list row `52pt`;
+  page inset `24pt`. Subtle floating elevation (`8%` black, radius `16`, y `6`)
+  only on floating suggestion panels and selected segment lift (`8%` black,
+  radius `1.5`, y `1`); keep in-flow content flat unless a feature chapter
+  defines a stack shadow.
 
 ## Theme and color
 
-Web owns the canonical `--color-*` palette and `sidebar-border` definitions,
-synced into independent sRGB light and dark tokens on both Android and iOS.
-Both mobile clients share the same default product look: a pure white page
-canvas in light mode (dark surface in dark mode), warm `gray-50` sidebar
-chrome, neutral copy and controls, and amber fills for primary commitments.
-Android also uses the workspace accent for interactive states and text buttons.
+Web owns the canonical `--color-*` palette and `sidebar-border`, synced into
+independent sRGB light and dark tokens on both clients. Both platforms share a
+pure white light canvas (dark surface in dark mode), warm `gray-50` sidebar
+chrome, neutral copy/controls, and amber fills for primary commitments; Android
+also uses the workspace accent for interactive states and text buttons.
 
-- **Contrast floors:** Verify actual composited contrast in light, dark,
-  selected, and pressed states—at least **4.5:1** for body and enabled action
-  text, and at least **3:1** for functional icons, static status marks,
-  independent focus outlines, active loading segments, and switch tracks/thumbs.
-- **Shared semantic roles:**
-  - **Page & sidebar grounds:** Pure `Background` / `Surface` under content and
-    edge fades; warm `Sidebar` ground for the chat list/sidebar; neutral
-    `GroupedBackground` (`#F2F2F7` light, `#000000` dark) under white /
-    `#1C1C1E` `GroupedRow` cards in Settings and grouped sheets (with
-    `GroupedSelected` for selected filter chips on grouped grounds, and
-    `nested-fill` for quiet nested capsules, progress tracks, and detail strips
-    on cards).
-  - **Default theme actions:** `PrimaryAction` amber with `OnPrimaryAction`
-    ink is used for filled commits (Send, primary buttons, sign-in `Continue`,
-    voice hold), circular photo/message selection marks,
-    Android's built-in Okou composer model mark, iOS standalone sign-in field
-    focus borders/rings, the For You corner brush texture and sending-option
-    progress bar, the registered active Find match highlight in
-    text/Markdown/code previews, and iOS Remote Computers/Sessions active
-    highlights (see [Color exceptions](#color-exceptions)). Keep ink on amber
-    and use a darker accent for text on light surfaces.
-  - **Running & unread:** `Running` (`sky-600`, `#0084D1` in both appearances)
-    for working spinners, unread dots, and Project badges. Conversation
-    activity uses the filled, textured multi-palette four-petal Okou thinking
-    mark with sheen.
-  - **Quiet, placeholder & trailing values:** `QuietMark` (`gray-500`) for
-    auxiliary Inbox status glyphs, trailing marks, and Project fold chevrons
-    (intentionally under `3:1`, so visible text or accessibility semantics
-    always name the state); `Placeholder` (`gray-600`) for input placeholders
-    and prompt capsules; `TrailingValue` (`gray-700`) for grouped-row current
-    values and disclosure chevrons.
-  - **Interrupt & Error / Destructive:** Coral `Interrupt` fill with a white
-    square for stopping active work (resumable). `Error` / destructive red for
-    actionable account or authorization errors, field or upload failures,
-    unavailable originals, confirmed email delivery failures (`Bounced`),
-    system incompatibility, installation errors, write rejections on action
-    cards, imminent reset-credit expiration (`<= 24` hours), and auto-recharge
-    paused after consecutive payment failures. Run failures and temporary read,
-    connection, or check failures use ordinary neutral surfaces and muted text.
-  - **Swipe actions & media overlays:** Swipe actions use white glyphs on
-    `SwipeNeutral` (`brand-dark-gray`) for archive/move, `SwipeReadState`
-    (`Running` sky) for read/unread, and `SwipeDestructive` (system red) for
-    Delete. Media overlays use fixed light/dark-independent white foreground and
-    black scrim because raw Web white/black tokens invert with the theme; played
-    voice-clip bars use the shared purple `VoiceProgress` role over muted
-    remaining bars.
-  - **Instant theme switching:** Switching between light and dark updates every
-    surface together; animated colors resolve both endpoints from the active
-    theme rather than animating across appearances.
+- **Contrast floors:** Verify composited contrast across light, dark, selected,
+  and pressed states—at least **4.5:1** for body and enabled action text, and
+  **3:1** for functional icons, static status marks, independent focus outlines,
+  active loading segments, and switch tracks/thumbs.
+- **Page & sidebar grounds:** Pure `Background` / `Surface` under content and
+  edge fades; warm `Sidebar` for the chat list; neutral `GroupedBackground`
+  (`#F2F2F7` light, `#000000` dark) under white / `#1C1C1E` `GroupedRow` cards
+  (`GroupedSelected` for selected filter chips on grouped grounds; `nested-fill`
+  for quiet nested capsules, progress tracks, and detail strips on cards).
+- **Primary, running & quiet roles:** `PrimaryAction` amber with
+  `OnPrimaryAction` ink for filled commits (Send, primary buttons, sign-in
+  `Continue`, voice hold), circular selection marks, and feature-documented
+  active accents (keep ink on amber; use a darker accent for text on light
+  surfaces). `Running` (`sky-600`, `#0084D1` in both appearances) for working
+  spinners, unread dots, and Project badges; conversation activity uses the
+  filled, textured four-petal Okou thinking mark with sheen. `QuietMark`
+  (`gray-500`, staying `QuietMark` even when selected and dimming only on
+  disabled Android rows; intentionally under `3:1`, so text or accessibility
+  always names the state) for auxiliary Inbox marks and Project fold chevrons;
+  `Placeholder` (`gray-600`) for placeholders and prompt capsules;
+  `TrailingValue` (`gray-700`) for grouped-row values and disclosure chevrons.
+- **Interrupt, Error, swipes & media:** Coral `Interrupt` fill with a white
+  square for resumable stops. `Error` / destructive red for actionable
+  account/authorization errors, field/upload failures, unavailable originals,
+  destructive confirmations, confirmed delivery/installation failures, action
+  card write rejections, and urgent limit/billing errors; run failures and
+  temporary read/connection/check failures stay neutral/muted. Swipe actions use
+  white glyphs on `SwipeNeutral` (`brand-dark-gray`) for archive/move,
+  `SwipeReadState` (`Running` sky) for read/unread, and `SwipeDestructive`
+  (system red) for Delete. Media overlays use fixed light/dark-independent white
+  foreground and black scrim; played voice-clip bars use purple `VoiceProgress`.
+- **Instant theme switching:** Light/dark changes update every surface together;
+  animated colors resolve both endpoints from the active theme.
 
 ### Platform differences (Theme and color)
 
 - **Android:**
-  - Uses **opaque, borderless, flat tonal surfaces** with no blur and no
-    control shadows (`FloatingControl`, `ComposerFill`, `CardFill`,
-    `TonalFill`, `FieldFill`); only floating layers (menus, sheets, dialogs)
-    take Material elevation. Floating controls keep at least `1.09:1` contrast
-    against the page, sidebar and grouped ground in every theme.
-  - Uses `Outline` (`gray-600`, keeping `3:1` contrast on the page) only where
-    a boundary is essential to recognize control state or focus (checkboxes,
-    off-state switches, latched terminal modifier keys),
-    and `OutlineVariant` (Web `border`) for `0.5dp` decorative hairlines on
-    dividers, tables, picture frames, and timelines.
-  - All eight workspace palettes follow Web in light and dark mode. Switching
-    palettes updates the page, sidebar, neutral ramp, selection layers,
-    interactive accents and filled actions together. Keep grouped grounds and
-    native status colors.
-    Only `System` follows the device's light or dark setting. System bars and
-    text selection menus match their current page, sheet or dialog. On Android,
-    secondary clicks open the themed action menu at the pointer. Keep the
-    native floating toolbar for touch and for selections with Android smart
-    actions. Changing appearance keeps open editors and their drafts in place.
-  - Use Web `brand-text` as `Primary` for focused field labels and borders,
-    checked form boxes, selected radios, search carets and linear progress.
-    Use `OnPrimary` (page color) for the check. Text buttons use this accent
-    or its stronger `brand-text-hover` shade when the pressed label needs
-    more contrast on a dialog. Keep body text, tonal buttons, navigation and
-    standalone keyboard outlines neutral. Keep loading spinners muted.
-  - Use `Primary` handles and a fixed, opaque workspace selection highlight
-    that stays distinct from page, bubble, row, and field backgrounds while
-    keeping body text, links, quotes, secondary text, and inline references at
-    their resting colors with at least `4.5:1` contrast (using deeper resting
-    shades for light-mode approval values and status text so they read on both
-    white rows and the highlight, while preserving original icon colors). For
-    filled actions, keep glyph contrast at `3:1` and label contrast at `4.5:1`
-    across every workspace palette and pressed state, and draw share selection
-    marks above row ripples. For exact Oklab lightness and per-palette contrast
-    mappings, see [Android Design System — Color](../../../docs/android/android-design-system.md#color).
-  - Clerk shares one color between text actions and button fills; use Web
-    `brand-text` with `background` labels in Clerk-owned views.
-  - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
-    `OnSurface` action (no inverse Material roles).
+  - **Opaque, borderless, flat tonal surfaces** (`FloatingControl`,
+    `ComposerFill`, `CardFill`, `TonalFill`, `FieldFill`) with no blur and no
+    control shadows; only floating layers (menus, sheets, dialogs) take Material
+    elevation. `FloatingControl` holds at least `1.09:1` against page, sidebar,
+    and grouped grounds across every theme. Use `Outline` (`gray-600`, `3:1`)
+    only where a boundary defines control state or focus (checkboxes, off
+    switches, latched terminal keys) and `OutlineVariant` (Web `border`) for
+    `0.5dp` hairlines (dividers, tables, picture frames, timelines).
+  - All eight workspace palettes follow Web in light and dark mode, updating
+    page, sidebar, neutral ramp, selection layers, interactive accents, and
+    filled actions together while keeping grouped grounds and native status
+    colors. Only `System` follows device light/dark. System bars and text
+    selection menus match their current surface; secondary clicks open the
+    themed action menu at the pointer, while touch and Android smart-action
+    selections keep the native floating toolbar. Changing appearance keeps open
+    editors and drafts in place.
+  - Web `brand-text` serves as `Primary` for focused field labels/borders,
+    checked boxes, selected radios, search carets, linear progress (`OnPrimary`
+    for the check), and text buttons (`brand-text-hover` when pressed labels
+    need more contrast on dialogs). Keep body text, tonal buttons, navigation,
+    and standalone keyboard outlines neutral, and loading spinners muted.
+  - `Primary` handles and a fixed, opaque workspace selection highlight keep
+    resting text, links, quotes, secondary text, and inline references at
+    `>= 4.5:1` (using deeper light-mode resting shades for approval values and
+    status text while preserving icon colors). Filled actions hold `3:1` glyph
+    and `4.5:1` label contrast across all palettes and pressed states; draw
+    share selection marks above row ripples. See
+    [Android Design System — Color](../../../docs/android/android-design-system.md#color).
+  - Account avatar initials without a photo render borderless in `Primary` on
+    `PrimaryContainer` (iOS uses `muted` fill and `muted-foreground` with a
+    `0.5pt` hairline border).
 - **iOS:**
-  - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
-    interactive bars. Over strongly colored scenes, glass controls carry an
-    `85%` veil of the page background and prompts switch from placeholder grey
-    to vibrant secondary text so contrast holds over imagery.
-  - Uses the system `.soft` top scroll-edge progressive blur (bottom edge
-    hidden) and `0.5pt` hairline borders on general cards and resting inputs;
-    grouped sheets present with an opaque system grouped ground from their root
-    so partial detents stay opaque with white rows.
-  - Uses neutral ink for text actions, focus, carets, selection controls, tab
-    indicators, uploads and progress unless a color exception applies.
-  - Follows the default Okou product palette and the local `Appearance` setting
-    (`System` by default, `Light`, or `Dark`; optional workspace color palettes
-    are not currently synced to iOS).
+  - Native **Liquid Glass** for `44pt` circular/capsule bar controls and
+    interactive bars; over strongly colored scenes or photos, add an `85%` page
+    veil and switch prompts to vibrant secondary text.
+  - `0.5pt` hairline borders on general cards, outline buttons, and resting
+    inputs; opaque system grouped ground set at grouped sheet roots so partial
+    detents keep white rows. Neutral ink for text actions, focus, carets,
+    selection controls, tab indicators, uploads, and progress unless overridden.
+  - Follows the default Okou palette and local `Appearance` (`System`, `Light`,
+    `Dark`).
 
 ### Color exceptions
 
-This table registers **deliberate per-control color overrides** beyond the
-standard semantic roles in [Theme and color](#theme-and-color) (Material 3 role
-names specify Android treatment, with iOS equivalents noted where both platforms
-override defaults; standard destructive `Error`, `PrimaryAction` amber commits,
-`Interrupt` Stop, `GroupedRow` cards, swipe tints, and `skeleton` shimmer follow
-the standard roles above). Amber and ink on filled actions describe the default
-palette; Android adapts filled actions and active Find highlights to the active
-workspace theme.
+Cross-surface control color overrides beyond [Theme and color](#theme-and-color)
+(single-feature overrides live in their owning `features/` or `platform/`
+chapter). Amber and ink describe the default palette; Android adapts filled
+actions and active Find highlights to the active workspace theme.
 
 | Control | Override and scope |
 | --- | --- |
-| [Android notifications](../features/notifications.md#notification-appearance) and [Quick Capture](../features/home-screen.md#quick-capture-bar-widget) | Use brand `#FFA500` for the system notification accent and widget mark even with Dynamic Color. |
-| [Status and Chats](../features/home-screen.md#status-and-chats-widget) | Android uses `Primary` for the solid unread dot and hollow working ring. iOS uses `Running` for both `9pt` dots, with a `15pt` translucent ring while working, and an ink New chat circle with page-colored glyph. |
-| [Manage chat](../features/inbox.md#manage-chat) | Quick-action tiles use `OnSurface` icons on `SurfaceContainerHigh` (`Error` for enabled Delete). |
-| [Saved workflow recap labels](../features/conversation-cards.md#workflow-recaps) | Connector tags use `OnSurfaceVariant` on `state-hover`; output tags use `OnSurface` text/checks on `state-selected`. |
-| [Queue count](../features/conversation-tools.md#automation-queue) | `OnSurface` neutral ink container with `Surface` numeral so the badge stays neutral across all workspace palettes. |
 | Switches | Web `primary-400` checked track with a white thumb (faded when disabled); thumb position, size, and off-state outline reinforce state where a fill drops below `3:1` on white. |
-| Floating controls ([Inbox](../features/inbox.md#home-toolbar), [Conversation](../features/conversation.md#transcript-and-app-bar)) | Android: flat borderless `FloatingControl` circle/capsule with `OnSurface` glyph (`Placeholder` on `New Message`). iOS: clear Liquid Glass `44pt` (`85%` page veil over colored scenes). |
-| [Inbox rows](../features/inbox.md#chat-and-project-rows) & [For You entry](../features/for-you.md#inbox-entry) | Auxiliary marks and Project fold chevrons stay `QuietMark` even when selected, dimming only on disabled Android rows. |
+| [Floating controls](components.md#floating-controls) | Android: flat borderless `FloatingControl` with `OnSurface` glyph (`Placeholder` on prompt capsules). iOS: clear Liquid Glass `44pt` (`85%` page veil over colored scenes). |
 | [Filter chips](components.md#search-bars-and-filters) | Android: borderless `CardFill` → `gray-300` (`GroupedRow` → `GroupedSelected` on `GroupedBackground`). iOS: `gray-50` with `gray-400` hairline → `state-selected`. |
 | [Inline choices in mixed forms](components.md#mixed-form-sheets) | Transparent resting, selected, and disabled `ListItem` containers on the panel surface; leading native check/radio marks convey state. |
-| [Composer frame](../features/composer.md#input-layout) & [Return to latest pill](../features/conversation.md#reading-jump) | Android: flat borderless `ComposerFill` / `FloatingControl` with no edge or amber ring. iOS: native Liquid Glass. |
 | [Active secondary-filter button](components.md#search-bars-and-filters) | Trailing `list-filter` `IconButton` uses `SecondaryContainer` / `OnSecondaryContainer` when a non-default secondary filter is active. |
 | [Segmented list rows](components.md#list-rows-and-segmented-lists) & selected/current rows | Segmented rows use `GroupedRow` resting/disabled and `SecondaryContainer` / `OnSecondaryContainer` selected; two-pane active chat rows and selected composer candidates use translucent `state-selected` with ordinary foregrounds. |
-| [Inline references](#inline-references) | `PrimaryContainer` / `OnPrimaryContainer` wash with `32%` `Primary` separator and shared text-selection highlight above it (iOS uses `muted` fill). |
-| [Options preview variables & confirmation](../features/conversation-approvals.md#options-preview-and-confirmation) | Template variables use `TertiaryContainer` / `OnTertiaryContainer` Medium on `FieldFill`; confirmed selections show a decorative `16` `OnSurfaceVariant` check with `OnSurfaceVariant` label. |
-| [Selected conversation share messages](../features/sharing.md#conversation-sharing) | Row uses `state-selected` with ordinary foregrounds and a `PrimaryAction` circular mark with `OnPrimaryAction` check. |
-| [Model account headers & allowance meters](../features/models.md#subscriptions-and-limits) | Active and standby headers share `GroupedRow` (selection shown solely by trailing check/spinner); allowance meters use `OnSurface` fill, warning orange at `<= 25%` remaining, and `Error` red at limit (`<= 24` hours reset expiry also uses `Error` Medium). |
-| [For You scene](../features/for-you.md#detail-deck-and-dock) | Warm `GroupedBackground` with `brand-subtle` at `55%` at the top, `25%` at `42%` height and clear at the bottom. Tint the corner brush with `PrimaryAction` at `12%` light / `8%` dark. Use `OnSurface` at `72%` for the subtitle. While editing, cover the scene with the page color at `80%`. |
-| [For You actions](../features/for-you.md#directions-and-send-outcomes) | The read-only `Send to` chip keeps `FloatingControl` with an `OnSurface` label. Use `PrimaryAction` for the `2`-unit sending bar. |
-| [Session entry](../features/computers.md#session-entry) (Android) | `Desktop` uses `OnSurface` with a `Surface` label. `Terminal` uses `FloatingControl` with `OnSurface` text. |
-| [Remote Computers & Sessions highlights (iOS)](../features/remote-sessions.md#remote-desktop) | iOS uses `PrimaryAction` amber on Mini Map viewport frame, `Live usage` meters, Control Center selected controls, active pointer toggle, and armed/locked modifier labels. |
-| [App update preparing/downloading action](../platform/android/app-updates.md#action-and-progress-appearance) | `FloatingControl` fill with `OnSurface` label plus a `2dp` bottom `Running` progress bar on `SecondaryContainer`. |
-| [Workflow command badge](../features/workflows.md#catalog-and-detail) | Read-only command label uses `OnSurface` text on `SurfaceContainerHigh`. |
-| [Video play badge](../features/media-viewers.md#video-and-audio-playback) & [Animated image badge](../features/conversation-content.md#inline-images-and-video) | Play badge uses fixed `55%` black scrim with white `circle-play`; `GIF` badge uses `92%` `SecondaryContainer` / `OnSecondaryContainer` (`4`-unit corners). |
-| [Media playback speed button](../features/media-viewers.md#video-and-audio-playback) | `OnSurfaceVariant` at `1x` to match the time readout instead of `Primary`, stepping to SemiBold `OnSurface` at other speeds. |
-| [Reply action bar controls](../features/conversation.md#reply-actions) | Icons and Credit usage use `Placeholder` (`gray-600`) at rest; checked rating toggles use `OnSecondaryContainer` on `SecondaryContainer`, preserving color during navigation/reads and dimming when saving or failed. |
-| [Model usage, Credit segments & monograms](../features/models.md#model-usage) | Shared 12-color categorical palette (`>= 3:1` against neutral and selected surfaces across all palettes): light `#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`; dark `#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8` (monograms pair light swatches with `#FFFFFF` and dark swatches with active `Surface` at `>= 4.5:1`). |
-| [Diff and patch lines](../features/document-viewers.md#diff-and-patch-files) | Additions use `#D9F1DF` / `#173C2A` and deletions `#FBE0DE` / `#512828` (light / dark) with `OnSurface` text; file headers use `state-pressed`, hunk headers `state-selected`, selected header adds a `3`-unit `OnSurfaceVariant` start rule. |
-| [Text, Markdown, JSON, code & PDF Find highlights](../features/artifacts.md#find-and-filter-in-previews) | Text/code/Markdown: non-active matches `SecondaryContainer` / `OnSecondaryContainer`, active match `PrimaryAction` / `OnPrimaryAction` (`>= 4.5:1`). PDF (white paper): fixed multiply tints `#99FFEB3B` non-active and `#CCFF9800` active (`>= 11:1`). |
-
-Sign-in SDK fallback screens inherit theme roles through the sign-in SDK
-integration; see [Workspace](../features/workspace.md#sign-in).
+| Video play badges | Fixed `55%` black scrim with white `circle-play` over posters and playable fallbacks in inline media and full-screen video playback. |
+| 12-color categorical palette | Shared across usage charts, credit segments, and member/custom-connector monograms (`>= 3:1` against neutral/selected surfaces across all palettes): light `#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`; dark `#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8` (monograms pair light swatches with `#FFFFFF` and dark swatches with active `Surface` at `>= 4.5:1`). |
 
 ## Icons
 
-Use [Lucide](https://lucide.dev) `1.49.0`, the icon set shared across Web,
-Android, and iOS: 24-unit paths with a `2`-unit stroke and round caps and
-joins, compiled at a `20`-unit intrinsic size, tinted by the component, and
-auto-mirrored for directional navigation. For each platform's generation
-pipeline, pinning, and license handling, see
+Use [Lucide](https://lucide.dev) `1.49.0`: 24-unit paths, `2`-unit round
+strokes, `20`-unit compiled intrinsic size, component-tinted, and auto-mirrored
+for directional navigation. See
 [Android Iconography](../../../docs/android/android-design-system.md#iconography)
-and [iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography).
+and [iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography) for
+generation pipelines, optical calibration, and launcher packaging.
 
-- **Standard sizes (`dp` on Android / `pt` on iOS):** Toolbar, floating
-  control, labeled row, system menu, and status-column glyphs `20`; supporting
-  inline, reference, disclosure chevron (`chevron-right`), and accessory glyphs
-  `16`; badge and working spinner `14` (folded Project running badge `10`);
-  feature artwork / empty-state glyph `24`, media overlay `32`, file preview
-  `48`; partner logos `24` (list/card) / `36` (detail). On Android, menu
-  leading icons and the selected check sit in a `24dp` slot, and expand arrows
-  (`chevron-down`) are `24dp` on outlined selectors, `18dp` inside buttons and
-  `InputChip` controls, `16dp` on compact inline text actions, and `20dp` on
-  Inbox Project fold rows.
-- **Monochrome vendor brand marks:** `OpenAI`, `Anthropic`, `Google Gemini`,
-  `ByteDance`, `Recraft`, `Qwen`, and `FLUX` follow single-color content tinting
-  with decorative semantics—`18` inside composer toolbars (visually balanced
-  against stroked icons), `16dp` on Android / `20pt` on iOS in Model list
-  provider section headers, and `20` beside Subscriptions headings. Built-in
-  `Okou` renders at `20dp` tinted `PrimaryAction` amber in Android's composer
-  toolbar (and `18pt` monochrome in iOS's composer toolbar).
-- **Accessibility:** Standalone icons carry localized action names; decorative
-  icons inherit visible text or parent semantics. Keep glyph size and touch
-  target size separate—never enlarge a glyph to reach a minimum touch target.
-- **Ownership:** The table below standardizes symbols reused across three or
-  more surfaces. Feature-specific symbols are defined once in their owning
-  `features/` chapter.
+- **Standard sizes (`dp` / `pt`):** Toolbar, floating control, labeled row,
+  system menu, and status-column glyphs `20`; inline, reference, disclosure
+  (`chevron-right`), and accessory glyphs `16`; badge and working spinner `14`
+  (folded Project running badge `10`); feature artwork / empty-state `24`, media
+  overlay `32`, file preview `48`; partner logos `24` (list/card) / `36`
+  (detail). On Android, menu leading icons and selected checks sit in `24dp`
+  slots; `chevron-down` is `24dp` on outlined selectors, `18dp` in buttons and
+  `InputChip` controls, `16dp` on inline text actions, and `20dp` on Inbox
+  Project fold rows.
+- **Launcher icon:** `#FFA500` Okou mark on `#FAF5F3`, supporting Android
+  adaptive masks/themed monochrome and iOS light, dark, and tinted appearances.
+- **Accessibility & ownership:** Standalone icons carry localized names;
+  decorative icons inherit parent semantics; never enlarge a glyph to reach a
+  touch target. Feature-specific symbols and monochrome vendor marks live in
+  their owning `features/` chapter; the table below standardizes cross-app
+  symbols reused across three or more surfaces.
 
 ### Platform differences (Icons)
 
-- **Android:** Overflow menus use vertical `ellipsis-vertical` (`⋮`) and
-  navigation back uses `arrow-left`. Row leading icons and the Inbox status
-  column scale with body text up to `1.6×` while toolbar glyphs, trailing
-  chevrons, and control badges keep fixed size. Drawables emit canonical
-  unscaled Lucide paths.
-- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and the native
-  navigation back button uses Lucide `chevron-left` as its back indicator glyph
-  (keeping native back behavior and chrome). Toolbar glyphs cap Dynamic Type
-  scaling at XXXL while body
-  and menu labels scale without cap. The icon manifest owns per-glyph optical
-  calibration (for example, outline `pencil` scaled at `0.8×` with inverse
-  stroke compensation to match native line weight).
+- **Android:** `ellipsis-vertical` (`⋮`) overflow, `arrow-left` Back. Row
+  leading icons and the Inbox status column scale with body text up to `1.6×`;
+  toolbar glyphs, trailing chevrons, and badges keep fixed size.
+- **iOS:** `ellipsis` (`…`) overflow, Lucide `chevron-left` native Back glyph.
+  Toolbar glyphs cap Dynamic Type at XXXL while body and menu labels scale
+  without cap.
 
 ### Core cross-app symbols
 
-| Use                                               | Lucide                                                                                                                      |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Navigation, direction, disclosure, and stepping   | `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevron-down`        |
-| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis-vertical` (Android `⋮`), `ellipsis` (iOS `…`), `x`, `plus`                   |
-| Creation, editing, sharing, copying, and deletion | `square-pen`, `pencil`, `copy`, `share-2`, `trash-2`, `arrow-up-right`, `info`, `eye`, `eye-off`                            |
-| Fullscreen, media, and notifications              | `maximize-2`, `minimize-2`, `play`, `pause`, `volume-2`, `volume-x`, `mic`, `bell`, `bell-off`                              |
-| Workspace hubs and common objects                 | `message-circle`, `message-square`, `folder`, `folder-open`, `workflow`, `puzzle`, `monitor`, `users`, `file-text`          |
-| Status and outcomes                               | `check`, `circle-check`, `clock`, `circle-alert`, `ban`                                                                     |
-
-### Launcher icon
-
-Use the Okou mark in `#FFA500` on `#FAF5F3`:
-
-- **Android:** Standard `108 × 108dp` adaptive icon (`54 × 53.8dp` mark
-  centered inside the `66 × 66dp` safe zone) with a dedicated monochrome layer
-  on Android 13+. Let the launcher own masks and icon motion; verify circle,
-  squircle, rounded square, square, and themed monochrome rendering.
-- **iOS:** Approved app-icon asset catalog set for light, dark, and tinted
-  home-screen appearances.
+| Use                                               | Lucide                                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Navigation, direction, disclosure, and stepping   | `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevron-down` |
+| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis-vertical` (Android `⋮`), `ellipsis` (iOS `…`), `x`, `plus`            |
+| Creation, editing, sharing, copying, and deletion | `square-pen`, `pencil`, `copy`, `share-2`, `trash-2`, `arrow-up-right`, `info`, `eye`, `eye-off`                     |
+| Fullscreen, media, and notifications              | `maximize-2`, `minimize-2`, `play`, `pause`, `volume-2`, `volume-x`, `mic`, `bell`, `bell-off`                       |
+| Workspace hubs and common objects                 | `message-circle`, `message-square`, `folder`, `folder-open`, `workflow`, `puzzle`, `monitor`, `users`, `file-text`   |
+| Status and outcomes                               | `check`, `circle-check`, `clock`, `circle-alert`, `ban`                                                              |

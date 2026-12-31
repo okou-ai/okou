@@ -154,7 +154,7 @@ test("A late copy leaves a newly selected passage available to fork", async () =
   }
   await screen.findByText("Copied");
   click(await findButton("Fork"));
-  const dialog = await screen.findByRole("dialog", { name: "Okou" });
+  const dialog = await screen.findByRole("dialog", { name: "New Chat" });
   expect(dialog).toHaveTextContent(next);
   expect(dialog).not.toHaveTextContent(passage);
 });
@@ -187,7 +187,7 @@ test("Native copy dismisses the next selection after the previous keyboard copy 
 test("chat-selection-actions-004 Fork carries the original passage after pointer release clears selection", async () => {
   await conversation();
   await releaseSelection("Fork");
-  const dialog = await screen.findByRole("dialog", { name: "Okou" });
+  const dialog = await screen.findByRole("dialog", { name: "New Chat" });
   expect(within(dialog).getByText(passage)).toBeInTheDocument();
   expect(document.querySelector("[aria-keyshortcuts=q]")).toBeNull();
 });

@@ -124,6 +124,7 @@ import {
   createWorkflowWebhookAutomation$,
   createdWorkflowWebhookAutomation$,
   currentWorkflowId$,
+  workflowPanelId$,
   deleteWorkflowAutomation$,
   editingWorkflowAutomation$,
   isGoogleCalendarWorkflowAutomation,
@@ -164,7 +165,6 @@ import {
   currentWorkflowDetail$,
   type WorkflowCronFields,
   type WorkflowCronFrequency,
-  type WorkflowDetailTab,
   WORKFLOW_CREATION_FORMS,
   type WorkflowAutomationCreateDialog,
   type WorkflowAutomationFormDraft,
@@ -185,8 +185,9 @@ import {
   saveWorkflowFileDraft$,
   uploadWorkflowFiles$,
 } from "../../signals/workflows-page/workflow-detail-actions.ts";
+import type { WorkflowDetailTab } from "../../signals/workflows-page/workflow-detail-route.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
@@ -254,10 +255,7 @@ import {
   workflowAutomationEventAccess$,
 } from "../../signals/workflows-page/workflow-automation-event.ts";
 import { WorkflowWebhookUpgradeDialog } from "./workflow-webhook-upgrade-dialog.tsx";
-import {
-  GoogleCalendarRecoveryDialogs,
-  GoogleCalendarReconnectAction,
-} from "./google-calendar-recovery.tsx";
+import { GoogleCalendarReconnectAction } from "./google-calendar-recovery.tsx";
 
 const AUTOMATION_FIELD_CLASS = "h-8 px-2 text-xs";
 const WORKFLOW_EDIT_TEXTAREA_CLASS = "min-h-24 resize-y";
@@ -580,13 +578,18 @@ function copyText(value: string): void {
   detach(writeToClipboard(value), Reason.DomCallback);
 }
 
+export function WorkflowDetailPanel() {
+  const target = useGet(automationEventTarget$);
+  return target ? <WorkflowAutomationEventPage /> : <WorkflowDetailContent />;
+}
+
 export function WorkflowAutomationEventPage() {
   const { t } = useTranslation();
   const access = useLoadable(workflowAutomationEventAccess$);
   const target = useGet(automationEventTarget$);
   const revealLoading = useSet(revealAutomationEventLoadingRef$);
   const retry = useSet(reloadWorkflows$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const [switching, switchWorkspace] = useLoadableSet(
     switchAutomationEventWorkspace$,
   );
@@ -703,6 +706,7 @@ export function WorkflowDetailPage() {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
   const workflowId = useGet(currentWorkflowId$);
+  const panel = useGet(workflowPanelId$);
 
   if (!workflowId) {
     return null;
@@ -710,10 +714,11 @@ export function WorkflowDetailPage() {
 
   return (
     <>
-      <title>{`${t(($) => {
-        return $.workflows.common.workflow;
-      })} | ${brandName}`}</title>
-      <GoogleCalendarRecoveryDialogs />
+      {!panel && (
+        <title>{`${t(($) => {
+          return $.workflows.common.workflow;
+        })} | ${brandName}`}</title>
+      )}
       <WorkflowDetailContent />
     </>
   );
@@ -734,7 +739,18 @@ function WorkflowDetailContent() {
     requestedTab === "visualization" ? "automations" : requestedTab;
   const setActiveTab = useSet(setWorkflowDetailActiveTab$);
 
-  if (!detail && detailLoadable.state !== "hasData") {
+  if (!detail && detailLoadable.state === "hasError") {
+    return (
+      <DetailPageMain>
+        <p role="status">
+          {i18n.t(($) => {
+            return $.appShell.sidebar.workspace.unavailable;
+          })}
+        </p>
+      </DetailPageMain>
+    );
+  }
+  if (!detail && detailLoadable.state === "loading") {
     return <DetailSkeleton />;
   }
 
@@ -748,7 +764,7 @@ function WorkflowDetailContent() {
             {workflowTitle(detail)}
           </h1>
           {(!archived || detail.description) && (
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-2 text-sm text-muted-foreground mac-window:select-text">
               {archived
                 ? detail.description
                 : i18n.t(($) => {
@@ -790,6 +806,10 @@ function WorkflowBreadcrumb({
 }: {
   readonly detail: WorkflowDetailResponse | null;
 }) {
+  const panel = useGet(workflowPanelId$);
+  if (panel) {
+    return null;
+  }
   if (!detail) {
     return (
       <DetailPageBreadcrumbBar>
@@ -843,11 +863,20 @@ function DetailHeader({
   readonly activeTab: WorkflowDetailVisibleTab;
   readonly onTabChange: (tab: WorkflowDetailTab) => void;
 }) {
+  const panel = useGet(workflowPanelId$);
+  if (panel && !detail) {
+    return null;
+  }
   return (
     <DetailPageHeader>
       {detail ? (
         <>
-          <div className="flex items-center justify-between gap-3">
+          <div
+            className={cn(
+              "flex items-center justify-between gap-3",
+              panel && "@container/skill",
+            )}
+          >
             <div className="flex min-w-0 items-center gap-3">
               {detail.recap ? (
                 <WorkflowRecapIcon
@@ -867,7 +896,7 @@ function DetailHeader({
                     {workflowTitle(detail)}
                   </h1>
                 </WorkflowTooltip>
-                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground">
+                <p className="mt-1.5 max-w-full truncate text-sm text-muted-foreground mac-window:select-text">
                   /{detail.name}
                 </p>
               </div>
@@ -987,7 +1016,7 @@ function WorkflowChatButton({
 }: {
   readonly detail: WorkflowDetailResponse;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [openLoadable, openWorkflowChat] = useLoadableSet(openWorkflowChat$);
   const opening = openLoadable.state === "loading";
 
@@ -1004,11 +1033,12 @@ function WorkflowChatButton({
       size="sm"
       type="button"
       aria-label={chatLabel}
-      className="max-w-[220px] shrink-0 gap-1.5"
+      title={chatLabel}
+      className="max-w-[220px] shrink-0 gap-1.5 @max-md/skill:size-8 @max-md/skill:px-0"
       disabled={opening}
       onClick={() => {
         detach(
-          openWorkflowChat(detail.id, pageSignal),
+          openWorkflowChat(detail.id, viewSignal),
           Reason.DomCallback,
           "open workflow chat",
         );
@@ -1019,7 +1049,7 @@ function WorkflowChatButton({
       ) : (
         <MessageCircle size={14} className="shrink-0" />
       )}
-      <span className="truncate">{chatLabel}</span>
+      <span className="truncate @max-md/skill:hidden">{chatLabel}</span>
     </Button>
   );
 }
@@ -1189,7 +1219,7 @@ function WorkflowInfoTab({
     <div className="mx-auto flex max-w-[900px] flex-col gap-4">
       <div
         className={surfaceVariants({
-          className: "overflow-hidden p-4 sm:p-5",
+          className: "overflow-clip p-4 sm:p-5",
         })}
       >
         <WorkflowMetadataForm detail={detail} />
@@ -1342,7 +1372,8 @@ function WorkflowMetadataForm({
   readonly detail: WorkflowDetailResponse;
 }) {
   const copy = workflowMetadataCopy();
-  const pageSignal = useGet(pageSignal$);
+  const panel = useGet(workflowPanelId$);
+  const viewSignal = useViewSignal();
   const patch = useGet(workflowMetadataPatch$);
   const patchForm = useSet(patchWorkflowMetadataForm$);
   const resetForm = useSet(resetWorkflowMetadataForm$);
@@ -1386,7 +1417,7 @@ function WorkflowMetadataForm({
               description: nextDescription || null,
             },
           },
-          pageSignal,
+          viewSignal,
         );
         toast.success(copy.saved);
       })(),
@@ -1415,7 +1446,12 @@ function WorkflowMetadataForm({
         />
       </form>
       {canEdit && dirty ? (
-        <UnsavedBar onDiscard={resetForm} onSave={save} saving={saving} />
+        <UnsavedBar
+          pinning={panel ? "scrollport" : "viewport"}
+          onDiscard={resetForm}
+          onSave={save}
+          saving={saving}
+        />
       ) : null}
     </>
   );
@@ -1429,7 +1465,7 @@ function WorkflowInstructionsTab({
   return (
     <div className="mx-auto flex max-w-[900px] flex-col gap-3">
       <div
-        className={surfaceVariants({ className: "overflow-hidden px-5 pb-5" })}
+        className={surfaceVariants({ className: "overflow-clip px-5 pb-5" })}
       >
         <WorkflowFilePreview detail={detail} />
       </div>
@@ -1498,7 +1534,7 @@ function WorkflowDeleteDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [deleteLoadable, deleteWorkflowAndReturnToList] = useLoadableSet(
     deleteWorkflowAndReturnToList$,
   );
@@ -1541,7 +1577,7 @@ function WorkflowDeleteDialog({
           }}
           onConfirm={() => {
             detach(
-              deleteWorkflowAndReturnToList(detail.id, pageSignal),
+              deleteWorkflowAndReturnToList(detail.id, viewSignal),
               Reason.DomCallback,
             );
           }}
@@ -1562,7 +1598,7 @@ function WorkflowFilePicker({
   const showFilePicker = useSet(showWorkflowFilePicker$);
   const files: readonly WorkflowFileMetadata[] = detail.files ?? [];
   const fileContents: readonly WorkflowFileEntry[] = detail.fileContents ?? [];
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [uploadLoadable, uploadWorkflowFiles] =
     useLoadableSet(uploadWorkflowFiles$);
   const [deleteLoadable, deleteWorkflowFile] =
@@ -1579,7 +1615,7 @@ function WorkflowFilePicker({
     detach(
       uploadWorkflowFiles(
         { workflowId: detail.id, fileContents, files: Array.from(selected) },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -1591,7 +1627,7 @@ function WorkflowFilePicker({
     detach(
       deleteWorkflowFile(
         { workflowId: detail.id, fileContents, filePath: selectedFilePath },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -1789,11 +1825,12 @@ function WorkflowSelectedFileEditor({
   readonly selectedFilePath: string | null;
   readonly sourceContent: string;
 }) {
+  const panel = useGet(workflowPanelId$);
   const draftState = useGet(workflowFileDraft$);
   const editorRevision = useGet(workflowFileEditorRevision$);
   const setDraftState = useSet(setWorkflowFileDraft$);
   const discardDraft = useSet(discardWorkflowFileDraft$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [saveLoadable, saveWorkflowFileDraft] = useLoadableSet(
     saveWorkflowFileDraft$,
   );
@@ -1832,7 +1869,7 @@ function WorkflowSelectedFileEditor({
           filePath: selectedFilePath,
           content: draft,
         },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -1845,7 +1882,8 @@ function WorkflowSelectedFileEditor({
           key={`${detail.id}:${selectedFilePath ?? "instructions"}:${sourceContent}:${editorRevision}:${canEdit}`}
           initialContent={content}
           onChange={setDraft}
-          disabled={!canEdit || saving}
+          disabled={saving}
+          readOnly={!canEdit}
           footerHint={null}
           surface="canvas"
           ariaLabel={i18n.t(($) => {
@@ -1875,6 +1913,7 @@ function WorkflowSelectedFileEditor({
       )}
       {canEdit && dirty ? (
         <UnsavedBar
+          pinning={panel ? "scrollport" : "viewport"}
           saving={saving}
           onDiscard={discardDraft}
           onSave={saveDraft}
@@ -2874,14 +2913,14 @@ function AutomationPickerOptions({
 }
 
 function useCreateAutomation(workflowId: string) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [loadable, create] = useLoadableSet(createWorkflowAutomation$);
   return {
     creating: loadable.state === "loading",
     error: loadable.state === "hasError" ? loadable.error : undefined,
     submit(body: WorkflowAutomationFormRequest, selection?: GmailSelection) {
       detach(
-        create(workflowId, body, selection, pageSignal),
+        create(workflowId, body, selection, viewSignal),
         Reason.DomCallback,
       );
     },
@@ -2889,7 +2928,7 @@ function useCreateAutomation(workflowId: string) {
 }
 
 function useUpdateAutomation(automationId: string) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [loadable, save] = useLoadableSet(saveWorkflowAutomation$);
   const failed = loadable.state === "hasError";
   return {
@@ -2897,7 +2936,7 @@ function useUpdateAutomation(automationId: string) {
     failed,
     error: failed ? loadable.error : undefined,
     submit(body: WorkflowAutomationUpdateRequest) {
-      detach(save({ automationId, ...body }, pageSignal), Reason.DomCallback);
+      detach(save({ automationId, ...body }, viewSignal), Reason.DomCallback);
     },
   };
 }
@@ -5413,7 +5452,7 @@ function CreateWebhookAutomationDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const createdAutomation = useGet(createdWorkflowWebhookAutomation$);
   const [createLoadable, createWebhookAutomation] = useLoadableSet(
     createWorkflowWebhookAutomation$,
@@ -5472,7 +5511,7 @@ function CreateWebhookAutomationDialog({
               }}
               onConfirm={() => {
                 detach(
-                  createWebhookAutomation({ workflowId }, pageSignal),
+                  createWebhookAutomation({ workflowId }, viewSignal),
                   Reason.DomCallback,
                 );
               }}
@@ -5574,7 +5613,7 @@ function RevealWebhookSecretDialog({
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const copy = workflowWebhookCopy();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [revealLoadable, revealSecret] = useLoadableSet(
     revealWorkflowWebhookSecret$,
   );
@@ -5630,7 +5669,7 @@ function RevealWebhookSecretDialog({
                   (async () => {
                     await revealSecret(
                       { automationId: automation.id },
-                      pageSignal,
+                      viewSignal,
                     );
                   })(),
                   Reason.DomCallback,
@@ -6037,7 +6076,7 @@ function AutomationControls({
   readonly automation: WorkflowAutomationSummary;
   readonly displayTimezone: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const setEditingAutomation = useSet(setEditingWorkflowAutomation$);
   const revealWebhookSecretAutomationId = useGet(
     revealWebhookSecretAutomationId$,
@@ -6071,7 +6110,7 @@ function AutomationControls({
             }
             onClick={() => {
               detach(
-                runNow(automation.id, rootSignal, pageSignal),
+                runNow(automation.id, rootSignal, viewSignal),
                 Reason.DomCallback,
                 "run workflow automation now",
               );
@@ -6128,7 +6167,7 @@ function AutomationMoreActionsMenu({
   readonly disabled: boolean;
   readonly onRevealWebhookSecret?: () => void;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [deleteLoadable, deleteAutomation] = useLoadableSet(
     deleteWorkflowAutomation$,
   );
@@ -6183,7 +6222,7 @@ function AutomationMoreActionsMenu({
           className="gap-2 text-destructive focus:text-destructive"
           onClick={() => {
             detach(
-              deleteAutomation(automation.id, pageSignal),
+              deleteAutomation(automation.id, viewSignal),
               Reason.DomCallback,
             );
           }}
@@ -6393,7 +6432,7 @@ function WorkflowCopyDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const workflows = useLastResolved(allVisibleWorkflows$);
   const existing = workflows?.find((workflow) => {
     return workflow.name === detail.name && workflow.visibility === "private";

@@ -34,12 +34,12 @@ private final class SessionBoundary: DesktopSessionSource {
 }
 
 private func signedInSnapshot(
-  org: String = "org_a", name: String? = "Workspace A", active: Bool = true
+  org: String = "org_a", name: String? = "Workspace A", active: Bool = true, expiresAt: Date? = nil
 ) -> DesktopSessionSnapshot {
   DesktopSessionSnapshot(
     loaded: true, active: active,
     identity: DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: org),
-    email: "member@example.test", organizationName: name)
+    email: "member@example.test", organizationName: name, expiresAt: expiresAt)
 }
 
 private final class SessionHTTPBoundary: @unchecked Sendable {
@@ -120,8 +120,8 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
       .object([
         "enabled": .array(org == "org_a"
           ? [
-            .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"), .string("desktopOnboarding"), .string("desktopWebChat"),
+            .string("_debug"), .string("okouChromeExtension"),
+            .string("desktopComputers"), .string("desktopWebChat"),
           ]
           : []),
       ]))
@@ -157,6 +157,65 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 }
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
+  func testChatResumesOnlyTheLastVerifiedNativeSessionAndWorkspace() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let owner = try XCTUnwrap(signedInSnapshot().identity)
+    let preferences = try Preferences(directory: directory)
+    XCTAssertFalse(preferences.canResumeChat(for: owner))
+    try preferences.setChatSession(owner)
+
+    let reopened = try Preferences(directory: directory)
+    XCTAssertTrue(reopened.canResumeChat(for: owner))
+    for other in [
+      DesktopSessionIdentity(userId: "user_b", sessionId: "session_a", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_b", organizationId: "org_a"),
+      DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: "org_b"),
+    ] {
+      XCTAssertFalse(reopened.canResumeChat(for: other))
+    }
+    try reopened.setChatSession(nil)
+    XCTAssertFalse(try Preferences(directory: directory).canResumeChat(for: owner))
+  }
+
+  func testChatAccountRequestsRequireOneCurrentWorkspaceAndAnExplicitSwitchTarget() {
+    let change = #"{"action":"switchWorkspace","currentOrgId":"org_A","organizationId":"org_B"}"#
+    let request = DesktopChatRequest.parse(change)
+    XCTAssertEqual(request?.action, .switchWorkspace)
+    XCTAssertEqual(request?.currentOrgId, "org_A")
+    XCTAssertEqual(request?.organizationId, "org_B")
+    for invalid in ["org_A", "org_", "user_B", "../org_B", "org_" + String(repeating: "a", count: 65)] {
+      XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "org_B", with: invalid)))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","currentOrgId":"org_A"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"switchWorkspace","organizationId":"org_B"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(change.replacingOccurrences(of: "switchWorkspace", with: "signOut")))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"logs","currentOrgId":"org_A"}"#))
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"signOut","currentOrgId":"org_A"}"#)?.action, .signOut)
+  }
+
+  func testConnectorReturnsRequireTheExactAppAttemptAndTicket() throws {
+    let attempt = "8811e9e3-91d2-4d3f-8ef2-b6b3fc03d097"
+    let ticket = String(repeating: "x", count: 43)
+    for id in ["ai.okou.desktop", "ai.okou.desktop.dev"] {
+      let path = "\(id)://connector-authorization/\(attempt)"
+      let address = "\(path)#ticket=\(ticket)"
+      let url = try XCTUnwrap(URL(string: address))
+      let result = try XCTUnwrap(DesktopConnectorReturn(url, bundleIdentifier: id))
+      XCTAssertEqual(result.attemptId, attempt)
+      XCTAssertEqual(result.ticket, ticket)
+      XCTAssertNil(DesktopConnectorReturn(url, bundleIdentifier: "ai.okou.ios"))
+      for invalid in [
+        "\(path)?ticket=\(ticket)", "\(path)#ticket=bad", "\(address)&extra=true",
+        "\(id)://connector-authorization/not-an-id#ticket=\(ticket)",
+        "\(id)://other/\(attempt)#ticket=\(ticket)",
+      ] {
+        let malformed = try XCTUnwrap(URL(string: invalid))
+        XCTAssertNil(DesktopConnectorReturn(malformed, bundleIdentifier: id))
+      }
+    }
+  }
+
   func testAgentWindowRequiresANamedSessionOnOneComputer() {
     let id = UUID().uuidString
     func request(_ name: String, action: String = "agent") -> DesktopChatRequest? {
@@ -172,6 +231,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
 
   func testChatBridgeOnlyAcceptsNamedPanelsAndExplicitViewerTargets() {
     XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"logs"}"#)?.action, .logs)
+    XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"accessMenu"}"#)?.action, .accessMenu)
     let id = UUID().uuidString
     let session = UUID().uuidString
     let terminal = #"{"action":"terminal","connectionId":"\#(id)","sessionId":"\#(session)"}"#
@@ -186,8 +246,30 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"desktop","connectionId":"../file"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"settings","connectionId":"\#(id)"}"#))
     XCTAssertNil(DesktopChatRequest.parse(#"{"action":"grant"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"signOut"}"#))
   }
 
+  func testChatSettingsRequireTheRightProfileAndABoundedName() {
+    let id = "95460738-d1e0-443c-935b-47bdeedb4926"
+    let name = String(repeating: "🎾", count: 40)
+    let save = #"{"action":"saveChromeName","profileId":"\#(id)","profileName":"\#(name)"}"#
+    XCTAssertEqual(DesktopChatRequest.parse(save)?.profileName, name)
+    for invalid in ["", "  ", "a\\nb", name + "x"] {
+      XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: name, with: invalid)))
+    }
+    XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: id, with: "Work")))
+    XCTAssertNil(DesktopChatRequest.parse(save.replacingOccurrences(of: "saveChromeName", with: "stopChromeProfile")))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"saveChromeName","profileId":"\#(id)"}"#))
+    XCTAssertNil(DesktopChatRequest.parse(#"{"action":"stopChromeProfile"}"#))
+    let stop = #"{"action":"stopChromeProfile","profileId":"\#(id)"}"#
+    XCTAssertEqual(DesktopChatRequest.parse(stop)?.profileId, id)
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: id, with: "Work")))
+    XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "profileId", with: "connectionId")))
+    for action in ["goOnline", "stopAllChrome", "revealChrome"] {
+      XCTAssertEqual(DesktopChatRequest.parse(#"{"action":"\#(action)"}"#)?.action.rawValue, action)
+      XCTAssertNil(DesktopChatRequest.parse(stop.replacingOccurrences(of: "stopChromeProfile", with: action)))
+    }
+  }
 
   @MainActor
   func testDesktopFeaturesFollowLabChangesWithoutChangingHostAccess() async throws {
@@ -199,12 +281,10 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api,
       stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
-    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
     await coordinator.start()
-    XCTAssertTrue(view.state.onboardingAvailable)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
@@ -217,7 +297,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       }
     }
     await coordinator.synchronize()
-    XCTAssertFalse(view.state.onboardingAvailable)
+    XCTAssertEqual(view.state.destination, .status)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertNil(view.state.webChatIdentity)
@@ -237,6 +317,226 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
     XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testNativeSignInWaitsForDismissalBeforeOpeningTheVerifiedWorkspace() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+
+    // A cancelled sign-in can leave an unfinished session in the SDK.
+    try await coordinator.transition { source.change(signedInSnapshot(active: false)) }
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+
+    try await coordinator.transition {
+      source.change(signedInSnapshot())
+      // The OAuth return activates the app while Clerk still owns the sheet.
+      await coordinator.synchronize()
+      XCTAssertEqual(coordinator.state.destination, .signIn)
+      XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
+    }
+    XCTAssertEqual(coordinator.state.webChatIdentity?.organizationId, "org_a")
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testSignInWithoutAWorkspaceWaitsForSelectionBeforeReadingSwitches() async throws {
+    SessionURLProtocol.boundary.set { connection in
+      XCTAssertEqual(connection.request.url?.path, "/api/auth/me")
+      connection.reply(.object([
+        "userId": .string("user_a"), "sessionId": .string("session_a"), "orgId": .null,
+        "email": .string("member@example.test"),
+      ]))
+    }
+    let source = SessionBoundary(DesktopSessionSnapshot(
+      loaded: true, active: true,
+      identity: DesktopSessionIdentity(userId: "user_a", sessionId: "session_a", organizationId: nil)))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    XCTAssertEqual(coordinator.state.destination, .workspace)
+
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    try await coordinator.transition { source.change(signedInSnapshot()) }
+    XCTAssertEqual(coordinator.state.webChatIdentity?.organizationId, "org_a")
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testWelcomeWaitsForTheFirstSwitchResponseAfterWorkspaceVerification() async {
+    let pending = PendingSessionResponse()
+    let requested = expectation(description: "Reading the selected workspace's switches")
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
+        pending.hold(connection)
+        requested.fulfill()
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let view = SessionView()
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: view.apply)
+    let launch = Task { await coordinator.start() }
+    await fulfillment(of: [requested], timeout: 1)
+    let renamed = expectation(description: "An SDK update publishes the verified identity")
+    view.conditions = [("renamed", { $0.organizationName == "Renamed" }, renamed)]
+    source.change(signedInSnapshot(name: "Renamed"))
+    await fulfillment(of: [renamed], timeout: 1)
+    XCTAssertEqual(view.state.destination, .connecting)
+    pending.reply()
+    await launch.value
+    XCTAssertEqual(view.state.destination, .chat)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testChatFailureBeforeClerkObservationReturnsExpiredSessionToSignIn() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary(signedInSnapshot(expiresAt: .distantFuture))
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    var retirements = 0
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: { retirements += 1 }, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+
+    // The pipe reports the failure first. No auth event has arrived and status is still active.
+    source.snapshot = signedInSnapshot(expiresAt: .distantPast)
+    source.refreshClient = { XCTFail("An expired session must not wait for the network") }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertNil(coordinator.state.error)
+    XCTAssertFalse(coordinator.state.canAuthenticateHost)
+    await coordinator.synchronize()
+    XCTAssertEqual(retirements, 1)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testChatTransferRechecksNativeSessionBeforeShowingFailure() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.refreshClient = { source.snapshot = signedInSnapshot(active: false) }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: false)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertNil(coordinator.state.webChatIdentity)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testSessionExpiringDuringChatRecoveryCannotSendOrReopen() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.tokenRead = { _ in
+      source.snapshot = signedInSnapshot(expiresAt: .distantPast)
+      return "token-a"
+    }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .ignore)
+    XCTAssertEqual(coordinator.state.destination, .signIn)
+    XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testWebSessionCanReopenOnceOnlyForTheSameVerifiedNativeOwner() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    let first = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(first, .reopen)
+    let second = await coordinator.recoverChatSession(for: owner, allowRetry: false)
+    XCTAssertEqual(second, .showFailure)
+    XCTAssertEqual(coordinator.state.webChatIdentity, owner)
+
+    source.refreshClient = { source.snapshot = signedInSnapshot(org: "org_b", name: "B") }
+    let switched = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(switched, .ignore)
+    XCTAssertEqual(coordinator.state.identity?.organizationId, "org_b")
+    XCTAssertEqual(coordinator.state.destination, .status)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testOfflineChatRecoveryKeepsTheAccountAndOffersManualRetry() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    let owner = try XCTUnwrap(coordinator.state.webChatIdentity)
+    source.refreshClient = { throw URLError(.notConnectedToInternet) }
+    let recovery = await coordinator.recoverChatSession(for: owner, allowRetry: true)
+    XCTAssertEqual(recovery, .showFailure)
+    XCTAssertTrue(coordinator.state.retryingConnection)
+    XCTAssertEqual(coordinator.state.webChatIdentity, owner)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testOfflineRefreshRetainsTheWindowOnlyWithinTheVerifiedWorkspace() async {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: source, api: api, stopHost: {}, onChange: { _ in })
+    await coordinator.start()
+    XCTAssertEqual(coordinator.state.destination, .chat)
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
+        connection.reply(.object([:]), status: 503)
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    await coordinator.synchronize()
+    XCTAssertEqual(coordinator.state.webChatIdentity?.organizationId, "org_a")
+    XCTAssertFalse(coordinator.state.developerToolsAvailable)
+
+    source.change(signedInSnapshot(org: "org_b", name: "Workspace B"))
+    await coordinator.synchronize()
+    XCTAssertEqual(coordinator.state.destination, .retry)
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    await coordinator.synchronize()
+    XCTAssertEqual(coordinator.state.destination, .status)
+    XCTAssertEqual(coordinator.state.identity?.organizationId, "org_b")
     await coordinator.stop()
   }
 
@@ -306,7 +606,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.signedIn)
     XCTAssertEqual(view.state.organizationName, "Loaded workspace")
     XCTAssertTrue(view.state.developerToolsAvailable)
-    XCTAssertTrue(view.state.antigravityAvailable)
+    XCTAssertTrue(view.state.chromeAvailable)
     let renamed = expectation(description: "SDK profile change is displayed")
     view.conditions = [("renamed", { $0.organizationName == "Renamed workspace" }, renamed)]
     for _ in 0..<100 { source.change(source.snapshot) }
@@ -384,7 +684,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertTrue(
       SessionURLProtocol.boundary.captured.allSatisfy {
@@ -416,17 +716,19 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     XCTAssertTrue(view.state.signedIn)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertNotNil(view.state.error)
+    XCTAssertEqual(view.state.destination, .retry)
     view.conditions = [
       (
         "recovered",
-        { $0.developerToolsAvailable && $0.antigravityAvailable && $0.error == nil },
+        { $0.developerToolsAvailable && $0.chromeAvailable && $0.error == nil },
         recovered
       )
     ]
     await fulfillment(of: [recovered], timeout: 4)
+    XCTAssertEqual(view.state.destination, .chat)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
     await coordinator.stop()
@@ -569,7 +871,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     coordinator.authorityRejected(.authentication)
     await fulfillment(of: [retired, signedOut], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.stop()
   }
 
@@ -589,10 +891,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       },
       onChange: view.apply)
     await coordinator.start()
+    XCTAssertEqual(view.state.destination, .signIn)
     XCTAssertFalse(view.state.signedIn)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 0)
     view.conditions = [
-      ("verified", { $0.canAuthenticateHost && $0.antigravityAvailable }, verified)
+      ("verified", { $0.canAuthenticateHost && $0.computersAvailable }, verified)
     ]
     source.change(signedInSnapshot())
     await fulfillment(of: [verified], timeout: 1)
@@ -601,15 +904,16 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
     source.change(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
     await fulfillment(of: [retired], timeout: 1)
+    XCTAssertEqual(view.state.destination, .signIn)
     XCTAssertFalse(view.state.signedIn)
     XCTAssertFalse(view.state.canAuthenticateHost)
-    XCTAssertFalse(view.state.antigravityAvailable)
+    XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.stop()
   }
 
   @MainActor
-  func testManualOfflineAndConnectionRejectionSurviveLaterSynchronizations() async throws {
+  func testRejectedHostRequiresReconnectEvenAfterAccountRefresh() async {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
@@ -617,21 +921,20 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api, stopHost: {}, onChange: { _ in })
     await coordinator.start()
-    coordinator.setOnlineIntent(false)
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertFalse(coordinator.requiresReconnect)
+    coordinator.authorityRejected(.connectionInvalid)
     source.change(signedInSnapshot(name: "Renamed workspace"))
     await coordinator.synchronize()
-    XCTAssertTrue(coordinator.state.signedIn)
-    XCTAssertFalse(coordinator.wantsOnline)
-    coordinator.setOnlineIntent(true)
-    coordinator.authorityRejected(.connectionInvalid)
-    await coordinator.synchronize()
-    XCTAssertTrue(coordinator.state.signedIn)
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertTrue(coordinator.requiresReconnect)
+    await coordinator.prepareForReconnect()
+    XCTAssertFalse(coordinator.requiresReconnect)
     await coordinator.stop()
   }
 
   @MainActor
-  func testFailedWorkspaceMutationKeepsThePreviousAccountOffline() async throws {
+  func testFailedSwitchKeepsTheOldHostStoppedAndTheNewWorkspaceConnectsAutomatically() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
@@ -648,7 +951,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual((error as? DesktopFailure)?.code, "network_error")
     }
     XCTAssertEqual(coordinator.state.identity?.organizationId, "org_a")
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.requiresReconnect)
+    try await coordinator.transition { source.change(signedInSnapshot(org: "org_b", name: "Workspace B")) }
+    XCTAssertEqual(coordinator.state.identity?.organizationId, "org_b")
+    XCTAssertTrue(coordinator.state.canAuthenticateHost)
+    XCTAssertFalse(coordinator.requiresReconnect)
     await coordinator.stop()
   }
 
@@ -702,9 +1009,10 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       onChange: { _ in })
     await coordinator.start()
     XCTAssertTrue(coordinator.state.signedIn)
+    XCTAssertEqual(coordinator.state.destination, .retry)
     XCTAssertTrue(coordinator.state.canAuthenticateHost)
     XCTAssertFalse(coordinator.state.developerToolsAvailable)
-    XCTAssertFalse(coordinator.state.antigravityAvailable)
+    XCTAssertFalse(coordinator.state.chromeAvailable)
     XCTAssertFalse(coordinator.state.computersAvailable)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
@@ -726,7 +1034,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     XCTAssertTrue(coordinator.state.signedIn)
     XCTAssertFalse(coordinator.state.canAuthenticateHost)
-    XCTAssertFalse(coordinator.wantsOnline)
+    XCTAssertTrue(coordinator.requiresReconnect)
     do {
       _ = try await coordinator.token(forceRefresh: false)
       XCTFail("The displayed SDK account does not grant host access")

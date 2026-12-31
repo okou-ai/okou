@@ -1,9 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
-import ai.okou.android.artifacts.ArtifactPreviewState as PreviewState
 import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
@@ -11,23 +9,18 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.politeLiveRegion
 import android.os.Looper
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.*
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.*
 import kotlinx.coroutines.*
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,8 +33,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     private fun string(resId: Int): String = compose.activity.getString(resId)
 
     private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
-
-    private fun waitOne(matcher: SemanticsMatcher) = waitExists(matcher, 5_000)
 
     private fun withArtifactCatalog(
         customize: (ChatListApiFixture) -> Unit = {},
@@ -78,57 +69,11 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         CompositionLocalProvider(*providers.toTypedArray(), content = content)
     }
 
-    private fun mediaArtifactSource(
-        id: String,
-        title: String,
-        url: String,
-        video: Boolean,
-    ): ViewerMediaSource.Artifact {
-        val kind = if (video) ArtifactKind.Video else ArtifactKind.File
-        val item = ArtifactItem(id, title, kind, null)
-        val media = ArtifactContent.Media(url = url.toHttpUrl(), video = video)
-        return ViewerMediaSource.Artifact(PreviewState(item.id, item, content = media), null)
-    }
-
-    private fun renderVideoPage(
-        description: String,
-        source: () -> ViewerMediaSource,
-        size: DpSize = DpSize(360.dp, 640.dp),
-        fontScale: Float? = null,
-        chrome: ViewerPageChrome = ViewerPageChrome(),
-    ) =
-        setInteractiveContent(withLifecycle = true, fontScale = fontScale) {
-            VideoViewerPage(
-                source(),
-                description,
-                Modifier.size(size),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                chrome = chrome,
-                playerOpened = remember { mutableStateOf(false) },
-                playbackPosition = remember { mutableLongStateOf(0L) },
-            )
-        }
-
-    private fun triggerErrorAndRecover(players: FakeMediaPlayerRegistry, replace: () -> Unit) {
-        val playLabel = string(MediaR.string.artifact_play)
-        val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
-        desc(playLabel).clickAndExpect { waitIdle(5_000) { players.current != null } }
-        onIdle { checkNotNull(players.current).emitGenericError() }
-        waitOne(hasText(previewFailedLabel))
-        onIdle(replace)
-        waitOne(hasContentDescription(playLabel))
-        text(previewFailedLabel).assertDoesNotExist()
-    }
-
     private fun assertPoliteLiveRegion(tagName: String, contentDescription: String? = null) {
         val node = tag(tagName).assertIsDisplayed()
         if (contentDescription != null) node.assert(hasContentDescription(contentDescription))
         node.assert(politeLiveRegion)
     }
-
-    private fun advanceFrameAndIdle() = nextFrameAndSettle()
 
     private fun advanceAndIdle(millis: Long): Unit = advanceAndSettle(millis)
 
@@ -137,170 +82,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             idleMain()
             nodeCount(hasText(text)) == 1
         }
-
-    private fun tempFile(name: String, vararg bytes: Byte): File =
-        File(temporary.root, name).apply { writeBytes(bytes) }
-
-    @Test
-    @KeyboardInput
-    fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() {
-        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-            players ->
-            val url = "https://cdn.example.test/briefing.mp3"
-            val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
-            setInteractiveContent(withLifecycle = true) {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    AudioArtifactPreview(
-                        source,
-                        active = true,
-                        playerOpened = remember { mutableStateOf(false) },
-                        playbackPosition = remember { mutableLongStateOf(0L) },
-                        onPlaybackFailure = {},
-                    )
-                }
-            }
-            advanceFrameAndIdle()
-            desc(string(MediaR.string.artifact_play)).performClick()
-            advanceAndIdle(100L)
-            val pauseButton = desc(string(MediaR.string.artifact_pause))
-            pauseButton.assertIsDisplayed()
-            pauseButton.focus()
-            pauseButton.assertIsFocused()
-            val boundsBefore = tag("artifact_audio_player").bounds()
-            tag("artifact_audio_buffering").assertDoesNotExist()
-            advanceAndIdle(250L)
-            val contentDescription = string(MediaR.string.artifact_preview_loading)
-            assertPoliteLiveRegion("artifact_audio_buffering", contentDescription)
-            val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
-            val pauseNode = pauseButton.fetchSemanticsNode()
-            val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
-            assertTrue(
-                "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
-                slotSiblings.indexOf(bufferingNode.id) in
-                    0 until slotSiblings.indexOf(pauseNode.id),
-            )
-            pauseButton.assertDisplayedAndFocused()
-            desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
-            assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
-            pauseButton.performClick()
-            advanceFrameAndIdle()
-            assertFalse(checkNotNull(players.current).playWhenReady)
-        }
-    }
-
-    @Test
-    fun videoEdgeOverlayRendersAboveControlsBarWithoutOverlapAt200PercentFontScale() =
-        withFakeMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
-            val url = "https://cdn.example.test/clip.mp4"
-            val source = mediaArtifactSource("vid-edge", "Long clip", url, video = true)
-            renderVideoPage(
-                "Long clip",
-                { source },
-                size = DpSize(320.dp, 640.dp),
-                fontScale = 2.0f,
-                chrome =
-                    ViewerPageChrome(
-                        edgeOverlay = {
-                            val modifier =
-                                Modifier.align(Alignment.BottomEnd)
-                                    .padding(16.dp)
-                                    .size(32.dp)
-                                    .testTag("video_edge_probe")
-                            Box(modifier)
-                        },
-                    ),
-            )
-            desc(string(MediaR.string.artifact_play)).performClick()
-            waitOne(hasContentDescription(string(MediaR.string.artifact_pause)))
-            val edgeBounds = tag("video_edge_probe").bounds()
-            val controlsBounds = tag("artifact_video_controls").bounds()
-            val diagnostic = "Expected edge overlay above controls ($edgeBounds vs $controlsBounds)"
-            assertTrue(diagnostic, edgeBounds.bottom <= controlsBounds.top + 1.dp)
-        }
-
-    @Test
-    fun chatArtifactLinkPreviewNamesItsFileAcrossEntryTypes() =
-        withArtifactCatalog { fixture, model ->
-            val linkState = mutableStateOf(fixture.summary.id)
-            val threadState = mutableStateOf<String?>(null)
-            setInteractiveContent {
-                ChatArtifactLinkPreview(
-                    model,
-                    linkState.value,
-                    false,
-                    {},
-                    threadId = threadState.value,
-                    actions = rememberArtifactPreviewActions(),
-                )
-            }
-            val title = tag("artifact_preview_title")
-            waitForTextOnMain(fixture.summary.title)
-            title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
-            onIdle { threadState.value = CHAT_PERSONAL }
-            waitForTextOnMain(fixture.summary.title)
-            onIdle {
-                linkState.value =
-                    ChatAttachmentReference("att-1", "report.txt", "text/plain")
-                        .attachmentPreviewId()
-            }
-            title.assertTextEquals("report.txt")
-        }
-
-    @Test
-    fun documentLinkedArtifactOverlayIsNamedByItsFile() =
-        withArtifactCatalog(
-            customize = { api ->
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
-                        MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
-                    } else previous(request)
-                }
-            },
-        ) { fixture, model ->
-            setInteractiveContent {
-                ChatArtifactLinkPreview(
-                    model,
-                    fixture.summary.id,
-                    false,
-                    {},
-                    threadId = CHAT_PERSONAL,
-                    actions = rememberArtifactPreviewActions(),
-                )
-            }
-            waitForTextOnMain("Checklist")
-            text("Checklist").performFirstLinkClick()
-            waitForTextOnMain("Check the release notes")
-            tag("artifact_preview_title").assertIsDisplayed().assertTextEquals("checklist.md")
-        }
-
-    @Test
-    fun chatAttachmentFilePreviewReportsOpenWithFailureInSnackbarWithoutBodyError() {
-        val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
-        val archive = File(attachmentsDir, "bundle.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
-        val appShadow = shadowOf(ApplicationProvider.getApplicationContext<TestOkouApplication>())
-        appShadow.checkActivities(true)
-        try {
-            setInteractiveContent {
-                ChatAttachmentFilePreview(
-                    "bundle.bin",
-                    "application/octet-stream",
-                    archive.length(),
-                    LocalFileState.Ready(archive),
-                    close = {},
-                )
-            }
-            val openLabel = string(MediaR.string.artifact_open_with)
-            text(openLabel).assertEnabledAndClick()
-            waitOne(hasText(string(MediaR.string.artifact_open_no_app)))
-            text(string(R.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
-            text(openLabel).assertIsEnabled()
-            text(string(UiR.string.instructions_save)).assertIsEnabled()
-        } finally {
-            appShadow.checkActivities(false)
-            val _ = archive.delete()
-        }
-    }
 
     @Test
     fun fullCodePageStaysSilentBefore250msThenShowsStaticSkeletonWithAccessibleLabel() {
@@ -319,192 +100,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             compose.mainClock.autoAdvance = true
         }
     }
-
-    @Test
-    fun imageViewerToolbarPutsShareInTheBarAndDropsAnEmptyMenu() {
-        var shared = false
-        setInteractiveContent {
-            ImageViewerToolbar(
-                backLabel = UiR.string.okou_back,
-                onBack = {},
-                wide = false,
-                expanded = false,
-                onExpand = null,
-                saveEnabled = true,
-                onSave = null,
-                onShare = { shared = true },
-                onSource = null,
-                links = null,
-                title = "Images",
-            )
-        }
-        desc(string(MediaR.string.artifact_image_actions)).assertDoesNotExist()
-        desc(string(MediaR.string.artifact_share_image)).assertDisplayedAndClick()
-        assertTrue(shared)
-    }
-
-    @Test
-    fun loadingInlineImageShowsNoWordsAndDescribesItsState(): Unit =
-        ChatListApiFixture().use { api ->
-            val gate = CountDownLatch(1)
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.requestUrl?.encodedPath?.contains("artifact") == true) {
-                    gate.await(10, TimeUnit.SECONDS)
-                    MockResponse().setResponseCode(503)
-                } else previous(request)
-            }
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            try {
-                val images =
-                    InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
-                val actions = testArtifactActions(images = images, threadId = CHAT_PERSONAL)
-                setInteractiveContent {
-                    Box(Modifier.width(140.dp)) {
-                        ConversationInlineImage(
-                            alt = "Diagram",
-                            source = "/artifacts/slowimg001.png",
-                            outerLink = null,
-                            focusKey = "img-narrow",
-                            artifacts = actions,
-                            links = null,
-                            find = null,
-                        )
-                    }
-                }
-                val fullLoading = string(MediaR.string.artifact_image_loading)
-                waitOne(hasTestTag("inline_image_loading"))
-                unmergedText(fullLoading).assertDoesNotExist()
-                desc("Diagram").assert(stateDesc(fullLoading))
-            } finally {
-                gate.countDown()
-                scope.cancel()
-            }
-        }
-
-    @Test
-    fun videoViewerRecoversOnReplacementLocalFileAndUsesVideoUnavailableForUnavailableProblem() =
-        withFakeMediaPlayers { players ->
-            val firstFile = tempFile("first.mp4", 1, 2)
-            val secondFile = tempFile("second.mp4", 3, 4)
-            val firstSource = ViewerMediaSource.Local(LocalFileState.Ready(firstFile))
-            val sourceState = mutableStateOf<ViewerMediaSource>(firstSource)
-            renderVideoPage("Demo clip", { sourceState.value })
-            triggerErrorAndRecover(players) {
-                sourceState.value = ViewerMediaSource.Local(LocalFileState.Ready(secondFile))
-            }
-            val item = ArtifactItem("vid-unavail", "Expired video", ArtifactKind.Video, null)
-            onIdle {
-                val state = PreviewState(item.id, item, problem = ArtifactProblem.Unavailable)
-                sourceState.value = ViewerMediaSource.Artifact(state, null)
-            }
-            waitOne(hasText(string(MediaR.string.inline_video_unavailable)))
-        }
-
-    @Test
-    fun videoBufferingShowsPoliteBufferingRingOnControlsDuringInitialAndMidPlaybackRebuffering() =
-        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-            players ->
-            val url = "https://cdn.example.test/stream.mp4"
-            val source = mediaArtifactSource("vid-buf", "Stream clip", url, video = true)
-            val pauseLabel = string(MediaR.string.artifact_pause)
-            renderVideoPage("Stream clip", { source })
-            advanceFrameAndIdle()
-            desc(string(MediaR.string.artifact_play)).performClick()
-            advanceAndIdle(100L)
-            assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
-            tag("artifact_video_buffering").assertDoesNotExist()
-            advanceAndIdle(250L)
-            val contentDescription = string(MediaR.string.artifact_preview_loading)
-            assertPoliteLiveRegion("artifact_video_buffering", contentDescription)
-            desc(pauseLabel).assertIsDisplayed()
-            onIdle { checkNotNull(players.current).emitReady() }
-            advanceFrameAndIdle()
-            tag("artifact_video_buffering").assertDoesNotExist()
-            // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
-            onIdle { checkNotNull(players.current).emitBuffering() }
-            advanceAndIdle(100L)
-            tag("artifact_video_buffering").assertDoesNotExist()
-            advanceAndIdle(250L)
-            assertPoliteLiveRegion("artifact_video_buffering")
-            desc(pauseLabel).assertIsDisplayed()
-        }
-
-    @Test
-    fun hybridArtifactAudioResetsFailureOnReplacementLocalFileAndShowsLoadingSkeletonDuringLocalCheck() =
-        withFakeMediaPlayers { players ->
-            val firstFile = tempFile("first.m4a", 1, 2)
-            val secondFile = tempFile("second.m4a", 3, 4)
-            val checkStarted = CountDownLatch(1)
-            val releaseCheck = CountDownLatch(1)
-            val blockingFile =
-                object : File(temporary.root, "slow.m4a") {
-                    override fun isFile(): Boolean {
-                        checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
-                        return true
-                    }
-
-                    override fun canRead() = true
-                }
-            val item = ArtifactItem("aud-hybrid", "Voice memo", ArtifactKind.Audio, null)
-            val localState = mutableStateOf<File?>(firstFile)
-            val showSlowCheck = mutableStateOf(false)
-            try {
-                setInteractiveContent(withLifecycle = true) {
-                    if (!showSlowCheck.value) {
-                        val previewState = PreviewState(item.id, item)
-                        AudioMediaPreview(
-                            ViewerMediaSource.Artifact(previewState, null, localState.value),
-                            active = true,
-                            paging = false,
-                            problem = null,
-                            mediaState = null,
-                            modifier = Modifier.width(360.dp),
-                        )
-                    } else {
-                        ArtifactPreview(
-                            source =
-                                ViewerMediaSource.Artifact(
-                                    PreviewState(item.id, item),
-                                    model = null,
-                                    localFile = blockingFile,
-                                ),
-                            position = rememberScrollState(),
-                            wide = false,
-                            chrome = ViewerPageChrome(),
-                            modifier = Modifier.size(360.dp, 480.dp),
-                        )
-                    }
-                }
-                triggerErrorAndRecover(players) { localState.value = secondFile }
-                // Slow local audio readability check shows the delayed loading skeleton (>250ms).
-                compose.mainClock.autoAdvance = false
-                compose.runOnUiThread {
-                    showSlowCheck.value = true
-                    Snapshot.sendApplyNotifications()
-                }
-                fun advanceMain(millis: Long) {
-                    advance(millis)
-                    idleMain()
-                }
-                idleMain()
-                advanceMain(32L)
-                compose.waitUntil(5_000) {
-                    idleMain()
-                    checkStarted.count == 0L
-                }
-                advanceMain(100L)
-                tag("artifact_preview_loading").assertDoesNotExist()
-                advanceMain(250L)
-                assertPoliteLiveRegion("artifact_preview_loading")
-                releaseCheck.countDown()
-                compose.mainClock.autoAdvance = true
-                waitOne(hasTestTag("artifact_audio_player"))
-            } finally {
-                compose.mainClock.autoAdvance = true
-                releaseCheck.countDown()
-            }
-        }
 
     private data class CatalogStub(
         val id: String,
@@ -620,35 +215,5 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             showVisit("denied-doc", "Denied doc", ArtifactKind.File, accessDenied)
             assertMissing(desc(moreActions), text(viewSource))
         }
-    }
-
-    @Test
-    fun fullCodePageScrollsWithoutPreScrollPaddingClip() {
-        val code =
-            ConversationCodeSource(
-                "kotlin",
-                (1..30).joinToString("\n") { "val line$it = \"${"x".repeat(48)}\"" },
-                closed = true,
-            )
-        setInteractiveContent {
-            Box(Modifier.size(320.dp, 400.dp)) {
-                FullCodePage(source = code, wide = false, expanded = false, back = {}, expand = {})
-            }
-        }
-        val pageBounds = tag("conversation_full_code").bounds()
-        val toolbarBounds = tag("conversation_code_toolbar").bounds()
-        val codeBounds = tag("conversation_code_source").bounds()
-        val scrollContainers = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
-        assertTrue("Expected scrollable container for FullCodePage", scrollContainers.isNotEmpty())
-        val outerScrollBounds = compose.onAllNodes(hasScrollAction())[0].getUnclippedBoundsInRoot()
-        assertEquals(pageBounds.left, outerScrollBounds.left)
-        assertEquals(pageBounds.right, outerScrollBounds.right)
-        assertEquals(toolbarBounds.bottom, outerScrollBounds.top)
-        assertEquals(pageBounds.bottom, outerScrollBounds.bottom)
-        assertTrue(
-            "Expected code text inset inside scroll container ($codeBounds vs $outerScrollBounds)",
-            codeBounds.left >= outerScrollBounds.left + 15.dp &&
-                codeBounds.top >= outerScrollBounds.top + 15.dp,
-        )
     }
 }

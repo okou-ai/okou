@@ -1,7 +1,8 @@
-import { Ban, Check, ShieldCheck, X } from "lucide-react";
+import { Ban, Check, CircleMinus, ShieldCheck, X } from "lucide-react";
 import {
   cn,
   Button,
+  ButtonGroup,
   Dialog,
   DialogTrigger,
   DialogClose,
@@ -87,7 +88,7 @@ export function PermissionCard({
                 ($) => {
                   return deny
                     ? $.chat.permissions.connectorDenyTitle
-                    : $.chat.permissions.connectorTitle;
+                    : $.chat.permissions.operationTitle;
                 },
                 { connectorName },
               )
@@ -105,7 +106,43 @@ export function PermissionCard({
   );
 }
 
+/** Keep the touch targets outside the visual edge. SplitButton owns the
+ * inner seam and the menu trigger, so only its leading corners need joining. */
+export function PermissionButtonGroup({
+  children,
+}: {
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ButtonGroup
+      aria-label={t(($) => {
+        return $.authorization.permissionBatch.review;
+      })}
+      className="ml-auto max-w-full overflow-visible *:first:h-auto *:first:shrink-0 *:first:rounded-l-lg *:first:border-r-0 *:first:px-2.5 *:last:rounded-r-lg [&_[data-slot=split-button]>button:first-child]:rounded-l-none"
+    >
+      {children}
+    </ButtonGroup>
+  );
+}
+
+export function PermissionCancelled() {
+  const { t } = useTranslation();
+  return (
+    <span
+      role="status"
+      className="inline-flex items-center gap-1.5 text-sm font-medium leading-5 text-muted-foreground"
+    >
+      <CircleMinus size={15} aria-hidden />
+      {t(($) => {
+        return $.chat.permissions.cancelled;
+      })}
+    </span>
+  );
+}
+
 export function PermissionDecisionButtons({
+  inline,
   disabled,
   pending,
   deny,
@@ -114,22 +151,23 @@ export function PermissionDecisionButtons({
   allowMenu,
   denyLabel,
 }: {
+  readonly inline: boolean;
   readonly disabled: boolean;
   readonly pending?: "deny" | "allow";
   readonly deny: () => void;
   readonly allow: () => void;
   readonly allowLabel: string;
-  /** Broader permissions, each granted as soon as it is picked. */
+  /** Changes the duration shown on the Allow button. */
   readonly allowMenu?: ReactNode;
   readonly denyLabel?: string;
 }) {
   const { t } = useTranslation();
-  return (
-    <div className="ml-auto flex shrink-0 items-center gap-2 @max-xs:gap-1">
+  const buttons = (
+    <>
       <Button
         type="button"
-        variant="quiet"
-        className="px-2"
+        variant={inline ? "neutral" : "quiet"}
+        className={inline ? undefined : "px-2"}
         disabled={disabled}
         pending={pending === "deny"}
         onClick={deny}
@@ -162,6 +200,13 @@ export function PermissionDecisionButtons({
           {allowLabel}
         </Button>
       )}
+    </>
+  );
+  return inline ? (
+    <PermissionButtonGroup>{buttons}</PermissionButtonGroup>
+  ) : (
+    <div className="ml-auto flex shrink-0 items-center gap-2 @max-xs:gap-1">
+      {buttons}
     </div>
   );
 }
@@ -207,7 +252,9 @@ export function PermissionReviewDialogContent({
   return (
     <DialogContent maxWidth={640} position="top" showCloseButton={false}>
       <DialogHeader className="flex-row items-center gap-3 text-left">
-        <DialogTitle className="min-w-0 flex-1 leading-6">{title}</DialogTitle>
+        <DialogTitle className="min-w-0 flex-1 leading-6 mac-window:select-text">
+          {title}
+        </DialogTitle>
         {/* Initial focus stays above the list instead of scrolling to duration. */}
         <DialogClose
           render={

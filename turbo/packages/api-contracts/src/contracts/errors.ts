@@ -81,6 +81,10 @@ export const ApiError = {
     status: 400 as const,
     code: "CODEX_AUTH_JSON_SHAPE_INVALID",
   },
+  CODEX_UNSUPPORTED_REGION: {
+    status: 400 as const,
+    code: "CODEX_UNSUPPORTED_REGION",
+  },
   CODEX_FREE_PLAN_REJECTED: {
     status: 400 as const,
     code: "CODEX_FREE_PLAN_REJECTED",

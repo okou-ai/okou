@@ -1,4 +1,4 @@
-import { org$, refreshOrg$ } from "./org.ts";
+import { refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   computerServicePolicy,
@@ -29,7 +29,10 @@ import {
 } from "./remote-device-directory.ts";
 export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 
+export type DeviceMenuSurface = "sidebar" | "panel" | "directory";
+
 const renameDraft$ = state<{
+  readonly surface: DeviceMenuSurface;
   readonly deviceId: string;
   readonly name: string | null;
   readonly open: boolean;
@@ -45,10 +48,10 @@ export const remoteDeviceRenameRequest$ = computed((get) => {
 });
 
 export const openRemoteDeviceRename$ = command(
-  ({ get, set }, deviceId: string) => {
+  ({ get, set }, deviceId: string, surface: DeviceMenuSurface) => {
     const previous = get(renameDraft$);
     const name = previous?.deviceId === deviceId ? previous.name : null;
-    set(renameDraft$, { deviceId, name, open: true, request: null });
+    set(renameDraft$, { deviceId, surface, name, open: true, request: null });
   },
 );
 
@@ -82,10 +85,12 @@ export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
 export const mountRemoteDeviceRename$ = onRef(
   command(({ get, set }, element: HTMLButtonElement, signal: AbortSignal) => {
     const id = element.dataset.deviceId;
+    const surface = element.dataset.menuSurface;
     signal.addEventListener(
       "abort",
       () => {
-        if (get(renameDraft$)?.deviceId === id) {
+        const draft = get(renameDraft$);
+        if (draft && draft.deviceId === id && draft.surface === surface) {
           set(renameDraft$, null);
         }
       },
@@ -210,30 +215,9 @@ export const subscribeRemoteDeviceStatus$ = command(
   },
 );
 
-// Use the unfiltered directory. Search results and computers shared with
-// this member do not determine their allowance.
-export const computerAllowance$ = computed(async (get) => {
-  const [org, devices] = await Promise.all([
-    get(org$),
-    get(remoteDeviceDirectory$),
-  ]);
-  if (org === undefined) {
-    return null;
-  }
-  const used = devices.filter((device) => {
-    return !device.sharedWithMe && device.connections.length > 0;
-  }).length;
-  return {
-    used,
-    limit: org.computerLimit,
-    upgrade: org.computerUpgrade,
-    admin: org.role === "admin",
-  };
-});
-
 /** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
-  hostId: string,
+  connectionId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
@@ -246,7 +230,9 @@ export function createRemoteHostDetail(
       return null;
     }
     const response = await accept(
-      get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
+      get(apiClient$)(computerUseHostsContract).get({
+        params: { hostId: connectionId },
+      }),
       [200, 404],
       undefined,
       // The row displays unavailable presence without a global toast.

@@ -1,35 +1,51 @@
 "use strict";
-const {
-  app,
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  Menu,
-  shell,
-} = require("electron");
+const { app, BrowserWindow, dialog, shell } = require("electron");
+const { installApplicationMenu } = require("./application-menu.cjs");
 const { installContextMenu } = require("./context-menu.cjs");
 const path = require("node:path");
-const readline = require("node:readline");
 const {
+  accountRequest,
   computerRequest,
+  settingRequest,
+  connectorHandoff,
+  settingsMenuItem,
   configureNavigation,
+  installAppLinks,
   secure,
   internal,
   trustedFrame,
-  acceptsIdentity,
+  watchChatPage,
   previewAPI,
   canNavigate,
-  commandWAction,
   canRefresh,
   isNewVersion,
 } = require("./policy.cjs");
 
-app.enableSandbox();
-app.setName("Okou Chat");
-app.setPath("userData", path.join(app.getPath("appData"), "Okou Chat"));
+// An offline document with an opaque origin, no script and no chat bridge.
+// The destination stays in the main process, never in this document.
+const retryPage =
+  "data:text/html;charset=utf-8," +
+  encodeURIComponent(`<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Okou</title>
+<style>
+  :root { color-scheme: light dark; font: 14px system-ui; }
+  body { margin: 0; display: grid; place-content: center; height: 100vh;
+         text-align: center; -webkit-app-region: drag; }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { margin: 0 0 20px; opacity: .7; }
+  button { justify-self: center; padding: 7px 16px; border: 0; border-radius: 8px;
+           color: Canvas; background: CanvasText; font: inherit; font-weight: 500;
+           -webkit-app-region: no-drag; }
+  button:active { opacity: .75; }
+</style>
+<h1>Couldn’t refresh Okou</h1>
+<p>Check your connection and try again.</p>
+<button autofocus>Try again</button>`);
 
 const preferences = {
-  partition: "okou-chat",
+  partition: "persist:okou-chat",
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
@@ -37,65 +53,55 @@ const preferences = {
   webviewTag: false,
   devTools: false,
 };
-// Keep the workspace switcher at 46 pt. By default Electron mirrors the
-// buttons' top inset below them, moving the switcher when the inset changes.
+// The 48 CSS px toolbar zooms with the page. The native controls stay
+// 14 pt on macOS Tahoe and later, 12 pt on earlier releases.
+const buttonSize = parseInt(process.getSystemVersion(), 10) >= 26 ? 14 : 12;
+function windowButtonPosition(zoom) {
+  return {
+    x: Math.round(18 * Math.max(1, zoom)),
+    y: Math.max(0, Math.round((48 * zoom - buttonSize) / 2)),
+  };
+}
 const chatTitleBar = {
   titleBarStyle: "hidden",
-  titleBarOverlay: { height: 46 },
-  trafficLightPosition: { x: 10, y: 19 },
+  // Let Electron derive the safe area from the native button margins.
+  titleBarOverlay: true,
+  trafficLightPosition: windowButtonPosition(1),
 };
-let exiting = false;
 
-function finish(event) {
-  if (exiting) return;
-  exiting = true;
-  for (const window of BrowserWindow.getAllWindows()) window.hide();
-  process.stdout.write(event + "\n", () =>
-    app.exit(event === "failed" ? 1 : 0),
-  );
-}
-
-function fail() {
-  finish("failed");
-}
-
-// Poll only an idle hidden window. A failed check leaves its Web app intact.
-function installRefresh(win, trusted, origin) {
+function installWindowState(win, trusted, origin, connector, ready) {
   const contents = win.webContents;
   const visible = () => win.isVisible() && !win.isMinimized();
   let hiddenSince = null;
   let version;
   let request = 0;
-  let manual = false;
-  function check(explicit) {
-    if (BrowserWindow.getAllWindows().length > 1) return;
-    manual = explicit;
-    contents.send("chat:check", ++request, explicit);
+  function sendVisibility() {
+    if (ready() && internal(contents.getURL(), origin)) {
+      contents.send("chat:visibility", visible());
+    }
   }
   function visibilityChanged() {
     request++;
     hiddenSince = visible() ? null : (hiddenSince ?? Date.now());
+    sendVisibility();
   }
   for (const event of ["hide", "show", "minimize", "restore"])
     win.on(event, visibilityChanged);
-  ipcMain.on("chat:idle", (event, id, safe) => {
-    if (exiting || !trusted(event) || id !== request) return;
+  contents.ipc.on("chat:idle", (event, id, safe) => {
+    if (!ready() || !trusted(event) || id !== request) return;
     request++;
     if (
-      safe === true &&
-      (manual ||
-        canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe }))
+      !connector.active() &&
+      canRefresh({ hiddenSince, now: Date.now(), visible: visible(), safe })
     ) {
       contents.reload();
-    } else if (manual) {
-      void dialog.showMessageBox(win, {
-        message: "Finish your current action before refreshing Okou.",
-      });
     }
   });
-  setInterval(async () => {
+  // Poll only an idle hidden window. A failed check leaves its Web app intact.
+  const timer = setInterval(async () => {
     if (
       !version ||
+      connector.active() ||
       !canRefresh({
         hiddenSince,
         now: Date.now(),
@@ -114,31 +120,40 @@ function installRefresh(win, trusted, origin) {
       });
       if (!response.ok) return;
       const html = await response.text();
-      if (expected === request && !exiting && isNewVersion(html, version))
-        check(false);
+      if (
+        expected === request &&
+        ready() &&
+        isNewVersion(html, version) &&
+        BrowserWindow.getAllWindows().length === 1
+      ) {
+        contents.send("chat:check", ++request);
+      }
     } catch {
       // Offline. Wait for the next idle check.
     }
   }, 300000).unref();
-  return {
-    manual: () => check(true),
-    setVersion(value) {
-      version = value;
-      request++;
-    },
+  contents.once("destroyed", () => clearInterval(timer));
+  return (value) => {
+    version = value;
+    request++;
+    // A freshly verified document needs a snapshot even without a window event.
+    sendVisibility();
   };
 }
 
-async function openChat(config, lines) {
+// This session outlives its windows. All privileged IPC belongs to a single
+// WebContents, never a listener shared with the next account.
+function openChat(config, reply, reportFailure) {
   if (
     !secure(config.destination) ||
-    !secure(config.transfer) ||
+    (config.transfer !== undefined && !secure(config.transfer)) ||
     !config.userId ||
     !config.orgId
   )
-    return fail();
+    throw new Error("Invalid chat destination");
   const origin = new URL(config.destination).origin;
-  let signInOrigin = new URL(config.transfer).origin;
+  let signInOrigin = new URL(config.transfer ?? config.destination).origin;
+  let exiting = false;
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -159,7 +174,9 @@ async function openChat(config, lines) {
     },
   });
   const contents = win.webContents;
-  const trusted = (event) => trustedFrame(event, contents, origin);
+  const ipcMain = contents.ipc;
+  const session = contents.session;
+  const trusted = (event) => !exiting && trustedFrame(event, contents, origin);
   configureNavigation(contents, origin, {
     allowed: (url) => canNavigate(url, origin, signInOrigin),
     preferences,
@@ -185,168 +202,344 @@ async function openChat(config, lines) {
       done({ requestHeaders: headers });
     });
   }
-  const refresh = installRefresh(win, trusted, origin);
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      {
-        label: "Okou",
-        submenu: [
-          {
-            label: "Quit Chat",
-            accelerator: "Command+Q",
-            click: () => finish("closed"),
-          },
-        ],
-      },
-      { role: "editMenu" },
-      {
-        label: "View",
-        submenu: [
-          {
-            label: "Refresh Okou",
-            accelerator: "Command+R",
-            click: refresh.manual,
-          },
-          { role: "resetZoom" },
-          { role: "zoomIn" },
-          { role: "zoomOut" },
-          { role: "togglefullscreen" },
-        ],
-      },
-      {
-        role: "windowMenu",
-        submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
-      },
-    ]),
-  );
-
-  let ready = false;
-  installContextMenu(win, origin, () => ready && !exiting, require("electron"));
+  const connector = connectorHandoff(shell);
+  function destroy() {
+    if (exiting) return;
+    exiting = true;
+    connector.reset();
+    if (config.previewCredential) session.webRequest.onBeforeSendHeaders(null);
+    session.setPermissionCheckHandler(null);
+    session.setPermissionRequestHandler(null);
+    // All Electron windows belong to this chat, including its OAuth popups.
+    for (const window of BrowserWindow.getAllWindows()) window.destroy();
+  }
+  function finish(reason) {
+    if (exiting) return;
+    destroy();
+    reply(reason);
+  }
+  function syncWindowButtons() {
+    win.setWindowButtonPosition(windowButtonPosition(contents.zoomFactor));
+  }
   let wantsWindow = false;
-  contents.on("before-input-event", (event, input) => {
-    if (!ready || exiting) return;
-    const action = commandWAction(input, contents, origin);
-    if (!action) return;
-    event.preventDefault();
-    if (action === "home") contents.send("chat:home");
-    if (action === "close") win.close();
+  let hideAfterFullScreen = false;
+  let wantsSettings = false;
+  let pendingThread;
+  let deferredFailure;
+  let retryNavigation;
+  const canRetry = () => !!retryNavigation && contents.getURL() === retryPage;
+  function retry() {
+    const navigate = retryNavigation;
+    retryNavigation = undefined;
+    navigate?.();
+  }
+  ipcMain.on("chat:retry", (event) => {
+    if (!exiting && canRetry() && event.senderFrame === contents.mainFrame)
+      retry();
   });
+  const page = watchChatPage(
+    contents,
+    origin,
+    config,
+    () => {
+      connector.reset();
+      setVersion(null);
+    },
+    (reason, cause, resume) => {
+      const visible = win.isVisible() && !win.isMinimized();
+      const phase = signInOrigin
+        ? "initial"
+        : visible
+          ? "refresh"
+          : "background";
+      // Never send a URL, a provider message or a session identifier to Console.
+      reportFailure(phase + " " + cause);
+      if (visible && !signInOrigin && resume) {
+        retryNavigation = resume;
+        contents.loadURL(retryPage).then(show, () => {
+          if (retryNavigation === resume) finish("failed");
+        });
+        return;
+      }
+      if (signInOrigin || wantsWindow || visible) return finish(reason);
+      // A hidden reload must never steal focus. Retire the page now and
+      // report the failure only on the next explicit open.
+      deferredFailure = reason;
+      destroy();
+    },
+  );
+  const isReady = () => page.ready() && !exiting;
+  const setVersion = installWindowState(
+    win,
+    trusted,
+    origin,
+    connector,
+    isReady,
+  );
   const show = () => {
-    if (!ready || !wantsWindow || exiting) return;
-    wantsWindow = false;
+    if (!wantsWindow) return;
+    hideAfterFullScreen = false;
+    if (deferredFailure) {
+      const reason = deferredFailure;
+      deferredFailure = undefined;
+      return reply(reason);
+    }
+    if (exiting) return;
+    if (!page.ready() && !canRetry()) return;
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+    if (!page.ready()) return;
+    wantsWindow = false;
+    if (pendingThread && internal(contents.getURL(), origin)) {
+      contents.send("chat:thread", pendingThread);
+      pendingThread = undefined;
+    }
+    if (wantsSettings && internal(contents.getURL(), origin)) {
+      wantsSettings = false;
+      contents.send("chat:settings");
+    }
   };
+  const openSettings = () => {
+    wantsWindow = true;
+    wantsSettings = true;
+    show();
+  };
+  installContextMenu(win, origin, isReady, require("electron"));
+  installAppLinks(win, origin, isReady, { ipcMain, shell, dialog });
+
   win.on("close", (event) => {
     if (exiting) return;
     event.preventDefault();
     wantsWindow = false;
+    wantsSettings = false;
+    pendingThread = undefined;
+    if (hideAfterFullScreen) return;
+    if (!win.isFullScreen()) return win.hide();
+    // Hiding a full-screen window directly leaves a black macOS Space.
+    hideAfterFullScreen = true;
+    win.setFullScreen(false);
+  });
+  win.on("leave-full-screen", () => {
+    if (!hideAfterFullScreen || exiting || win.isDestroyed()) return;
+    hideAfterFullScreen = false;
     win.hide();
   });
   let computer;
   const sendComputer = () => {
-    if (ready && !exiting && computer && internal(contents.getURL(), origin)) {
-      contents.send("chat:computer", computer);
+    if (isReady() && internal(contents.getURL(), origin)) {
+      updateMenu(computer);
+      if (computer) contents.send("chat:computer", computer);
     }
   };
-  lines.on("line", (line) => {
-    if (line === "show") {
+  function receive({ show: request, connector: returned, update, thread }) {
+    if (request || thread) {
+      if (thread) pendingThread = thread.threadId;
+      if (request?.settings) wantsSettings = true;
       wantsWindow = true;
       show();
-      return;
-    }
-    try {
-      const update = JSON.parse(line);
-      if (update.computer) {
-        computer = update.computer;
-        sendComputer();
-      } else if (
-        ready &&
-        !exiting &&
-        internal(contents.getURL(), origin) &&
-        update.threadId
-      ) {
-        contents.send("chat:thread", update.threadId);
+    } else if (returned && isReady() && internal(contents.getURL(), origin)) {
+      if (connector.receive(returned.result)) {
+        wantsWindow = true;
+        show();
       }
-    } catch {
-      fail();
+    } else if (update) {
+      computer = update.computer;
+      sendComputer();
     }
-  });
-  contents.on("render-process-gone", fail);
-  contents.on("did-fail-load", (_, code, _description, _url, mainFrame) => {
-    if (mainFrame && code !== -3) fail();
-  });
-  contents.on("did-start-navigation", (event) => {
-    if (event.isMainFrame && !event.isSameDocument) {
-      ready = false;
-      refresh.setVersion(null);
-    }
+  }
+  const updateMenu = installApplicationMenu(win, origin, {
+    ready: isReady,
+    settings: settingsMenuItem(openSettings),
+    onZoom: syncWindowButtons,
+    canRetry,
+    retry,
+    updates: () => reply('{"action":"updates"}'),
+    quit: () => app.quit(),
   });
   ipcMain.handle("chat:verify", (event, userId, orgId, version) => {
-    if (!trusted(event) || exiting) return false;
-    if (!acceptsIdentity(config, userId, orgId)) {
-      fail();
-      return false;
+    if (exiting || !page.verify(event, userId, orgId)) return false;
+    // Each retry page follows a failed document. Walk backwards from the
+    // verified page because Chromium evicts old entries when history fills.
+    const history = contents.navigationHistory;
+    let index = history.getActiveIndex() - 1;
+    while (index >= 0 && history.getEntryAtIndex(index).url === retryPage) {
+      history.removeEntryAtIndex(index--);
+      if (index >= 0) history.removeEntryAtIndex(index--);
     }
-    ready = true;
     sendComputer();
-    refresh.setVersion(version);
+    setVersion(version);
     if (signInOrigin) {
+      // Chromium restores the origin's zoom before the first verified page.
+      if (contents.zoomFactor !== 1) syncWindowButtons();
       signInOrigin = null;
       contents.navigationHistory.clear();
-      process.stdout.write("ready\n");
+      reply("ready");
     }
     show();
     return true;
   });
-  ipcMain.on("chat:failed", (event) => {
-    if (trusted(event)) fail();
+  ipcMain.handle("chat:connector", (event, attemptId, url) => {
+    if (!isReady() || !trusted(event)) return "failed";
+    return connector.open(attemptId, url);
+  });
+  ipcMain.on("chat:cancel-connector", (event, attemptId) => {
+    if (trusted(event)) connector.cancel(attemptId);
+  });
+  ipcMain.on("chat:failed", (event, reason) => {
+    if (!exiting) page.failed(event, reason);
+  });
+  ipcMain.on("chat:account", (event, action, organizationId) => {
+    if (!isReady() || !trusted(event)) return;
+    const request = accountRequest(action, config.orgId, organizationId);
+    if (request) reply(JSON.stringify(request));
   });
   ipcMain.on("chat:open", (event, action, connectionId, sessionId) => {
-    if (exiting || !ready || !trusted(event)) return;
+    if (!isReady() || !trusted(event)) return;
     const request = computerRequest(action, connectionId, sessionId);
-    if (request) process.stdout.write(JSON.stringify(request) + "\n");
+    if (request) reply(JSON.stringify(request));
   });
-  const transfer = config.transfer;
-  delete config.transfer;
-  await win.loadURL(transfer);
+  ipcMain.on("chat:setting", (event, payload) => {
+    if (!isReady() || !trusted(event)) return;
+    const request = settingRequest(payload);
+    if (request) reply(JSON.stringify(request));
+  });
+  async function navigate() {
+    const transfer = config.transfer;
+    delete config.transfer;
+    // Only a new Clerk transfer invalidates cookies. IndexedDB survives.
+    if (transfer) await session.clearStorageData({ storages: ["cookies"] });
+    if (!exiting) await win.loadURL(transfer ?? config.destination);
+  }
+  navigate().catch((error) => {
+    if (signInOrigin && error.code !== "ERR_ABORTED") finish("failed");
+  });
+  return { receive, destroy, isHiding: () => hideAfterFullScreen };
 }
 
-async function start() {
-  await app.whenReady();
-  app.dock?.hide();
-  if (process.argv.includes("--smoke-test")) {
-    setTimeout(fail, 15000).unref();
-    const win = new BrowserWindow({
-      show: false,
-      ...chatTitleBar,
-      webPreferences: {
-        ...preferences,
-        preload: path.join(__dirname, "preload.cjs"),
-      },
-    });
+async function smokeTest() {
+  const win = new BrowserWindow({
+    show: false,
+    ...chatTitleBar,
+    webPreferences: {
+      ...preferences,
+      preload: path.join(__dirname, "preload.cjs"),
+    },
+  });
+  try {
     await win.loadURL("about:blank");
     const isolated = await win.webContents.executeJavaScript(
       'typeof window.okouDesktop === "undefined" && typeof require === "undefined" && typeof process === "undefined"',
     );
     if (!isolated || !win.webContents.getLastWebPreferences().sandbox)
-      return fail();
-    // The web surface must reach the top of the window, including on launch
-    // before the first chat is shown.
-    if (win.getContentSize()[1] !== win.getSize()[1]) return fail();
-    return finish("smoke-ok");
+      throw new Error("Chat renderer isolation failed");
+    if (win.getContentSize()[1] !== win.getSize()[1])
+      throw new Error("Chat title bar does not fill its window");
+  } finally {
+    win.destroy();
   }
-  const lines = readline.createInterface({ input: process.stdin });
-  process.stdout.on("error", () => app.exit());
-  lines.on("close", () => app.exit());
-  lines.once("line", (line) => {
-    try {
-      openChat(JSON.parse(line), lines).catch(fail);
-    } catch {
-      fail();
+}
+
+async function startDesktop(connect) {
+  app.enableSandbox();
+  const smoke = process.argv.includes("--smoke-test");
+  const diagnostic = smoke || process.argv.includes("--auth-smoke-test");
+  if (!diagnostic) {
+    // Keep installed users' Chromium data. The preview has its own profile.
+    const preview = app.name === "Okou Dev";
+    const folder = preview ? "Okou Dev Chat" : "Okou Chat";
+    let directory = path.join(app.getPath("appData"), folder);
+    const profile = process.env.OKOU_DESKTOP_PREVIEW_PROFILE;
+    if (preview && profile !== undefined) {
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(profile))
+        throw new Error("Invalid desktop preview profile");
+      directory = path.join(directory, "Previews", profile.toLowerCase());
+    }
+    app.setPath("userData", directory);
+    if (!app.requestSingleInstanceLock()) {
+      app.quit();
+      return;
+    }
+  }
+
+  let chat;
+  let started = false;
+  let quitting = false;
+  let drained = false;
+  const dispatch = connect((message) => {
+    const event = JSON.parse(message);
+    if (event.drained && quitting && !drained) {
+      drained = true;
+      app.quit();
+      return;
+    }
+    if (quitting) return;
+    if (event.quit) return app.quit();
+    if (event.open) {
+      chat?.destroy();
+      const { id, config } = event.open;
+      const reply = (event) => {
+        if (!quitting) dispatch("chat", JSON.stringify({ id, event }));
+      };
+      try {
+        const reportFailure = (detail) =>
+          dispatch("chat-navigation-failed", detail);
+        chat = { id, ...openChat(config, reply, reportFailure) };
+      } catch {
+        reply("failed");
+      }
+      return;
+    }
+    const command =
+      event.show ??
+      event.update ??
+      event.connector ??
+      event.thread ??
+      event.close;
+    if (!chat || chat.id !== command?.id) return;
+    if (event.close) {
+      chat.destroy();
+      chat = undefined;
+    } else {
+      chat.receive(event);
     }
   });
-  process.stdout.write("prepare\n");
+
+  function reopen() {
+    if (started && !quitting && !diagnostic) dispatch("reopen", "");
+  }
+  app.on("second-instance", reopen);
+  app.on("activate", (_, hasVisibleWindows) => {
+    if (
+      !hasVisibleWindows ||
+      // A Dock click can arrive while the closing chat is still visible.
+      chat?.isHiding() ||
+      BrowserWindow.getAllWindows().some((w) => w.isMinimized())
+    )
+      reopen();
+  });
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    if (started && !quitting && Buffer.byteLength(url) < 8191)
+      dispatch("url", url);
+  });
+  // Closing a window keeps the host and tray running. Only a whole-app
+  // quit drains the host, and repeated requests share the same completion.
+  app.on("window-all-closed", () => {});
+  app.on("before-quit", (event) => {
+    if (!started || drained) return;
+    event.preventDefault();
+    if (quitting) return;
+    quitting = true;
+    chat?.destroy();
+    chat = undefined;
+    dispatch("shutdown", "");
+  });
+  app.on("will-quit", () => dispatch("will-quit", ""));
+  await app.whenReady();
+  if (smoke) await smokeTest();
+  started = true;
+  dispatch("start", "");
 }
-start().catch(fail);
+
+module.exports = { startDesktop };

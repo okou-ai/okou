@@ -74,24 +74,51 @@ describe("GET /api/connectors/search", () => {
     [
       "Drive",
       "google-workspace-drive-mcp",
-      FeatureSwitchKey.GoogleDriveOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
     [
       "Slides",
       "google-workspace-slides-mcp",
-      FeatureSwitchKey.GoogleSlidesOAuthRemediation,
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
     ],
-  ])(
-    "exposes the independent Google %s connection only to the opted-in member",
-    async (name, slug, key) => {
+    [
+      "Docs",
+      "google-workspace-docs-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Sheets",
+      "google-workspace-sheets-mcp",
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      undefined,
+    ],
+    [
+      "Calendar",
+      "google-workspace-calendar-mcp",
+      FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+      "calendarMcpOnly",
+    ],
+    [
+      "Contacts",
+      "google-workspace-people-mcp",
+      FeatureSwitchKey.GoogleContactsOAuthRemediation,
+      "contactsMcpOnly",
+    ],
+  ] as const)(
+    "exposes the Google %s connection only to the opted-in member",
+    async (name, slug, rollout, flag) => {
       const member = newMember();
       const other = { ...newMember(), orgId: member.orgId };
       await updateFeatureSwitchesForUser(context, member, {
         [FeatureSwitchKey.GoogleOAuthRemediation]: false,
-        [key]: true,
+        [rollout]: true,
       });
       await updateFeatureSwitchesForUser(context, other, {
         [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+        [rollout]: false,
       });
       const results = await search(member, name);
       expect(results).toContainEqual(
@@ -101,7 +128,8 @@ describe("GET /api/connectors/search", () => {
           authMethods: ["oauth"],
         }),
       );
-      const keyword = name === "Drive" ? "google-drive" : "Slides";
+      const keyword =
+        name === "Slides" ? "Slides" : "google-" + name.toLowerCase();
       const matches = await search(member, keyword);
       const client = setupApp({ context, routes: builtinConnectorsRoutes })(
         builtinConnectorsSearchContract,
@@ -114,39 +142,29 @@ describe("GET /api/connectors/search", () => {
         [200],
       );
       expect(first.body).toMatchObject({
-        [name === "Drive" ? "driveMcpOnly" : "slidesMcpOnly"]: true,
+        ...(flag
+          ? { [flag]: true }
+          : {
+              driveMcpOnly: true,
+              slidesMcpOnly: true,
+              docsMcpOnly: true,
+              sheetsMcpOnly: true,
+            }),
         total: matches.length,
         connectors: [{ slug }],
       });
       expect(first.body).not.toHaveProperty("gmailMcpOnly");
-      expect(first.body).not.toHaveProperty(
-        name === "Drive" ? "slidesMcpOnly" : "driveMcpOnly",
-      );
-      const sibling =
-        name === "Drive"
-          ? "google-workspace-slides-mcp"
-          : "google-workspace-drive-mcp";
-      expect(
-        authMethodsOf(await search(member, "google"), sibling),
-      ).toBeUndefined();
-      expect(
-        authMethodsOf(await search(member, "gmail"), "google-gmail-mcp"),
-      ).toBeUndefined();
-      expect(
-        authMethodsOf(await search(other, "gmail"), "google-gmail-mcp"),
-      ).toStrictEqual(["oauth"]);
-      if (name === "Drive") {
+      const disabled = await search(other, name);
+      expect(authMethodsOf(disabled, slug)).toBeUndefined();
+      if (name !== "Slides") {
+        expect(authMethodsOf(disabled, keyword)).toStrictEqual(["oauth"]);
         expect(results).toContainEqual(
           expect.objectContaining({
-            slug: "google-drive",
-            label: "Google Drive (Legacy)",
+            slug: keyword,
+            label: "Google " + name + " (Legacy)",
           }),
         );
       }
-      expect(authMethodsOf(await search(other, name), slug)).toBeUndefined();
-      expect(
-        authMethodsOf(await search(other, "drive"), "google-drive"),
-      ).toStrictEqual(["oauth"]);
     },
   );
 

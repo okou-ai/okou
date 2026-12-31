@@ -166,6 +166,14 @@ public struct ForYouFeed: Sendable {
     return cards.filter { $0.content != .unsupported }
   }
 
+  public func reflection() async throws -> String? {
+    struct Reflection: Decodable { let content: String }
+    let note: Reflection? = try await client.request("/api/feed/reflection")
+    guard let text = note?.content, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return text
+  }
+
   public func hasUnread() async throws -> Bool {
     struct Summary: Decodable { let hasUnread: Bool }
     let summary: Summary = try await client.request("/api/feed/summary", query: eventQuery)
@@ -207,17 +215,15 @@ public struct ForYouFeed: Sendable {
     _ = try await client.data("/api/chat-threads/\(id)/metadata")
   }
 
-  public func resolve(_ event: ForYouAutomation, cardID: String, enable: Bool) async throws {
-    if enable {
-      struct Automation: Decodable { let enabled: Bool }
-      let automation: Automation = try await client.request(
-        "/api/workflow-automations/\(event.automationId)")
-      if !automation.enabled {
-        try await client.data(
-          "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
-      }
+  /// Recovery or another client may already have enabled the schedule.
+  public func enableAutomation(_ event: ForYouAutomation) async throws {
+    struct Automation: Decodable { let enabled: Bool }
+    let automation: Automation = try await client.request(
+      "/api/workflow-automations/\(event.automationId)")
+    if !automation.enabled {
+      try await client.data(
+        "/api/workflow-automations/\(event.automationId)/enable", method: "POST")
     }
-    try await dismissEvent(cardID)
   }
 
   public func dismissEvent(_ cardID: String) async throws {

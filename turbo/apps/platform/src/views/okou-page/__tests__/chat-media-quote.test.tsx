@@ -232,7 +232,17 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
   await screen.findByRole("img", { name: "Night Sail" });
 
   await selectPassage(passage);
-  click(await findButton("Quote"));
+  // The image's own action is labelled Quote too, so pick the toolbar's.
+  const toolbar = await waitFor(() => {
+    const element = document.querySelector<HTMLElement>(
+      "[data-chat-selection-interaction]",
+    );
+    if (!element) {
+      throw new Error("Waiting for the selection toolbar");
+    }
+    return element;
+  });
+  click(await findEnabledButton("Quote", toolbar));
   await waitFor(() => {
     expect(feedbackItems()).toHaveLength(1);
   });
@@ -243,4 +253,23 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
   });
   expect(feedbackItems()).toHaveLength(1);
   expect(feedbackItems()[0]).toHaveTextContent(passage);
+});
+
+test("chat-media-quote-004 images and website cards name the quote action without hovering for a tooltip", async () => {
+  await installMediaConversation({
+    markdown: [
+      `![Sunset Lighthouse](${imagePrefix}lighthouse.png "1080x576")`,
+      `![Seaside Inn](${siteUrl})`,
+    ].join("\n\n"),
+  });
+
+  await screen.findByRole("img", { name: "Sunset Lighthouse" });
+  await screen.findByTestId("attachment-preview-html");
+
+  await expect(
+    findAction("button", "Quote Sunset Lighthouse"),
+  ).resolves.toHaveTextContent("Quote");
+  await expect(
+    findAction("button", "Quote Seaside Inn"),
+  ).resolves.toHaveTextContent("Quote");
 });

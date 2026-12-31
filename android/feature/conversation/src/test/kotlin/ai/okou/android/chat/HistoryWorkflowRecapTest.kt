@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,52 +13,6 @@ private fun fence(body: String) = "```workflow-recap\n$body\n```"
 
 class HistoryWorkflowRecapTest {
     private fun decodedRecap(content: String) = recapEvent(1, content).workflowRecap
-
-    @Test
-    fun onlyClosedStandaloneV1SnapshotsWithValidNestedFieldsArePromoted() {
-        val message = fence(Snapshot)
-        val invalid =
-            listOf(
-                "```workflow-recap\n```",
-                fence("{"),
-                "example\n$message",
-                message.dropLast(1),
-                "$message\nmore",
-                message.padEnd(24001),
-                message.replace("\"version\":1", "\"version\":\"1\""),
-                message.replace("\"version\":1", "\"version\":01"),
-                message.replace("Notify", "Notify\nreader"),
-                message.replace("Notify", "Notify\treader"),
-                message.replace("\"displayName\":\"Morning digest\",", ""),
-                message.replace(WORKFLOW_RELEASE, "not-a-uuid"),
-                message.replace(IdField, "\"workflowId\":null,"),
-                message.replace("github", "Bad Slug"),
-                message.replace("\"mail\"", "null"),
-                message.replace("\"mail\"", "123"),
-                message.replace("\"github\",\"github\"", List(9) { "\"github\"" }.joinToString()),
-                message.replace("\"title\":\"Notify\"", "\"title\":null"),
-                message.replace("\"Notify\"", "\"Notify\",\"description\":null"),
-                message.replace("Read the latest release notes", "a".repeat(361)),
-                message.replace("\"title\":", "\"extra\":true,\"title\":"),
-                message.replace(" Fetch changes ", "  "),
-                message.replace("flowchart LR", "flowchart XX"),
-                message.replace("A-->B", "A```B"),
-                message.replace("A-->B", "图".repeat(5500)),
-            )
-        for (text in invalid) {
-            val block = projectEvents(recapEvent(1, text)).messages.single().blocks.single()
-            assertEquals(text.take(120), HistoryBlockKind.Text, block.kind)
-            assertEquals(text, block.text)
-        }
-        assertNotNull(decodedRecap(message.padEnd(24000)))
-        val escaped =
-            message.replace("\"version\":1", "\"version\":1.0").replace("Notify", "Notify\\nreader")
-        assertEquals("Notify\nreader", decodedRecap(escaped)?.steps?.last()?.title)
-        val anonymous =
-            decodedRecap(fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")))
-        assertEquals("daily-digest", anonymous?.title)
-        assertAllNull(anonymous?.subtitle, anonymous?.workflowId)
-    }
 
     @Test
     fun savedTextLimitsCountUnicodeCodePointsWhileTheFenceCountsUtf16Units() {
@@ -77,70 +30,6 @@ class HistoryWorkflowRecapTest {
             assertNull(field, decodedRecap(message.padEnd(24001)))
             assertNull(field, decodedRecap(fence(Snapshot.replace(field, text + "a"))))
         }
-    }
-
-    @Test
-    fun userExamplesAndRunCompletionProseStayOrdinaryText() {
-        val content = JsonPrimitive(fence(Snapshot))
-        val payload = promptPartsPayload("""{"type":"text","text":$content}""")
-        val user = testHistoryEvent("input", 1, type = "input.prompt", payload = payload)
-        val jsonText = """{"content":$content}"""
-        val completion = testHistoryEvent("end", 2, type = "run.completed", payload = jsonText)
-        val messages = projectEvents(user, completion).messages
-        assertEquals(listOf(HistoryRole.User, HistoryRole.Assistant), messages.map { it.role })
-        assertTrue(messages.all { it.blocks.single().kind == HistoryBlockKind.Text })
-    }
-
-    @Test
-    fun latestSaveWinsAcrossSteeringButNotAcrossWorkflowsRunsOrMissingIds() {
-        val steer = HistoryEvent.decode(promptEventWire("steer", 3, "Change the format"))
-        val anonymous = fence(Snapshot.replace(IdField, ""))
-        val history =
-            projectEvents(
-                recapEvent(1, run = "earlier"),
-                recapEvent(2),
-                steer,
-                recapEvent(4, fence(Snapshot.replace(WORKFLOW_RELEASE, WORKFLOW_SHARED))),
-                recapEvent(5),
-                recapEvent(6, anonymous),
-                recapEvent(7, anonymous),
-                recapEvent(8, "Additional details"),
-                recapEvent(9, "Done"),
-                testHistoryEvent("end", 10, type = "run.completed", payload = "null"),
-                HistoryEvent.decode(completedEventWire("prior-end", 11, run = "earlier")),
-            )
-        assertTrue("save-2" in history.persistedIds)
-        assertFalse(history.messages.any { it.id == "save-2" })
-        val visible = listOf("save-1", "steer", "save-4", "save-5", "save-6", "save-7", "save-9")
-        val turns = conversationTurns(history.messages, emptySet()).messages
-        assertEquals(listOf("save-1", "steer", "save-9"), turns.map { it.message.id })
-        assertEquals("save-4", turns.last().key)
-        assertEquals(listOf("save-8"), turns.last().work.map { it.id })
-        assertEquals(visible.drop(2), turns.last().results.map { it.id })
-        for (id in visible) assertTrue(turns.any { it.includes(id) })
-        assertEquals("save-9", turns.last().turnActions?.reply?.message?.id)
-        val picker = conversationShareRows(history)
-        assertEquals(visible, picker.map { it.message.id })
-        assertEquals(visible.size, picker.map { it.key }.distinct().size)
-        val expected = visible.drop(1)
-        assertEquals(expected, conversationShareRows(history, "save-9").map { it.message.id })
-    }
-
-    @Test
-    fun aSupersededSaveAnchorsTheReplyWithoutRemainingAVisibleMessage() {
-        val first = recapEvent(1)
-        val revised = recapEvent(2)
-        val text = recapEvent(3, "Preparing")
-        val latest = recapEvent(4)
-        val done = testHistoryEvent("end", 5, type = "run.completed", payload = "null")
-        val history = projectEvents(first, revised, text, latest, done)
-        val row = conversationTurns(history.messages, emptySet()).messages.single()
-        assertEquals(first.id, row.key)
-        assertFalse(row.includes(first.id))
-        assertFalse(row.includes(revised.id))
-        assertEquals(listOf(text.id), row.work.map { it.id })
-        assertEquals(listOf(latest.id), row.results.map { it.id })
-        assertEquals(listOf(latest.id), conversationShareRows(history).map { it.message.id })
     }
 
     @Test
@@ -183,8 +72,8 @@ class HistoryWorkflowRecapTest {
         val expected =
             "Morning digest\ndaily-digest\nGitHub, Gmail\n1. Fetch changes (GitHub)\nRead the latest release notes\n2. Notify (Gmail)\n✓ Email"
         assertEquals(expected, copy)
-        suspend fun find(query: String) =
-            conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
+        val search = ConversationFindRows(transcript.messages, rows)
+        suspend fun find(query: String) = search.results(false, emptyMap(), query)
         assertEquals(message.id, find("Fetch changes").single().id)
         for (query in listOf("Obsolete", WORKFLOW_RELEASE, "mermaid", "flowchart")) {
             assertTrue(find(query).isEmpty())

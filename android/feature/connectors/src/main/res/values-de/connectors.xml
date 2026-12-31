@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">Berechtigungen müssen aktualisiert werden</string>
     <string name="connector_needs_attention">Konten erfordern Aufmerksamkeit</string>
     <string name="connector_ready_attention">%1$s · Konten erfordern Aufmerksamkeit</string>
+    <string name="connector_scopes_added">Neue Berechtigungen</string>
+    <string name="connector_scopes_removed">Berechtigungen entfernt</string>
+    <string name="connector_google_warning">Google zeigt möglicherweise eine Sicherheitswarnung an. Prüfe die angeforderten Berechtigungen, bevor du fortfährst.</string>
     <string name="connector_update_permissions">Berechtigungen aktualisieren</string>
     <string name="connector_rename">Umbenennen</string>
     <string name="connector_rename_title">Konto umbenennen</string>
@@ -257,4 +260,5 @@
     <string name="connector_category_memory_full">Erinnerung / Nachverfolgung / Auswertung</string>
     <string name="connector_category_voice">Stimme / Audio</string>
     <string name="connector_category_meetings_full">Besprechungen und Terminplanung</string>
+    <string name="connector_custom_share_revoke_skills">Andere Mitglieder verlieren den Zugriff. Ihre Skills funktionieren eventuell nicht mehr.</string>
 </resources>

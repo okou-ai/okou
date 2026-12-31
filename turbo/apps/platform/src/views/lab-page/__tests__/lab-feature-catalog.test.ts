@@ -92,14 +92,15 @@ test("lab-page-002 Each registered feature has exactly one switch under its roll
     });
   expect(actual.sort()).toStrictEqual(expected);
   expect(stageOf(FeatureSwitchKey.Banking)).toBe("Alpha");
+  expect(stageOf(FeatureSwitchKey.UsageSubscriptionTokens)).toBe("Alpha");
   expect(stageOf(FeatureSwitchKey.TestOauthConnector)).toBe("Internal");
   expect(getButtonByName("Reset all")).toBeEnabled();
 });
 
 test.each([
-  [FeatureSwitchKey.ForYouReflection, "Beta"],
   [FeatureSwitchKey.CollapseLongUserMessages, "Beta"],
-  [FeatureSwitchKey.KeepPanelOnNavigation, "Beta"],
+  [FeatureSwitchKey.WorkspaceMode, "Beta"],
+  [FeatureSwitchKey.ThreadRecents, "Beta"],
 ] as const)("Staff see %s enabled by default in %s", async (key, stage) => {
   context.mocks.api(featureSwitchesContract.lab, ({ respond }) => {
     return respond(200, {

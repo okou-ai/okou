@@ -1,7 +1,8 @@
+import { DropdownChevron } from "@okouai/ui/components/ui/select";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Scaling } from "lucide-react";
+import { Check, Scaling } from "lucide-react";
 import {
   cn,
   Popover,
@@ -17,7 +18,10 @@ import {
   type SocialFormat,
 } from "@okouai/core/social-image-templates";
 import type { ComposerCreateSignals } from "../../signals/okou-page/composer-create.ts";
-import { ComposerImageDrawer } from "./composer-image-drawer.tsx";
+import {
+  ComposerOptionsDrawer,
+  type ComposerOptionLayout,
+} from "./composer-options-drawer.tsx";
 
 const platforms = Object.freeze([
   ...new Set(
@@ -47,19 +51,6 @@ function PlatformIcon({
       src={`${SOCIAL_IMAGE_BASE}/platforms/${platform.toLowerCase()}.png`}
     />
   );
-}
-
-// Use small whole numbers where possible. Some platform covers are specified
-// in rounded pixels, for which a decimal ratio is more legible on a phone.
-function compactRatio({ width, height }: SocialFormat) {
-  let a: number = width;
-  let b: number = height;
-  while (b) {
-    [a, b] = [b, a % b];
-  }
-  return Math.max(width, height) / a <= 16
-    ? `${width / a}:${height / a}`
-    : `${Number((width / height).toFixed(2))}:1`;
 }
 
 function FormatGlyph({ format }: { readonly format: SocialFormat }) {
@@ -167,11 +158,12 @@ function FormatOptions({
 
 export function ComposerImageSize({
   create,
-  mobile,
+  layout,
 }: {
   readonly create: ComposerCreateSignals;
-  readonly mobile: boolean;
+  readonly layout: ComposerOptionLayout;
 }) {
+  const mobile = layout === "drawer";
   const { t } = useTranslation();
   const selected = useGet(create.imageSize$);
   const selectPlatform = useSet(create.selectImagePlatform$);
@@ -188,24 +180,23 @@ export function ComposerImageSize({
     <button
       type="button"
       aria-label={`${label} · ${value}`}
-      className="@max-[600px]/composer:@container/size flex h-8 min-w-8 basis-16 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover composer-wide:basis-auto composer-wide:shrink-0 composer-wide:gap-1.5 composer-wide:px-2"
+      className={cn(
+        "flex min-w-0 items-center rounded-lg px-2 text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover",
+        layout === "inline"
+          ? "h-8 shrink-0 gap-1.5 text-xs"
+          : "min-h-11 w-full gap-3 text-sm",
+      )}
     >
       {selected ? (
         <PlatformIcon platform={selected.platform} />
       ) : (
-        <Scaling aria-hidden className="size-4" />
+        <Scaling aria-hidden className="size-4 shrink-0" />
       )}
-      <span className="hidden composer-wide:inline">
-        {selected ? dimensions(selected) : auto}
-      </span>
-      <span className="hidden truncate @min-[3.5rem]/size:inline">
-        {selected
-          ? compactRatio(selected)
-          : t(($) => {
-              return $.chat.composer.create.slideCountAuto;
-            })}
-      </span>
-      <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+      {layout !== "inline" && (
+        <span className="mr-auto shrink-0 text-foreground">{label}</span>
+      )}
+      <span className="truncate">{selected ? dimensions(selected) : auto}</span>
+      <DropdownChevron />
     </button>
   );
   const options = <FormatOptions create={create} mobile={mobile} auto={auto} />;
@@ -215,13 +206,13 @@ export function ComposerImageSize({
     }
   }
   return mobile ? (
-    <ComposerImageDrawer
+    <ComposerOptionsDrawer
       label={label}
       trigger={trigger}
       onOpenChange={onOpenChange}
     >
       {options}
-    </ComposerImageDrawer>
+    </ComposerOptionsDrawer>
   ) : (
     <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger render={trigger} />

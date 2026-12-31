@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.*
+import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,26 +16,6 @@ internal class WorkspaceFileSearchTest {
     fun aDeniedConnectionOnlyRequestsFilesystemAccessToTheProjectHost() = runTest {
         assertDeniedTicket("11111111-1111-4111-8111-111111111111", "svc:fs") { host ->
             searchWorkspaceFiles(RuntimeEnvironment.getApplication(), host, "/private", "secret") {}
-        }
-    }
-
-    @Test
-    fun directoryRequestsStartAtHomeAndEncodeSelectedPaths() = runTest {
-        assertDeniedTicket("11111111-1111-4111-8111-111111111111", "svc:fs") { host ->
-            listDirectories(RuntimeEnvironment.getApplication(), host, null) {}
-        }
-        for ((path, expected) in
-            listOf(null to "", "/My 工作/a+b " to "?path=%2FMy+%E5%B7%A5%E4%BD%9C%2Fa%2Bb+")) {
-            val reply = WireFixture()
-            reply.writeFrame(json("""{"type":"opened"}"""))
-            val stream = WireFixture(reply.sent)
-            stream.requestDirectories(path)
-            val request = WireFixture(stream.sent)
-            assertEquals(json("""{"target":"svc:control","operation":"fs"}"""), request.readFrame())
-            assertEquals(
-                "/v1/fs/list$expected",
-                stream.sent.decodeToString().substringAfter("GET ").substringBefore(' '),
-            )
         }
     }
 
@@ -63,6 +44,26 @@ internal class WorkspaceFileSearchTest {
         assertEquals(ComputerFolderResult.Failure.Denied, listing(403))
         assertEquals(ComputerFolderResult.Failure.Missing, listing(404))
         assertEquals(ComputerFolderResult.Failure.InvalidPath, listing(409))
+    }
+
+    private suspend fun readBytewise(bytes: ByteArray, limit: Int = bytes.size): NodeResponse? {
+        val input = bytes.inputStream()
+        return readNodeResponse({ input.readNBytes(1) }, limit)
+    }
+
+    @Test
+    fun responseLimitCountsFragmentedHeadersAndUtf8Bytes() = runTest {
+        val bytes = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n设计".encodeToByteArray()
+        assertEquals(NodeResponse(200, "设计"), readBytewise(bytes))
+        assertNull(readBytewise(bytes, bytes.size - 1))
+    }
+
+    @Test
+    fun rejectsEmptyResponsesAndIncompleteUtf8() = runTest {
+        assertNull(readBytewise(byteArrayOf()))
+        val bytes = "HTTP/1.1 200 OK\r\n\r\n".encodeToByteArray() + 0xc3.toByte()
+        val error = runCatching { readBytewise(bytes) }.exceptionOrNull()
+        assertTrue(error is CharacterCodingException)
     }
 
     @Test

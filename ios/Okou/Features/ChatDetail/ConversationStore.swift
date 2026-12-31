@@ -255,7 +255,7 @@ final class ConversationStore {
     composer = ComposerDraftStore(
       target: draftTarget, commands: commands, graph: graph,
       repository: draftRepository, storage: draftStorage,
-      featureSwitches: modelSelection?.models.featureSwitches, didFail: didFail,
+      didFail: didFail,
       voiceCapture: voiceCapture,
       syncSleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
     self.sync = sync
@@ -277,7 +277,7 @@ final class ConversationStore {
         pending.contains(where: {
           $0.document != nil
             && $0.document?.trimmingWhitespace()
-              == composer.value.draftUserMessage?.trimmingWhitespace()
+              == composer.submissionDocument
         })
       {
         composer.clear()
@@ -337,7 +337,7 @@ final class ConversationStore {
       ?? PendingMessage(
         id: messageID, text: text, createdAt: Date(),
         attachments: attachmentDraft.uploaded,
-        document: composer.value.draftUserMessage?.trimmingWhitespace())
+        document: composer.submissionDocument)
     pending.append(message)
     reconcileProjection()
     composer.clear(submitting: sourceDraft == nil ? message.id : nil)

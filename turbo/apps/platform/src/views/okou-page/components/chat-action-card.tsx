@@ -82,7 +82,7 @@ export function ChatActionCardDetails({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
+        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere mac-window:select-text"
       >
         {children}
       </PopoverContent>
@@ -116,6 +116,7 @@ function ChatActionCardLine({
         />
       )}
       <span
+        data-chat-summary=""
         role={error ? "alert" : undefined}
         className={cn("min-w-0", alone && !details ? ALONE_CLASS : "truncate")}
         title={typeof children === "string" ? children : undefined}
@@ -179,8 +180,9 @@ export function ChatActionCardBody({
     >
       <div className="flex min-w-0 items-start gap-3 @[640px]:flex-1">
         <ChatActionCardIcon>{icon}</ChatActionCardIcon>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 mac-window:select-text">
           <div
+            data-chat-summary=""
             className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
             title={typeof title === "string" ? title : undefined}
           >

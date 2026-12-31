@@ -29,6 +29,10 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import {
+  taskProgress,
+  useCreationRewards,
+} from "./helpers/get-started-progress";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { completePublicClaudeRun } from "./helpers/public-native-run";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -274,7 +278,7 @@ test(
       [200],
     );
     expect(replay.body).toStrictEqual(completed.body);
-    const catalog = await chat.listArtifactCatalog(actor, { kind: "file" });
+    const catalog = await chat.listPersonalArtifacts(actor, { kind: "file" });
     expect(
       catalog.artifacts
         .map((entry) => {
@@ -581,11 +585,11 @@ test(
       }),
       [400],
     );
-    const library = await chat.listArtifactCatalog(recipient.actor, {
+    const library = await chat.listPersonalArtifacts(recipient.actor, {
       chatThreadId: sent.threadId,
       kind: "shared-thread",
     });
-    expect(library).toStrictEqual({ artifacts: [], nextCursor: null });
+    expect(library.artifacts).toStrictEqual([]);
   },
 );
 
@@ -626,7 +630,7 @@ test(
 
     const [sourceChat, library] = await Promise.all([
       chat.listThreadEvents(actor, threadId),
-      chat.listArtifactCatalog(actor, { chatThreadId: threadId }),
+      chat.listPersonalArtifacts(actor, { chatThreadId: threadId }),
     ]);
     const message = sourceChat.events.find((event) => {
       return (
@@ -865,3 +869,38 @@ test(
     expect(visibility.body.visibility).toBe("private");
   },
 );
+
+test("counts the first presentation delivered by a run once across upload retries", async () => {
+  const { actor, execution } = await paidScene();
+  const token = okouTokenFromExecution(execution);
+  useCreationRewards(context);
+  const staged = await prepare({
+    headers: bearer(token),
+    body: {
+      ...pdfRequest,
+      filename: "slides.pptx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    },
+  });
+  await store(staged, pdfContents);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await accept(
+      uploads.complete({
+        headers: bearer(token),
+        body: { id: staged.id, contentType: staged.contentType },
+      }),
+      [200],
+    );
+  }
+  await expect(
+    taskProgress(context, actor, "presentation"),
+  ).resolves.toMatchObject({
+    completedCount: 1,
+    canEarnMore: false,
+    rewardAmount: 200,
+  });
+  await expect(taskProgress(context, actor, "website")).resolves.toMatchObject({
+    completedCount: 0,
+  });
+});

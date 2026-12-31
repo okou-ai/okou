@@ -88,8 +88,8 @@ async function expectBusinessApiExclusion(
 
 describe("Android public update recovery", () => {
   it("android-updates-001 keeps the public update check open for an excluded Android client", async () => {
-    const previous = { ...androidClient, [CLIENT_VERSION_HEADER]: "0.221.0" };
-    const published = release("0.222.0", "a");
+    const previous = { ...androidClient, [CLIENT_VERSION_HEADER]: "0.223.0" };
+    const published = release("0.228.1", "a");
     publishInStaticStorage(() => {
       return published;
     });
@@ -100,7 +100,8 @@ describe("Android public update recovery", () => {
     );
     expect(current.headers.get("cache-control")).toBe("no-store");
     expect(current.body).toStrictEqual({
-      minimumSupportedVersion: published.version,
+      minimumSupportedVersion:
+        androidClientCompatibility.minimumSupportedVersion,
       release: published,
     });
 

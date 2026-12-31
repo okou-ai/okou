@@ -373,7 +373,7 @@ test("Replacing a catalog file cancels its pending audience change and shares th
   await aborted.promise;
   await waitFor(() => {
     expect(menu).not.toBeInTheDocument();
-    expect(getButtonByName("Share artifact")).toBeVisible();
+    expect(getButtonByName("Share artifact")).toBeEnabled();
   });
   click(getButtonByName("Share artifact"));
   const reopened = await screen.findByRole("dialog", { name: "Share" });
@@ -442,7 +442,7 @@ test("Closing a preview cancels its pending invitation and reopening reads the s
   });
   click(await findArtifactAction(summary.title));
   await waitFor(() => {
-    expect(getButtonByName("Share artifact")).toBeVisible();
+    expect(getButtonByName("Share artifact")).toBeEnabled();
   });
   click(getButtonByName("Share artifact"));
   const reopened = await screen.findByRole("dialog", { name: "Share" });

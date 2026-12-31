@@ -9,7 +9,7 @@ import {
 import {
   choose,
   controlValue,
-  findLabel,
+  findByName,
   operation,
   point,
   probe,
@@ -21,16 +21,29 @@ import { pressEnter } from "./enter.js";
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
 const scalar = (value) => ({ result: { type: typeof value, value } });
+const choiceKeys = new Map([
+  ["Enter", 13],
+  ["ArrowUp", 38],
+  ["ArrowDown", 40],
+]);
 const normalize = (code) =>
   typeof code === "string" ? code.replace(/\s+/g, " ").trim() : "";
 
-// The browser has only one focused control. Keep agent-browser's focus and
-// select steps virtual and commit the edit on the resolved node in one turn.
-// No intermediate clear, field contents or keystrokes go to the user's caret.
-function field(isolated, text, replace) {
+// The caller can only address a resolved snapshot node. Native editing is
+// confined to the isolated world of a bound background tab.
+function field({
+  isolated,
+  background,
+  backgroundOnly,
+  focus,
+  text,
+  replace,
+  expectedType,
+}) {
   const type = this.type;
   if (
     !this.isConnected ||
+    (expectedType !== undefined && type !== expectedType) ||
     !this.matches("input,textarea") ||
     [
       "checkbox",
@@ -48,16 +61,29 @@ function field(isolated, text, replace) {
     throw new Error("Use native input");
   }
   const activity = isolated ? globalThis.okouActivity : undefined;
-  if (
+  if ((background && !activity) || activity?.sensitive(this)) return false;
+  // These are the controls for which Chrome exposes an exact text selection.
+  // Number and date controls still require an atomic, validated value.
+  const native = background && this.selectionStart != null;
+  if (native) {
+    if (text === undefined && !activity.prepare(this, backgroundOnly, focus))
+      return false;
+  } else if (
     activity?.editing(this, true) ??
     this.matches(":focus,:user-valid,:user-invalid")
   )
     return false;
-  if (text === undefined) return true;
+  if (text === undefined) return { type, native };
   // A stream of appends has no end marker. Never commit a partial number.
   if (type === "number" && !replace) return "NUMBER_REQUIRES_FILL";
   const before = this.value;
-  const value = replace ? text : before + text;
+  const value = replace
+    ? text
+    : native
+      ? before.slice(0, this.selectionStart) +
+        text +
+        before.slice(this.selectionEnd)
+      : before + text;
   const probe = this.cloneNode(false);
   probe.value = value;
   // Chrome reflects maxlength on all inputs, but only enforces it for text.
@@ -77,6 +103,11 @@ function field(isolated, text, replace) {
     throw new Error("Field cannot accept this value");
   }
   const { x, y, width, height } = this.getBoundingClientRect();
+  if (native) {
+    if (!activity.insert(this, text, replace, value)) return false;
+    return { x, y, width, height };
+  }
+  // Do not move the user's system caret on a foreground tab.
   const prototype = this.matches("textarea")
     ? HTMLTextAreaElement.prototype
     : HTMLInputElement.prototype;
@@ -100,12 +131,31 @@ function field(isolated, text, replace) {
     if (type === "number") return "NUMBER_CHANGED";
     throw new Error("Field changed during input");
   }
-  if (before !== value) activity?.recordEdit(this, !replace);
+  if (before !== value) activity?.recordEdit(this, !replace, value);
   return { x, y, width, height };
 }
 
 function hitTest(x, y) {
   const hit = this.ownerDocument.elementFromPoint(x, y);
+  // Styled radios can draw the circle behind a transparent native input.
+  // Recheck the hit and the associated label after any pending blur.
+  if (Number(getComputedStyle(this).opacity) === 0) {
+    const labeledRadio =
+      hit === this &&
+      this.matches("input[type=radio]") &&
+      Array.from(this.labels).some((label) => {
+        const { width, height } = label.getBoundingClientRect();
+        return (
+          width > 0 &&
+          height > 0 &&
+          label.checkVisibility({
+            visibilityProperty: true,
+            opacityProperty: true,
+          })
+        );
+      });
+    if (!labeledRadio) return { reason: "not actionable" };
+  }
   const blocked =
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
@@ -118,6 +168,30 @@ function hitTest(x, y) {
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
+}
+
+async function renderedOption(send, objectId, name) {
+  // A background tab can suspend the popup's animation at zero opacity.
+  // Only advance frames while locating the same option, never replay input.
+  for (let frame = 0; ; frame++) {
+    const { result, exceptionDetails } = await send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: function (name) {
+        return globalThis.okouActivity?.resolveOption(this, name);
+      }.toString(),
+      arguments: [{ value: name }],
+    });
+    // A regular option outside the current search keeps its original handle.
+    if (!exceptionDetails && result.subtype === "null") return;
+    if (result.value === "animating" && frame < 4) {
+      await renderInputFrame(send);
+      continue;
+    }
+    await send("Runtime.releaseObject", { objectId });
+    if (exceptionDetails || result.subtype !== "node")
+      throw new Error("Option unavailable");
+    return result;
+  }
 }
 
 function frameTree(frame) {
@@ -185,6 +259,8 @@ export function controller(
 ) {
   let documentVersion = 0;
   const nodes = new Map();
+  const options = new Map();
+  const comboboxes = new Map();
   const objects = new Map();
   const worlds = new Map();
   const enterContexts = new Map();
@@ -193,11 +269,30 @@ export function controller(
   let pressed;
   let editable;
   let body;
-  let located;
   let keyboardTarget;
   let down;
   let pendingClick;
   let chooser;
+  let emulating = false;
+  let interrupted = false;
+
+  // Keep Chrome's focus through the following form actions. Hiding the
+  // renderer between clicks can stall the next compositor frame. The actual
+  // active tab is tracked by chrome.tabs, independent of page visibility.
+  async function emulateFocus(enabled) {
+    if (emulating === enabled || !current()) return;
+    emulating = enabled;
+    await chrome.debugger.sendCommand(
+      { tabId },
+      "Emulation.setFocusEmulationEnabled",
+      { enabled },
+    );
+  }
+  function takeOver() {
+    interrupted = true;
+    editable = keyboardTarget = down = chooser = undefined;
+    return emulateFocus(false);
+  }
 
   function armFileChooser() {
     chooser = {
@@ -216,7 +311,7 @@ export function controller(
     if (pendingClick && pendingClick.id === id) pendingClick.resolve(true);
   }
 
-  async function nativeClick(send, clickId, { x, y }, takenOver, ticket) {
+  async function nativeClick(send, clickId, { x, y }, ticket) {
     if (pendingClick) throw new ActionError("CLICK_BLOCKED");
     const coords = { x, y, button: "left", clickCount: 1 };
     // The source document can be gone by the time mouseReleased resolves.
@@ -225,18 +320,20 @@ export function controller(
     const opened = ticket && Promise.withResolvers();
     pendingClick = { id: clickId, resolve, chooser: ticket, opened };
     let timer;
+    let dispatched = false;
     try {
       if (ticket) {
         await send("Page.setInterceptFileChooserDialog", { enabled: true });
-        if (takenOver() || ticket !== chooser)
+        if (interrupted || ticket !== chooser)
           throw new Error("Tab changed before press");
       }
+      dispatched = true;
       await send("Input.dispatchMouseEvent", {
         ...coords,
         type: "mousePressed",
         buttons: 1,
       });
-      if (takenOver() || (ticket && ticket !== chooser))
+      if (interrupted || (ticket && ticket !== chooser))
         throw new Error("Tab changed during press");
       await send("Input.dispatchMouseEvent", {
         ...coords,
@@ -248,11 +345,12 @@ export function controller(
         resolve(false);
         opened?.resolve();
       }, 1000);
-      if (!(await promise) || !current()) throw new Error("Click not observed");
+      if (!(await promise) || !current() || interrupted)
+        throw new Error("Click not observed");
       if (opened) await opened.promise;
     } catch {
       // Dispatch itself may fail after the page handled the press.
-      throw new ActionError("CLICK_UNCONFIRMED");
+      throw new ActionError(dispatched ? "CLICK_UNCONFIRMED" : "CLICK_BLOCKED");
     } finally {
       clearTimeout(timer);
       try {
@@ -281,6 +379,10 @@ export function controller(
           : null;
       pendingClick.opened.resolve();
     }
+    // A new top document gets a fresh isolated tracker. Activation still
+    // permanently revokes the binding's new-tab-only privileges in the worker.
+    if (!sessionId && method === "Runtime.executionContextsCleared")
+      interrupted = false;
     if (method === "Runtime.executionContextCreated") {
       const { id, origin, name, auxData } = params.context;
       if (auxData?.type !== "isolated" || !auxData.frameId) return;
@@ -336,23 +438,23 @@ export function controller(
 
   function resetTargets() {
     nodes.clear();
+    options.clear();
+    comboboxes.clear();
     objects.clear();
-    candidate =
-      pressed =
-      editable =
-      body =
-      located =
-      keyboardTarget =
-      down =
-        undefined;
+    candidate = pressed = editable = body = keyboardTarget = down = undefined;
   }
-  function invalidate() {
+  function invalidate(restoreFocus = true) {
     ++documentVersion;
     chooser = undefined;
     clearSnapshot();
     resetTargets();
+    if (restoreFocus) return emulateFocus(false);
   }
-  async function execute(method, p = {}, backgroundOnly = () => false) {
+  async function execute(
+    method,
+    p = {},
+    { backgroundOnly, background = false } = {},
+  ) {
     const version = documentVersion;
     function check() {
       if (!current() || version !== documentVersion)
@@ -375,10 +477,22 @@ export function controller(
       return response;
     };
     const isolated = (id) => objects.get(id)?.isolated === true;
-    const edit = (id, ...args) => call(id, field, [isolated(id), ...args]);
+    const confirmedChoice = async (id) => {
+      const response = await call(id, function () {
+        return globalThis.okouActivity.confirmChoice(this);
+      }).catch(() => null);
+      return !!response?.result.value;
+    };
+    const edit = (id, args) => {
+      if (interrupted) throw new Error("Tab activated");
+      return call(id, field, [
+        { isolated: isolated(id), background, backgroundOnly, ...args },
+      ]);
+    };
     // Let page handlers run before rechecking the next target. A blur can
     // replace a control, move a button, or start navigation.
     const finishEdit = async (id) => {
+      if (interrupted) throw new Error("Tab activated");
       if (isolated(id))
         await call(id, function () {
           globalThis.okouActivity?.finishEdit(this);
@@ -392,11 +506,18 @@ export function controller(
         ...(executionContextId !== undefined && { executionContextId }),
       });
       check();
-      const { objectId, type, subtype } = object;
+      const name = options.get(backendNodeId);
+      const choice =
+        executionContextId !== undefined && name
+          ? await renderedOption(send, object.objectId, name)
+          : undefined;
+      check();
+      const { objectId, type, subtype } = choice ?? object;
       if (!objectId) throw new Error("No element");
       objects.set(objectId, {
         backendNodeId,
         isolated: executionContextId !== undefined,
+        choice: !!choice,
       });
       return { objectId, type, subtype };
     };
@@ -416,11 +537,26 @@ export function controller(
         clearSnapshot();
         const result = await send(method);
         check();
+        const previousKey = keyboardTarget;
         resetTargets();
         frameId = result.nodes[0]?.frameId;
         const filtered = result.nodes.map(pageNode);
         for (const node of filtered) {
           if (!node.backendDOMNodeId) continue;
+          if (
+            !node.ignored &&
+            node.role?.value === "option" &&
+            node.name?.value
+          )
+            options.set(node.backendDOMNodeId, node.name.value.trim());
+          if (!node.ignored && node.role?.value === "combobox") {
+            const open = node.properties?.some(
+              (p) => p.name === "expanded" && p.value.value === true,
+            );
+            comboboxes.set(node.backendDOMNodeId, open);
+            if (open && previousKey === node.backendDOMNodeId)
+              keyboardTarget = previousKey;
+          }
           const control = [
             "textbox",
             "searchbox",
@@ -441,7 +577,8 @@ export function controller(
       }
       case "Page.navigate": {
         if (!webOrigin(p.url)) break;
-        invalidate();
+        await invalidate();
+        if (!current()) throw new Error("Tab released");
         const nav = await chrome.debugger.sendCommand({ tabId }, method, {
           url: p.url,
         });
@@ -495,9 +632,15 @@ export function controller(
       }
       case "DOM.getBoxModel":
       case "DOM.getContentQuads":
-      case "DOM.scrollIntoViewIfNeeded":
+      case "DOM.scrollIntoViewIfNeeded": {
         if (!nodes.has(p.backendNodeId)) break;
+        // Keep agent-browser's snapshot ID, but measure the same rendered
+        // element that will be hit-tested and receive the native press.
+        const target = objects.get(candidate?.objectId);
+        if (target?.choice && target.backendNodeId === p.backendNodeId)
+          return send(method, { objectId: candidate.objectId });
         return send(method, { backendNodeId: p.backendNodeId });
+      }
       case "DOM.resolveNode":
         return { object: await resolve(p.backendNodeId) };
       case "DOM.describeNode": {
@@ -538,32 +681,14 @@ export function controller(
         if (!objects.delete(p.objectId)) break;
         return send(method, { objectId: p.objectId });
       case "Runtime.evaluate": {
-        const label = findLabel(p.expression, nodes);
-        if (label !== undefined) {
-          // Older clients mark a matching DOM node. Keep that mark virtual
-          // and consume it once instead of changing the user's page.
-          if (p.returnByValue === true) {
-            located = label;
-            return scalar(true);
-          }
-          return { result: await resolve(label) };
-        }
-        if (
-          p.expression ===
-            `document.querySelector("[data-agent-browser-located='true']")` &&
-          located
-        ) {
-          const target = located;
-          located = undefined;
-          return { result: await resolve(target) };
+        if (p.returnByValue !== true) {
+          const label = findByName(p.expression, nodes, options);
+          if (label !== undefined) return { result: await resolve(label) };
         }
         const text = normalize(p.expression);
         if (
-          (text.startsWith("(() => { const domToString =") &&
-            text.endsWith(
-              `return call(document, 'querySelector', "body"); })()`,
-            )) ||
-          text === 'document.querySelector("body")'
+          text.startsWith("(() => { const domToString =") &&
+          text.endsWith(`return call(document, 'querySelector', "body"); })()`)
         ) {
           body = crypto.randomUUID();
           return {
@@ -643,35 +768,41 @@ export function controller(
         }
         if (op === "control" || op === "box")
           return { result: { objectId: id, type: "object", subtype: "node" } };
-        if (
-          ["precheck", "land", "focus", "select", "point", "hit"].includes(op)
-        )
+        if (["precheck", "land", "focus", "select", "point"].includes(op))
           keyboardTarget = undefined;
         if (op === "precheck") {
-          if (!(await edit(id)).result.value) break;
+          if (!(await edit(id, { focus: false })).result.value) break;
           return scalar({ ok: true });
         }
         if (op === "land" || op === "focus") {
           await finishEdit(id);
-          const result = await edit(id);
-          if (!result.result.value) {
+          const control = (await edit(id, { focus: true })).result.value;
+          if (!control) {
             show?.({ kind: "skip" });
             break;
           }
+          if (interrupted) break;
           keyboardTarget = objects.get(id).backendNodeId;
-          editable = { id, replace: false };
-          return op === "land" ? scalar({ landed: true }) : result;
+          editable = {
+            id,
+            replace: false,
+            background,
+            native: control.native,
+            expectedType: control.type,
+          };
+          return op === "land" ? scalar({ landed: true }) : scalar(true);
         }
         if (op === "clear" && previous?.id === id && !previous.until) {
-          editable = { id, replace: true };
+          editable = { ...previous, replace: true };
           return { result: { type: "undefined" } };
         }
         if (op === "select") {
           const values = list(p.arguments?.[0]?.value, 64);
           values.forEach((value) => text(value, 16000));
-          const by = p.arguments?.[1]?.value ?? null;
+          const by = p.arguments?.[1]?.value;
           if (![null, "value", "label"].includes(by)) break;
           await finishEdit(id);
+          if (interrupted) break;
           const result = await call(id, choose, [isolated(id), values, by]);
           keyboardTarget = objects.get(id).backendNodeId;
           return result;
@@ -683,18 +814,6 @@ export function controller(
           if (connected && !reason) candidate = { objectId: id, measure: true };
           return result;
         }
-        if (op === "hit") {
-          candidate = pressed = undefined;
-          const coords = p.arguments?.map((a) => a.value);
-          if (coords?.length !== 2 || !coords.every(Number.isFinite)) break;
-          const result = await call(p.objectId, hitTest, coords);
-          const { blocker, reason, needsFrame } = result.result.value;
-          if (!blocker && !reason) {
-            candidate = { objectId: p.objectId, coords, needsFrame };
-            show?.({ kind: "move", x: coords[0], y: coords[1] });
-          }
-          return scalar({ blocker, reason });
-        }
         break;
       }
       case "Input.insertText": {
@@ -703,7 +822,21 @@ export function controller(
         const { id, replace, until } = previous;
         const single = /^.$/su.test(p.text);
         if (until && (!single || Date.now() > until)) break;
-        const rect = (await edit(id, p.text, replace)).result.value;
+        if (previous.background !== background || interrupted) break;
+        let rect;
+        try {
+          if (previous.native) await emulateFocus(true);
+          rect = (
+            await edit(id, {
+              text: p.text,
+              replace,
+              expectedType: previous.expectedType,
+            })
+          ).result.value;
+        } finally {
+          if (!rect || typeof rect === "string") await emulateFocus(false);
+        }
+        if (interrupted) break;
         if (
           ["NUMBER_REQUIRES_FILL", "INVALID_NUMBER", "NUMBER_CHANGED"].includes(
             rect,
@@ -718,7 +851,7 @@ export function controller(
         // an end marker. Only consecutive appends can reuse the same node.
         keyboardTarget = objects.get(id).backendNodeId;
         if (!replace && single)
-          editable = { id, replace, until: Date.now() + 5000 };
+          editable = { ...previous, until: Date.now() + 5000 };
         show?.({
           kind: "type",
           x: rect.x + rect.width / 2,
@@ -729,7 +862,7 @@ export function controller(
       }
       case "Input.dispatchKeyEvent": {
         // Do not send a key to the system caret. The down/up pair is bound
-        // to one virtual focus and dispatched only after both halves match.
+        // to one verified node and dispatched only after both halves match.
         const key = p.key;
         const pending = down;
         down = undefined;
@@ -758,6 +891,70 @@ export function controller(
         )
           break;
         const { objectId } = await resolve(pending.id);
+        if (interrupted) break;
+        if (
+          comboboxes.has(pending.id) &&
+          choiceKeys.has(key) &&
+          isolated(objectId)
+        ) {
+          const ready = await call(
+            objectId,
+            function (key, expanded) {
+              if (!this.matches('input[role="combobox"][aria-expanded="true"]'))
+                return expanded ? false : null;
+              return globalThis.okouActivity.prepareChoiceKey(this, key);
+            },
+            [key, comboboxes.get(pending.id)],
+          );
+          if (ready.result.value === false || interrupted) break;
+          if (ready.result.value) {
+            // Only target the verified search input. Do not include text,
+            // modifiers or commands that could trigger implicit submission.
+            if (key === "Enter") keyboardTarget = undefined;
+            const params = {
+              key,
+              code: key,
+              windowsVirtualKeyCode: choiceKeys.get(key),
+            };
+            try {
+              await send("Input.dispatchKeyEvent", {
+                ...params,
+                type: "rawKeyDown",
+              });
+              const stillFocused = await call(objectId, function () {
+                return document.activeElement === this && !this.form;
+              });
+              if (!stillFocused.result.value || interrupted)
+                throw new Error("Focus changed");
+              await send("Input.dispatchKeyEvent", {
+                ...params,
+                type: "keyUp",
+              });
+              if (
+                interrupted ||
+                (key === "Enter" && !(await confirmedChoice(objectId)))
+              )
+                throw new Error("Option not selected");
+              return {};
+            } catch (error) {
+              keyboardTarget = undefined;
+              if (key === "Enter") throw new ActionError("ENTER_UNCONFIRMED");
+              throw error;
+            }
+          }
+        }
+        if (key === "Enter" && emulating) {
+          // The early Enter guard operates only in a genuinely hidden tab.
+          if (!isolated(objectId)) break;
+          try {
+            await call(objectId, function () {
+              globalThis.okouActivity.finishEdit();
+            });
+          } finally {
+            await emulateFocus(false);
+          }
+          if (interrupted) break;
+        }
         const context = enterContexts.get(frameId);
         const eligible = () =>
           !!enterWorld?.() &&
@@ -785,28 +982,32 @@ export function controller(
         if (p.type === "mouseMoved") return {};
         if (p.button !== "left" || p.clickCount !== 1) break;
         if (p.type === "mousePressed") {
-          // Chrome normally leaves the text control on mouse down. The
-          // release still has to pass the final hit test after any handlers.
+          // Hold the pair until release. A user activation between the two
+          // commands must cancel the entire press before any page event.
           const target = candidate;
           if (chooser?.armed && chooser.until > Date.now()) {
             chooser.armed = false;
             target.chooser = chooser;
           } else chooser = undefined;
-          await finishEdit(target.objectId);
           pressed = target;
           return {};
         }
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
-        const wasBackgroundOnly = backgroundOnly();
-        const takenOver = () => wasBackgroundOnly && !backgroundOnly();
         const target = candidate;
         candidate = pressed = undefined;
+        const object = objects.get(target.objectId);
+        if (interrupted || !object) throw new ActionError("CLICK_BLOCKED");
+        try {
+          if (!object.choice) await finishEdit(target.objectId);
+        } catch {
+          throw new ActionError("CLICK_BLOCKED");
+        }
         if (target.needsFrame) await renderInputFrame(send);
+        if (interrupted) throw new ActionError("CLICK_BLOCKED");
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
-        const object = objects.get(target.objectId);
-        const { backendNodeId: nodeId, toggle } = object;
+        const { backendNodeId: nodeId, toggle, choice } = object;
         const ticket = target.chooser;
         const context = worlds.get(frameId);
         if (
@@ -822,29 +1023,43 @@ export function controller(
         }
         show?.({ kind: "click", x: p.x, y: p.y });
         const clickId = crypto.randomUUID();
+        if (interrupted) throw new ActionError("CLICK_BLOCKED");
         const outcome = (
           await call(target.objectId, documentAction, [
             "driver.click",
             {
               x: p.x,
               y: p.y,
-              backgroundOnly: wasBackgroundOnly,
+              backgroundOnly,
               isolated: isolated(target.objectId),
               fileChooser: !!ticket,
+              choice,
               clickId,
             },
           ])
         ).result.value;
         if (outcome?.backgroundUrl) {
-          if (toggle) throw new ActionError("CLICK_BLOCKED");
+          if (toggle || interrupted) throw new ActionError("CLICK_BLOCKED");
           await openBackground(outcome.backgroundUrl, check);
           return {};
         }
-        if (outcome?.skipped || (outcome?.native && takenOver()))
+        if (outcome?.skipped || (outcome?.native && interrupted))
           throw new ActionError("CLICK_BLOCKED");
         if (!outcome?.dispatched && !outcome?.native) break;
         if (outcome.native) {
-          await nativeClick(send, clickId, p, takenOver, ticket);
+          await nativeClick(send, clickId, p, ticket);
+          if (choice && !(await confirmedChoice(target.objectId)))
+            throw new ActionError("CLICK_UNCONFIRMED");
+          // Only a confirmed press can account for page-directed focus. A
+          // navigation may already have discarded this isolated document.
+          if (outcome.trackFocus && !interrupted && version === documentVersion)
+            await call(
+              target.objectId,
+              function (id) {
+                globalThis.okouActivity?.finishClick(id);
+              },
+              [clickId],
+            ).catch(() => null);
           if (ticket?.node && ticket === chooser)
             ticket.input = await chosenInput(send, ticket.node, context);
         }
@@ -863,6 +1078,7 @@ export function controller(
   }
   return {
     invalidate,
+    takeOver,
     observe,
     execute,
     armFileChooser,

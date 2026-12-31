@@ -57,20 +57,25 @@ function classifyFcmError(status: number, bodyText: string): FcmSendResult {
   const apiStatus = error?.status;
   const errorCode = fcmErrorCode ?? apiStatus;
 
-  if (fcmErrorCode === "UNREGISTERED") {
+  if (status === 404 && fcmErrorCode === "UNREGISTERED") {
     return { kind: "invalid_token", status, errorCode };
   }
 
   if (status === 400 && apiStatus === "INVALID_ARGUMENT") {
-    const targetsTokenField = details.some((detail) => {
-      return (detail.fieldViolations ?? []).some((violation) => {
-        return violation.field === "message.token";
-      });
+    const violations = details.flatMap((detail) => {
+      return detail.fieldViolations ?? [];
     });
-    const mentionsRegistrationToken =
-      error?.message !== undefined &&
-      /registration token/iu.test(error.message);
-    if (targetsTokenField || mentionsRegistrationToken) {
+    // Firebase also documents an invalid token response without field violations.
+    // https://firebase.google.com/docs/cloud-messaging/error-codes
+    const invalidToken =
+      violations.length > 0
+        ? violations.every((violation) => {
+            return violation.field === "message.token";
+          })
+        : fcmErrorCode === "INVALID_ARGUMENT" &&
+          error?.message ===
+            "The registration token is not a valid FCM registration token";
+    if (invalidToken) {
       return { kind: "invalid_token", status, errorCode };
     }
   }
@@ -82,38 +87,44 @@ function classifyFcmError(status: number, bodyText: string): FcmSendResult {
   };
 }
 
-/**
- * Send one high-priority data-only FCM HTTP v1 message.
- */
-export const sendFcmNotification$ = command(
-  async (
-    { set },
-    args: {
-      readonly fcmToken: string;
-      readonly payload: string;
-      readonly tokens: DeliveryTokens;
-    },
-    signal: AbortSignal,
-  ): Promise<FcmSendResult> => {
+export const authorizeFcm$ = command(
+  async ({ set }, tokens: DeliveryTokens, signal: AbortSignal) => {
     const configuration = gcpFcmConfiguration();
     if (!configuration) {
       throw new Error("Missing FCM configuration");
     }
-    const accessToken = await deliveryToken(args.tokens, "fcm", () => {
+    const accessToken = await deliveryToken(tokens, "fcm", () => {
       return set(gcpAccessToken$, configuration, FCM_SCOPE, signal);
     });
     signal.throwIfAborted();
+    return { project: configuration.project, accessToken };
+  },
+);
 
+export interface FcmNotification {
+  readonly project: string;
+  readonly accessToken: string;
+  readonly fcmToken: string;
+  readonly payload: string;
+}
+
+/** Send one high-priority data-only FCM HTTP v1 message. */
+export const sendFcmNotification$ = command(
+  async (
+    _,
+    args: FcmNotification,
+    signal: AbortSignal,
+  ): Promise<FcmSendResult> => {
     const deadline = AbortSignal.any([
       signal,
       AbortSignal.timeout(FCM_TIMEOUT_MS),
     ]);
     const response = await fetch(
-      `https://fcm.googleapis.com/v1/projects/${configuration.project}/messages:send`,
+      `https://fcm.googleapis.com/v1/projects/${args.project}/messages:send`,
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${accessToken}`,
+          Authorization: `Bearer ${args.accessToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({

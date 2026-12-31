@@ -48,5 +48,14 @@ export function mcpServerConfig() {
   if (resourceUrl.pathname !== "/mcp") {
     throw new Error("MCP_RESOURCE_URL must identify the /mcp endpoint");
   }
-  return { resource, issuer };
+  return {
+    // Keep the API origin for device enrollment and ordinary Web API grants.
+    // A preview or staging deployment only owns its own resource.
+    resource,
+    issuer,
+    resources:
+      resource === "https://api.okou.ai/mcp"
+        ? [resource, "https://okou.ai/mcp"]
+        : resource,
+  };
 }

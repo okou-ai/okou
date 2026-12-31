@@ -18,7 +18,8 @@ the last balance remains visible after failure, show
 `Couldn’t refresh the balance. Showing the last loaded balance.`
 
 Start each [read-only card](../shared/components.md#read-only-detail-cards)
-with a Medium tabular total and `credits`. For positive balances, add a
+with a Medium tabular total (`headlineSmall` Medium `500` on Android for
+balances and KPIs) and `credits`. For positive balances, add a
 proportional `8`-high bar with `3` gaps and round ends. Match `10`-unit
 circular swatches to the
 [categorical palette](../shared/foundations.md#color-exceptions). Align stacked
@@ -67,13 +68,14 @@ swatches for `Models`, `Images`, `Videos`, `Connectors` and `Other`. Each row
 shows tabular credits and a `6`-high relative bar segmented by category on
 `nested-fill`.
 
-- **My usage** pairs a
-  [thread tile](../shared/foundations.md#spacing-shape-and-accessibility)
-  (`message-square` on `FieldFill` with 27% corners) with title and localized
+- **My usage** pairs a `40`-unit account-sized thread tile
+  (`message-square` on `FieldFill` with `27%` corners, aligning with member
+  avatars, with the entire row as the touch target) with title and localized
   date. Use `(untitled)` for an unnamed thread and a muted `Unavailable thread`
   for the inaccessible aggregate. Separate rows with `1` dividers. Load more
   near the end with a small spinner or `Couldn’t load more`. Preserve the
-  visible thread and confirmed range on refresh while access remains valid.
+  visible thread, its position and the confirmed range on refresh while access
+  remains valid.
 - **Team usage** pairs the same member monogram, name and email with the amount
   and bar.
 
@@ -87,7 +89,8 @@ only for accessible threads. Open the chat outside Settings or explain if
 access ended.
 
 Refresh the selected breakdown in place and keep confirmed figures through
-temporary failure. Close it and remove its actions if scope, access or
+temporary failure. If a refresh moves the thread or member, reveal it when
+the panel closes. Close the panel and remove its actions if scope, access or
 selection is lost.
 
 ### Empty results

@@ -57,6 +57,69 @@ public actor ChatCache {
     }
   }
 
+  func loadComputers() throws -> ComputerCheckpoint? {
+    try withDatabase { database in
+      let query = try database.prepare("SELECT snapshot FROM owned_computers WHERE id = 1")
+      guard try query.step() else { return nil }
+      return try JSONDecoder().decode(ComputerCheckpoint.self, from: query.blob(at: 0))
+    }
+  }
+
+  func saveComputers(_ checkpoint: ComputerCheckpoint?) throws {
+    try Task.checkCancellation()
+    try withDatabase { database in
+      guard let checkpoint else {
+        try database.prepare("DELETE FROM owned_computers WHERE id = 1").run()
+        return
+      }
+      let write = try database.prepare(
+        "INSERT OR REPLACE INTO owned_computers (id, snapshot) VALUES (1, ?)")
+      try write.bind(JSONEncoder().encode(checkpoint), at: 1)
+      try write.run()
+    }
+  }
+
+  func loadArtifactDirectory() throws -> ArtifactDirectory? {
+    try withDatabase { database in
+      let query = try database.prepare("SELECT snapshot FROM artifact_directory WHERE id = 1")
+      guard try query.step() else { return nil }
+      return try JSONDecoder().decode(ArtifactDirectory.self, from: query.blob(at: 0))
+    }
+  }
+
+  func saveArtifactDirectory(_ directory: ArtifactDirectory) throws {
+    try Task.checkCancellation()
+    let data = try JSONEncoder().encode(directory)
+    try withDatabase { database in
+      let write = try database.prepare(
+        "INSERT OR REPLACE INTO artifact_directory (id, snapshot) VALUES (1, ?)")
+      try write.bind(data, at: 1)
+      try write.run()
+    }
+  }
+
+  func loadConnectorDirectory() throws -> MemberConnectorDirectory? {
+    try withDatabase { database in
+      let query = try database.prepare("SELECT snapshot FROM connector_directory WHERE id = 1")
+      guard try query.step() else { return nil }
+      return try JSONDecoder().decode(MemberConnectorDirectory.self, from: query.blob(at: 0))
+    }
+  }
+
+  func saveConnectorDirectory(_ directory: MemberConnectorDirectory?) throws {
+    try Task.checkCancellation()
+    try withDatabase { database in
+      guard let directory else {
+        try database.prepare("DELETE FROM connector_directory WHERE id = 1").run()
+        return
+      }
+      let write = try database.prepare(
+        "INSERT OR REPLACE INTO connector_directory (id, snapshot) VALUES (1, ?)")
+      try write.bind(JSONEncoder().encode(directory), at: 1)
+      try write.run()
+    }
+  }
+
   public func loadProjects() throws -> [ChatProject]? {
     try withDatabase { database in
       let query = try database.prepare("SELECT snapshot FROM project_list WHERE id = 1")
@@ -560,6 +623,15 @@ extension SQLiteDatabase {
     )
     try execute(
       "CREATE TABLE IF NOT EXISTS feature_switches (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
+    )
+    try execute(
+      "CREATE TABLE IF NOT EXISTS artifact_directory (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
+    )
+    try execute(
+      "CREATE TABLE IF NOT EXISTS connector_directory (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
+    )
+    try execute(
+      "CREATE TABLE IF NOT EXISTS owned_computers (id INTEGER PRIMARY KEY CHECK (id = 1), snapshot BLOB NOT NULL)"
     )
     let currentVersion: Int
     do {

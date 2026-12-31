@@ -10,6 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/usage-record";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import {
   setupPage,
@@ -17,7 +18,7 @@ import {
   queryAllByRoleFast,
   fill,
 } from "../../../__tests__/page-helper.ts";
-import { mockNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   action,
@@ -637,7 +638,7 @@ test("personal-providers-tab-010 switching ChatGPT accounts preserves both balan
   expect(screen.getByText("Credits", { exact: true })).toBeVisible();
   expect(screen.getByText("0", { exact: true })).toBeVisible();
 });
-test("personal-providers-tab-011 an external workspace member can connect either empty personal group", async () => {
+test("personal-providers-tab-011 an external workspace member can connect each empty personal group", async () => {
   const org = { id: "org_guest", name: "Partner team" };
   context.mocks.data.org({ ...org, role: "member" });
   await setupPage({
@@ -648,7 +649,7 @@ test("personal-providers-tab-011 an external workspace member can connect either
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
     },
   });
-  for (const name of ["Claude", "ChatGPT (Codex)"]) {
+  for (const name of ["Claude", "ChatGPT (Codex)", "Google AI"]) {
     const section = await providerGroup(name);
     await section.findByText("No accounts connected.");
     expect(section.button("Connect account")).toBeEnabled();
@@ -662,12 +663,8 @@ test("personal-providers-tab-012 Claude add mode is personal and cancellation re
   click(area.button("Connect account"));
   const dialog = await screen.findByRole("dialog", { name: "Connect Claude" });
   await within(dialog).findByRole("textbox");
+  expect(within(dialog).getByText("claude auth login")).toBeInTheDocument();
   expect(request()).toMatchObject({ scope: "personal", mode: "add" });
-  expect(
-    within(dialog).getByText(
-      "Sign in with your Claude subscription to use Claude models with Claude Code-backed agents.",
-    ),
-  ).toBeVisible();
   click(getAction("button", "Close", dialog));
   await waitFor(() => {
     return expect(dialog).not.toBeInTheDocument();
@@ -889,6 +886,186 @@ test("Models restores elapsed rings on load without overriding an exhausted week
   );
 });
 
+test("Models restores only Codex windows observed before the last confirmed global reset", async () => {
+  mockNow(new Date(march), context.signal);
+  const before = "2026-03-19T10:00:00Z";
+  const reset = "2026-03-21T07:32:02Z";
+  const exhausted = {
+    fiveHour: null,
+    weekly: { ...usageWindow(0, 604_800), resetAt: expiry },
+  };
+  const old = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: exhausted,
+    subscriptionUsageCachedAt: before,
+    subscriptionResetCredits: 2,
+  });
+  const current = personalAccount("ChatGPT", 2, {
+    subscriptionUsage: { fiveHour: null, weekly: usageWindow(55, 604_800) },
+    subscriptionUsageCachedAt: reset,
+  });
+  const partial = personalAccount("ChatGPT", 3, {
+    subscriptionUsage: exhausted,
+    subscriptionUsageCachedAt: before,
+    subscriptionUsageBeforeReset: {
+      observedAt: before,
+      fiveHour: { ...usageWindow(0, 18_000), resetAt: "2026-03-19T11:00:00Z" },
+      weekly: exhausted.weekly,
+    },
+  });
+  const claude = personalAccount("Claude", 4, {
+    subscriptionUsage: exhausted,
+    subscriptionUsageCachedAt: before,
+  });
+  const confirmation = context.mocks.deferred<void>();
+  context.mocks.http.get("https://codex-reset.com/api/forecast", async () => {
+    await confirmation.promise;
+    return HttpResponse.json({
+      last_reset_at: reset,
+      official_signal: { at: "2026-03-21T09:00:00Z" },
+    });
+  });
+  context.mocks.data.personalModelProviders([old, current, partial, claude]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + old.id));
+  expect(row.getByText("0%")).toBeInTheDocument();
+  confirmation.resolve();
+  await row.findByText("100%");
+  expect(group.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
+    "datetime",
+    reset,
+  );
+  expect(
+    row.getByRole("progressbar", { name: /Week remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "100");
+  expect(row.queryByText(/^Updated at /u)).toBeNull();
+  expect(row.getByText("2 resets left")).toBeInTheDocument();
+  expect(group.getByText("codex-reset.com")).toHaveAttribute(
+    "href",
+    "https://codex-reset.com/",
+  );
+  expect(group.getByText("55%")).toBeInTheDocument();
+  expect(
+    within(group.getByTestId("oauth-account-" + partial.id)).getAllByText(
+      "100%",
+    ),
+  ).toHaveLength(2);
+  expect((await providerGroup("Claude")).getByText("0%")).toBeInTheDocument();
+
+  click(row.getByLabelText(/Week remaining/u, { selector: "button" }));
+  const details = within(
+    await screen.findByRole("dialog", { name: /Week remaining/u }),
+  );
+  expect(
+    details.getByText("Estimated until Codex reports usage."),
+  ).toBeInTheDocument();
+  expect(details.getByText(/^Updated at /u)).toHaveAttribute(
+    "datetime",
+    before,
+  );
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+
+  context.mocks.data.personalModelProviders([
+    {
+      ...old,
+      subscriptionUsageCachedAt: march,
+      subscriptionUsage: { fiveHour: null, weekly: usageWindow(71, 604_800) },
+    },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await row.findByText("71%");
+  expect(group.queryByText("codex-reset.com")).toBeNull();
+});
+
+test("Models picks up a new anonymous Codex reset after a clock correction", async () => {
+  mockNow(new Date(march), context.signal);
+  mockMonotonicNow(0, context.signal);
+  const forecast = "https://codex-reset.com/api/forecast";
+  const requests: Request[] = [];
+  let publishedReset = "2026-03-21T07:32:02Z";
+  context.mocks.http.get(forecast, ({ request }) => {
+    requests.push(request);
+    return HttpResponse.json({ last_reset_at: publishedReset });
+  });
+  context.mocks.data.personalModelProviders([
+    personalAccount("ChatGPT", 1, {
+      subscriptionUsageCachedAt: "2026-03-21T06:00:00Z",
+      subscriptionUsage: { fiveHour: null, weekly: usageWindow(0, 604_800) },
+    }),
+  ]);
+  await models();
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  await (await providerGroup("ChatGPT (Codex)")).findByText("100%");
+  click(getAction("button", "Preference", dialog));
+  await within(dialog).findByRole("heading", { name: "Preference" });
+  publishedReset = "2026-03-21T10:30:00Z";
+  mockNow(new Date("2026-03-21T11:00:00Z"), context.signal);
+  mockMonotonicNow(60_000, context.signal);
+  click(getAction("button", "Models", dialog));
+  const codex = await providerGroup("ChatGPT (Codex)");
+  const expectReset = () => {
+    return waitFor(() => {
+      expect(codex.getByText(/Mar 21/u, { selector: "time" })).toHaveAttribute(
+        "datetime",
+        publishedReset,
+      );
+    });
+  };
+  await expectReset();
+  // The next reset also arrives while Models stays open.
+  publishedReset = "2026-03-21T10:45:00Z";
+  mockMonotonicNow(120_000, context.signal);
+  await expectReset();
+  for (const request of requests) {
+    expect(request.url).toBe(forecast);
+    expect(request.credentials).toBe("omit");
+    expect(request.referrerPolicy).toBe("no-referrer");
+    expect(request.headers.has("authorization")).toBeFalsy();
+  }
+});
+
+test("Models shows unknown until Codex reports a balance, including a real zero", async () => {
+  const empty = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: null,
+    subscriptionUsageCachedAt: null,
+    subscriptionNextResetAt: null,
+  });
+  const offline = personalAccount("ChatGPT", 2, { needsReconnect: true });
+  const failed = personalAccount("ChatGPT", 3, {
+    lastRefreshErrorCode: "refresh_token_expired",
+  });
+  context.mocks.data.personalModelProviders([empty, offline, failed]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + empty.id));
+  expect(row.getByText("Unknown")).toBeInTheDocument();
+  expect(row.queryByText(/%/u)).toBeNull();
+  expect(row.queryByRole("progressbar")).toBeNull();
+  expect(group.button("Reconnect")).toBeEnabled();
+  expect(group.getAllByText("Unknown")).toHaveLength(1);
+  const user = userEvent.setup({ delay: null });
+  await user.hover(row.getByText("Unknown"));
+  const hint = await screen.findByText(
+    "Usage updates when you use this account.",
+  );
+  expect(hint).toBeInTheDocument();
+
+  context.mocks.data.personalModelProviders([
+    {
+      ...empty,
+      subscriptionUsageCachedAt: march,
+      subscriptionUsage: { fiveHour: null, weekly: usageWindow(0, 604_800) },
+    },
+  ]);
+  context.mocks.ably.trigger("runModelsChanged");
+  await row.findByText("0%");
+  expect(row.queryByText("Unknown")).toBeNull();
+  expect(hint).not.toBeInTheDocument();
+  expect(
+    row.getByRole("progressbar", { name: /Week remaining/u }),
+  ).toHaveAttribute("aria-valuenow", "0");
+});
+
 test("Models distinguishes an older quota with unknown resets from an account with no resets", async () => {
   mockNow(new Date(march), context.signal);
   const unknown = personalAccount("ChatGPT", 1, {
@@ -1053,9 +1230,44 @@ test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped ring
   expect(row.getAllByText("0%")).toHaveLength(3);
 });
 
+test("Disconnecting a Codex account restores Connect account alongside a hidden account", async () => {
+  const hidden = personalAccount("ChatGPT", 1, {
+    hideAccountIdentity: true,
+    accountEmail: null,
+    workspaceName: null,
+  });
+  const other = personalAccount("ChatGPT", 2, {
+    hideAccountIdentity: false,
+    accountEmail: null,
+    workspaceName: null,
+    needsReconnect: true,
+  });
+  context.mocks.data.personalModelProviders([hidden, other]);
+  await models();
+  const codex = await providerGroup("ChatGPT (Codex)");
+  const row = within(await codex.findByTestId("oauth-account-" + other.id));
+  expect(codex.queryByText("Connect account")).toBeNull();
+  expect(codex.button("Reconnect")).toBeEnabled();
+  click(row.getByLabelText("More options", { selector: "button" }));
+  click(
+    await within(await screen.findByRole("menu")).findByText(
+      "Disconnect account",
+      { exact: true },
+    ),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Disconnect ChatGPT (Codex)?",
+  });
+  click(getAction("button", "Disconnect account", dialog));
+  await codex.findByText("Connect account");
+  expect(codex.button("Connect account")).toBeEnabled();
+  expect(codex.getByTestId("oauth-account-" + hidden.id)).toBeInTheDocument();
+});
+
 test("Hidden subscription accounts omit the account name line while preserving status, plan, usage rings, and actions", async () => {
   mockNow(new Date(march), context.signal);
   const hidden = personalAccount("ChatGPT", 1, {
+    hideAccountIdentity: true,
     accountEmail: null,
     workspaceName: null,
     planType: "pro",

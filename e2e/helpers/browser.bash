@@ -493,54 +493,6 @@ generate_password() {
 }
 
 # ---------------------------------------------------------------------------
-# create_clerk_sign_in_token — Create a Clerk sign-in token for e2e test user
-# Requires CLERK_SECRET_KEY. Exports SIGN_IN_TOKEN on success.
-# ---------------------------------------------------------------------------
-create_clerk_sign_in_token() {
-  if [[ -z "${CLERK_SECRET_KEY:-}" ]]; then
-    echo "CLERK_SECRET_KEY is required but not set" >&2
-    return 1
-  fi
-
-  local email="${E2E_ACCOUNT}"
-
-  local clerk_api_url="https://api.clerk.com"
-
-  # Resolve user ID from email
-  local users_response
-  users_response=$(curl -sS -X GET \
-    "${clerk_api_url}/v1/users?email_address[]=${email}" \
-    -H "Authorization: Bearer ${CLERK_SECRET_KEY}" \
-    -H "Content-Type: application/json")
-
-  local user_id
-  user_id=$(echo "$users_response" | jq -e -r '.[0].id' 2>/dev/null)
-  if [[ -z "$user_id" || "$user_id" == "null" ]]; then
-    echo "Failed to resolve user ID for ${email}" >&2
-    echo "API response: ${users_response}" >&2
-    return 1
-  fi
-
-  # Create sign-in token
-  local token_response
-  token_response=$(curl -sS -X POST \
-    "${clerk_api_url}/v1/sign_in_tokens" \
-    -H "Authorization: Bearer ${CLERK_SECRET_KEY}" \
-    -H "Content-Type: application/json" \
-    -d "{\"user_id\": \"${user_id}\", \"expires_in_seconds\": 300}")
-
-  local token
-  token=$(echo "$token_response" | jq -e -r '.token' 2>/dev/null)
-  if [[ -z "$token" || "$token" == "null" ]]; then
-    echo "Failed to create sign-in token" >&2
-    echo "API response: ${token_response}" >&2
-    return 1
-  fi
-
-  export SIGN_IN_TOKEN="$token"
-}
-
-# ---------------------------------------------------------------------------
 # delete_e2e_account_if_exists — Delete the E2E_ACCOUNT from Clerk if it exists
 # Call this before sign-up to ensure a clean test state.
 # Requires CLERK_SECRET_KEY and E2E_ACCOUNT to be set.
@@ -623,41 +575,6 @@ derive_app_url() {
   source="${source/\/\/www./\/\/app.}"
   source="${source/-www./-app.}"
   printf '%s' "$source"
-}
-
-# ---------------------------------------------------------------------------
-# sign_in_via_token — Sign in via Clerk token and wait for redirect
-# Requires SIGN_IN_TOKEN to be set (call create_clerk_sign_in_token first).
-# Usage: sign_in_via_token [base_url]
-#   base_url — URL to sign in on (default: APP_URL, fallback: derived app URL)
-# ---------------------------------------------------------------------------
-sign_in_via_token() {
-  local base_url="${1:-$(derive_app_url)}"
-  open_browser_page "${base_url}/sign-in-token?token=${SIGN_IN_TOKEN}"
-
-  wait_for_browser_target --fn \
-    "!window.location.pathname.includes('/sign-in-token')"
-
-  local current_url
-  current_url=$(agent_browser_on_page get url 2>/dev/null || true)
-  if ! url_is_on_app "$current_url" "$base_url"; then
-    echo "Failed to redirect after sign-in-token" >&2
-    return 1
-  fi
-
-  # Dismiss cookie banner if present
-  dismiss_cookie_banner
-}
-
-# ---------------------------------------------------------------------------
-# sign_in_via_token_on_app — Sign in via Clerk token on the platform app domain
-# Opens /sign-in-token, waits for auth redirect, dismisses cookie banner.
-# Requires APP_URL and SIGN_IN_TOKEN to be set.
-# ---------------------------------------------------------------------------
-sign_in_via_token_on_app() {
-  echo "# Signing in via token on platform app..." >&3
-  sign_in_via_token "$APP_URL"
-  echo "# Authentication complete!" >&3
 }
 
 # ---------------------------------------------------------------------------

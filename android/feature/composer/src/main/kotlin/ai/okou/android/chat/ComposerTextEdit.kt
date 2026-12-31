@@ -5,7 +5,7 @@ import androidx.compose.ui.text.TextRange
 /** A programmatic edit updates the text, bindings and selection together. */
 data class ComposerTextEdit(val content: ComposerInlineContent, val selection: TextRange)
 
-// A picker or dictation can start before the editor observes a newly bound label.
+// A picker can start before the editor observes a newly bound label.
 fun ComposerInlineContent.atSelection(
     selection: TextRange,
     composition: TextRange? = null,

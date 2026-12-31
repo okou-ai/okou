@@ -19,14 +19,14 @@ import {
 import type { ImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
-import { webhookStripeContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
+import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { billingStatusRoutes } from "../billing-status";
@@ -35,11 +35,11 @@ import { imageIoGenerateRoutes } from "../image-io-generate";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksBuiltInGenerationRoutes } from "../webhooks-built-in-generations";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createImageRun } from "./helpers/public-image-run";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
+import { purchaseToolCredits } from "./helpers/public-tool-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -47,7 +47,6 @@ const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 const FAL_KEY = "test-fal-key";
-const STRIPE_WEBHOOK_SECRET = "whsec_image_io_test";
 
 const REALTIME_TOKEN_REQUEST = Object.freeze({
   keyName: "test-key",
@@ -83,7 +82,6 @@ function signIn(actor: ApiTestUser) {
 
 function configureImageProviderEnv(): void {
   mockEnv("FAL_KEY", FAL_KEY);
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
   context.mocks.ably.createTokenRequest.mockResolvedValue(
     REALTIME_TOKEN_REQUEST,
   );
@@ -142,41 +140,6 @@ function installStorageTracker(
   return tracker;
 }
 
-async function grantCredits(
-  actor: ApiTestUser,
-  credits: number,
-): Promise<void> {
-  if (credits <= 0) {
-    return;
-  }
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
-  const event = {
-    id: `evt_credit_${randomUUID()}`,
-    type: "invoice.paid",
-    created: Math.floor(now() / 1000),
-    data: {
-      object: {
-        id: `in_credit_${randomUUID().slice(0, 8)}`,
-        customer: null,
-        subtotal: credits / 10,
-        metadata: { type: "credit_purchase", orgId: actor.orgId },
-        parent: null,
-        lines: { has_more: false, data: [] },
-      },
-    },
-  };
-  context.mocks.stripe.webhooks.constructEventAsync.mockReturnValueOnce(event);
-  await accept(
-    setupApp({ context, routes: webhooksStripeRoutes })(
-      webhookStripeContract,
-    ).post({
-      body: JSON.stringify(event),
-      extraHeaders: { "stripe-signature": "t=1,v1=credit-purchase" },
-    }),
-    [200],
-  );
-}
-
 async function setImageModel(
   actor: ApiTestUser,
   selectedImageModel: ImageModelId,
@@ -201,10 +164,32 @@ async function setupAdmin(options: {
   const admin = bdd.user({ orgRole: "org:admin" });
   mockClerkUsers(context, [{ id: admin.userId, createdAt: now() }]);
   if (options.credits > 0) {
-    await publicPlanLifecycle(context, admin).update("active");
+    const subscription = await publicPlanLifecycle(
+      context,
+      admin,
+      "pro",
+      undefined,
+      { stripeTransport: "http" },
+    ).update("active");
+    await purchaseToolCredits(context, admin, {
+      credits: options.credits,
+      customerId: subscription.customer,
+      invoiceId: `in_credit_${randomUUID().slice(0, 8)}`,
+      stripeTransport: "http",
+    });
   }
-  await grantCredits(admin, options.credits);
   await setImageModel(admin, options.model);
+  return admin;
+}
+
+async function setupQwenImage3() {
+  const admin = await setupAdmin({
+    credits: 1000,
+    model: "alibaba/qwen-image-3/text-to-image",
+  });
+  await createAuthDeviceSupportApi(context).updateFeatureSwitches(admin, {
+    qwenImage35: false,
+  });
   return admin;
 }
 
@@ -933,10 +918,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-065 rejects a Qwen Image 3 size above the provider's pixel cap", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
 
     const response = await accept(
       generateClient(admin).post({
@@ -1367,11 +1349,194 @@ describe("POST /api/image-io/generate", () => {
     });
   });
 
-  it("image-io-generate-073 generates Qwen Image 3 images through fal and bills the standard resolution tier", async () => {
+  it.each([
+    { count: 0, edge: 1024, credits: 12, format: "webp" },
+    { count: 1, edge: 1024, credits: 20, format: "jpeg" },
+    { count: 10, edge: 2048, credits: 104, format: "png" },
+  ] as const)(
+    "uses fal for Qwen Image 3.5 and charges once for $count references and one $edge px output",
+    async ({ count, edge, credits, format }) => {
+      const admin = await setupAdmin({
+        credits: 1000,
+        model: "alibaba/qwen-image-3/text-to-image",
+      });
+      const { putPaths } = installArtifactStorageHttp(context);
+      const prompt =
+        count === 1
+          ? "Make the teapot blue, preserve the background"
+          : "A blue teapot on a transparent background";
+      const imageUrls = Array.from({ length: count }, (_, index) => {
+        return `https://images.example.test/${index}.png`;
+      });
+      const endpointPath = count
+        ? "alibaba/qwen-image-3.5/edit"
+        : "alibaba/qwen-image-3.5/text-to-image";
+      const imageUrl = `https://fal.media/qwen35.${format}`;
+      const contentType = `image/${format}`;
+      const fal = installFalSuccessFixture({
+        endpointPath,
+        imageUrl,
+        contentType,
+        // 2048 × 2048 PNG header for a callback with no dimensions.
+        ...(count === 10
+          ? {
+              imageBytes: Buffer.from(
+                "89504e470d0a1a0a0000000d4948445200000800000008000806000000",
+                "hex",
+              ),
+            }
+          : {}),
+      });
+      const receipt = await accept(
+        generateClient(admin).post({
+          headers,
+          body: {
+            prompt,
+            imageUrls,
+            size: count ? "auto" : "1024x1024",
+            outputFormat: format,
+            background: count === 1 ? "opaque" : "transparent",
+            inputFidelity: count === 1 ? "high" : undefined,
+            seed: 42,
+          },
+        }),
+        [202],
+      );
+      expect(receipt.body.clientReconciliation).toBeUndefined();
+      expect(fal.requests[0]?.authorization).toBe(`Key ${FAL_KEY}`);
+      expect(fal.requests[0]?.body).toStrictEqual({
+        prompt,
+        num_images: 1,
+        output_format: format,
+        seed: 42,
+        ...(count
+          ? { image_urls: imageUrls }
+          : { image_size: { width: 1024, height: 1024 } }),
+        ...(count === 1
+          ? { background: "auto", consistent_edit: true }
+          : { background: "transparent" }),
+      });
+      const { generationId } = receipt.body;
+      const outsider = bdd.user({ orgId: admin.orgId });
+      const jobs = setupApp({ context, routes: builtInGenerationRoutes })(
+        builtInGenerationContract,
+      );
+      await accept(
+        jobs.get({ headers: signIn(outsider), params: { generationId } }),
+        [404],
+      );
+      await expect(readBalance(admin)).resolves.toBe(1000);
+      const callback = {
+        request_id: fal.requestId,
+        status: "OK",
+        payload: {
+          images: [
+            {
+              url: imageUrl,
+              content_type: contentType,
+              ...(count === 10 ? {} : { width: edge, height: edge }),
+            },
+          ],
+        },
+      };
+      const webhook = fal.requests[0]?.webhookUrl ?? null;
+      await postFalWebhook(webhook, callback);
+      const result = parseCompletedResult(
+        await readGeneration(admin, generationId),
+      );
+      expect(result).toMatchObject({
+        provider: "fal",
+        model: "alibaba/qwen-image-3.5",
+        creditsCharged: credits,
+        imageSize: `${edge}x${edge}`,
+        outputFormat: format,
+        billingCategory: edge === 1024 ? "output_image.1k" : "output_image.2k",
+      });
+      // The reference JSON and the image are separate objects.
+      const writes = [...putPaths];
+      expect(
+        writes.filter((path) => {
+          return path.endsWith(`/${result.id}/${result.filename}`);
+        }),
+      ).toHaveLength(1);
+      await expect(readBalance(admin)).resolves.toBe(1000 - credits);
+      await postFalWebhook(webhook, callback);
+      expect(fal.requests).toHaveLength(1);
+      expect(putPaths).toStrictEqual(writes);
+      await expect(readBalance(admin)).resolves.toBe(1000 - credits);
+    },
+  );
+
+  it("validates Qwen Image 3.5 options before sending a request to fal", async () => {
     const admin = await setupAdmin({
       credits: 1000,
       model: "alibaba/qwen-image-3/text-to-image",
     });
+    const imageUrl = "https://images.example.test/teapot.png";
+    const client = generateClient(admin);
+    for (const options of [
+      { imageUrl, inputFidelity: "high", background: "transparent" },
+      { outputFormat: "jpeg", background: "transparent" },
+      {
+        imageUrls: Array.from({ length: 11 }, (_, index) => {
+          return `https://images.example.test/${index}.png`;
+        }),
+      },
+      { seed: 2_147_483_648 },
+      { prompt: "A".repeat(5001) },
+    ] as const) {
+      await accept(
+        client.post({ headers, body: { prompt: "A teapot", ...options } }),
+        [400],
+      );
+    }
+    mockEnv("FAL_KEY", undefined);
+    const response = await accept(
+      client.post({ headers, body: { prompt: "Blue teapot" } }),
+      [503],
+    );
+    expect(response.body.error.code).toBe("NOT_CONFIGURED");
+    await expect(readBalance(admin)).resolves.toBe(1000);
+  });
+
+  it.each(["provider rejection", "unreadable auto-sized image"] as const)(
+    "does not charge for a fal Qwen Image 3.5 failure (%s)",
+    async (failure) => {
+      const admin = await setupAdmin({
+        credits: 1000,
+        model: "alibaba/qwen-image-3/text-to-image",
+      });
+      const fal = installFalSuccessFixture({
+        endpointPath: "alibaba/qwen-image-3.5/text-to-image",
+        imageUrl: "https://fal.media/unused.png",
+        contentType: "image/png",
+      });
+      const receipt = await accept(
+        generateClient(admin).post({
+          headers,
+          body: { prompt: "A blue teapot", size: "auto" },
+        }),
+        [202],
+      );
+      expect(fal.requests[0]?.body.image_size).toBeNull();
+      await postFalWebhook(fal.requests[0]?.webhookUrl ?? null, {
+        request_id: fal.requestId,
+        ...(failure === "provider rejection"
+          ? { status: "ERROR", error: "Invalid status code: 403" }
+          : {
+              status: "OK",
+              payload: { images: [{ url: "https://fal.media/unused.png" }] },
+            }),
+      });
+      await expect(
+        readGeneration(admin, receipt.body.generationId),
+      ).resolves.toMatchObject({ status: "failed" });
+      await expect(readBalance(admin)).resolves.toBe(1000);
+    },
+  );
+
+  it("image-io-generate-073 generates Qwen Image 3 images through fal and bills the standard resolution tier", async () => {
+    const admin = await setupQwenImage3();
     installStorageTracker();
     const fal = installFalSuccessFixture({
       endpointPath: "alibaba/qwen-image-3/text-to-image",
@@ -1433,10 +1598,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-074 bills Qwen Image 3 at the high resolution tier above 2,250,000 output pixels", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
     installStorageTracker();
     const fal = installFalSuccessFixture({
       endpointPath: "alibaba/qwen-image-3/text-to-image",
@@ -1482,10 +1644,7 @@ describe("POST /api/image-io/generate", () => {
   });
 
   it("image-io-generate-075 edits with Qwen Image 3 through fal and caps its reference images at three", async () => {
-    const admin = await setupAdmin({
-      credits: 1000,
-      model: "alibaba/qwen-image-3/text-to-image",
-    });
+    const admin = await setupQwenImage3();
     const firstKey = "artifacts/abcdef1234.png";
     const secondKey = "artifacts/xyzabc5678.png";
     const storage = installStorageTracker({

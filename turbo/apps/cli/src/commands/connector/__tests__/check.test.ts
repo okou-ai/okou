@@ -1,3 +1,8 @@
+import {
+  issuedActions,
+  actionPath,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { testContext } from "../../../test/cli-context";
@@ -97,6 +102,46 @@ it.each([
     "google-workspace-slides-mcp",
     "OKOU_GOOGLE_SLIDES_MCP_ONLY",
   ],
+  [
+    "google-docs",
+    "Docs",
+    "https://docs.googleapis.com",
+    "/v1/documents/abc",
+    "GOOGLE_DOCS_TOKEN",
+    "documents.read",
+    "google-workspace-docs-mcp",
+    "OKOU_GOOGLE_DOCS_MCP_ONLY",
+  ],
+  [
+    "google-sheets",
+    "Sheets",
+    "https://sheets.googleapis.com",
+    "/v4/spreadsheets/abc",
+    "GOOGLE_SHEETS_TOKEN",
+    "spreadsheets.read",
+    "google-workspace-sheets-mcp",
+    "OKOU_GOOGLE_SHEETS_MCP_ONLY",
+  ],
+  [
+    "google-calendar",
+    "Calendar",
+    "https://www.googleapis.com/calendar",
+    "/v3/users/me/calendarList",
+    "GOOGLE_CALENDAR_TOKEN",
+    "events.read",
+    "google-workspace-calendar-mcp",
+    "OKOU_GOOGLE_CALENDAR_MCP_ONLY",
+  ],
+  [
+    "google-contacts",
+    "Contacts",
+    "https://people.googleapis.com",
+    "/v1/people:searchContacts",
+    "GOOGLE_CONTACTS_TOKEN",
+    "people.searchContacts",
+    "google-workspace-people-mcp",
+    "OKOU_GOOGLE_CONTACTS_MCP_ONLY",
+  ],
 ] as const)(
   "directs %s (%s) diagnostics and grant requests for %s to the matching service",
   async (slug, label, base, path, token, permission, official, flag) => {
@@ -186,6 +231,7 @@ it("keeps an unavailable Gmail diagnostic without retrying the HTTP route", asyn
   await expect(rejected(...args)).resolves.toContain(command);
 });
 
+stubChatActions();
 describe("current member", () => {
   it.each([
     { name: "no accounts", accounts: [], message: "not connected" },
@@ -308,7 +354,7 @@ describe("current member", () => {
       environment: [{ name: variable, present: true }],
       actions: expect.arrayContaining([
         expect.objectContaining({
-          url: "https://app.okou.ai/connectors/slack/connect",
+          url: "https://app.okou.ai" + actionPath,
         }),
       ]),
     });
@@ -320,9 +366,7 @@ describe("current member", () => {
     inventory(cli, secondary, current);
     diagnose(cli, environment);
     const out = await text(...byName);
-    expect(out).toContain(
-      "https://app.okou.ai/connectors/slack/reconnect/" + current.id,
-    );
+    expect(out).toContain("https://app.okou.ai" + actionPath);
     expect(out).not.toContain(secondary.id);
   });
 });
@@ -547,7 +591,10 @@ describe("Run identity and Chat allowance", () => {
     const requests = inventory(cli, account());
     diagnose(cli, environment);
     const out = await text(...byName);
-    expect(out).toContain("/slack/reconnect/" + selected);
+    expect(out).toContain(actionPath);
+    expect(issuedActions.at(-1)?.request.arguments).toMatchObject({
+      connectionId: selected,
+    });
     expect(requests).toEqual([]);
   });
   it.each(["configuration_incomplete", "configuration_invalid"])(
@@ -558,7 +605,10 @@ describe("Run identity and Chat allowance", () => {
       diagnose(cli, environment);
       const out = await text(...byName);
       expect(out).toContain("Reconnect reason: " + reason);
-      expect(out).toContain("/slack/reconnect/" + selected);
+      expect(out).toContain(actionPath);
+      expect(issuedActions.at(-1)?.request.arguments).toMatchObject({
+        connectionId: selected,
+      });
       expect(out).toContain("Missing required configuration: workspace");
       expect(await json(...byName)).toMatchObject({
         account: {
@@ -620,14 +670,12 @@ describe("Run identity and Chat allowance", () => {
     const scheme = from.startsWith("localhost") ? "http://" : "https://";
     const api = scheme + from;
     vi.stubEnv("OKOU_API_BACKEND_URL", api);
-    const { selected } = await admitted(cli, {
+    await admitted(cli, {
       api,
       reason: "credential_expired",
     });
     diagnose(cli, environment, api);
-    expect(await text(...byName)).toContain(
-      scheme + to + "/connectors/slack/reconnect/" + selected,
-    );
+    expect(await text(...byName)).toContain(scheme + to + actionPath);
   });
   it("requires a next step to generate the run account reconnect link", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", thread);

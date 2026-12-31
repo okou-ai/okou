@@ -4,6 +4,7 @@ import { useGet, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { activeRoute$ } from "../../signals/active-route.ts";
+import { mcpSignupRedirect } from "../../signals/mcp-request.ts";
 import {
   buildAuthModeSwitchUrl,
   buildSignInRedirectUrl,
@@ -52,9 +53,8 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
     location.search,
     location.hash,
   );
-  const signUpRedirectUrl = buildSignupRedirectUrl(
-    location.search,
-    location.hash,
+  const signUpRedirectUrl = mcpSignupRedirect(
+    buildSignupRedirectUrl(location.search, location.hash),
   );
 
   if (mode === "sign-in") {
@@ -63,7 +63,7 @@ function AuthV1PageContent({ mode }: Pick<AuthV1PageProps, "mode">) {
         {activeRoute === "signIn" && (
           <GoogleOneTap
             signInForceRedirectUrl={signInRedirectUrl}
-            signUpForceRedirectUrl={signInRedirectUrl}
+            signUpForceRedirectUrl={mcpSignupRedirect(signInRedirectUrl)}
           />
         )}
         <AuthV1Layout authBrand={authBrand}>

@@ -92,14 +92,6 @@ function writeAscii(bytes: Uint8Array, offset: number, value: string): void {
   }
 }
 
-function readAscii4(view: DataView, offset: number): string {
-  let value = "";
-  for (let index = 0; index < 4; index += 1) {
-    value += String.fromCharCode(view.getUint8(offset + index));
-  }
-  return value;
-}
-
 export function encodeVoiceDraftPcmWav(samples: Float32Array): Blob {
   const dataSize = samples.length * 2;
   const buffer = new ArrayBuffer(44 + dataSize);
@@ -127,59 +119,6 @@ export function encodeVoiceDraftPcmWav(samples: Float32Array): Blob {
     );
   }
   return new Blob([buffer], { type: "audio/wav" });
-}
-
-export function decodeVoiceDraftPcmWav(
-  buffer: ArrayBuffer,
-): Float32Array | null {
-  if (buffer.byteLength < 44) {
-    return null;
-  }
-  const view = new DataView(buffer);
-  if (readAscii4(view, 0) !== "RIFF" || readAscii4(view, 8) !== "WAVE") {
-    return null;
-  }
-
-  let validFormat = false;
-  let dataOffset: number | undefined;
-  let dataSize: number | undefined;
-  let offset = 12;
-  while (offset + 8 <= buffer.byteLength) {
-    const chunkName = readAscii4(view, offset);
-    const chunkSize = view.getUint32(offset + 4, true);
-    const chunkDataOffset = offset + 8;
-    const chunkEnd = chunkDataOffset + chunkSize;
-    if (chunkEnd > buffer.byteLength) {
-      return null;
-    }
-    if (chunkName === "fmt " && chunkSize >= 16) {
-      validFormat =
-        view.getUint16(chunkDataOffset, true) === 1 &&
-        view.getUint16(chunkDataOffset + 2, true) === 1 &&
-        view.getUint32(chunkDataOffset + 4, true) ===
-          VOICE_DRAFT_PCM_SAMPLE_RATE &&
-        view.getUint16(chunkDataOffset + 14, true) === 16;
-    }
-    if (chunkName === "data") {
-      dataOffset = chunkDataOffset;
-      dataSize = chunkSize;
-    }
-    offset = chunkEnd + (chunkSize % 2);
-  }
-  if (
-    !validFormat ||
-    dataOffset === undefined ||
-    dataSize === undefined ||
-    dataSize % 2 !== 0
-  ) {
-    return null;
-  }
-
-  const samples = new Float32Array(dataSize / 2);
-  for (let index = 0; index < samples.length; index += 1) {
-    samples[index] = view.getInt16(dataOffset + index * 2, true) / 32_768;
-  }
-  return samples;
 }
 
 async function persistVoiceDraftSamples(

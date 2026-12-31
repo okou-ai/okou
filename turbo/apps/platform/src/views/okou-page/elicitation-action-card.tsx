@@ -12,6 +12,7 @@ import {
   type McpElicitationFieldIssue,
   type McpElicitationPayload,
   type McpElicitationStringFormat,
+  WORKSPACE_SOURCE,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
@@ -48,7 +49,6 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  WORKSPACE_SOURCE,
   idleGrantStatus$,
   type ElicitationActionSignals,
   type ElicitationFormSignals,
@@ -79,6 +79,10 @@ import {
 import { now } from "../../lib/time.ts";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import { ChatActionCardFacts } from "./components/chat-action-card.tsx";
+import {
+  preventActivationOnSelection,
+  startControlSelection,
+} from "../components/selects-control-text.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   ProviderApprovalSummary,
@@ -90,6 +94,7 @@ import {
 } from "./provider-approval-summary.tsx";
 import {
   gmailActionName,
+  approvalConnectorName,
   isGmail,
   workspaceAction,
 } from "./google-approval-copy.ts";
@@ -190,11 +195,13 @@ function useProviderCard(signals: ElicitationActionSignals) {
 type ProviderCardState = ReturnType<typeof useProviderCard>;
 
 function ProviderDecision({
+  inline,
   signals,
   card,
   form,
   choices,
 }: {
+  readonly inline: boolean;
   readonly signals: ElicitationActionSignals;
   readonly card: ProviderCardState;
   readonly form: ElicitationFormSignals;
@@ -211,6 +218,7 @@ function ProviderDecision({
         />
       ) : (
         <GrantActions
+          inline={inline}
           signals={signals}
           form={form}
           choices={choices}
@@ -245,12 +253,13 @@ function ProviderPermissionCard({
             message={form.payload.message}
           />
           {choices.description && (
-            <p className="text-sm text-muted-foreground wrap-anywhere">
+            <p className="text-sm text-muted-foreground wrap-anywhere mac-window:select-text">
               {approvalPrompt(choices.description)}
             </p>
           )}
           {verify && <PermissionError save />}
           <ProviderDecision
+            inline={false}
             signals={signals}
             card={card}
             form={form}
@@ -291,16 +300,32 @@ function InlineProviderCard({
 }) {
   const { form, answered, loading, failed, provider, choices, status, verify } =
     card;
+  const { t } = useTranslation();
   const error = usePermissionError(verify);
+  const target = providerTarget(card);
+  const missingDetails =
+    answered && !form && !provider.question && !provider.name && !target;
   return (
     <PermissionCard
       testId="elicitation-action-card"
       busy={loading || !!(status?.locked && !status.decided)}
       icon={provider.icon}
       connectorName={provider.name}
-      question={provider.question}
+      question={
+        missingDetails
+          ? t(($) => {
+              return $.chat.elicitation.grantHistory;
+            })
+          : provider.question
+      }
       description={
-        <ChatActionCardFacts facts={[providerTarget(card), provider.account]} />
+        missingDetails ? (
+          t(($) => {
+            return $.chat.elicitation.grantDetailsUnavailable;
+          })
+        ) : (
+          <ChatActionCardFacts facts={[target, provider.account]} />
+        )
       }
       details={
         form &&
@@ -316,6 +341,7 @@ function InlineProviderCard({
     >
       {form && choices ? (
         <ProviderDecision
+          inline
           signals={signals}
           card={card}
           form={form}
@@ -516,11 +542,12 @@ function useGrantSummary(
   const { t } = useTranslation();
   const { slug, toolName } = grant.target;
   const gmail = isGmail(slug);
+  const remediation = useGoogleRemediation(slug);
   const name = gmail
     ? t(($) => {
         return $.chat.elicitation.gmail.name;
       })
-    : (metadata?.label ?? slug);
+    : approvalConnectorName(slug, metadata?.label, remediation);
   const description =
     (gmail && gmailActionName(toolName, t)) ||
     metadata?.permissions.find((item) => {
@@ -573,7 +600,12 @@ function ToolGrantCard({
         testId="elicitation-action-card"
         busy={loading || (locked && !decided)}
         icon={metadata?.icon ?? connectorCatalogIcon(slug)}
-        connectorName={name}
+        question={t(
+          ($) => {
+            return $.chat.permissions.toolTitle;
+          },
+          { connectorName: name },
+        )}
         description={<ChatActionCardFacts facts={[description, lifetime]} />}
         details={
           <>
@@ -589,7 +621,7 @@ function ToolGrantCard({
       >
         <div className="flex w-full min-w-0 items-center justify-end gap-2 text-sm">
           {form && !verify ? (
-            <GrantActions signals={signals} form={form} />
+            <GrantActions inline={!standalone} signals={signals} form={form} />
           ) : answered ? (
             <GrantReceipt signals={signals} />
           ) : (
@@ -726,11 +758,13 @@ function SavedGrantActions({
 }
 
 function GrantActions({
+  inline,
   form,
   signals,
   choices,
   forward,
 }: {
+  readonly inline: boolean;
   readonly forward?: boolean;
   readonly signals: ElicitationActionSignals;
   readonly form: ElicitationFormSignals;
@@ -792,6 +826,7 @@ function GrantActions({
   if (choices) {
     return (
       <GoogleApprovalActions
+        inline={inline}
         choices={choices}
         action={
           form.payload.source && form.toolContext
@@ -816,6 +851,7 @@ function GrantActions({
   return (
     signals.grant && (
       <ToolGrantButtons
+        inline={inline}
         form={form}
         busy={busy}
         pending={pending}
@@ -837,12 +873,14 @@ function GrantActions({
 }
 
 function ToolGrantButtons({
+  inline,
   form,
   busy,
   pending,
   deny,
   allow,
 }: {
+  readonly inline: boolean;
   readonly form: ElicitationFormSignals;
   readonly busy: boolean;
   readonly pending: ElicitationInFlightAction;
@@ -851,12 +889,14 @@ function ToolGrantButtons({
 }) {
   // The answer being sent, or the last one that failed, keeps its duration.
   const chosen = useGet(form.draft$).duration;
+  const updateFieldValue = useSet(form.updateFieldValue$);
   const duration =
     parseUserPermissionGrantExpiresIn(
       typeof chosen === "string" ? chosen : null,
     ) ?? DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
   return (
     <PermissionDecisionButtons
+      inline={inline}
       disabled={busy}
       pending={
         pending === "decline"
@@ -871,6 +911,9 @@ function ToolGrantButtons({
         <AllowDurationItems
           options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
           value={duration}
+          select={(value) => {
+            updateFieldValue("duration", value, false);
+          }}
           allow={allow}
         />
       }
@@ -941,7 +984,7 @@ function ElicitationCardHeader({
         {(title || source) && (
           <div className="flex flex-wrap items-center gap-2">
             {title && (
-              <h3 className="text-[0.9375rem] font-medium leading-5 text-foreground">
+              <h3 className="text-[0.9375rem] font-medium leading-5 text-foreground mac-window:select-text">
                 {title}
               </h3>
             )}
@@ -952,7 +995,7 @@ function ElicitationCardHeader({
             )}
           </div>
         )}
-        <p className="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">
+        <p className="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground mac-window:select-text">
           {message}
         </p>
       </div>
@@ -1534,7 +1577,11 @@ function QuestionHeader({
     <div className="space-y-2">
       {(title || source) && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {title && <h3 className="text-sm font-medium">{title}</h3>}
+          {title && (
+            <h3 className="text-sm font-medium mac-window:select-text">
+              {title}
+            </h3>
+          )}
           {source && (
             <Badge className="max-w-full whitespace-normal break-words">
               {source}
@@ -1544,19 +1591,19 @@ function QuestionHeader({
         </div>
       )}
       {message !== DEFAULT_QUESTION_MESSAGE && (
-        <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+        <p className="whitespace-pre-wrap text-sm text-muted-foreground mac-window:select-text">
           {message}
         </p>
       )}
       <div className="flex items-start gap-2">
         {field.type !== "boolean" && (
           <h3
-            className="min-w-0 py-1 text-sm font-medium leading-5"
+            className="min-w-0 py-1 text-sm font-medium leading-5 mac-window:select-text"
             aria-live="polite"
           >
             {field.title ?? key}
             {field.type === "array" && (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
+              <span className="ml-2 text-xs font-normal text-muted-foreground mac-window:select-none">
                 {t(($) => {
                   return $.chat.elicitation.multi;
                 })}
@@ -1800,7 +1847,11 @@ function ElicitationBooleanField({
 }) {
   return (
     <>
-      <label className="flex cursor-default items-start gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed">
+      <label
+        onPointerDown={startControlSelection}
+        onClick={preventActivationOnSelection}
+        className="flex cursor-default items-start gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed"
+      >
         <Checkbox
           checked={checked}
           disabled={disabled}
@@ -1811,7 +1862,7 @@ function ElicitationBooleanField({
             onCheckedChange(nextChecked === true);
           }}
         />
-        <span className="min-w-0 flex-1 font-medium leading-5">
+        <span className="min-w-0 flex-1 font-medium leading-5 mac-window:select-text">
           {label}
           {required && (
             <span aria-hidden="true" className="ml-0.5 text-destructive">
@@ -1821,7 +1872,7 @@ function ElicitationBooleanField({
         </span>
       </label>
       {description && (
-        <p className="pl-[1.625rem] text-xs leading-4 text-muted-foreground">
+        <p className="pl-[1.625rem] text-xs leading-4 text-muted-foreground mac-window:select-text">
           {description}
         </p>
       )}
@@ -1934,12 +1985,12 @@ function ElicitationFormField({
 
   const header = paged ? (
     field.description && (
-      <span className="block text-xs leading-4 text-muted-foreground">
+      <span className="block text-xs leading-4 text-muted-foreground mac-window:select-text">
         {field.description}
       </span>
     )
   ) : (
-    <span className="block space-y-0.5">
+    <span className="block space-y-0.5 mac-window:select-text">
       <span className="block text-sm font-medium leading-5 text-foreground">
         {label}
         {required && (
@@ -1993,7 +2044,11 @@ function ElicitationFormField({
           {children}
         </>
       ) : (
-        <label className="block space-y-1.5">
+        <label
+          onPointerDown={startControlSelection}
+          onClick={preventActivationOnSelection}
+          className="block space-y-1.5"
+        >
           {header}
           {control}
         </label>

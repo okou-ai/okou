@@ -17,7 +17,7 @@ struct OkouGlassControl: ViewModifier {
   var surface: Surface = .page
 
   /// How much of the page's background veils the glass over a picture.
-  private static let sceneVeil: Double = 0.85
+  static let sceneVeil: Double = 0.85
 
   private var veil: Color {
     switch surface {

@@ -12,10 +12,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ChildStdout;
 
-use crate::contained_command::{CommandStdio, ContainedCommand as Command, ContainedCommandExt};
+use crate::contained_command::{
+    CommandStdio, ContainedChild as Child, ContainedCommand as Command, ContainedCommandExt,
+};
 
 use crate::process_containment::ExecProcessContainment;
-use crate::shell_command::SpawnedCommand;
 
 #[derive(Clone)]
 pub(crate) enum GuestAgentProgram {
@@ -42,36 +43,32 @@ impl GuestAgentProgram {
 
 pub(crate) fn spawn_agent_command_with_pipes(
     env: &[(&str, &str)],
-    process_containment: ExecProcessContainment,
+    process_containment: &ExecProcessContainment,
     program: &GuestAgentProgram,
-) -> io::Result<SpawnedCommand> {
+) -> io::Result<Child> {
     spawn_agent_executable_with_pipes(program.executable(), env, process_containment)
 }
 
 fn spawn_agent_executable_with_pipes(
     executable: &Path,
     env: &[(&str, &str)],
-    process_containment: ExecProcessContainment,
-) -> io::Result<SpawnedCommand> {
-    let spawn_result = (|| {
-        crate::shell_command::validate_exec_environment(env)?;
-        validate_agent_executable(executable)?;
-        let (output_reader, output_writer) = cloexec_pipe()?;
-        let output_stderr = output_writer.try_clone()?;
+    process_containment: &ExecProcessContainment,
+) -> io::Result<Child> {
+    crate::shell_command::validate_exec_environment(env)?;
+    validate_agent_executable(executable)?;
+    let (output_reader, output_writer) = cloexec_pipe()?;
+    let output_stderr = output_writer.try_clone()?;
 
-        let mut command = Command::new(executable);
-        command
-            .env_clear()
-            .envs(env.iter().copied())
-            .stdout(CommandStdio::Owned(output_writer))
-            .stderr(CommandStdio::Owned(output_stderr));
-        crate::user::configure_guest_agent_command_environment(&mut command)?;
-        let mut child = command.spawn(false, &process_containment)?;
-        child.stdout = Some(ChildStdout::from(output_reader));
-        Ok(child)
-    })();
-
-    SpawnedCommand::from_spawn_result(spawn_result.map(|child| (child, None)), process_containment)
+    let mut command = Command::new(executable);
+    command
+        .env_clear()
+        .envs(env.iter().copied())
+        .stdout(CommandStdio::Owned(output_writer))
+        .stderr(CommandStdio::Owned(output_stderr));
+    crate::user::configure_guest_agent_command_environment(&mut command)?;
+    let mut child = command.spawn(false, process_containment)?;
+    child.stdout = Some(ChildStdout::from(output_reader));
+    Ok(child)
 }
 
 fn validate_agent_executable(executable: &Path) -> io::Result<()> {

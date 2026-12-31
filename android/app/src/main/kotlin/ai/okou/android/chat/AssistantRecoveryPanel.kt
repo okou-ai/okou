@@ -6,11 +6,11 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.WorkspaceConversationEditorActions
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.rememberShortDateTime
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settings.parseQuotaResetAt
+import ai.okou.android.settings.rememberSubscriptionResetTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -171,7 +171,7 @@ internal fun AssistantRecoveryPanel(
     val unknownReset = attemptReset != null && attempt.outcome == null
     val confirmedReset =
         resolvedData != null &&
-            attemptReset?.accountId == resolvedData.account?.id &&
+            attemptReset?.accountId == resolvedData.usage.account?.id &&
             attemptReset != null &&
             attempt.outcome != null &&
             attempt.outcome != RecoveryResetOutcome.NOCREDIT
@@ -187,19 +187,21 @@ internal fun AssistantRecoveryPanel(
             !resetWithNewerMessage
     val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
     val recoveryProgress = read.selection?.let(input.recovering::get)
-    val account = read.data?.resetAccount
+    val account = resolvedData?.usage?.resetAccount
     val cards = LocalConversationActionCards.current
     val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
     val resetButtonVisible =
         resolvedData != null &&
             resolvedData.classification.canContinue &&
             showActions &&
-            (resolvedData.resetAccount != null && !confirmedReset || unknownReset)
+            (account != null && !confirmedReset || unknownReset)
     val resetEnabled =
         !busy &&
             !savingModel &&
             !unresolvedOther &&
-            (!unknownReset || attemptReset.accountId == read.data?.account?.id)
+            (!unknownReset ||
+                (resolvedData?.usage?.canResetAccount == true &&
+                    attemptReset.accountId == resolvedData.usage.account?.id))
     val resetFocus =
         if (cards != null && cards.recovery != null && cards.composer != null) {
             rememberCardOverlayFocus(
@@ -246,7 +248,7 @@ internal fun AssistantRecoveryPanel(
                         RecoveryNote(
                             stringResource(
                                 if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
-                                    R.string.recovery_checking_reset
+                                    SettingsR.string.recovery_checking_reset
                                 else R.string.recovery_working,
                             ),
                             announced = true,
@@ -254,7 +256,7 @@ internal fun AssistantRecoveryPanel(
                     }
                 unknownReset || unresolvedOther ->
                     RecoveryNote(
-                        stringResource(R.string.recovery_reset_unknown),
+                        stringResource(SettingsR.string.recovery_reset_unknown),
                         announced = true,
                     )
                 attempt?.submitted == true ->
@@ -267,7 +269,7 @@ internal fun AssistantRecoveryPanel(
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
                 attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
-                    RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
+                    RecoveryNote(stringResource(SettingsR.string.recovery_no_credit), error = true)
             }
             if (showInlineActions)
                 ConversationActionButtons {
@@ -287,7 +289,7 @@ internal fun AssistantRecoveryPanel(
                                     FailureKind.Timeout,
                                     FailureKind.Autonomy,
                                     FailureKind.OutputLimit ->
-                                        UiR.string.conversation_action_continue
+                                        CardsR.string.conversation_action_continue
                                     else -> UiR.string.okou_retry
                                 },
                             )
@@ -306,11 +308,12 @@ internal fun AssistantRecoveryPanel(
                             unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting
                         val resetIdleLabel =
                             stringResource(
-                                if (isCheckRetry) R.string.recovery_reset_retry
+                                if (isCheckRetry) SettingsR.string.recovery_reset_retry
                                 else R.string.recovery_reset,
                             )
                         val resetPendingLabel =
-                            if (isCheckRetry) stringResource(R.string.recovery_checking_reset)
+                            if (isCheckRetry)
+                                stringResource(SettingsR.string.recovery_checking_reset)
                             else workingLabel
                         val pendingReset =
                             recoveryProgress == RecoveryOperationPhase.Resetting ||
@@ -357,12 +360,12 @@ internal fun recoveryResetEligible(
     if (read.selection != selection) return false
     val data = read.data ?: return false
     if (!data.classification.canContinue) return false
-    if (data.resetAccount?.reviewedRecoveryAccount() != account) return false
+    if (data.usage.resetAccount?.reviewedRecoveryAccount() != account) return false
     val entry = input.entry(target)
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }
     val unknownReset = attempt?.reset != null && attempt.outcome == null
     val confirmedReset =
-        attempt?.reset?.accountId == data.account?.id &&
+        attempt?.reset?.accountId == data.usage.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
             attempt.outcome != RecoveryResetOutcome.NOCREDIT
@@ -380,15 +383,15 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
         }
     val facts = buildList {
-        data.account?.visibleName?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_account), it))
+        data.usage.account?.visibleName?.let {
+            add(RecoveryFact(stringResource(SettingsR.string.recovery_account), it))
         }
-        for (value in data.resetTimes) {
-            recoveryDate(value)?.let {
-                add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
+        for (value in data.usage.resetTimes) {
+            rememberSubscriptionResetTime(value)?.let {
+                add(RecoveryFact(stringResource(SettingsR.string.recovery_reset_time), it))
             }
         }
-        data.account?.subscriptionResetCredits?.let {
+        data.usage.account?.subscriptionResetCredits?.let {
             add(
                 RecoveryFact(
                     stringResource(SettingsR.string.settings_account_reset_available),
@@ -401,12 +404,6 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
         }
     }
     RecoveryFacts(facts)
-}
-
-@Composable
-internal fun recoveryDate(value: String?): String? {
-    val time = remember(value) { parseQuotaResetAt(value)?.toEpochMilliseconds() }
-    return time?.let { rememberShortDateTime(it) }
 }
 
 @Composable

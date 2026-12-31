@@ -121,38 +121,3 @@ test("a brand guide uses exactly the selected reference set and preserves the us
     }),
   ).toMatchObject({ status: "invalid" });
 });
-
-test("an HTML-only built-in presentation template delivers HTML first and asks to convert only when PPTX is preferred", () => {
-  const withPptxPreference = buildGenerationTemplatePrompt({
-    type: "presentation",
-    selection: {
-      templateId: "template:html-ppt-chalkboard",
-      outputFormat: "pptx",
-    },
-  });
-  expect(withPptxPreference.status).toBe("resolved");
-  if (withPptxPreference.status === "resolved") {
-    expect(withPptxPreference.prompt).toContain("okou host");
-    expect(withPptxPreference.prompt).toContain(
-      "asking whether the user would like to convert it to PPTX",
-    );
-    expect(withPptxPreference.prompt).toContain(
-      "okou presentation screenshot --input deck.pptx --out <preview-dir>",
-    );
-  }
-
-  const withHtmlPreference = buildGenerationTemplatePrompt({
-    type: "presentation",
-    selection: {
-      templateId: "template:html-ppt-chalkboard",
-      outputFormat: "html",
-    },
-  });
-  expect(withHtmlPreference.status).toBe("resolved");
-  if (withHtmlPreference.status === "resolved") {
-    expect(withHtmlPreference.prompt).toContain("okou host");
-    expect(withHtmlPreference.prompt).not.toContain(
-      "asking whether the user would like to convert it to PPTX",
-    );
-  }
-});

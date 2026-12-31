@@ -5,9 +5,21 @@ import Foundation
 public struct DesktopProfile {
   public let directory: URL
   public let keychainService: String
+  public let keychainAccessGroup: String?
 
-  public init(directory: URL, bundleIdentifier: String, previewID: String?) throws {
+  public init(
+    directory: URL, bundleIdentifier: String, previewID: String?, applicationIdentifier: String? = nil
+  ) throws {
     let service = "\(bundleIdentifier).native-auth"
+    // Signed releases stored the device token in the app's own data protection group.
+    // Clerk scopes its cache by bundle ID when a group is set, so keep previews separate.
+    if bundleIdentifier == "ai.okou.desktop", let applicationIdentifier,
+      applicationIdentifier.hasSuffix(".\(bundleIdentifier)")
+    {
+      keychainAccessGroup = applicationIdentifier
+    } else {
+      keychainAccessGroup = nil
+    }
     guard bundleIdentifier == "ai.okou.desktop.dev", let previewID else {
       self.directory = directory
       keychainService = service

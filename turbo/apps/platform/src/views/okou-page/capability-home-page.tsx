@@ -1,7 +1,10 @@
+import { MainTabs } from "./main-tabs.tsx";
+import { SidebarReveal } from "./sidebar.tsx";
+import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { useGet, useSet } from "ccstate-react";
@@ -20,33 +23,31 @@ import {
 } from "../../signals/okou-page/workspace-composer-signals.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
-  HomeExploreKind,
+  HomeExploreCard,
   HomeSwap,
 } from "../../signals/okou-page/composer-home.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
-import { developerGuideVisible$ } from "../../signals/onboarding/onboarding-computer.ts";
 import { BuildActions } from "./build-actions.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
-import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
+import {
+  CREATE_TASKS,
+  useBuilderHome,
+  WORKFLOW_KINDS,
+} from "./composer-capabilities.ts";
 import {
   CapabilityTray,
   CapabilityCloseButton,
 } from "./composer-capability-tray.tsx";
-import {
-  CreateTemplatePage,
-  isCreateTask,
-  useTemplatePages,
-} from "./create-template-page.tsx";
+import { CreateTemplatePage, isCreateTask } from "./create-template-page.tsx";
 import {
   HolidayTemplatePage,
   HolidayTemplateEntry,
-  useHolidayTemplates,
 } from "./holiday-template-page.tsx";
-import { ChallengeTemplateEntry } from "./challenge-template-entry.tsx";
+import { CampaignEntry } from "./campaign-entry.tsx";
 import { isChristmasOfferActive } from "./christmas-offer.ts";
 import { ChristmasOfferDialog } from "./christmas-offer-dialog.tsx";
 
@@ -63,15 +64,22 @@ function CapabilityCopy({
   title,
   description,
   className,
+  titleClassName,
 }: {
   readonly title: string;
   readonly description: string;
   /** The copy column's width, which stops short of the card's drawing. */
   readonly className: string;
+  readonly titleClassName?: string;
 }) {
   return (
     <div className={cn("relative z-[2] flex flex-col items-start", className)}>
-      <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
+      <h2
+        className={cn(
+          "text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground",
+          titleClassName,
+        )}
+      >
         {title}
       </h2>
       {/* Balanced, so a description that wraps never leaves one word alone
@@ -133,8 +141,8 @@ function useHomeSwap(signals: ComposerSignals): (change: HomeSwap) => void {
 const GREETING_ROW = "flex min-h-14 [view-transition-name:capability-greeting]";
 
 /**
- * Each card opens its suggestions from anywhere on its surface. The developer
- * landing names both actions because Research also hosts Find people.
+ * Each card opens its suggestions from anywhere on its surface. On Home,
+ * Research also hosts Find customers, so both actions have explicit labels.
  */
 function ExploreCapabilityCard({
   signals,
@@ -142,7 +150,7 @@ function ExploreCapabilityCard({
   showPeople = false,
 }: {
   readonly signals: ComposerSignals;
-  readonly kind: HomeExploreKind;
+  readonly kind: HomeExploreCard;
   readonly showPeople?: boolean;
 }) {
   const { t } = useTranslation();
@@ -150,7 +158,9 @@ function ExploreCapabilityCard({
     return $.chat.capabilityHome[kind].title;
   });
   const description = t(($) => {
-    return $.chat.capabilityHome[kind].description;
+    return showPeople
+      ? $.chat.capabilityHome.research.builder.description
+      : $.chat.capabilityHome[kind].description;
   });
   const swap = useHomeSwap(signals);
   const art = kind === "search" ? "people" : "research";
@@ -170,7 +180,7 @@ function ExploreCapabilityCard({
       <CapabilityCopy
         title={title}
         description={description}
-        className="max-w-36"
+        className={showPeople ? "max-w-52" : "max-w-36"}
       />
       <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
         <Button
@@ -195,7 +205,7 @@ function ExploreCapabilityCard({
             }}
           >
             {t(($) => {
-              return $.chat.capabilityHome.search.title;
+              return $.chat.capabilityHome.audience.title;
             })}
           </Button>
         )}
@@ -231,11 +241,11 @@ function ChristmasOfferEntry() {
           </span>
           <span
             aria-hidden="true"
-            className="text-emerald-900/40 dark:text-sky-200/40"
+            className="text-emerald-900/40 dark:text-sky-200/40 @max-[28rem]/chat-header:hidden"
           >
             &middot;
           </span>
-          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75">
+          <span className="font-normal text-emerald-950/75 dark:text-sky-100/75 @max-[28rem]/chat-header:sr-only">
             {t(($) => {
               return $.billing.christmasOffer.holiday;
             })}
@@ -322,32 +332,24 @@ function BuildCapabilityCard({
   return (
     <section
       ref={setCard}
-      className={cn(
-        CAPABILITY_CARD,
-        "min-h-42 @2xl:col-span-9 @2xl:row-span-2",
-      )}
+      className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-full @2xl:py-5.5")}
       aria-label={title}
     >
       <CapabilityArt card="build" />
       <CapabilityCopy
         title={title}
+        titleClassName="text-xl font-semibold"
         description={t(($) => {
           return $.chat.capabilityHome.build.description;
         })}
-        className="max-w-80 @max-[580px]:max-w-40"
+        className="max-w-md @max-[580px]:max-w-52"
       />
       <BuildActions signals={signals} />
     </section>
   );
 }
 
-function CapabilityCards({
-  signals,
-  templatePages,
-}: {
-  readonly signals: ComposerSignals;
-  readonly templatePages: boolean;
-}) {
+function CapabilityCards({ signals }: { readonly signals: ComposerSignals }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
     return $.chat.capabilityHome.create.title;
@@ -360,9 +362,8 @@ function CapabilityCards({
   );
   const swap = useHomeSwap(signals);
   const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
-  // On the developer landing Build fills the left column and Research
-  // and Create share the right. Narrow layouts keep Build first.
-  const developer = useGet(developerGuideVisible$);
+  const showBuild = useBuilderHome(signals);
+  const createButtonClass = showBuild ? "@2xl:px-2" : undefined;
   return (
     <div
       className="@container/cards grid min-w-0 gap-3 @2xl:grid-cols-18"
@@ -371,22 +372,18 @@ function CapabilityCards({
         return $.chat.capabilityHome.capabilities;
       })}
     >
-      {developer ? (
-        <BuildCapabilityCard signals={signals} />
-      ) : (
-        <ExploreCapabilityCard signals={signals} kind="search" />
-      )}
+      {!showBuild && <ExploreCapabilityCard signals={signals} kind="search" />}
       <ExploreCapabilityCard
         signals={signals}
         kind="research"
-        showPeople={developer}
+        showPeople={showBuild}
       />
       <section
         ref={setCreateCard}
         className={cn(
           CAPABILITY_CARD,
           "min-h-48",
-          developer ? "@2xl:col-span-9" : "@2xl:col-span-10",
+          showBuild ? "@2xl:col-span-9" : "@2xl:col-span-10",
         )}
         aria-label={createTitle}
       >
@@ -396,7 +393,7 @@ function CapabilityCards({
               kind: "task",
               task: CREATE_TASKS[0].task,
               cover: true,
-              transition: !templatePages,
+              transition: false,
             });
           }}
         />
@@ -408,19 +405,24 @@ function CapabilityCards({
           })}
           className="max-w-70"
         />
-        <div className={cn(CHOICE_ROW, "flex-wrap gap-1.5")}>
+        <div
+          className={cn(
+            CHOICE_ROW,
+            "-me-1.5 -mb-1.5 block text-balance *:me-1.5 *:mb-1.5 *:align-top",
+          )}
+        >
           {CREATE_TASKS.map(({ task }) => {
             const button = (
               <Button
                 key={task}
-                className={developer ? "@2xl:px-2" : undefined}
+                className={createButtonClass}
                 variant="neutral"
                 size="sm"
                 onClick={() => {
                   swap({
                     kind: "task",
                     task,
-                    transition: !templatePages,
+                    transition: false,
                   });
                 }}
               >
@@ -440,10 +442,14 @@ function CapabilityCards({
               button
             );
           })}
-          <ChallengeTemplateEntry />
+          <CampaignEntry className={createButtonClass} />
         </div>
       </section>
-      {!developer && <WorkflowCapabilityCard signals={signals} />}
+      {showBuild ? (
+        <BuildCapabilityCard signals={signals} />
+      ) : (
+        <WorkflowCapabilityCard signals={signals} />
+      )}
     </div>
   );
 }
@@ -482,17 +488,11 @@ function homeContainerClassName({
 function CapabilityHomeOverview({
   signals,
   heading,
-  templatePages,
-  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly heading?: ReactNode;
-  readonly templatePages: boolean;
-  readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
-  const holidayEntry = holidayTemplates && (
-    <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
-  );
+  const holidayEntry = <HolidayTemplateEntry signals={signals} />;
   return (
     <div
       className={cn(
@@ -502,7 +502,7 @@ function CapabilityHomeOverview({
     >
       {heading === undefined ? (
         // The entry grows to the left, so it needs the row's right end here too.
-        holidayEntry && <div className="flex justify-end">{holidayEntry}</div>
+        <div className="flex justify-end">{holidayEntry}</div>
       ) : (
         // The holiday entry shares the greeting's line, so it takes no height
         // of its own.
@@ -515,7 +515,9 @@ function CapabilityHomeOverview({
           {holidayEntry}
         </div>
       )}
-      <CapabilityCards signals={signals} templatePages={templatePages} />
+      <HomeAgentSessions>
+        <CapabilityCards signals={signals} />
+      </HomeAgentSessions>
       <CapabilityHomeCompliance />
     </div>
   );
@@ -535,12 +537,9 @@ export function CapabilityHomeContent({
   const selected = useGet(signals.taskChips.home.task$);
   const swap = useHomeSwap(signals);
   const open = selected !== null;
-  const templatePages = useTemplatePages();
-  const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
-  const holidayPage =
-    holidayTemplates !== undefined && holidayOpen && selected === "website";
-  const createPage = templatePages && isCreateTask(selected);
+  const holidayPage = holidayOpen && selected === "website";
+  const createPage = isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
@@ -549,7 +548,7 @@ export function CapabilityHomeContent({
       }}
     />
   );
-  if (createPage && !holidayPage) {
+  if (!holidayPage && isCreateTask(selected)) {
     return (
       <main key="templates" className={TEMPLATE_PAGE_MAIN}>
         <CreateTemplatePage
@@ -596,19 +595,10 @@ export function CapabilityHomeContent({
         )}
       >
         {holidayPage ? (
-          <HolidayTemplatePage
-            signals={signals}
-            mode={holidayTemplates}
-            closeButton={closeButton}
-          />
+          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
         ) : selected === null ? (
-          <CapabilityHomeOverview
-            signals={signals}
-            heading={heading}
-            templatePages={templatePages}
-            holidayTemplates={holidayTemplates}
-          />
-        ) : (
+          <CapabilityHomeOverview signals={signals} heading={heading} />
+        ) : isCreateTask(selected) ? null : (
           <>
             {heading !== undefined && (
               <div
@@ -641,15 +631,27 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const openCapability = useSet(signals.taskChips.home.openCapability$);
+  const pageSignal = useGet(pageSignal$);
   const landingReady = useGet(forkLandingReady$);
   const markLanding = useSet(markForkLanding$);
   return (
     <ChatPageLayout
       header={
-        <ChatPageHeader className="hidden justify-end gap-2 md:flex">
-          <ChristmasOfferEntry />
-          <GetStartedEntry />
-        </ChatPageHeader>
+        <>
+          <SidebarReveal />
+          <MainTabs />
+          <ChatPageActions>
+            <div className="flex min-w-0 items-center gap-2">
+              <ChristmasOfferEntry />
+              <GetStartedEntry
+                onCreate={(kind) => {
+                  detach(openCapability(kind, pageSignal), Reason.DomCallback);
+                }}
+              />
+            </div>
+          </ChatPageActions>
+        </>
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>

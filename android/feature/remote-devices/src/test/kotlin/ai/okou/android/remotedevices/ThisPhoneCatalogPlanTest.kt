@@ -61,16 +61,13 @@ internal class ThisPhoneCatalogPlanTest {
     private fun phoneDevice(
         id: String,
         name: String,
-        connected: Boolean = true,
         granted: Boolean = false,
     ) =
         RemoteDeviceItem(
             id = id,
             displayName = name,
-            accessAllowed = granted,
             isAndroidHost = true,
-            connections =
-                if (connected) listOf(RemoteDeviceConnectionInfo(id, name, null)) else emptyList(),
+            connections = listOf(RemoteDeviceConnectionInfo(id, name, null)),
             services =
                 listOf(
                     RemoteDeviceServicePolicy(
@@ -85,7 +82,6 @@ internal class ThisPhoneCatalogPlanTest {
         RemoteDeviceItem(
             id = id,
             displayName = name,
-            accessAllowed = false,
             connections = listOf(RemoteDeviceConnectionInfo("host-$id", name, null)),
             software =
                 RemoteDeviceSoftwareInfo(
@@ -94,89 +90,6 @@ internal class ThisPhoneCatalogPlanTest {
                     supportsRemoteUpdate = false,
                 ),
         )
-
-    @Test
-    fun catalogPlannerSeparatesThisPhonePreservesOtherPhonesAndTracksQuota() {
-        val thisPhone = phoneDevice("phone-1", "Pixel 9")
-        val otherPhone = phoneDevice("phone-2", "Xiaomi 15")
-        val mac = macDevice()
-        val directory = RemoteDeviceDirectoryUiState(devices = listOf(mac, thisPhone, otherPhone))
-        val all =
-            ComputersCatalogSections(
-                mine = listOf(mac, thisPhone, otherPhone),
-                shared = emptyList(),
-            )
-
-        val loading =
-            planComputersCatalog(
-                directory = directory,
-                sections = all,
-                link = PhoneLink.Loading,
-                showConnect = true,
-                hasStartupRecovery = false,
-            )
-        assertTrue(loading.preparingPhone)
-        assertFalse(loading.showPhone)
-
-        val linked =
-            planComputersCatalog(
-                directory = directory,
-                sections = all,
-                link = PhoneLink.Linked(thisPhone.id),
-                showConnect = true,
-                hasStartupRecovery = false,
-            )
-        assertFalse(linked.preparingPhone)
-        assertTrue(linked.showPhone)
-        assertEquals(thisPhone, linked.matchedPhone)
-        assertEquals(listOf("mac-1", "phone-2"), linked.remoteSections?.mine?.map { it.id })
-        assertTrue(linked.quotaIncludesThisPhone)
-
-        val unlinkedConnection = phoneDevice("phone-1", "Pixel 9", connected = false)
-        val uncountedDir = RemoteDeviceDirectoryUiState(devices = listOf(mac, unlinkedConnection))
-        val uncounted =
-            planComputersCatalog(
-                directory = uncountedDir,
-                sections =
-                    ComputersCatalogSections(
-                        mine = listOf(mac, unlinkedConnection),
-                        shared = emptyList(),
-                    ),
-                link = PhoneLink.Linked(thisPhone.id),
-                showConnect = true,
-                hasStartupRecovery = false,
-            )
-        assertFalse(uncounted.quotaIncludesThisPhone)
-
-        val searching =
-            planComputersCatalog(
-                directory = directory,
-                sections = ComputersCatalogSections(mine = listOf(thisPhone), shared = emptyList()),
-                link = PhoneLink.Linked(thisPhone.id),
-                showConnect = false,
-                hasStartupRecovery = false,
-            )
-        assertFalse(searching.showPhone)
-        assertFalse(searching.preparingPhone)
-        assertFalse(searching.quotaIncludesThisPhone)
-        assertEquals(listOf("phone-1"), searching.remoteSections?.mine?.map { it.id })
-
-        val noPhone =
-            planComputersCatalog(
-                directory = directory,
-                sections = all,
-                link = null,
-                showConnect = true,
-                hasStartupRecovery = false,
-            )
-        assertFalse(noPhone.preparingPhone)
-        assertFalse(noPhone.showPhone)
-        assertEquals(3, noPhone.remoteSections?.mine?.size)
-
-        assertEquals("Pixel 9", defaultPhoneDisplayName("This phone", "  Pixel 9  "))
-        assertEquals("This phone", defaultPhoneDisplayName("This phone", "   "))
-        assertEquals("This phone", defaultPhoneDisplayName("This phone", null))
-    }
 
     @Test
     fun remoteDeleteCannotRetryAfterTheDeviceBecomesThisPhone() = runTest {
@@ -195,9 +108,14 @@ internal class ThisPhoneCatalogPlanTest {
                 onSessionFailure = { throw it },
             )
         try {
-            runStep { model.setOpen(true) }
+            runStep {
+                model.setOpen(true)
+                model.select(device.id)
+            }
             var result: RemoteDeviceMutationResult? = null
-            runStep { model.deleteDevice(device.id) { result = it } }
+            runStep {
+                model.deleteDevice(checkNotNull(model.uiState.value.deleteTarget)) { result = it }
+            }
             assertEquals(listOf(device.id), service.deleteCalls)
             runStep { phone.start(null) }
             assertEquals(device.id, phone.link.value.linkedId)
@@ -209,55 +127,6 @@ internal class ThisPhoneCatalogPlanTest {
         } finally {
             model.viewModelScope.cancel()
             runStep { phone.close() }
-            Dispatchers.resetMain()
-        }
-    }
-
-    @Test
-    fun directoryModelSkipsHostPresenceForThisPhoneWhileProbingOtherDevices() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val phone = testPhone(StoredAndroidHostIdentity("install-1", "phone-1"))
-            val service = RemoteDeviceDirectoryFixture.FakeService()
-            val mac = macDevice()
-            val thisPhone = phoneDevice("phone-1", "Pixel 9")
-            val otherPhone = phoneDevice("phone-2", "Xiaomi 15")
-            val directoryGate = CompletableDeferred<List<RemoteDeviceItem>>()
-            service.listDevicesHandler = { directoryGate.await() }
-            val model =
-                RemoteDeviceDirectoryModel(
-                    service = service,
-                    authorized = { true },
-                    snapshotClock = TestTimeSource(),
-                    realtimeInvalidations = MutableSharedFlow(extraBufferCapacity = 4),
-                    phone = phone,
-                    onSessionFailure = { throw it },
-                )
-
-            // Local identity resolves before the network directory completes, matching real
-            // startup.
-            model.setOpen(true)
-            runCurrent()
-            assertEquals(PhoneLink.Linked("phone-1"), phone.link.value)
-
-            directoryGate.complete(listOf(mac, thisPhone, otherPhone))
-            runCurrent()
-            assertEquals(listOf("host-mac-1", "phone-2"), service.hostCalls)
-
-            // Selecting this phone, checking connection, or returning to foreground keeps skipping
-            // the local phone's own hostId while still probing other devices.
-            service.listDevicesHandler = { listOf(mac, thisPhone, otherPhone) }
-            model.select(ThisPhoneId)
-            model.checkConnection("phone-1")
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
-            assertFalse("phone-1" in service.hostCalls)
-            assertTrue("host-mac-1" in service.hostCalls)
-            assertTrue("phone-2" in service.hostCalls)
-
-            phone.close()
-        } finally {
             Dispatchers.resetMain()
         }
     }

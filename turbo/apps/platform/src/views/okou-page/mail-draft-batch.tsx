@@ -1,3 +1,4 @@
+import { WorkspacePanelClose } from "./workspace-panel-toggle.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -7,8 +8,12 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
-  panelHeaderClassName,
-  panelSurfaceClassName,
+  Panel,
+  PanelHeader,
+  PanelTitle,
+  PanelControls,
+  PanelBody,
+  PanelFooter,
   Button,
   buttonVariants,
   Checkbox,
@@ -39,7 +44,6 @@ import {
   Mail,
   Send,
   Trash,
-  X,
 } from "lucide-react";
 import type { CSSProperties, ReactElement } from "react";
 import type { Computed } from "ccstate";
@@ -56,7 +60,6 @@ import type {
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
@@ -134,33 +137,34 @@ export function MailDraftBatchPanel({
     },
   );
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={title}
       data-testid="mail-draft-batch-panel"
       data-chat-thread-container-id={signals.threadId}
       data-mail-draft-batch-panel={signals.href}
       tabIndex={-1}
-      className={cn(panelSurfaceClassName, "outline-none")}
+      className="outline-none"
     >
-      <header className={panelHeaderClassName}>
+      <PanelHeader>
         <Mail size={18} className="shrink-0 text-muted-foreground" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
+        <PanelTitle render={<h1 />} className="flex-1">
+          {title}
+        </PanelTitle>
         {onClose && showCloseButton ? (
-          <Button
-            type="button"
-            variant="quiet"
-            size="icon-sm"
-            showTooltip
-            disabled={confirming}
-            aria-label={t(($) => {
-              return $.chat.mail.manager.close;
-            })}
-            onClick={onClose}
-          >
-            <X size={16} />
-          </Button>
+          <PanelControls
+            close={
+              <WorkspacePanelClose
+                disabled={confirming}
+                aria-label={t(($) => {
+                  return $.chat.mail.manager.close;
+                })}
+                onClick={onClose}
+              />
+            }
+          />
         ) : null}
-      </header>
+      </PanelHeader>
       <MailFilters
         signals={signals}
         rows={members}
@@ -177,7 +181,7 @@ export function MailDraftBatchPanel({
         confirming={confirming}
         confirm={confirm}
       />
-    </section>
+    </Panel>
   );
 }
 
@@ -324,10 +328,10 @@ function MailDraftBatchRows({
           </p>
         )}
       </div>
-      <div
+      <PanelBody
         ref={rowsRef}
         data-testid="mail-draft-batch-scroll"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-gutter:stable]"
+        className="overscroll-contain px-4"
       >
         {visible.map((member) => {
           return member.element;
@@ -339,7 +343,7 @@ function MailDraftBatchRows({
             aria-hidden="true"
           />
         ) : null}
-      </div>
+      </PanelBody>
     </>
   );
 }
@@ -401,10 +405,9 @@ function useBatchExpansion(
   discarded: boolean,
 ) {
   const expanded = useGet(signals.expanded$).has(row.mailDraftId) && !discarded;
-  const preload = useGet(smoothMailDraftExpansion$) && expanded;
   // Base UI measures on mount, before even a cached Promise can resolve in the panel.
   const detail = useLastLoadable<MailDraft | null | undefined>(
-    preload ? row.signals.draft$ : idleBatchDetail$,
+    expanded ? row.signals.draft$ : idleBatchDetail$,
   );
   let initialDetail: Loadable<MailDraft | null> | undefined;
   if (detail.state === "hasError") {
@@ -415,7 +418,7 @@ function useBatchExpansion(
   return {
     expanded,
     initialDetail,
-    loading: preload && !initialDetail,
+    loading: expanded && !initialDetail,
   };
 }
 
@@ -1158,7 +1161,7 @@ function MailDraftBatchFooter({
   return (
     <>
       <BatchApproval signals={signals} />
-      <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+      <PanelFooter className="relative flex min-h-[57px] flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
         <div className="mr-auto flex min-w-0 items-center">{status}</div>
         {noDrafts ? null : (
           <Button
@@ -1187,7 +1190,7 @@ function MailDraftBatchFooter({
                 )}
           </Button>
         )}
-      </footer>
+      </PanelFooter>
     </>
   );
 }

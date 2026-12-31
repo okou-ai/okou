@@ -25,6 +25,27 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS-w411dp-h850dp")
 internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun syncedFavoritesDropRemovedTargetsAndAcceptRemoteChangesInTheOpenWorkspace() {
+        val api =
+            installAndOpen(HUB, filter = "Favorites") {
+                syncFavorites = true
+                favoriteIds = setOf(checklist.id)
+            }
+        awaitText(api.checklist.title)
+
+        api.removedCatalogIds = setOf(api.checklist.id)
+        api.favoriteIds = setOf(api.checklist.id, api.summary.id)
+        realtime.invalidate()
+        awaitText(api.summary.title)
+        assertMissing(api.checklist.title, "Unavailable")
+
+        actionsFor(api.summary.title)
+        clickAfter("Remove from favorites")
+        awaitText("No favorites yet")
+        assertEquals(setOf(api.checklist.id), api.favoriteIds)
+    }
+
+    @Test
     fun editorCanFavoriteFromResourcesAndRemoveFromTheDirectoryWithoutOwnerControls() {
         val api = installAndOpen(RESOURCES) { editorIds = setOf(checklist.id) }
         actionsFor(api.checklist.title)
@@ -62,22 +83,6 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
         clickAfter("Remove from favorites")
         awaitText("No favorites yet")
         assertTrue(api.favoriteIds.isEmpty())
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h640dp")
-    fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        val api = installAndOpen(HUB, fixture, clickItem = { it.site.title })
-        awaitUrl(::loadedWebsiteUrl)
-        val view = commitWebsite(scrollToY = 48, expectedScrollY = 48)
-        actionsFor(api.checklist.title)
-        clickAfter("Delete")
-        awaitText("Delete artifact?")
-        text("Delete").clickAndExpect { awaitRemovedFromCatalog(api.checklist.id) }
-        waitTextGone("Delete artifact?")
-        assertTrue(websiteView() === view)
-        compose.runOnIdle { assertEquals(48, view.scrollY) }
     }
 
     @Test

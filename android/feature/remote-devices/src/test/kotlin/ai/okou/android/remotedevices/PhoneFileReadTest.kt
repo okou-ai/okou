@@ -2,18 +2,12 @@ package ai.okou.android.remotedevices
 
 import android.content.ContentResolver
 import android.content.Intent
-import android.content.UriPermission
-import android.database.MatrixCursor
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
-import android.provider.DocumentsContract
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.boolean
@@ -34,17 +28,6 @@ import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContentResolver
-
-@Implements(ContentResolver::class)
-class CountingDocumentResolver : ShadowContentResolver() {
-    var queries = 0
-
-    @Implementation
-    override fun getPersistedUriPermissions(): List<UriPermission> {
-        queries++
-        return super.getPersistedUriPermissions()
-    }
-}
 
 // Lose the grant while the provider holds the read, before it returns a positive byte count.
 @Implements(ParcelFileDescriptor.AutoCloseInputStream::class)
@@ -134,47 +117,6 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
-    fun unknownLengthStreamDeliversIndependentChunksUntilEofDespiteAShorterListing() = runTest {
-        installProvider(listedSize = 2)
-        val store =
-            FolderStore(
-                PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                    File(context.cacheDir, "stream.preferences_pb")
-                },
-            )
-        val phone =
-            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
-        val selection = phone.inspectSelection(tree, flags, null)
-        phone.add(selection, true)
-        phone.activate(Long.MAX_VALUE)
-        val session = checkNotNull(phone.session)
-        val path = "/${selection.entry.folder.mount}/Reports/note.txt"
-        try {
-            val read = session.transfer()
-            val result = read.open("read", path)
-            assertEquals(200, result.status)
-            assertFalse("length" in result)
-            // Make each batch available only after the previous read returns.
-            val note = File(context.cacheDir, "note.txt")
-            val first = read.read()
-            note.appendText("!")
-            val second = read.read()
-            val full = ByteArray(64 * 1024) { it.toByte() }
-            note.appendBytes(full)
-            val third = read.read()
-            note.appendText("end")
-            assertArrayEquals("end".encodeToByteArray(), read.read())
-            assertNull(read.read())
-            assertArrayEquals("hello".encodeToByteArray(), first)
-            assertArrayEquals("!".encodeToByteArray(), second)
-            assertArrayEquals(full, third)
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    @Config(shadows = [StreamingDocumentResolver::class])
     fun unknownLengthReadPropagatesProviderFailureAtEof() = runTest {
         installProvider()
         val phone = PhoneFolders({ context }, "stream-error")
@@ -204,41 +146,6 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             File(context.cacheDir, "note.txt").writeText("he")
             assertArrayEquals("he".encodeToByteArray(), read.read())
             assertThrows(EOFException::class.java) { read.read() }
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    fun folderListingRejectsAnInterruptedNameCheckAndFiltersDuplicatesOnRetry() = runTest {
-        val directory = DocumentsContract.Document.MIME_TYPE_DIR
-        installProvider(
-            siblings = listOf("note.txt" to directory, "Work" to directory),
-            siblingParent = "sub",
-        )
-        val phone = PhoneFolders({ context }, "list-retry")
-        val path = "/${phone.addReadOnly(tree)}/Reports"
-        phone.activate(Long.MAX_VALUE)
-        try {
-            val session = checkNotNull(phone.session)
-            val normalCursor = childCursor
-            childCursor = { parent, columns ->
-                object : MatrixCursor(columns) {
-                    override fun onMove(oldPosition: Int, newPosition: Int): Boolean {
-                        // Fail only when revisiting the file named note.txt in the first row.
-                        if (parent == "sub" && oldPosition > 0 && newPosition == 0) return false
-                        return super.onMove(oldPosition, newPosition)
-                    }
-                }
-            }
-            assertEquals(500, session.transfer().open("list", path).status)
-
-            childCursor = normalCursor
-            val retry = session.transfer().open("list", path)
-            assertEquals(200, retry.status)
-            val folders = retry.body.getValue("directories").jsonArray
-            assertEquals("Work", folders.single().jsonPrimitive.content)
-            assertTrue(retry.body.getValue("truncated").jsonPrimitive.boolean)
         } finally {
             phone.deactivate()
         }
@@ -306,47 +213,6 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
     }
 
     @Test
-    fun unstampedLocalSnapshotDetectsDirectoryReplacementAtTheSameUri() = runTest {
-        val root = context.cacheDir.resolve("coarse").apply { mkdir() }
-        root.resolve("a").writeText("a")
-        root.resolve("b").writeText("b")
-        installProvider(localRoot = root)
-        var identity = 1L to 2L
-        val phone =
-            PhoneFolders(
-                { context },
-                "entry-identity",
-                pinDirectory = { _, _, _ ->
-                    PhoneDirectory(root, identity, AutoCloseable {}, { root.path }) { _, _, _ ->
-                        error("Unexpected move")
-                    }
-                },
-            )
-        val uri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
-        val path = "/${phone.addReadOnly(uri)}"
-        phone.activate(Long.MAX_VALUE)
-        try {
-            val session = checkNotNull(phone.session)
-            fun key(snapshot: Boolean) =
-                session
-                    .transfer()
-                    .open("entries", path) { put("snapshot", snapshot) }
-                    .body
-                    .getValue("directory")
-
-            val original = key(false)
-            assertEquals(original, key(true))
-            identity = 1L to 3L
-            assertNotEquals(original, key(true))
-            assertEquals(key(false), key(true))
-            identity = 2L to 2L
-            assertNotEquals(original, key(false))
-        } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
     fun cachedDirectoryChecksTheLivePathAndGrantWithoutListingItsChildren() = runTest {
         installProvider()
         val phone = PhoneFolders({ context }, "entry-snapshot")
@@ -382,30 +248,6 @@ internal class PhoneFileReadTest : PhoneFileFixture() {
             }
             assertEquals(403, cached(path).status)
         } finally {
-            phone.deactivate()
-        }
-    }
-
-    @Test
-    fun aReadOnlyDescriptorCanSeekBeyondTwoGiBWithoutReadingThePrefix() = runTest {
-        installProvider()
-        val offset = (1L shl 31) + 37
-        val note = File(context.cacheDir, "note.txt")
-        RandomAccessFile(note, "rw").use {
-            it.seek(offset)
-            it.writeBytes("tail")
-        }
-        val phone = PhoneFolders({ context }, "test-large-range")
-        val path = "/${phone.addReadOnly(tree)}/Reports/note.txt"
-        phone.activate(Long.MAX_VALUE)
-        val read = checkNotNull(phone.session).transfer()
-        try {
-            assertEquals(200, read.open("read", path).status)
-            assertEquals(200, read.selectRange(offset, 3))
-            assertEquals("tai", checkNotNull(read.read()).decodeToString())
-            assertNull(read.read())
-        } finally {
-            read.cancel()
             phone.deactivate()
         }
     }

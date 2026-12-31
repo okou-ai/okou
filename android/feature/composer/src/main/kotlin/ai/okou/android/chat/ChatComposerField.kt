@@ -80,6 +80,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -106,7 +107,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -350,6 +350,11 @@ private class ComposerEditorWiring(
     val onPreviewKeyEvent: (ComposerTextController, KeyEvent) -> Boolean,
 )
 
+private class ComposerOptionsInput(
+    val active: ComposerTextEdit?,
+    val computers: List<ChromeProfileOccurrence>,
+)
+
 private class ComposerCardControls(
     val modelControls: ComposerModelControls?,
     val conversationSnackbar: SnackbarHostState?,
@@ -363,25 +368,28 @@ private class ComposerCardControls(
     val onChatOptionsDismissed: () -> Unit,
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
-    val hasText: Boolean,
+    val hasText: () -> Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
-    val suggestion: String?,
+    val suggestion: ComposerFollowup?,
     val editorDescription: String,
     val voice: VoiceControls?,
     val voiceBusy: Boolean,
     val micEnabled: Boolean,
     val primaryRole: ComposerPrimaryRole,
     val sendEnabled: Boolean,
-    val sendLocked: Boolean,
     val stopping: Boolean,
     val interactive: Boolean,
     val imeVisible: Boolean,
     val onPrimaryClick: () -> Unit,
     val clearDraft: () -> Unit,
-    val optionsInput: ComposerTextEdit?,
-    val editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
+    val computers: List<ChromeProfileOccurrence>,
+    val profileVisit: MutableState<ChromeProfileRequest?>,
+    val editFromOptions: (String?, (ComposerTextEdit) -> ComposerTextEdit?) -> Boolean,
 )
+
+private val ComposerConversationHost.runActive: Boolean
+    get() = stopping || canStop
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -417,7 +425,6 @@ fun ChatComposerField(
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
     horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
-    onVoiceBusy: (Boolean) -> Unit = {},
     conversationHost: ComposerConversationHost? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
@@ -559,7 +566,14 @@ fun ChatComposerField(
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     // Clearing focus collapses the native selection. Keep its original range and bindings
     // across rotation without putting the draft into the Activity's saved state.
-    var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
+    var inputBeforeOptions by
+        retain(model, target.key) { mutableStateOf<ComposerOptionsInput?>(null) }
+    // Removing the last quote replaces the toolbar. Keep the visit long enough to report a
+    // stale target, but never restore discovery after leaving the sheet or recreating the UI.
+    val profileVisit =
+        remember(model, target, interactive, options.value.page) {
+            mutableStateOf<ChromeProfileRequest?>(null)
+        }
     val hasDraft = state.hasDraft
     val editingEnabled by
         rememberUpdatedState(
@@ -623,31 +637,54 @@ fun ChatComposerField(
     val workflowAnchor = remember(target.key) { mutableStateOf(IntRect.Zero) }
     val workflowOwner = remember(target.key) { Any() }
     val composerBounds = remember(target.key) { ComposerBoundsRef() }
-    fun editFromOptions(change: (ComposerTextEdit) -> ComposerTextEdit): Boolean {
-        val before = inputBeforeOptions ?: return false
-        val inserted =
-            suggestions.editFromPicker(
-                editingEnabled,
-                latestActiveControllerState.value,
-            ) { current ->
-                if (before.content == current.content) change(before) else null
-            }
+    fun editFromOptions(
+        blockId: String?,
+        change: (ComposerTextEdit) -> ComposerTextEdit?,
+    ): Boolean {
+        if (!editingEnabled) return false
+        if (blockId == options.value.blockId) {
+            val before = inputBeforeOptions?.active ?: return false
+            val inserted =
+                suggestions.editFromPicker(editingEnabled, latestActiveControllerState.value) {
+                    current ->
+                    if (before.content == current.content) change(before) else null
+                }
+            if (!inserted) return false
+        } else {
+            val owner = blockId?.let(blockHandles::get)?.controller ?: return false
+            val current = owner.snapshot() ?: return false
+            owner.applyEdit(change(current) ?: return false)
+        }
         // A same-title replacement must keep the new caret, too.
-        if (inserted) inputBeforeOptions = null
-        return inserted
+        inputBeforeOptions = null
+        return true
     }
     val keyboard = LocalSoftwareKeyboardController.current
     // Claim the panel on tap, before a second action can send with the old options.
     fun openOptions(page: ComposerOptionsPage) {
         synchronizeAll()
-        inputBeforeOptions = latestActiveControllerState.value.snapshot()
-        suggestions.dismiss(latestActiveInputState.value)
         val direct = page != ComposerOptionsPage.Options
+        // Reopening before focus returns must not replace the original selection with the
+        // collapsed one left by clearFocus().
+        val pending = options.value.takeIf { it.restoreEditor && it.blockId == activeBlock?.id }
+        val current = latestActiveControllerState.value.snapshot()
+        val active =
+            inputBeforeOptions?.active?.takeIf { pending != null && it.content == current?.content }
+                ?: current
+        val computers =
+            if (direct || model.mentionSource?.chromeProfiles == null) emptyList()
+            else
+                chromeProfileOccurrences(
+                    model.uiState.value.draft(target)?.editorBlocks().orEmpty(),
+                    active,
+                )
+        inputBeforeOptions = ComposerOptionsInput(active, computers)
+        suggestions.dismiss(latestActiveInputState.value)
         options.value =
             ComposerOptionsPresentation(
                 page,
-                anyEditorFocused,
-                imeVisible,
+                restoreEditor = pending != null || anyEditorFocused,
+                restoreKeyboard = pending?.restoreKeyboard ?: imeVisible,
                 direct = direct,
                 blockId = activeBlock?.id,
             )
@@ -655,7 +692,7 @@ fun ChatComposerField(
         if (!direct || anyEditorFocused) focus.clearFocus()
         keyboard?.hide()
     }
-    // Read the live input in callbacks. A recording or conversion can start between frames.
+    // Read the live input in callbacks. A recording can start between frames.
     var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
@@ -794,8 +831,6 @@ fun ChatComposerField(
             send = { send(null) },
         )
     val voiceBusy = voice?.input?.busy == true
-    val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
-    LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
     SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false
     LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
@@ -811,26 +846,14 @@ fun ChatComposerField(
     val draftEmpty =
         !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
     // iOS keeps Stop where the thumb already is, until the reader has something to send.
-    val stopping = conversationHost?.stopping == true
-    val runActive = stopping || conversationHost?.canStop == true
+    val runActive = conversationHost?.runActive == true
     val suggestion =
         conversationHost?.followup?.takeIf {
             !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
         }
+    var followupFocused by remember(editorKey, suggestion) { mutableStateOf(false) }
     val primaryRole =
-        when {
-            runActive && draftEmpty -> ComposerPrimaryRole.Stop
-            suggestion != null -> ComposerPrimaryRole.AcceptFollowup
-            else -> ComposerPrimaryRole.Send
-        }
-    // Accept becomes Send under the same thumb; a double tap must not send the suggestion.
-    var sendLocked by remember(target.key) { mutableStateOf(false) }
-    if (sendLocked) {
-        LaunchedEffect(Unit) {
-            delay(AcceptSendLockMillis)
-            sendLocked = false
-        }
-    }
+        if (runActive && draftEmpty) ComposerPrimaryRole.Stop else ComposerPrimaryRole.Send
     fun finishAttachmentConfirmation(request: AttachmentSendConfirmation, confirmed: Boolean) {
         if (attachmentConfirmation !== request) return
         attachmentConfirmation = null
@@ -856,6 +879,18 @@ fun ChatComposerField(
         if (!latestActiveControllerState.value.insertFollowup(prompt)) return false
         latestActiveFocusState.value.requestFocus()
         return true
+    }
+    fun acceptSuggestion(prompt: String) {
+        val host = conversationHost ?: return
+        if (host.followup != prompt || host.runActive) return
+        if (!editingEnabled || activeEditor() == null || voiceInput?.busy == true) return
+        if (input.composition != null || input.text.isNotEmpty()) return
+        // The draft can refresh before the field redraws. Use requires the same empty text in both.
+        val current = controller.snapshot() ?: return
+        if (model.uiState.value.attachments(target).isNotEmpty()) return
+        controller.applyEdit(current.content.insertConversationFollowup(prompt))
+        editorFocus.requestFocus()
+        haptics(OkouHaptic.Selection)
     }
     ComposerFocusEffects(
         model = model,
@@ -916,7 +951,7 @@ fun ChatComposerField(
             hasText = hasText,
             hasFeedback = state.hasFeedback,
             anyEditorFocused = anyEditorFocused,
-            keepEditorOpen = keepEditorOpen,
+            keepEditorOpen = keepEditorOpen || followupFocused,
             hasSuggestionTarget = target.suggestionId != null,
             tray = voice?.input?.tray(),
             sendMotion = sendMotion,
@@ -987,7 +1022,7 @@ fun ChatComposerField(
             },
             openOptions = ::openOptions,
             onRestoreEditorAfterOptions = {
-                val previous = inputBeforeOptions
+                val previous = inputBeforeOptions?.active
                 if (
                     previous != null &&
                         previous.content == latestActiveControllerState.value.snapshot()?.content
@@ -996,18 +1031,22 @@ fun ChatComposerField(
                 }
                 inputBeforeOptions = null
             },
-            hasText = hasText,
+            hasText = { hasText },
             draftEmpty = draftEmpty,
             placeholder = placeholder,
-            suggestion = suggestion,
             editorDescription = editorDescription,
             voice = voice,
             voiceBusy = voiceBusy,
             micEnabled = micEnabled,
             primaryRole = primaryRole,
             sendEnabled = sendEnabled,
-            sendLocked = sendLocked,
-            stopping = stopping,
+            suggestion =
+                suggestion?.let { prompt ->
+                    ComposerFollowup(prompt, onFocusChanged = { followupFocused = it }) {
+                        acceptSuggestion(prompt)
+                    }
+                },
+            stopping = conversationHost?.stopping == true,
             interactive = interactive,
             imeVisible = imeVisible,
             onPrimaryClick = {
@@ -1016,18 +1055,12 @@ fun ChatComposerField(
                         haptics(OkouHaptic.Stop)
                         conversationHost?.stop()
                     }
-                    ComposerPrimaryRole.AcceptFollowup -> {
-                        haptics(OkouHaptic.Selection)
-                        sendLocked = true
-                        suggestion?.let {
-                            val _ = insertFollowup(it)
-                        }
-                    }
                     ComposerPrimaryRole.Send -> send(null, askToSkip = true)
                 }
             },
             clearDraft = ::clearDraft,
-            optionsInput = inputBeforeOptions,
+            computers = inputBeforeOptions?.computers.orEmpty(),
+            profileVisit = profileVisit,
             editFromOptions = ::editFromOptions,
         )
     ComposerSurfaceBody(
@@ -1213,6 +1246,7 @@ private fun ComposerSurfaceBody(
                 compact = metrics.bottomInset,
                 open = if (metrics.canOpen && !metrics.wide) OkouSpace.sm else metrics.bottomInset,
             )
+            .then(if (controls.voice?.input?.capture != null) Modifier.keepScreenOn() else Modifier)
             .testTag("chat_composer"),
     ) {
         // New Chat floats the destination above the card. Keep its touch target inside
@@ -1225,8 +1259,8 @@ private fun ComposerSurfaceBody(
             (maxHeight - headroom).coerceAtLeast(
                 minOf(maxHeight, metrics.minimumTextHeight + metrics.surfaceChrome),
             )
-        val overVoiceLimit = clips.voiceOverLimit
-        val noticeShown = (controls.voice?.input?.error ?: 0) != 0 || overVoiceLimit
+        val voiceNotice = controls.voice?.input.noticeFor(clips)
+        val noticeShown = voiceNotice != null
         val rows =
             (if (noticeShown) NoticeRowHeight else 0.dp) +
                 (if (clips.isNotEmpty()) VoiceRowHeight else 0.dp) +
@@ -1274,7 +1308,7 @@ private fun ComposerSurfaceBody(
                     draftKey = state.draftKey,
                     attachments = attachments,
                     clips = clips,
-                    overVoiceLimit = overVoiceLimit,
+                    voiceNotice = voiceNotice,
                     visualization = visualization,
                     showVisualization = showVisualization,
                     visualizationEnabled = visualizationEnabled,
@@ -1315,7 +1349,7 @@ private fun ComposerDraftAttachmentsSection(
     draftKey: String,
     attachments: List<DraftChatAttachment>,
     clips: List<DraftChatAttachment>,
-    overVoiceLimit: Boolean,
+    voiceNotice: Int?,
     visualization: VisualizationSelection?,
     showVisualization: Boolean,
     visualizationEnabled: Boolean,
@@ -1384,7 +1418,7 @@ private fun ComposerDraftAttachmentsSection(
     }
     val sheetOpen = attachmentsOpen?.value == true && previewVisit == null
     val inline = !sheetOpen && !showAttachmentCount
-    VoiceNotice(voiceInput, overVoiceLimit)
+    VoiceNotice(voiceInput, voiceNotice)
     ComposerSlot(clips.takeIf { inline && it.isNotEmpty() }) { shown ->
         VoiceDrafts(voiceInput, model, shown, controls.editingEnabled, target.key)
     }
@@ -1399,9 +1433,7 @@ private fun ComposerDraftAttachmentsSection(
     }
     if (sheetOpen) {
         ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
-            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key) {
-                attachmentsOpen.value = false
-            }
+            VoiceDrafts(voiceInput, model, clips, controls.editingEnabled, target.key)
             if (attachments.isNotEmpty()) attachmentContent()
         }
     }
@@ -1483,7 +1515,6 @@ private fun ComposerInputCard(
                     shown,
                     onDiscard = { controls.voice?.input?.capture?.discard() },
                     onSend = { controls.voice?.input?.capture?.finish(VoiceAction.Send) },
-                    onText = { controls.voice?.input?.capture?.finish(VoiceAction.Text) },
                     onSaveDraft = { controls.voice?.input?.capture?.finish(VoiceAction.Draft) },
                     enabled = metrics.tray != null && controls.interactive,
                 )
@@ -1554,22 +1585,47 @@ private fun ComposerInputCard(
                 )
             }
         } else {
+            val followup = controls.suggestion.takeIf { metrics.canOpen }
+            val bottom =
+                if (followup != null) {
+                    // The last line includes the button's touch target down to the toolbar gap.
+                    OkouComposerSurfaceDefaults.openToolbarInset +
+                        OkouControl.minimumTarget +
+                        OkouSpace.xs
+                } else OkouComposerSurfaceDefaults.OpenBottom
             OkouComposerSurfaceLayout(
                 expansion = metrics.surfaceMotion.expansion,
                 open = metrics.surfaceOpen,
                 modifier = Modifier.fillMaxWidth(),
                 motion = metrics.surfaceMotion,
-                // The editor pads its own text; the text keeps the iOS 17 / 62 dp.
+                // The editor pads its own text.
                 openTop = OkouComposerSurfaceDefaults.OpenTop - metrics.textPadding,
-                openBottom = OkouComposerSurfaceDefaults.OpenBottom - metrics.textPadding,
+                openBottom = bottom - metrics.textPadding,
                 compactContentHeight = metrics.compactTextHeight,
                 openContentHeight = metrics.openTextHeight,
+                draftLineHeight = { if (controls.hasText()) metrics.lineHeight else null },
                 leading = leadingActions,
                 trailing = trailingActions,
                 trailingOpen = modelButton.takeUnless { modelInCapsule },
                 bottomBar = trayBar,
                 bottomBarProgress = metrics.trayProgress,
-                hidesContent = !controls.hasText,
+                hidesContent = !metrics.surfaceOpen || !controls.hasText(),
+                followup =
+                    followup?.let { suggestion ->
+                        { presentation ->
+                            ComposerFollowupHint(
+                                suggestion = suggestion,
+                                style = metrics.textStyle,
+                                presentation = presentation,
+                                expansion = metrics.surfaceMotion.expansion,
+                                modifier =
+                                    Modifier.heightIn(
+                                            max = availableTextHeight - metrics.textPadding * 2,
+                                        )
+                                        .sendHint(wiring.sendMotion),
+                            )
+                        }
+                    },
             ) {
                 // Scroll state saved by Compose belongs to this orientation.
                 key(metrics.shortWindow) {
@@ -1577,12 +1633,13 @@ private fun ComposerInputCard(
                         editorKey = wiring.editorKey,
                         controller = wiring.controller,
                         mentions = wiring.mentions,
-                        placeholder = controls.suggestion ?: controls.placeholder,
+                        placeholder =
+                            if (followup != null) null
+                            else controls.suggestion?.prompt ?: controls.placeholder,
                         textPadding = metrics.textPadding,
                         modifier =
                             Modifier.fillMaxWidth()
                                 .heightIn(max = availableTextHeight)
-                                .voiceEditorMotion(controls.voice?.input)
                                 .focusRequester(wiring.editorFocus)
                                 .onFocusChanged { wiring.onInputFocusChanged(it.isFocused) }
                                 .onPreviewKeyEvent { event ->
@@ -1616,8 +1673,6 @@ private fun ComposerInputCard(
                         endPadding = 0.dp,
                         alignment = metrics.textAlignment,
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
-                        placeholderLines =
-                            if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
                         editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,
@@ -1681,7 +1736,8 @@ private fun ComposerCardLeadingActions(
             showModelRow = showModelRow,
             templateEnabled =
                 wiring.activeEditorReady && !controls.workspacePreparing && state.canInsertTemplate,
-            optionsInput = controls.optionsInput,
+            occurrences = controls.computers,
+            profileVisit = controls.profileVisit,
             editFromOptions = controls.editFromOptions,
             pickAttachment =
                 controls.attachmentPicker?.let { picker ->
@@ -1756,9 +1812,8 @@ private fun ComposerCardTrailingActions(
             role = controls.primaryRole,
             enabled =
                 when (controls.primaryRole) {
-                    ComposerPrimaryRole.Send -> controls.sendEnabled && !controls.sendLocked
+                    ComposerPrimaryRole.Send -> controls.sendEnabled && controls.suggestion == null
                     ComposerPrimaryRole.Stop -> !controls.stopping
-                    ComposerPrimaryRole.AcceptFollowup -> true
                 },
             busy = controls.primaryRole == ComposerPrimaryRole.Stop && controls.stopping,
             modifier = Modifier.focusRequester(sendFocus),
@@ -1831,8 +1886,6 @@ private val VisualizationRowHeight = 56.dp
 private val FeedbackToolbarHeight =
     OkouControl.minimumTarget + OkouComposerSurfaceDefaults.openToolbarInset + OkouSpace.six
 private const val ModelInCapsuleMinimumWidth = 480
-/** iOS keeps Send locked this long after a suggestion is accepted. */
-private const val AcceptSendLockMillis = 300L
 
 /** The iOS page inset (24) is the composer's edge too, so it lines up with the transcript. */
 fun composerHorizontalInset(window: IntSize) =

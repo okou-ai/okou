@@ -1,9 +1,8 @@
+import { useCategoryOptions } from "./artifact-categories.ts";
+import { calendarDay } from "./calendar-day.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { KeyboardEvent, ReactNode } from "react";
-import type {
-  ArtifactCatalogCategory,
-  ArtifactSummary,
-} from "@okouai/api-contracts/contracts/artifact-catalog";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   useGet,
   useLastLoadable,
@@ -20,13 +19,10 @@ import {
   LayoutGrid,
   List,
   Loader2,
-  Search,
   Star,
-  X,
 } from "lucide-react";
 import {
   Button,
-  Input,
   RailViewport,
   ScrollArea,
   ScrollBar,
@@ -51,6 +47,7 @@ import {
   surfaceVariants,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { SearchField } from "../okou-page/search-field.tsx";
 
 import { now } from "../../lib/time.ts";
 import { ARTIFACT_LIBRARY_VIEWPORT_ID } from "../../signals/artifacts-page/artifact-library-viewport.ts";
@@ -69,7 +66,7 @@ import {
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
   openArtifactFromTrigger$,
-  reloadArtifactCatalog$,
+  retryArtifactCatalog$,
   scrollArtifactCardIntoViewRef$,
   selectedArtifactCatalogCategory$,
   selectedArtifactCatalogKind$,
@@ -136,66 +133,6 @@ const LIBRARY_GRID_CLASS_NAME = "grid gap-3 @xl:grid-cols-2 @2xl:grid-cols-3";
  */
 const LIBRARY_ROW_CELL_CLASS_NAME =
   "relative transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:h-px before:bg-divider/50 first:before:left-3 last:before:right-3 in-[tr:first-child]:before:hidden";
-
-function useCategoryOptions() {
-  const { t } = useTranslation();
-  return [
-    {
-      value: "all",
-      label: t(($) => {
-        return $.artifacts.library.categories.all;
-      }),
-    },
-    {
-      value: "document",
-      label: t(($) => {
-        return $.artifacts.library.categories.document;
-      }),
-    },
-    {
-      value: "presentation",
-      label: t(($) => {
-        return $.artifacts.library.categories.presentation;
-      }),
-    },
-    {
-      value: "website",
-      label: t(($) => {
-        return $.artifacts.library.categories.website;
-      }),
-    },
-    {
-      value: "spreadsheet",
-      label: t(($) => {
-        return $.artifacts.library.categories.spreadsheet;
-      }),
-    },
-    {
-      value: "image",
-      label: t(($) => {
-        return $.artifacts.library.categories.image;
-      }),
-    },
-    {
-      value: "video",
-      label: t(($) => {
-        return $.artifacts.library.categories.video;
-      }),
-    },
-    {
-      value: "audio",
-      label: t(($) => {
-        return $.artifacts.library.categories.audio;
-      }),
-    },
-    {
-      value: "other",
-      label: t(($) => {
-        return $.artifacts.library.categories.other;
-      }),
-    },
-  ] satisfies { value: ArtifactCatalogCategory | "all"; label: string }[];
-}
 
 function ArtifactTimestamp({ value }: { readonly value: string }) {
   const exactFormat = useLastResolved(displayExactDateTimeFormat$);
@@ -302,7 +239,7 @@ function useArtifactPreview(artifact: ArtifactSummary) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      openArtifact(artifact.id, trigger);
+      openArtifact(artifact, trigger);
     },
   };
 }
@@ -549,63 +486,22 @@ function ArtifactLibrarySearch() {
   const { t } = useTranslation();
   const loading = useLoadableState(artifactCatalogFirstPage$) === "loading";
   const search = useGet(artifactCatalogSearch$);
-  const searching = search.trim() && loading;
+  const searching = loading && search.trim().length > 0;
   const setSearch = useSet(setArtifactCatalogSearch$);
   const signal = useGet(pageSignal$);
-  const SearchIcon = searching ? Loader2 : Search;
-  const updateSearch = (value: string) => {
-    detach(setSearch(value, signal), Reason.DomCallback);
-  };
   return (
-    <div
-      data-artifact-search
-      className="relative min-w-0 flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
-    >
-      <SearchIcon
-        size={15}
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground",
-          searching && "animate-spin",
-        )}
-      />
-      <Input
-        type="search"
-        value={search}
-        aria-label={t(($) => {
-          return $.artifacts.library.search;
-        })}
-        placeholder={t(($) => {
-          return $.artifacts.library.search;
-        })}
-        className="pl-9 pr-9"
-        onChange={(event) => {
-          updateSearch(event.currentTarget.value);
-        }}
-      />
-      {search && (
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-sm"
-          className="absolute right-1 top-1/2 size-7 -translate-y-1/2"
-          aria-label={t(($) => {
-            return $.artifacts.library.clearSearch;
-          })}
-          onClick={(event) => {
-            // The button unmounts once the query is empty, so hand focus
-            // back to the field instead of letting it fall to the body.
-            event.currentTarget
-              .closest("[data-artifact-search]")
-              ?.querySelector("input")
-              ?.focus();
-            updateSearch("");
-          }}
-        >
-          <X size={14} />
-        </Button>
-      )}
-    </div>
+    <SearchField
+      className="flex-1 @[520px]:max-w-sm @3xl:w-64 @3xl:flex-none"
+      type="search"
+      value={search}
+      loading={searching}
+      label={t(($) => {
+        return $.artifacts.library.search;
+      })}
+      onChange={(value) => {
+        detach(setSearch(value, signal), Reason.DomCallback);
+      }}
+    />
   );
 }
 
@@ -821,7 +717,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
     // pinned inside it, so they paint no fill over the workspace canvas. Both
     // follow the connectors page's 900px column and title block.
     <>
-      <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10">
+      <div className="shrink-0 px-4 pt-0 sm:px-6 md:pt-10 mac-window:[app-region:drag] mac-control:[app-region:no-drag]">
         <div className="mx-auto w-full max-w-[900px]">
           {/* On a phone the top bar carries the page name. */}
           <div className="hidden min-w-0 md:block">
@@ -1086,19 +982,6 @@ interface ArtifactDateGroup {
   readonly artifacts: CatalogRow[];
 }
 
-function calendarDay(date: Date, formatter: Intl.DateTimeFormat): number {
-  const parts = formatter.formatToParts(date);
-  const component = (type: "year" | "month" | "day") => {
-    return Number(
-      parts.find((part) => {
-        return part.type === type;
-      })!.value,
-    );
-  };
-  // Compare calendar components, not elapsed 24-hour periods across DST.
-  return Date.UTC(component("year"), component("month") - 1, component("day"));
-}
-
 function groupArtifactsByDate(
   artifacts: readonly CatalogRow[],
   formatter: Intl.DateTimeFormat,
@@ -1294,8 +1177,12 @@ function ArtifactLibraryContent({
   const { t } = useTranslation();
   const content = useLastLoadable(artifactLibraryResults$);
   const first = useLoadableState(artifactCatalogFirstPage$);
-  const reload = useSet(reloadArtifactCatalog$);
-  if (first === "loading" || content.state === "loading") {
+  const retry = useSet(retryArtifactCatalog$);
+  // Personal rows have already been read locally. Keep their action targets
+  // mounted while a realtime change updates the directory. Route changes
+  // remount this content, and a legacy favorite refresh can revoke visibility.
+  const favorites = useGet(artifactLibraryCollection$) === "favorites";
+  if ((favorites && first === "loading") || content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
   if (content.state === "hasError") {
@@ -1319,7 +1206,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            reload();
+            retry();
           }}
         >
           {t(($) => {

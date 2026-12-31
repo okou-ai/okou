@@ -50,7 +50,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
-import okhttp3.MultipartBody
 import retrofit2.Response
 
 /** Lazy, origin-bound canonical API client backed by a shared or owned [ApiTransport]. */
@@ -91,6 +90,8 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
     suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
+
+    suspend fun forYouReflection() = read { forYouReflection(it) }.value?.content
 
     suspend fun forYouCards() = read { forYouCards(it) }
 
@@ -186,21 +187,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
                 }
             }
             .body() ?: throw ApiFailure.IncompatibleResponse()
-
-    /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
-    suspend fun transcribeVoice(body: MultipartBody): String? {
-        val response =
-            transport.sendWrite(
-                service,
-                success = 200,
-                renewOnUnauthorized = false,
-                allowNoContent = true,
-            ) {
-                transcribeVoice(it, body)
-            }
-        if (response.code() == 204) return null
-        return response.body()?.transcript ?: throw ApiFailure.IncompatibleResponse()
-    }
 
     suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
 

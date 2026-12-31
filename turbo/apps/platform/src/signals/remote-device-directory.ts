@@ -1,3 +1,5 @@
+import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
+import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
   RemoteDeviceConnection,
@@ -33,10 +35,24 @@ export const directoryRevision$ = computed((get) => {
   return get(revision$);
 });
 export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
+  set(syncComputers$);
   set(recentAccess$, null);
   set(revision$, (current) => {
     return current + 1;
   });
+});
+
+export const hasPersonalComputer$ = computed(async (get) => {
+  const session = get(authenticatedSessionKey$);
+  get(directoryRevision$);
+  if (!session) {
+    return false;
+  }
+  const { body } = await accept(
+    get(apiClient$)(remoteDevicesContract).hasPersonalComputer(),
+    [200],
+  );
+  return body.hasComputer;
 });
 
 export const remoteDeviceDirectory$ = computed(async (get) => {
@@ -44,6 +60,13 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   get(directoryRevision$);
   if (!session) {
     return [];
+  }
+  if (get(remoteDeviceLocalSyncEnabled$)) {
+    const directory = await get(syncedComputers$);
+    if (directory) {
+      return directory;
+    }
+    // APIs predating the optional live projection only return the change page.
   }
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),
@@ -55,7 +78,6 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
 export function terminalDevice(
   devices: readonly RemoteDirectoryDevice[] | undefined,
   connectionId: string,
-  agentsEnabled = false,
 ) {
   const device = devices?.find((item) => {
     return item.connections.some((c) => {
@@ -66,7 +88,7 @@ export function terminalDevice(
     return c.id === connectionId;
   });
   const terminal = !!connection?.supportsTerminal;
-  const agent = terminal && !!connection?.supportsAgent && agentsEnabled;
+  const agent = terminal && !!connection?.supportsAgent;
   return { device, connection, terminal, agent };
 }
 

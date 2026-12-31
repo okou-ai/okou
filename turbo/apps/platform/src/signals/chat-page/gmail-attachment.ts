@@ -19,7 +19,7 @@ export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
   readonly sourceEventId: string;
 }
 
-type Status = "ready" | "submitted" | "closed";
+type Status = "ready" | "submitted" | "closed" | "cancelled";
 
 function createGmailAttachmentRequest(
   { threadId, sourceEventId, originalUrl }: GmailAttachmentDescriptor,
@@ -125,7 +125,7 @@ function createGmailAttachmentSignals(
 
   const cancel$ = command(({ get, set }) => {
     if (get(status$) === "ready") {
-      set(localStatus$, "closed");
+      set(localStatus$, "cancelled");
     }
   });
 
@@ -173,6 +173,7 @@ function createGmailAttachmentSignals(
           method: oauth.method,
           options: {
             account: required.account,
+            recoveryConnector: oauth.connector,
             connectorLabel: oauth.connector.label,
             connectorIcon: oauth.connector.icon,
           },

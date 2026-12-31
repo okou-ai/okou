@@ -70,7 +70,7 @@ use runner_lifecycle::host_memory_operations::{
 };
 #[cfg(test)]
 use runner_provider::JobCandidate;
-use runner_provider::{JobProvider, RunCancellationRegistry};
+use runner_provider::{JobProvider, RunControlRegistry};
 #[cfg(test)]
 use runner_types::ids::RunId;
 
@@ -305,8 +305,8 @@ pub struct RunnerSharedState {
 
 pub struct ProviderState {
     pub provider: Arc<dyn JobProvider>,
-    /// Cancellation registrations shared with the provider's external events.
-    pub cancel_tokens: RunCancellationRegistry,
+    /// Run registrations shared with the provider and control ingress.
+    pub run_registry: RunControlRegistry,
     pub cancel: CancellationToken,
 }
 
@@ -855,7 +855,7 @@ async fn handle_required_network_log_completion(
     component: RequiredNetworkLogComponent,
     result: Result<DrainableLineReaderExit, tokio::task::JoinError>,
     cancel: &CancellationToken,
-    cancel_tokens: &RunCancellationRegistry,
+    run_registry: &RunControlRegistry,
     lifecycle: &LifecycleController,
 ) -> Option<RunnerError> {
     let mode = lifecycle.current_mode();
@@ -869,7 +869,7 @@ async fn handle_required_network_log_completion(
             result = ?result,
             "required runner component exited"
         );
-        handle_stopping_signal(component.stop_source(), cancel, cancel_tokens, lifecycle).await;
+        handle_stopping_signal(component.stop_source(), cancel, run_registry, lifecycle).await;
         Some(RunnerError::Internal(message))
     }
 }
@@ -889,11 +889,11 @@ async fn handle_mitm_recovery_failure(
     recovery: &mut MitmRecovery,
     crash_rx: &mut mpsc::Receiver<()>,
     cancel: &CancellationToken,
-    cancel_tokens: &RunCancellationRegistry,
+    run_registry: &RunControlRegistry,
     lifecycle: &LifecycleController,
 ) {
     recovery.stop_retries(crash_rx);
-    handle_stopping_signal("mitm-recovery", cancel, cancel_tokens, lifecycle).await;
+    handle_stopping_signal("mitm-recovery", cancel, run_registry, lifecycle).await;
 }
 
 /// Run the concrete retained reactor and perform its ordered resource teardown.
@@ -949,7 +949,6 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
             shared: &shared,
             provider: &provider_state,
             exec_config: &exec_config,
-            device_rate_limits: &capacity.device_rate_limits,
         },
         signals,
         startup::StartupInventory {
@@ -1111,7 +1110,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
     let mut acceptance_tasks = AcceptanceTasks::new(
         AcceptanceContext {
             mode_rx: mode_rx.clone(),
-            cancel_tokens: provider_state.cancel_tokens.clone(),
+            run_registry: provider_state.run_registry.clone(),
             spawn_ctx: spawn_ctx.clone(),
         },
         acceptance_slots,
@@ -1176,7 +1175,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 handle_stopping_signal(
                     "status persistence failure",
                     &provider_state.cancel,
-                    &provider_state.cancel_tokens,
+                    &provider_state.run_registry,
                     &lifecycle,
                 )
                 .await;
@@ -1283,7 +1282,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     handle_stopping_signal(
                         "idle drain cleanup producer lost",
                         &provider_state.cancel,
-                        &provider_state.cancel_tokens,
+                        &provider_state.run_registry,
                         &lifecycle,
                     ).await;
                     terminal_error.get_or_insert_with(|| {
@@ -1355,7 +1354,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                         handle_stopping_signal(
                             reason,
                             &provider_state.cancel,
-                            &provider_state.cancel_tokens,
+                            &provider_state.run_registry,
                             &lifecycle,
                         ).await;
                         terminal_error = Some(error);
@@ -1377,7 +1376,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     handle_stopping_signal(
                         "heartbeat task failure",
                         &provider_state.cancel,
-                        &provider_state.cancel_tokens,
+                        &provider_state.run_registry,
                         &lifecycle,
                     ).await;
                     terminal_error = Some(error.into());
@@ -1413,7 +1412,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                         handle_stopping_signal(
                             "home cache refresh task failure",
                             &provider_state.cancel,
-                            &provider_state.cancel_tokens,
+                            &provider_state.run_registry,
                             &lifecycle,
                         ).await;
                         terminal_error = Some(error);
@@ -1446,7 +1445,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     handle_stopping_signal(
                         stopping_reason,
                         &provider_state.cancel,
-                        &provider_state.cancel_tokens,
+                        &provider_state.run_registry,
                         &lifecycle,
                     ).await;
                     terminal_error = Some(error);
@@ -1488,7 +1487,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 handle_stopping_signal(
                     "signal-handler-task",
                     &provider_state.cancel,
-                    &provider_state.cancel_tokens,
+                    &provider_state.run_registry,
                     &lifecycle,
                 ).await;
             }
@@ -1498,7 +1497,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     RequiredNetworkLogComponent::Kmsg,
                     result,
                     &provider_state.cancel,
-                    &provider_state.cancel_tokens,
+                    &provider_state.run_registry,
                     &lifecycle,
                 ).await {
                     terminal_error = Some(error);
@@ -1510,7 +1509,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     RequiredNetworkLogComponent::Dns,
                     result,
                     &provider_state.cancel,
-                    &provider_state.cancel_tokens,
+                    &provider_state.run_registry,
                     &lifecycle,
                 ).await {
                     terminal_error = Some(error);
@@ -1546,7 +1545,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                 if let Err(error) = result {
                     handle_mitm_recovery_failure(
                         &mut mitm_recovery, &mut mitm_crash_rx, &provider_state.cancel,
-                        &provider_state.cancel_tokens, &lifecycle,
+                        &provider_state.run_registry, &lifecycle,
                     ).await;
                     terminal_error = Some(error.into());
                 }
@@ -1639,7 +1638,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
             handle_stopping_signal(
                 reason,
                 &provider_state.cancel,
-                &provider_state.cancel_tokens,
+                &provider_state.run_registry,
                 &lifecycle,
             )
             .await;
@@ -1736,7 +1735,7 @@ pub async fn run(config: RunConfig) -> error::ReactorResult<()> {
                     if let Err(error) = result {
                         handle_mitm_recovery_failure(
                             &mut mitm_recovery, &mut mitm_crash_rx, &provider_state.cancel,
-                            &provider_state.cancel_tokens, &lifecycle,
+                            &provider_state.run_registry, &lifecycle,
                         ).await;
                         terminal_error.get_or_insert(error.into());
                     }

@@ -1,6 +1,6 @@
 import type { GoogleDrivePickerSession } from "@okouai/api-contracts/contracts/google-drive-picker";
 import { getConnectorAuthProviderRegistrationCapabilities } from "@okouai/connectors/auth-providers";
-import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
+import { resolveConnectorOAuthClient } from "./connector-oauth-request.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
@@ -68,7 +68,7 @@ type PickerSessionResponse =
   | ReturnType<typeof providerUnavailable>
   | ReturnType<typeof resourceUnavailable>;
 
-const effectivePickerAccount$ = command(
+export const effectivePickerAccount$ = command(
   async (
     { get, set },
     owner: PickerOwner,
@@ -149,11 +149,19 @@ function pickerConnectionCompatibility(
   ) {
     return "authorize";
   }
-  const client = resolveConnectorAuthClient(method.client, optionalEnv);
+  const client = resolveConnectorOAuthClient(
+    connection.runtimeMethod,
+    connection,
+  );
   if (!client) {
     return "configuration-unavailable";
   }
-  return client.clientId === clientId ? "compatible" : "authorize";
+  // Saved grants use the client that issued them, including after a switch change.
+  return client.clientRegistration === "static" &&
+    (client.clientId === clientId ||
+      client.clientId === optionalEnv("GOOGLE_USER_OAUTH_CLIENT_ID"))
+    ? "compatible"
+    : "authorize";
 }
 
 function usablePickerExpiry(expiresAt: Date | null): expiresAt is Date {

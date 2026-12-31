@@ -57,6 +57,7 @@ import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberSingleChoiceSharingDraft
+import ai.okou.android.workflowLabel
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.DrawableRes
@@ -128,7 +129,6 @@ fun ConnectorDetails(
     wide: Boolean,
     announcements: PaneReadAnnouncements,
     actionsEnabled: Boolean = true,
-    startupRecovery: (@Composable () -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
     permissionsFocus: FocusRequester = remember { FocusRequester() },
     moreFocus: FocusRequester = remember { FocusRequester() },
@@ -149,7 +149,7 @@ fun ConnectorDetails(
     val hasAccountContent = accountContent != null
     val hasMethod = detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true
     val awaitingAction =
-        if (detail == null) detailFailure == null && startupRecovery == null
+        if (detail == null) detailFailure == null
         else hasMethod && !hasAccountContent && state.accounts.failure == null
     // Keep the initial deadline when the full card gives way to just the account action.
     val showSkeleton =
@@ -172,10 +172,8 @@ fun ConnectorDetails(
                 snackbar = detailSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
-                wide = wide,
                 inset = inset,
                 topPadding = topPadding,
-                startupRecovery = startupRecovery,
                 showSkeleton = entry == null && showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
@@ -213,7 +211,6 @@ fun ConnectorDetails(
     }
     var awaitingCustomAuth by remember { mutableStateOf(false) }
     var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
-    var deleteSessionName by remember { mutableStateOf<String?>(null) }
     var restoreDetailFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
     var restoreActionFocus by remember(state.target) { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
@@ -235,16 +232,15 @@ fun ConnectorDetails(
             activeCustomAuth?.reconciling == true ||
             activeCustomAuth?.authorizedConnectionId != null
     val canModify = actionsEnabled && state.canChangeAccounts
-    val customDefinition =
-        detail?.customDefinition
-            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
+    val customDefinition = state.customDefinition
     val canEditCustom =
         customDefinition?.canEdit == true &&
             !customDefinition.integrationManaged &&
             !detailUnavailable
     val canManageCustom = customDefinition?.access?.owner == true && !detailUnavailable
     val showsMoreCustom = canEditCustom || canManageCustom
-    val confirmingDelete = deleteSessionName != null
+    val deleteTarget = state.deleteTarget
+    var confirmingDelete by remember(deleteTarget) { mutableStateOf(false) }
     val showsProactiveReconnect =
         displayedAccount != null &&
             displayedAccount.status == ConnectorAccountStatus.Connected &&
@@ -285,10 +281,9 @@ fun ConnectorDetails(
         panel = ConnectorPanel.Share
     }
     fun openDeleteDialog() {
-        val definition = customDefinition ?: return
-        if (definition.access?.owner != true || !actionsEnabled || busy) return
+        if (deleteTarget == null || !actionsEnabled || busy) return
         model.dismissAction()
-        deleteSessionName = definition.displayName
+        confirmingDelete = true
     }
     fun returnFromRename(editor: ConnectorRenameEditor) {
         model.closeRename(editor)
@@ -431,7 +426,7 @@ fun ConnectorDetails(
                 model.dismissAction()
             }
             ConnectorResult.CustomDeleted -> {
-                deleteSessionName = null
+                confirmingDelete = false
                 if (panel == ConnectorPanel.Share) {
                     panel = null
                     shareSession = null
@@ -443,10 +438,7 @@ fun ConnectorDetails(
         }
     }
     val earlyEmptyBody =
-        entry == null &&
-            panel != ConnectorPanel.Share &&
-            !confirmingDelete &&
-            (detailFailure != null || startupRecovery != null)
+        entry == null && panel != ConnectorPanel.Share && !confirmingDelete && detailFailure != null
     val paneSnackbar = detailSnackbar.takeIf {
         panel == null && renameEditor == null && !confirmingDelete
     }
@@ -498,10 +490,8 @@ fun ConnectorDetails(
                 snackbar = paneSnackbar,
                 detailFailure = detailFailure,
                 detailUnavailable = detailUnavailable,
-                wide = wide,
                 inset = inset,
                 topPadding = topPadding,
-                startupRecovery = startupRecovery,
                 showSkeleton = showSkeleton,
                 modifier = Modifier.weight(1f).fillMaxWidth().pageBottomInset(),
             )
@@ -1008,17 +998,15 @@ fun ConnectorDetails(
             }
         }
     }
-    if (deleteSessionName != null) {
-        val connectorName = customDefinition?.displayName ?: checkNotNull(deleteSessionName)
+    if (confirmingDelete && deleteTarget != null) {
         CustomConnectorDeleteDialog(
-            connectorName = connectorName,
-            canDelete = actionsEnabled && canManageCustom && state.canChangeDefinition,
-            unavailable = detailUnavailable,
+            connectorName = deleteTarget.displayName,
+            canDelete = actionsEnabled && state.canChangeDefinition,
             action = action?.takeIf { it.target.connectionId == null },
-            confirm = { customDefinition?.let { model.deleteCustomConnector(it.id) } },
+            confirm = { model.deleteCustomConnector(deleteTarget) },
             cancel = {
                 if (!busy) {
-                    deleteSessionName = null
+                    confirmingDelete = false
                     model.dismissAction()
                 }
             },
@@ -1047,10 +1035,8 @@ private fun ConnectorDetailEmptyBody(
     snackbar: SnackbarHostState?,
     detailFailure: ConnectorReadFailure?,
     detailUnavailable: Boolean,
-    wide: Boolean,
     inset: androidx.compose.ui.unit.Dp,
     topPadding: androidx.compose.ui.unit.Dp,
-    startupRecovery: (@Composable () -> Unit)?,
     showSkeleton: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1066,7 +1052,6 @@ private fun ConnectorDetailEmptyBody(
                     else pane.fillMaxHeight().padding(horizontal = inset),
                     failureTitle = R.string.connector_load_failed_title,
                 )
-            startupRecovery != null && !wide -> Box(body) { startupRecovery() }
             showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
         }
         if (snackbar != null) {
@@ -1253,7 +1238,12 @@ private fun CustomConnectorShareSheet(
         )
         if (form.revoking) {
             ShareLinkNote(
-                stringResource(R.string.connector_custom_share_revoke),
+                stringResource(
+                    workflowLabel(
+                        R.string.connector_custom_share_revoke,
+                        R.string.connector_custom_share_revoke_skills,
+                    ),
+                ),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -1264,7 +1254,6 @@ private fun CustomConnectorShareSheet(
 private fun CustomConnectorDeleteDialog(
     connectorName: String,
     canDelete: Boolean,
-    unavailable: Boolean,
     action: ConnectorAction?,
     confirm: () -> Unit,
     cancel: () -> Unit,
@@ -1284,8 +1273,8 @@ private fun CustomConnectorDeleteDialog(
         actionStatus = {
             val statusRes =
                 when {
-                    problem == ConnectorProblem.ConnectorUnavailable ||
-                        (!deleting && unavailable) -> R.string.connector_custom_unavailable
+                    problem == ConnectorProblem.ConnectorUnavailable ->
+                        R.string.connector_custom_unavailable
                     problem == ConnectorProblem.Network -> R.string.connector_network_failed
                     problem != null -> R.string.connector_custom_delete_failed
                     else -> null

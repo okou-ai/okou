@@ -44,7 +44,7 @@ export function configureMcpEnvironment() {
   );
 }
 
-export function createMcpWebApi(context: TestContext) {
+export function createMcpWebApi(context: TestContext, baseUrl?: string) {
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 
   function authorize(actor: ApiTestUser) {
@@ -105,39 +105,39 @@ export function createMcpWebApi(context: TestContext) {
     modern = true,
   ) {
     const response = await accept(
-      setupApp({ context, routes: mcpServerRoutes })(mcpServerContract).request(
-        {
-          extraHeaders: {
-            authorization: `Bearer ${token}`,
-            accept: "application/json, text/event-stream",
-            "MCP-Protocol-Version": modern ? version : "2025-11-25",
-            ...(modern ? { "MCP-Method": method } : {}),
-            ...(modern && typeof params.name === "string"
-              ? { "MCP-Name": params.name }
+      setupApp({ context, routes: mcpServerRoutes, baseUrl })(
+        mcpServerContract,
+      ).request({
+        extraHeaders: {
+          authorization: `Bearer ${token}`,
+          accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": modern ? version : "2025-11-25",
+          ...(modern ? { "MCP-Method": method } : {}),
+          ...(modern && typeof params.name === "string"
+            ? { "MCP-Name": params.name }
+            : {}),
+        },
+        body: {
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: {
+            ...params,
+            ...(modern
+              ? {
+                  _meta: {
+                    "io.modelcontextprotocol/protocolVersion": version,
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                    "io.modelcontextprotocol/clientInfo": {
+                      name: "okou-test",
+                      version: "1",
+                    },
+                  },
+                }
               : {}),
           },
-          body: {
-            jsonrpc: "2.0",
-            id: 1,
-            method,
-            params: {
-              ...params,
-              ...(modern
-                ? {
-                    _meta: {
-                      "io.modelcontextprotocol/protocolVersion": version,
-                      "io.modelcontextprotocol/clientCapabilities": {},
-                      "io.modelcontextprotocol/clientInfo": {
-                        name: "okou-test",
-                        version: "1",
-                      },
-                    },
-                  }
-                : {}),
-            },
-          },
         },
-      ),
+      }),
       [200],
     );
     const body: unknown = response.body;

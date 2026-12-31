@@ -61,9 +61,8 @@ Omit empty groups.
   [one-time consent alert](../shared/state-and-feedback.md#platform-compliance-and-consent-gates)
   before sending content to third parties.
 - **On this device** links to [Notifications](notifications.md),
-  [App updates](../platform/android/app-updates.md) and
-  [Developer options](../platform/android/developer-options.md) with workspace
-  debug access.
+  [App updates](../platform/android/app-updates.md), and
+  [Developer options](developer-options.md) with workspace debug access.
 - **Support** shows `Contact support` with `contact@okou.ai` opening mail,
   `Security & privacy` opening the browser and `Version` with build number
   (selectable on iOS). **About** opens
@@ -85,19 +84,25 @@ Omit empty groups.
 
 ## Synchronization and feedback
 
-On Android restore scoped preferences immediately. Refresh after startup, on
-workspace entry when due and every ten foreground minutes. Pause periodic
-preference refresh while editing Settings. Accounts, balances and usage remain
-independent. On iOS keep appearance on the device and AI consent per account.
-Refresh workspace resources on opening Settings and foreground return.
+On Android restore scoped preferences immediately and refresh quietly on entry
+and foreground activity without interrupting open Settings edits (accounts,
+balances, and usage refresh independently). Apply edits immediately, preserving
+unconfirmed choices across workspace switches in the same session and clearing
+them on sign-out or access loss, following
+[shared write feedback](../shared/state-and-feedback.md#write-results-and-reconciliation):
+restore unconfirmed options with one notice such as `Couldn’t confirm the time
+zone change.`, and keep appearance locally with `Couldn’t sync appearance.
+Applied it to this device.` On iOS keep appearance on the device and AI consent
+per account, refreshing workspace resources on opening Settings and foreground
+return.
 
-Apply Android preference edits immediately. Keep pending choices across
-workspace switches in the same session and discard them on sign-out or access
-loss. Follow
-[shared write feedback](../shared/state-and-feedback.md#write-results-and-reconciliation).
-Restore only an unconfirmed option and show one message such as
-`Couldn’t confirm the time zone change.` Keep appearance locally with
-`Couldn’t sync appearance. Applied it to this device.`
+When Android restores [Developer options](developer-options.md) or
+[Model usage](models.md#model-usage) with access still unknown, keep Back
+available and follow [first-read feedback](../shared/state-and-feedback.md#content-reads).
+Keep diagnostics and usage data hidden and the usage filters disabled until
+access is granted. Continue the same loading feedback through the first usage
+read. If access is denied or the initial access check fails, return to Settings
+with keyboard focus on `Account and security` or `Subscriptions`, respectively.
 
 ### Usage filters
 
@@ -146,7 +151,8 @@ Refresh [For You](for-you.md) on confirmation.
 Open a multiline
 [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with a field-shaped placeholder. Allow at least two lines plus padding. Style
-[Markdown headings](../shared/foundations.md#registered-typography-exceptions),
+Markdown headings (on Android, Bold `titleLarge` for H1 and Bold `titleMedium`
+for H2–H6 so heading markers stay legible within the input),
 emphasis, quotes, strikethrough, underlined links, monospace code and task
 markers as the user types. Keep the original characters, selection and image
 syntax.
@@ -182,7 +188,7 @@ State workspace scope and credit usage. Available tools default on.
 - **Data tools** offers one switch per released category. Show its
   localized name and description (English fallback) in the row because every
   category differs. Use the
-  [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+  [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache),
   keep loading feedback inside Data tools and clear data on access denial.
 
 | Category | Icon |
@@ -203,16 +209,15 @@ Use muted `Tools are temporarily unavailable.` or
 `Couldn’t check the workspace plan.` below the card. For switches distinguish
 `Couldn’t save this change.` from `Couldn’t confirm this change.`
 
-Older GPT Image and Nano Banana choices resolve to the current model in the same
-family. Unset values default to `Nano Banana 3`. The model picker lists options
-with relative price cues (`$`, `$$`, `$$$`) and decorative `20` monochrome
-vendor brand marks (`OpenAI`, `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`,
-`FLUX`) tinted to row content color (keeping the settings row itself on
-`brain`). Gate paid-plan choices with a `Pro` label when unconfirmed or
-ineligible (displaying `Nano Banana 3` while retaining the stored choice if the
-plan disallows it). Image model saves independently of text model settings.
-While viewing Built-in tools, reflect changes made on another device and catch
-up after reconnecting. Keep a pending choice visible until its save settles.
+Unset image-model values default to `Nano Banana 3` (legacy choices resolve to
+their current model family). The model picker lists options with relative price
+cues (`$`, `$$`, `$$$`) and decorative `20` monochrome vendor brand marks
+(`OpenAI`, `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`, `FLUX`) tinted to
+row content color (keeping the settings row itself on `brain`). Gate paid-plan
+choices with a `Pro` label when unconfirmed or ineligible (displaying `Nano
+Banana 3` while retaining the stored choice if the plan disallows it). Image
+model saves independently of text model settings, reflects cross-device changes
+on return, and keeps a pending choice visible until saved.
 
 ## Account and security
 
@@ -225,10 +230,8 @@ up after reconnecting. Keep a pending choice visible until its save settles.
   inside the profile first.
 - iOS uses the underlined `Delete account` footer link to open hosted account
   security.
-- Confirm `Sign out of Okou?` with `Cancel` and destructive `Sign out` for the
-  current account on this device. On failure, show an inline message below
-  Account on Android. On iOS dismiss Settings and show
-  `Unable to update account`.
+- For `Sign out`, follow
+  [Sign out and reauthenticate](workspace.md#sign-out-and-reauthenticate).
 
 ## Email updates
 
@@ -255,6 +258,10 @@ and selectable license text. Back restores search, scroll and focus.
 
 - Check group order, conditional entries, navigation, Back and focus in both
   presentations.
+- Restore Developer options and Model usage during a slow access check. Verify
+  Back, unavailable actions, uninterrupted loading on grant and return focus
+  on denial or failure. Check that the first Developer options card keeps its
+  height when the build commit wraps at large text sizes.
 - Change appearance and language with a draft open. Confirm independent
   recovery for failed preferences.
 - Check partial Suggestions, source controls and Morning Brief repair after a

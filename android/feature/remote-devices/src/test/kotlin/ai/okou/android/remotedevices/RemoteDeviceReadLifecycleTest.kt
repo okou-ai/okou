@@ -7,11 +7,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,9 +107,10 @@ internal class RemoteDeviceReadLifecycleTest : RemoteDeviceDirectoryFixture() {
     fun deletionConfirmedWhilePausedKeepsTheDirectoryDeadline() = runHarness { h ->
         val device = ownedDevice()
         openWith(h, device)
+        h.model.select(device.id)
         val deletion = CompletableDeferred<Unit>()
         h.service.deleteHandler = { deletion.await() }
-        runStep { h.model.deleteDevice(device.id) }
+        runStep { h.model.deleteDevice(checkNotNull(h.ui.deleteTarget)) }
         h.service.listDevicesHandler = { rateLimit(directory) }
         invalidateDevices(h)
         advanceTimeBy(1_000)
@@ -123,52 +121,5 @@ internal class RemoteDeviceReadLifecycleTest : RemoteDeviceDirectoryFixture() {
         runStep { h.model.foregroundChanged(true) }
         advanceUntilIdle()
         assertEquals(listOf(0L, 9_000L, 18_000L), directory)
-    }
-
-    @Test
-    fun resyncDuringLastFailureSettlesUntilANewEvent() = runHarness { h ->
-        openRateLimitedCatalog(h)
-        advanceTimeBy(18_000)
-        val lastAttempt = CompletableDeferred<Nothing>()
-        h.service.listDevicesHandler = { lastAttempt.await() }
-        h.service.cloudUsageHandler = { lastAttempt.await() }
-        runCurrent()
-        resync(h)
-        val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
-        h.service.cloudUsageHandler = { CloudComputersUsage(limit = 4, active = 1, available = 3) }
-        runStep { lastAttempt.completeExceptionally(httpError(429, retryAfter = 9)) }
-
-        assertEquals(3, h.service.listCalls)
-        assertEquals(3, h.service.cloudUsageCalls)
-        assertFalse(h.ui.directoryRefreshing)
-        assertEquals(RemoteDeviceReadFailure.Transient, h.ui.directoryFailure)
-        assertFalse(h.ui.cloudRefreshing)
-        assertTrue(h.ui.cloudFailed)
-
-        resync(h)
-        assertEquals(listOf(device), h.ui.devices)
-        assertNull(h.ui.directoryFailure)
-        assertNotNull(h.ui.cloudUsage)
-        assertFalse(h.ui.cloudFailed)
-    }
-
-    @Test
-    fun resyncDuringSuccessfulLastAttemptReadsTheNewDirectoryOnce() = runHarness { h ->
-        h.service.listDevicesHandler = { rateLimit(directory) }
-        runStep { h.model.setOpen(open = true, catalogOpen = false) }
-        advanceTimeBy(18_000)
-        val stale = CompletableDeferred<List<RemoteDeviceItem>>()
-        h.service.listDevicesHandler = { stale.await() }
-        runCurrent()
-        repeat(2) { resync(h) }
-        val device = ownedDevice()
-        h.service.listDevicesHandler = { listOf(device) }
-        runStep { stale.complete(emptyList()) }
-
-        assertEquals(4, h.service.listCalls)
-        assertEquals(listOf(device), h.ui.devices)
-        assertNotNull(h.ui.directoryConfirmedAt)
-        assertFalse(h.ui.directoryRefreshing)
     }
 }

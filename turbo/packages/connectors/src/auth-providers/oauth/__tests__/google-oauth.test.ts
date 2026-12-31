@@ -15,10 +15,15 @@ const EXPECTED_GOOGLE_OAUTH_SLUGS = [
   "google-maps",
   "google-meet",
   "google-play",
+  "google-postmaster",
   "google-search-console",
   "google-sheets",
   "google-workspace-drive-mcp",
   "google-workspace-slides-mcp",
+  "google-workspace-docs-mcp",
+  "google-workspace-sheets-mcp",
+  "google-workspace-calendar-mcp",
+  "google-workspace-people-mcp",
   "youtube",
 ] as const;
 

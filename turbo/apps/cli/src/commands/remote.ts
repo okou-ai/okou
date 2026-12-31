@@ -1,3 +1,6 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../lib/approval";
+import { requestChatAction } from "../lib/api/domains/chat-actions";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   hasComputerUpdate,
@@ -5,24 +8,17 @@ import {
 } from "@okouai/api-contracts/validators/computer-version";
 
 import { REMOTE_GUIDE } from "./remote-guide";
-import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
-import { getOkouToken } from "../lib/okou-env";
-import {
-  REMOTE_AGENT_TOKEN_PREFIX,
-  remoteDevicesContract,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
   computerServicePolicy,
   computerServiceSchema,
+  remoteServiceSchema,
   remoteApprovalScope,
-  remoteDeviceApprovalSchema,
-  remoteBatchPath,
   remoteBatchItems,
   type RemoteBatchItem,
-  deviceApprovalKey,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
@@ -36,27 +32,24 @@ import {
   DEFAULT_EXEC_WAIT_SECONDS,
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
-import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess, requestDaemon } from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import { openThreadTunnel, type CliTunnel } from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
+import { runFileTransfer } from "../lib/remote/fs-client";
 import { runDesktopRemoteExec } from "../lib/remote/exec-client";
 import {
   runDesktopRemoteRsync,
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
-import { finalizeActionUrl } from "./connector/action-url";
+import { resolveActionCallback } from "./connector/action-url";
 import { printCallbackTurnInstruction } from "./shared/action-link-instruction";
 
 async function readDirectory(inspect?: string) {
   const client = initClient(remoteDevicesContract, await getClientConfig());
-  const standalone = getOkouToken()?.startsWith(REMOTE_AGENT_TOKEN_PREFIX);
-  const result = standalone
-    ? await client.listForAgent({ query: { inspect } })
-    : await client.listForRun({ query: { inspect } });
-  if (result.status === 404 && !standalone) {
+  const result = await client.listForRun({ query: { inspect } });
+  if (result.status === 404) {
     throw new Error(
       "Remote device discovery is unavailable for this Run. Start a new Run with remote access enabled.",
     );
@@ -64,12 +57,8 @@ async function readDirectory(inspect?: string) {
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  const { chatThreadId, devices } = standalone
-    ? {
-        chatThreadId: undefined,
-        ...remoteDevicesContract.listForAgent.responses[200].parse(result.body),
-      }
-    : remoteDevicesContract.listForRun.responses[200].parse(result.body);
+  const { chatThreadId, devices } =
+    remoteDevicesContract.listForRun.responses[200].parse(result.body);
   const connections = devices.map((entry) => {
     const item = readDirectoryItem(entry);
     const [connection] = item.connections;
@@ -250,6 +239,7 @@ interface ApprovalOptions {
   readonly batchFile?: string;
   readonly reason?: string;
   readonly service?: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt?: string;
   readonly json?: boolean;
 }
@@ -275,7 +265,7 @@ async function readBatch(
 function collectRequests(
   rows: readonly {
     connectionId: string;
-    service: RemoteBatchItem["service"];
+    service: ApprovalService;
     reason: string;
   }[],
   connections: readonly ResolvedConnection[],
@@ -337,30 +327,21 @@ function validateAccessOptions(
   return batchFile;
 }
 
-async function requestStandaloneAccess({
-  deviceId,
-  batchFile,
-  connections,
-  options,
-  origin,
-  actionId,
-}: {
-  deviceId: string | undefined;
-  batchFile: string | undefined;
-  connections: readonly ResolvedConnection[];
-  options: ApprovalOptions;
-  origin: string;
-  actionId: string;
-}) {
+async function requestAccess(
+  deviceId: string | undefined,
+  options: ApprovalOptions,
+) {
+  const batchFile = validateAccessOptions(deviceId, options);
+  const { chatThreadId, connections } = await readDirectory();
   const pending =
     batchFile === undefined
       ? collectRequests(
           [
             {
               connectionId: uuid().parse(deviceId),
-              service: computerServiceSchema.parse(
-                options.service ?? "control",
-              ),
+              service: computerServiceSchema
+                .or(remoteServiceSchema)
+                .parse(options.service ?? "control"),
               reason: string().trim().min(1).max(500).parse(options.reason),
             },
           ],
@@ -376,146 +357,36 @@ async function requestStandaloneAccess({
     return;
   }
   const items = remoteBatchItems.parse([...pending.values()]);
-  const client = initClient(remoteDevicesContract, await getClientConfig());
-  const url = new URL(remoteBatchPath, origin);
-  url.searchParams.set("actionId", actionId);
-  const response = await client.requestAccess({
-    body: { actionId, items: JSON.stringify(items) },
+  const callback = resolveActionCallback(options.callbackPrompt, () => {
+    return chatThreadId;
   });
-  if (response.status !== 204)
-    handleError(response, "Cannot request remote device access");
-  console.log(
-    options.json
-      ? JSON.stringify({ actionId, items, authorizationUrl: url.href })
-      : url.href,
+  const authorizationUrl = await requestChatAction(
+    { actionType: "remote.access", arguments: { items } },
+    callback?.prompt,
+    options.approval,
   );
-  return;
-}
-
-async function requestAccess(
-  deviceId: string | undefined,
-  options: ApprovalOptions,
-) {
-  const batchFile = validateAccessOptions(deviceId, options);
-  const { chatThreadId, connections } = await readDirectory();
-  const actionId = randomUUID();
-  const origin = await getPlatformOrigin();
-  if (!chatThreadId) {
-    return requestStandaloneAccess({
-      deviceId,
-      batchFile,
-      connections,
-      options,
-      origin,
-      actionId,
-    });
-  }
-  let single = {
-    id: deviceId,
-    service: options.service,
-    reason: options.reason,
-  };
-  if (batchFile !== undefined) {
-    const unique = await readBatch(batchFile, connections);
-    if (!unique.size) {
-      console.log(
-        options.json
-          ? JSON.stringify({ alreadyAllowed: true })
-          : "All requested services are already allowed.",
-      );
-      return;
-    }
-    const items = remoteBatchItems.parse([...unique.values()]);
-    if (items.length > 1) {
-      const url = new URL(remoteBatchPath, origin);
-      url.searchParams.set("actionId", actionId);
-      const encoded = JSON.stringify(items);
-      url.searchParams.set("items", encoded);
-      const authorizationUrl = finalizeActionUrl(
-        url,
-        options.callbackPrompt,
-        () => {
-          return chatThreadId;
-        },
-      );
-      if (Buffer.byteLength(authorizationUrl) > 8192)
-        throw new Error(
-          "Approval URL exceeds 8192 bytes. Shorten the reasons or split the batch.",
-        );
-      const callbackPrompt = new URL(authorizationUrl).searchParams.get(
-        "callbackPrompt",
-      );
-      if (!callbackPrompt) throw new Error("Supply --callback-prompt");
-      const client = initClient(remoteDevicesContract, await getClientConfig());
-      const result = await client.requestBatch({
-        body: {
-          threadId: chatThreadId,
-          actionId,
-          items: encoded,
-          callbackPrompt,
-        },
-      });
-      if (result.status !== 204)
-        handleError(result, "Cannot request remote device access");
-      if (options.json)
-        console.log(JSON.stringify({ items, authorizationUrl }));
-      else {
-        console.log(authorizationUrl);
-        printCallbackTurnInstruction();
-      }
-      return;
-    }
-    const first = items[0];
-    if (!first) return;
-    single = {
-      id: first.deviceId,
-      service: first.service,
-      reason: first.reason,
-    };
-  }
-  const action = remoteDeviceApprovalSchema.parse({
-    deviceId: single.id?.toLowerCase(),
-    service: single.service,
-    actionId,
-    reason: single.reason,
-  });
-
-  const device = connections.find(({ id }) => {
-    return id === action.deviceId;
-  });
-  if (!device) {
-    throw new Error(
-      "Remote Device is unavailable. Select an exact ID from okou remote list --json.",
-    );
-  }
-  const service = approvalService(device, action.service);
-  const url = new URL(`/chats/${chatThreadId}`, origin);
-  url.searchParams.set(deviceApprovalKey, device.id);
-  url.searchParams.set("remoteService", service);
-  url.searchParams.set("reason", action.reason);
-  url.searchParams.set("actionId", action.actionId);
-  const authorizationUrl = finalizeActionUrl(
-    url,
-    options.callbackPrompt,
-    () => {
-      return chatThreadId;
-    },
-  );
+  const actionId = authorizationUrl.split("/").at(-1);
+  const single =
+    items.length === 1
+      ? connections.find((d) => {
+          return d.id === items[0]?.deviceId;
+        })
+      : undefined;
   if (options.json) {
     console.log(
       JSON.stringify({
-        connectionId: device.id,
-        displayName: device.displayName,
+        actionId,
+        items,
+        ...(single
+          ? { connectionId: single.id, displayName: single.displayName }
+          : {}),
         authorizationUrl,
       }),
     );
-    return;
+  } else {
+    console.log(authorizationUrl);
+    if (callback) printCallbackTurnInstruction();
   }
-  console.log(
-    `Review ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
-  );
-  console.log(authorizationUrl);
-  printCallbackTurnInstruction();
 }
 
 function describePermissions(device: ResolvedConnection) {
@@ -588,7 +459,7 @@ function describeConnection(device: ResolvedConnection) {
 
 function assertDeviceAccess(
   resolved: ResolvedConnection,
-  service: "exec" | "transfer" | "forward" | "resources",
+  service: "exec" | "transfer" | "fs" | "forward" | "resources",
 ): void {
   if (resolved.services) {
     const required = service === "forward" ? "network" : "control";
@@ -622,7 +493,7 @@ function assertDeviceAccess(
     }
     if (policy.action !== "allow") {
       throw new Error(
-        `Request access with \`okou remote request-access ${resolved.id}${required === "network" ? " --service network" : ""} --reason "<purpose>"${getOkouToken()?.startsWith(REMOTE_AGENT_TOKEN_PREFIX) ? "" : ' --callback-prompt "<next step>"'}\`.`,
+        `Request access with \`okou remote request-access ${resolved.id}${required === "network" ? " --service network" : ""} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
       );
     }
     return;
@@ -786,7 +657,9 @@ export function createRemoteCommand(): Command {
 
   remote
     .command("list")
-    .description("List available connections with status and sharing details")
+    .description(
+      "List connections available to this Run with status and sharing details",
+    )
     .option("--json", "Print connection inventory as JSON")
     .action(
       withErrorHandler(async (options: { readonly json?: boolean }) => {
@@ -932,30 +805,8 @@ export function createRemoteCommand(): Command {
       }),
     );
   remote
-    .command("access-status")
-    .description("Check the decision on a standalone device access request")
-    .argument("<action-id>")
-    .action(
-      withErrorHandler(async (id: string) => {
-        const client = initClient(
-          remoteDevicesContract,
-          await getClientConfig(),
-        );
-        const result = await client.accessRequest({
-          params: { actionId: uuid().parse(id) },
-        });
-        if (result.status !== 200)
-          handleError(result, "Cannot read remote approval");
-        console.log(
-          JSON.stringify({
-            actionId: result.body.actionId,
-            status: result.body.status,
-          }),
-        );
-      }),
-    );
-  remote
     .command("request-access")
+    .addOption(approvalOption("remote.access"))
     .description(
       "Ask the user to choose how long to allow Control or Network across chats",
     )
@@ -970,7 +821,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--callback-prompt <prompt>",
-      "Required in Chat. Describe the task and next step after approval (max 200 characters)",
+      "Required. Describe the task and next step after approval (max 200 characters)",
     )
     .option("--json", "Print the exact review URL as JSON")
     .option(
@@ -1083,83 +934,82 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       ),
     );
 
-  remote
-    .command("upload")
-    .description(
-      "Upload a file or directory to a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
-    )
-    .requiredOption("--connection-id <id>", connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      parseReason,
-    )
-    .argument("<local-path>", "Local source file or directory")
-    .argument("<remote-path>", "Destination path on the remote computer")
-    .action(
-      withErrorHandler(
-        async (
-          localPath: string,
-          remotePath: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
-          },
-        ) => {
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "transfer");
-          assertCapability("computer-use:shell:write", "Remote upload");
-          await runDesktopRemoteRsync({
-            connectionId: resolved.id,
-            ...daemonService(resolved),
-            direction: "upload",
-            sourcePath: localPath,
-            destinationPath: remotePath,
-            reason: options.reason,
-          });
-          console.log(`Uploaded ${localPath} -> ${remotePath}`);
-        },
-      ),
-    );
+  const files = remote
+    .command("__fs", { hidden: true })
+    .description("Internal native file transfer comparison");
 
-  remote
-    .command("download")
-    .description(
-      "Download a file or directory from a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)",
-    )
-    .requiredOption("--connection-id <id>", connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      parseReason,
-    )
-    .argument("<remote-path>", "Source path on the remote computer")
-    .argument("<local-path>", "Local destination path in the sandbox")
-    .action(
-      withErrorHandler(
-        async (
-          remotePath: string,
-          localPath: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
+  for (const direction of ["upload", "download"] as const) {
+    const upload = direction === "upload";
+    const action = upload ? "Upload" : "Download";
+    for (const parent of [remote, files]) {
+      const native = parent === files;
+      const command = parent
+        .command(direction)
+        .description(
+          native
+            ? `${action} a file or directory via svc:fs to an exact path`
+            : `${action} a file or directory ${upload ? "to" : "from"} a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)`,
+        )
+        .requiredOption("--connection-id <id>", connectionIdHelp)
+        .requiredOption(
+          "--reason <reason>",
+          "Short description shown as the entry title in Desktop Logs (1–200 characters)",
+          parseReason,
+        )
+        .argument(
+          upload ? "<local-path>" : "<remote-path>",
+          upload
+            ? "Local source file or directory"
+            : "Source path on the remote computer",
+        )
+        .argument(
+          upload ? "<remote-path>" : "<local-path>",
+          upload
+            ? "Destination path on the remote computer"
+            : "Local destination path in the sandbox",
+        );
+      if (native)
+        command.option("--stats", "Print native transfer statistics as JSON");
+      command.action(
+        withErrorHandler(
+          async (
+            sourcePath: string,
+            destinationPath: string,
+            options: {
+              readonly connectionId: string;
+              readonly reason: string;
+              readonly stats?: boolean;
+            },
+          ) => {
+            const resolved = await resolveConnection(options.connectionId);
+            assertDeviceAccess(resolved, native ? "fs" : "transfer");
+            assertCapability("computer-use:shell:write", `Remote ${direction}`);
+            const common = {
+              connectionId: resolved.id,
+              direction,
+              reason: options.reason,
+            };
+            if (native) {
+              await runFileTransfer({
+                ...common,
+                local: upload ? sourcePath : destinationPath,
+                remote: upload ? destinationPath : sourcePath,
+                stats: options.stats,
+              });
+              if (options.stats) return;
+            } else {
+              await runDesktopRemoteRsync({
+                ...common,
+                sourcePath,
+                destinationPath,
+              });
+            }
+            console.log(`${action}ed ${sourcePath} -> ${destinationPath}`);
           },
-        ) => {
-          const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "transfer");
-          assertCapability("computer-use:shell:write", "Remote download");
-          await runDesktopRemoteRsync({
-            connectionId: resolved.id,
-            ...daemonService(resolved),
-            direction: "download",
-            sourcePath: remotePath,
-            destinationPath: localPath,
-            reason: options.reason,
-          });
-          console.log(`Downloaded ${remotePath} -> ${localPath}`);
-        },
-      ),
-    );
+        ),
+      );
+    }
+  }
 
   remote
     .command("pipe")

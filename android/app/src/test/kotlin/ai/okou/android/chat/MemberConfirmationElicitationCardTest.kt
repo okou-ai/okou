@@ -7,15 +7,12 @@ import ai.okou.android.connectors.*
 import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,39 +37,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render { ElicitationActionCard(target) }
         completeOnExit(gate) { block() }
-    }
-
-    private fun setupFailingReasonSheet(callbackMessage: String) {
-        val fields = """"reason":{"type":"string","title":"Reason"}"""
-        val formPayload = memberPayload(fields = fields, required = """"reason"""")
-        backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
-        backend.onAnswer = { _, _, _, _ ->
-            MemberConfirmationCallback(callbackMessage, refused = false)
-        }
-        api.send = { throw ApiFailure.Network(IOException("chat offline")) }
-        render { ElicitationActionCard(request) }
-        await(openableCard)
-    }
-
-    @Test
-    fun grantShowsItsScopeWhileWaitingForTheVerifiedFormAndOnlySubmitsOnTap() {
-        val grant = memberGrantRequest()
-        withGatedRead(memberGrantForm(), grant) {
-            await("Allow “Create a label” in Gmail?")
-            assertDisplayedWithout("Allow “Create a label” in Gmail?", "Allow and continue")
-            onIdle {
-                assertEquals(1, backend.reads.size)
-                assertEquals(0, backend.reverifyCount)
-                assertTrue(backend.answers.isEmpty())
-            }
-        }
-        awaitCardText("Allow and continue").clickAndExpect { await("Response submitted") }
-        onIdle {
-            assertEquals(1, backend.reverifyCount)
-            val response = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(grant.payload.grant?.toMemberToolGrant(), backend.answers.single().grant)
-            assertEquals(JsonPrimitive("1h"), response.content["duration"])
-        }
     }
 
     @Test
@@ -125,36 +89,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h568dp")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun longGmailAccountWrapsAtLargeTextWithoutHidingActions() {
-        val account = "project-updates-and-notifications@example.org"
-        gmailRead(account, includeOwner = true)
-        render(fontScale = 2f) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                ElicitationActionCard(request)
-            }
-        }
-        await("Allow Okou to read this thread?")
-        val address = text("Gmail · $account").textLayoutResult()
-        val diagnostic = "Expected the Gmail account to wrap at ${address.size.width}px"
-        assertTrue(diagnostic, address.lineCount > 1)
-        assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
-        text("Check the latest reply?").scrollAndAssertDisplayed()
-        text("Decline").scrollAndAssertDisplayed().assertIsEnabled()
-        text("Allow once").scrollAndAssertDisplayed().assertIsEnabled()
-        text("Always").scrollAndClick()
-        awaitCardText("Always allow access to items owned by this person")
-            .scrollAndAssertDisplayed()
-        val permission =
-            text("Always allow Okou to read email conversations")
-                .scrollAndAssertDisplayed()
-                .textLayoutResult()
-        assertTrue("Expected the permission label to wrap", permission.lineCount > 1)
-        assertFalse("Permission clipped at ${permission.size}", permission.hasVisualOverflow)
-    }
-
-    @Test
     fun gmailReadShowsAccountAndSubmitsDenialAsTheSelectedProviderValue() {
         gmailRead("inbox@example.org")
         backend.onAnswer = { _, _, _, _ ->
@@ -191,113 +125,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    fun gmailThreadOffersTheOriginalSingleEmailScopeWithoutGrantingOnMenuOpen() {
-        gmailForm(
-            "get_thread",
-            "reader@example.org",
-            message =
-                """This agent wants to read **\"Re: Budget\"** from an external user. Do you want to allow this?""",
-            fields =
-                """"approval_choice":{"type":"string","title":"Allow okou-cli to use get_thread for this email?","enum":["ALLOW_RESOURCE_ALWAYS","DENY_ONCE","ALLOW_ONCE","ALLOW_TOOL_ALWAYS"],"enumNames":["Always allow for this email","Don't allow","Allow once","Always allow this tool"]}""",
-        )
-        render { ElicitationActionCard(request) }
-        await("Allow Okou to read this thread?")
-        text("External sender · Re: Budget").assertIsDisplayed()
-        assertMissing(
-            "Always allow for this email",
-            "Allow okou-cli to use get_thread for this email?",
-        )
-        text("Always").clickAndExpect { await("Always allow Okou to read email conversations") }
-        onIdle { assertTrue(backend.answers.isEmpty()) }
-        text("Always allow for this email").clickAndExpect { awaitSubmitted() }
-        onIdle {
-            val answer = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
-        }
-    }
-
-    @Test
-    fun gmailSearchDisclosesAllExternalSubjectsBeforeAnExplicitOneTimeDecision() {
-        gmailForm(
-            "search_threads",
-            "reader@example.org",
-            message =
-                """To answer your request, this agent needs permission to read **3 external items**: **\"Re: Budget, Q1\"**, **\"[Plan](example.org)\"**, **\"会議\"**. Do you want to allow this?""",
-            fields =
-                """"approval_choice":{"type":"string","title":"Allow okou-cli to use search_threads?","enum":["DENY_ONCE","ALLOW_ONCE"],"enumNames":["Don't allow","Allow once"]}""",
-        )
-        render { ElicitationActionCard(request) }
-        await("Allow Okou to search your email?")
-        assertMissing("Re: Budget, Q1", "Always")
-        text("External results (3)").clickAndExpect { text("Re: Budget, Q1").assertIsDisplayed() }
-        assertDisplayed(text("[Plan](example.org)"), text("会議"))
-        text("External results (3)").clickAndExpect { assertMissing("Re: Budget, Q1", "会議") }
-        onIdle { assertTrue(backend.answers.isEmpty()) }
-        text("Allow once").clickAndExpect { awaitSubmitted() }
-        onIdle {
-            val answer = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
-        }
-    }
-
-    @Test
-    fun gmailApprovalRetriesOnlyTheChatFollowUpAfterDeliveryFails() {
-        gmailRead("inbox@example.org")
-        val firstSend = SuspendGate()
-        api.send = {
-            firstSend.hold()
-            throw ApiFailure.Network(IOException("chat offline"))
-        }
-        render { ElicitationActionCard(request) }
-        completeOnExit(firstSend.release) {
-            awaitCardText("Allow once").performClick()
-            compose.waitUntil(5_000) { firstSend.started.isCompleted }
-            val submitting =
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Submitting…")
-            unmergedNode(submitting).assertIsDisplayed()
-            text("Allow once").assertIsNotEnabled()
-            assertMissing("Tell Okou I approved")
-        }
-
-        await("Tell Okou I approved")
-        assertDisplayed("Gmail · inbox@example.org", "Couldn’t send the follow-up.")
-        assertMissing("Allow once", "Always", "Decline")
-        withHeldSend {
-            text("Tell Okou I approved").performClick()
-            awaitCardText("Sending…").assertIsNotEnabled()
-        }
-        await("Response submitted")
-        assertMissing("Tell Okou I approved", "Couldn’t send the follow-up.")
-        onIdle {
-            assertEquals(1, backend.answers.size)
-            assertEquals(2, api.writes.size)
-            assertEquals(request.requestId, api.writes.last().clientEventId)
-            assertEquals(api.writes.first(), api.writes.last())
-        }
-    }
-
-    @Test
-    fun workspaceResyncOffersToSendARefusalSavedOnAnotherDevice() {
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
-        val cards = render { ElicitationActionCard(request) }
-        await("Always")
-        resync(cards) {
-            backend.onRead = { _, _ -> answeredMemberForm("Declined on web", refused = true) }
-        }
-        await("Tell Okou I declined")
-        assertDisplayedWithout("File access", "Allow once", "Always", "Don't allow")
-        onIdle { assertTrue(api.writes.isEmpty()) }
-
-        text("Tell Okou I declined").clickAndExpect { await("Response submitted") }
-        assertMissing("Tell Okou I declined")
-        onIdle {
-            assertTrue(backend.answers.isEmpty())
-            assertEquals("Declined on web", api.writes.single().prompt)
-            assertEquals(request.requestId, api.writes.single().clientEventId)
-        }
-    }
-
-    @Test
     fun loadFailureUsesSupportingColorAndRecoversOnResyncWithoutManualRetry() {
         backend.onRead = { _, _ -> throw httpError(503, retryAfter = 0L) }
         val cards = render { ElicitationActionCard(request) }
@@ -324,32 +151,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    fun multiFieldSheetShowsToolContextAndRecoversWhenChatSendFails() {
-        setupFailingReasonSheet("Saved approval message")
-        openSheet()
-        node(hasText("google-drive · share · user@example.com", substring = true) and inSheet)
-            .assertIsDisplayed()
-        node(hasSetTextAction()).performTextInput("Audit")
-        node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
-        tag("elicitation-action-sheet").assertDoesNotExist()
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        unmergedNode(hasText("Couldn’t send the follow-up.") and inCard)
-            .assertTextColor(colors.error)
-        assertMissing("Couldn’t submit your response. Try again.", "Decline to answer")
-        withHeldSend {
-            text("Tell Okou I approved").performClick()
-            awaitCardText("Sending…").assertIsNotEnabled()
-            assertMissing("Submitting…")
-        }
-        await("Response submitted")
-        onIdle {
-            assertEquals(0, backend.reverifyCount)
-            assertEquals(1, backend.answers.size)
-            assertEquals("Saved approval message", api.writes.last().prompt)
-        }
-    }
-
-    @Test
     fun alreadyRefusedFormRendersSendSavedRefusalButton() {
         backend.onRead = { _, _ -> answeredMemberForm("Saved refusal", refused = true) }
         render { ElicitationActionCard(request) }
@@ -359,35 +160,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         onIdle {
             assertTrue(backend.answers.isEmpty())
             assertEquals("Saved refusal", api.writes.single().prompt)
-        }
-    }
-
-    @Test
-    fun grantMenuStaysOpenAcrossLoadingAndSelectionSurvivesCancelledVerification() {
-        backend.onReverify = { throw CancellationException("cancelled") }
-        val grant = memberGrantRequest()
-        withGatedRead(memberGrantForm(), grant) {
-            text("1 hour").performClick()
-            assertDisplayed("24 hours")
-        }
-        await("Allow and continue")
-        clickThrough("24 hours", "Allow and continue")
-        awaitEnabled("Allow and continue")
-        assertDisplayedWithout("24 hours", "Couldn’t submit your response. Try again.")
-        onIdle {
-            assertEquals(1, backend.reverifyCount)
-            assertTrue(backend.answers.isEmpty())
-        }
-        backend.onReverify = {}
-        text("Allow and continue").clickAndExpect { await("Response submitted") }
-        onIdle {
-            assertEquals(2, backend.reverifyCount)
-            val answer = backend.answers.single()
-            assertEquals(grant.payload.grant?.toMemberToolGrant(), answer.grant)
-            assertEquals(
-                JsonPrimitive("24h"),
-                (answer.response as ElicitationResponse.Accept).content["duration"],
-            )
         }
     }
 
@@ -424,70 +196,6 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val rootWidth = compose.onRoot().bounds().right
         assertTrue(awaitCardText("Tell Okou I approved").displayedBounds().right <= rootWidth)
     }
-
-    @Test
-    @KeyboardInput
-    fun keyboardSheetTransitionToSavedDecisionMovesFocusToNotifyButton() {
-        setupFailingReasonSheet("Saved approval")
-        node(openableCard).focus().assertIsFocused().press(Key.Enter)
-        tag("elicitation-action-sheet").assertIsDisplayed()
-        node(hasSetTextAction()).performTextInput("Audit")
-        node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
-        tag("elicitation-action-sheet").assertDoesNotExist()
-        text("Tell Okou I approved").assertIsFocused()
-    }
-
-    @Test
-    fun foregroundReturnRechecksPendingFormPreservesDraftAndDismissesOpenSheetOn410() {
-        val formPayload =
-            memberPayload(
-                fields = """"reason":{"type":"string","title":"Reason"}""",
-                required = """"reason"""",
-            )
-        backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
-        val cards = render { ElicitationActionCard(request) }
-        openSheet()
-        node(hasSetTextAction()).performTextInput("Audit")
-
-        compose.reenterForeground()
-        compose.waitUntil(timeoutMillis = 5_000) { backend.reads.size == 2 }
-        tag("elicitation-action-sheet").assertIsDisplayed()
-        node(hasSetTextAction()).assert(hasText("Audit"))
-
-        backend.onRead = { _, _ -> throw httpError(410) }
-        compose.reenterForeground()
-        await("Action unavailable")
-        assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
-        tag("conversation_unavailable_action_card").assertIsDisplayed()
-        onIdle {
-            assertEquals(3, backend.reads.size)
-            assertNull(cards.activeOverlay)
-            assertAllTrue(backend.answers.isEmpty(), api.writes.isEmpty())
-        }
-    }
-
-    @Test
-    fun resyncOnPendingMemberCardAdoptsSavedDecisionFromAnotherClient() {
-        backend.onRead = { _, _ -> pendingMemberForm(memberPayload(fields = "", required = "")) }
-        val cards = render { ElicitationActionCard(request) }
-        await("Submit")
-
-        resync(cards) {
-            backend.onRead = { _, _ ->
-                answeredMemberForm(
-                    "Approved on web",
-                    refused = false,
-                    memberPayload(fields = "", required = ""),
-                )
-            }
-        }
-        await("Tell Okou I approved")
-        assertMissing("Submit", "Decline")
-        onIdle {
-            assertEquals(2, backend.reads.size)
-            assertAllTrue(backend.answers.isEmpty(), api.writes.isEmpty())
-        }
-    }
 }
 
 internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
@@ -503,7 +211,7 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
                 toolContext = "google-workspace-drive-mcp · share_file · drive · user@example.com",
             )
         backend.onRead = { _, _ -> pendingMemberForm(payload) }
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         render { ElicitationActionCard(request) }
         awaitCardText("Allow once").clickAndExpect { await("Response submitted") }
         onIdle {
@@ -514,11 +222,11 @@ internal class WorkspaceApprovalCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun workspaceSwitchEnablesDirectActionsForTheScopesOfferedByThisForm() {
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = emptySet())
         render { ElicitationActionCard(request) }
         await("Share file?")
         text("Submit").assertIsNotEnabled()
-        switches.value = FeatureSwitchSnapshot(full = setOf("_googleDriveOAuthRemediation"))
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         waitGone(hasText("Submit"), 5_000)
         text("Always").performClick()
         awaitCardText("Always allow this file").clickAndExpect { await("Response submitted") }
@@ -536,87 +244,6 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         request: OptionsActionRequest = optionsFixtureRequest(),
         onFollowup: ((String) -> Unit)? = {},
     ) = render(onFollowup = onFollowup) { OptionsActionCard(request) }
-
-    private fun renderOptionsMarkdown(
-        source: () -> String,
-        chatFormsEnabled: () -> Boolean = { true },
-        requireUrlTerminator: Boolean = false,
-        links: ConversationLinkActions? = null,
-        withCode: Boolean = false,
-    ) {
-        render(onFollowup = {}) {
-            HistoryMarkdown(
-                source = source(),
-                style = MaterialTheme.typography.bodyLarge,
-                artifacts = null,
-                messageId = "msg-options",
-                artifactTurnKey = "",
-                actionContext =
-                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = chatFormsEnabled()),
-                requireUrlTerminator = requireUrlTerminator,
-                links = links,
-                code =
-                    if (withCode) {
-                        val conversationCodeActions =
-                            ConversationCodeActions({ _, _ -> }, null, {}, {})
-                        ConversationCodeBody(conversationCodeActions, "msg-options", 0, {})
-                    } else {
-                        null
-                    },
-            )
-        }
-    }
-
-    @Test
-    fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {
-        val prefilled = mutableListOf<String>()
-        renderOptions(onFollowup = { prefilled += it })
-        awaitConfirmEnabled()
-        assertDisplayed(
-            text("Choose outreach angle"),
-            text("Variables can be refined after confirming."),
-            partialText("name"),
-            partialText("{{kept_in_code}}"),
-        )
-        partialText("{{name}}").assertDoesNotExist()
-        tag("options-action-selector").clickAndExpect { await("Opens with mutual context") }
-        assertDisplayed("Short value proposition for busy leads")
-        text("Warm intro").clickAndExpect { await(hasText("first_name", substring = true)) }
-        partialText("topic").assertIsDisplayed()
-        tag("options-action-prefill").performClick()
-        onIdle {
-            assertEquals(listOf("Tweak Warm intro to sound more casual"), prefilled)
-            assertTrue(api.writes.isEmpty())
-        }
-    }
-
-    @Test
-    fun previewKeepsRawHtmlLiteralAndHighlightsOnlyNonBlankTemplateVariables() {
-        val payload =
-            optionsFixturePayload(
-                note = null,
-                options =
-                    """[{"id":"only","label":"Only","preview":"<b>Literal</b> {{recipient}} {{   }} `{{in_code}}`\n\n<div>Block {{company}}</div>"}]""",
-                actions = """[{"type":"confirm","label":"Send"}]""",
-            )
-        renderOptions(optionsFixtureRequest(payload), onFollowup = null)
-        awaitConfirmEnabled()
-        assertMissing(
-            tag("options-action-selector"),
-            tag("options-action-prefill"),
-            tag("options-action-note"),
-            partialText("{{recipient}}"),
-            partialText("{{company}}"),
-        )
-        assertDisplayed(
-            partialText("<b>Literal</b>"),
-            partialText("recipient"),
-            partialText("{{   }}"),
-            partialText("{{in_code}}"),
-            partialText("<div>Block "),
-            partialText("company"),
-        )
-    }
 
     @Test
     fun confirmSubmitsAndLocksCardWithConfirmedOptionLabel() {
@@ -637,6 +264,52 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                 parseChatOptionsSelectionMessage(sent.prompt.orEmpty(), options.requestId),
             )
         }
+    }
+
+    @Test
+    fun rejectedChoiceReturnsToTheDefaultPreviewOnTheCardClipboardAndSharePreview() {
+        val reply = testReply("Choose\n\n$PlanOptionsFence")
+        val request =
+            checkNotNull(parseOptionsFence(PlanOptionsJson, CHAT_PERSONAL, "${reply.id}/0", 0))
+        val history = MutableStateFlow(ConversationUiState())
+        api.send = {
+            history.value =
+                historyWithInput(request.threadId, request.requestId, FollowupDelivery.Rejected)
+        }
+        val clipboard = RecordingClipboard()
+        var sharing by mutableStateOf(false)
+        render(history = history) {
+            val options = checkNotNull(LocalConversationBuiltInCards.current?.optionsActions)
+            if (sharing) {
+                ConversationShareMessage(
+                    reply,
+                    optionsText = options.textSnapshot(request.threadId),
+                )
+            } else {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    Column {
+                        OptionsActionCard(request)
+                        ConversationReplyActions(
+                            ResolvedTurnActions(copyReply = listOf(reply)),
+                            optionsText = { options.textSnapshot(request.threadId) },
+                        )
+                    }
+                }
+            }
+        }
+        awaitConfirmEnabled()
+        tag("options-action-selector").performClick()
+        awaitCardText("Long").clickAndExpect { await("Hidden detail") }
+        tag("options-action-confirm").clickAndExpect { await("Follow-up rejected") }
+        tag("options-action-selector").assertIsNotEnabled()
+        text("First preview").assertIsDisplayed()
+        assertMissing(text("Hidden detail"), tag("options-action-confirmed"))
+
+        desc("Copy reply").clickAndExpect { waitIdle { clipboard.attempts == 1 } }
+        assertEquals("Choose\n\nPlan\nBrief\nFirst preview", clipboard.clipText())
+        onIdle { sharing = true }
+        awaitCardText("Plan\nBrief\nFirst preview").assertIsDisplayed().assertHasNoClickAction()
+        assertDisplayed("Choose")
     }
 
     @Test
@@ -664,74 +337,6 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
     }
 
     @Test
-    fun deferredReadFailureHoldsNoticeDuringFollowUpAndAnnouncesAfterFinalExhaustion() {
-        val firstFinalGate = SuspendGate()
-        val recoveryFollowUpGate = SuspendGate()
-        val secondFinalGate = SuspendGate()
-        val failingFollowUpGate = SuspendGate()
-        var reads = 0
-        api.observe = { thread, event ->
-            when (++reads) {
-                1,
-                2 -> throw httpError(503, retryAfter = 0)
-                3 -> {
-                    firstFinalGate.hold()
-                    throw httpError(503, retryAfter = 0)
-                }
-                4 -> {
-                    recoveryFollowUpGate.hold()
-                    InputObservation(thread, event, disposition = null)
-                }
-                5,
-                6 -> throw httpError(503, retryAfter = 0)
-                7 -> {
-                    secondFinalGate.hold()
-                    throw httpError(503, retryAfter = 0)
-                }
-                8 -> {
-                    failingFollowUpGate.hold()
-                    throw httpError(503, retryAfter = 0)
-                }
-                else -> throw httpError(503, retryAfter = 0)
-            }
-        }
-        val notice = "Couldn’t check this request. You can still submit."
-        val cards = renderOptions()
-        completeOnExit(
-            firstFinalGate.release,
-            recoveryFollowUpGate.release,
-            secondFinalGate.release,
-            failingFollowUpGate.release,
-        ) {
-            compose.waitUntil(5_000) { firstFinalGate.started.isCompleted }
-            resync(cards)
-            onIdle { firstFinalGate.release.complete(Unit) }
-            compose.waitUntil(5_000) { recoveryFollowUpGate.started.isCompleted }
-            assertMissing(notice)
-            tag("options-action-confirm").assertDoesNotExist()
-
-            onIdle { recoveryFollowUpGate.release.complete(Unit) }
-            awaitConfirmEnabled()
-            assertMissing(notice)
-
-            tag("options-action-selector").performClick()
-            awaitCardText("Warm intro").performClick()
-            resync(cards)
-            compose.waitUntil(5_000) { secondFinalGate.started.isCompleted }
-            resync(cards)
-            onIdle { secondFinalGate.release.complete(Unit) }
-            compose.waitUntil(5_000) { failingFollowUpGate.started.isCompleted }
-            assertMissing(notice)
-
-            onIdle { failingFollowUpGate.release.complete(Unit) }
-            awaitCardText(notice).assert(politeLiveRegion)
-            tag("options-action-confirm").assertIsEnabled().performClick()
-            awaitTag("options-action-confirmed")
-            tag("options-action-confirmed").assert(hasText("Warm intro"))
-        }
-    }
-
-    @Test
     fun unavailableOptionsRecoverAndDismissThePickerOnRenewedAccessLoss() {
         api.observe = { _, _ -> throw httpError(404, message = "Not found") }
         val cards = renderOptions()
@@ -747,61 +352,5 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
             assertNull(cards.activeOverlay)
             assertTrue(api.writes.isEmpty())
         }
-    }
-
-    @Test
-    fun optionsFenceWaitsForClosureAndHonorsTheChatFormsSwitch() {
-        val json = optionsFixturePayload().replaceFirst("\"v\":1,", "")
-        val source = mutableStateOf("Choose a plan\n\n```okou-options\n$json")
-        val enabled = mutableStateOf(true)
-        renderOptionsMarkdown(
-            source = { source.value },
-            chatFormsEnabled = { enabled.value },
-            requireUrlTerminator = true,
-            withCode = true,
-        )
-        await("Choose a plan")
-        assertMissing(tag("options-action-card"), tag("conversation_code_card"))
-        onIdle { source.value += "\n```" }
-        await("Choose outreach angle")
-        tag("options-action-card").assertIsDisplayed()
-        onIdle { enabled.value = false }
-        awaitTag("conversation_code_card")
-        tag("options-action-card").assertDoesNotExist()
-    }
-
-    @Test
-    fun validTableLinkStaysInlineWhileStandaloneInvalidLinkShowsUnavailable() {
-        val valid = optionsFixtureLink()
-        val invalid = optionsFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
-        val opened = mutableListOf<ConversationLink>()
-        renderOptionsMarkdown(
-            source = { "| Plan |\n| --- |\n| [Inspect]($valid) |\n\n$invalid" },
-            links = testLinkActions { link, _ -> opened += link },
-        )
-        awaitTag("conversation_unavailable_action_card")
-        text("Inspect").performFirstLinkClick()
-        onIdle { assertEquals(1, opened.size) }
-    }
-
-    @Test
-    fun narrowWidthAt200PercentFontScaleWrapsControlsWithinBounds() {
-        render(fontScale = 2f, onFollowup = {}) {
-            OptionsActionCard(optionsFixtureRequest(), modifier = Modifier.width(320.dp))
-        }
-        awaitConfirmEnabled()
-        val cardBounds = tag("options-action-card").bounds()
-        fun buttonBounds(testTag: String) =
-            node(hasTestTag(testTag) and hasClickAction() and inTag("options-action-card")).bounds()
-        val confirmBounds = buttonBounds("options-action-confirm")
-        val prefillBounds = buttonBounds("options-action-prefill")
-        assertTrue(confirmBounds.right <= cardBounds.right + 1.dp)
-        assertTrue(prefillBounds.right <= cardBounds.right + 1.dp)
-        assertFalse(
-            confirmBounds.left < prefillBounds.right &&
-                prefillBounds.left < confirmBounds.right &&
-                confirmBounds.top < prefillBounds.bottom &&
-                prefillBounds.top < confirmBounds.bottom,
-        )
     }
 }

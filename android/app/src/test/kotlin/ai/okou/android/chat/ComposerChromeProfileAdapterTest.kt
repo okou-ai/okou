@@ -10,10 +10,8 @@ import androidx.lifecycle.ViewModelStore
 import java.util.Locale
 import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -34,7 +32,6 @@ internal class ComposerChromeProfileAdapterTest {
         RemoteDeviceItem(
             id = id,
             displayName = "Mac",
-            accessAllowed = action == RemoteDevicePolicyAction.ALLOW,
             sharedWithMe = sharedWithMe,
             supportsTunnelV3 = true,
             services =
@@ -55,20 +52,6 @@ internal class ComposerChromeProfileAdapterTest {
                     ),
                 ),
         )
-
-    private class PendingDiscovery {
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-
-        val discover: suspend (String, suspend () -> Unit) -> Nothing = { _, _ ->
-            started.complete(Unit)
-            try {
-                awaitCancellation()
-            } finally {
-                cancelled.complete(Unit)
-            }
-        }
-    }
 
     private fun TestScope.observeProfiles(
         adapter: ComposerChromeProfiles,
@@ -169,70 +152,6 @@ internal class ComposerChromeProfileAdapterTest {
     }
 
     @Test
-    fun timedGrantExpiryInvalidatesLoadedChoicesAcrossSteppedDelays() {
-        val expiry = (epoch + 90.seconds).toString()
-        withAdapter(devices = { listOf(allowedDevice(expiresAt = expiry)) }) { adapter, _, _, _ ->
-            adapter.ensureEnabled()
-            observeProfiles(adapter) { states, job ->
-                val available = states.last() as ComposerChromeProfileRead.Available
-                assertEquals(listOf(work, personal), available.profiles)
-                assertTrue(available.isCurrent())
-
-                // First 1-minute wake-up still precedes expiry.
-                expectAfter(60_000) { assertTrue(available.isCurrent()) }
-                assertEquals(available, states.last())
-
-                // Reaching the exact expiry invalidates both the flow and the synchronous guard.
-                expectAfter(30_000) { assertFalse(available.isCurrent()) }
-                assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
-                assertTrue(job.isCompleted)
-            }
-        }
-    }
-
-    @Test
-    fun timedGrantExpiryMidDiscoveryCancelsInFlightRead() {
-        val expiry = (epoch + 30.seconds).toString()
-        val discovery = PendingDiscovery()
-        withAdapter(
-            devices = { listOf(allowedDevice(expiresAt = expiry)) },
-            discover = discovery.discover,
-        ) { adapter, _, _, _ ->
-            adapter.ensureEnabled()
-            observeProfiles(adapter) { states, job ->
-                assertTrue(discovery.started.isCompleted)
-                assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
-
-                expectAfter(30_000) { assertTrue(discovery.cancelled.isCompleted) }
-                assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
-                assertTrue(job.isCompleted)
-            }
-        }
-    }
-
-    @Test
-    fun disablingSwitchOrDeviceInvalidationCancelsDiscoveryWhileUnrelatedChangesDoNot() {
-        val discovery = PendingDiscovery()
-        withAdapter(discover = discovery.discover) { adapter, switches, invalidations, _ ->
-            adapter.ensureEnabled()
-            observeProfiles(adapter) { states, job ->
-                assertTrue(discovery.started.isCompleted)
-
-                // Unrelated realtime changes must keep the active request alive.
-                assertTrue(invalidations.tryEmit(ChatChanges(templates = true)))
-                expectCurrent { assertFalse(discovery.cancelled.isCompleted) }
-                assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
-
-                // Turning off the feature switch cancels the active discovery immediately.
-                runStep { switches.markDisabled("okouChromeExtension") }
-                assertTrue(discovery.cancelled.isCompleted)
-                assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
-                assertTrue(job.isCompleted)
-            }
-        }
-    }
-
-    @Test
     fun resyncInvalidationInvalidatesAlreadyLoadedChoices(): Unit =
         withAdapter { adapter, _, invalidations, _ ->
             adapter.ensureEnabled()
@@ -246,21 +165,6 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(job.isCompleted)
             }
         }
-
-    @Test
-    fun cancellingCollectorStopsActiveDiscoveryWithoutEmittingUnavailable() {
-        val discovery = PendingDiscovery()
-        withAdapter(discover = discovery.discover) { adapter, _, _, _ ->
-            adapter.ensureEnabled()
-            observeProfiles(adapter) { states, job ->
-                assertTrue(discovery.started.isCompleted)
-
-                runStep { job.cancel() }
-                assertTrue(discovery.cancelled.isCompleted)
-                assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
-            }
-        }
-    }
 
     @Test
     fun malformedProfileIsRejectedAfterOneDiscovery() {
@@ -336,134 +240,6 @@ internal class ComposerChromeProfileAdapterTest {
             } finally {
                 gate.complete(Unit)
                 retired401Job.cancel()
-            }
-        }
-    }
-
-    @Test
-    fun invalidationUponLoadingAndRetiredRequestStopObservationCleanly() {
-        val directoryCalls = AtomicInteger()
-        val discoveryCalls = AtomicInteger()
-        var directoryGate = CompletableDeferred<Unit>()
-        var throwUnexpectedCancellation = false
-        withAdapter(
-            devices = {
-                directoryCalls.incrementAndGet()
-                directoryGate.await()
-                listOf(allowedDevice())
-            },
-            discover = { _, checkOwner ->
-                discoveryCalls.incrementAndGet()
-                if (throwUnexpectedCancellation) throw CancellationException("Remote stream closed")
-                checkOwner()
-                listOf(work)
-            },
-        ) { adapter, _, invalidations, _ ->
-            adapter.ensureEnabled()
-            val earlyStates = mutableListOf<ComposerChromeProfileRead>()
-            val earlyJob = launch {
-                adapter.observeProfiles(MentionDeviceId).collect { read ->
-                    earlyStates += read
-                    if (read == ComposerChromeProfileRead.Loading)
-                        assertTrue(invalidations.tryEmit(ChatChanges(remoteDevices = true)))
-                }
-            }
-            try {
-                runCurrent()
-                val expected =
-                    listOf(
-                        ComposerChromeProfileRead.Loading,
-                        ComposerChromeProfileRead.Unavailable,
-                    )
-                assertEquals(expected, earlyStates)
-                assertTrue(earlyJob.isCompleted)
-                assertEquals(0, discoveryCalls.get())
-            } finally {
-                earlyJob.cancel()
-            }
-
-            // A request already retired at entry starts neither directory nor discovery work.
-            val callsBeforeRetiredEntry = directoryCalls.get()
-            directoryGate.complete(Unit)
-            val retiredStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter
-                .observeProfiles(MentionDeviceId, isRequestCurrent = { false })
-                .collect(retiredStates::add)
-            assertEquals(listOf(ComposerChromeProfileRead.Loading), retiredStates)
-            assertEquals(callsBeforeRetiredEntry, directoryCalls.get())
-            assertEquals(0, discoveryCalls.get())
-
-            // Retiring mid-directory prevents dialing discovery and completes without Unavailable.
-            val requestCurrent = AtomicBoolean(true)
-            directoryGate = CompletableDeferred()
-            val midDirectoryStates = mutableListOf<ComposerChromeProfileRead>()
-            val midDirectoryJob = launch {
-                adapter
-                    .observeProfiles(MentionDeviceId, isRequestCurrent = requestCurrent::get)
-                    .collect(midDirectoryStates::add)
-            }
-            try {
-                expectCurrent { assertEquals(callsBeforeRetiredEntry + 1, directoryCalls.get()) }
-                requestCurrent.set(false)
-                runStep { directoryGate.complete(Unit) }
-
-                assertEquals(listOf(ComposerChromeProfileRead.Loading), midDirectoryStates)
-                assertTrue(midDirectoryJob.isCompleted)
-                assertEquals(0, discoveryCalls.get())
-            } finally {
-                directoryGate.complete(Unit)
-                midDirectoryJob.cancel()
-            }
-
-            // An unexpected callee CancellationException fails closed to Unavailable.
-            throwUnexpectedCancellation = true
-            val cancelledStates = adapter.observeProfiles(MentionDeviceId).toList()
-            val expectedValue =
-                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
-            assertEquals(expectedValue, cancelledStates)
-            assertEquals(1, discoveryCalls.get())
-        }
-    }
-
-    @Test
-    fun mixedCaseDeviceIdMatchesDirectoryGrantEnforcesExpiryAndDeduplicatesProfiles() {
-        val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
-        val lowerHost = "99887766-5544-4333-8222-111111111111"
-        val upperWork = ComputerChromeProfile("AABBCCDD-1111-4444-A888-000000000001", "Work")
-        val lowerWork =
-            ComputerChromeProfile("aabbccdd-1111-4444-a888-000000000001", "Work duplicate")
-        val sameName = ComputerChromeProfile("ddeeff00-2222-4444-b888-000000000002", "Work")
-        val expiry = (epoch + 30.seconds).toString()
-        val dialedHosts = mutableListOf<String>()
-        var currentDevices =
-            listOf(allowedDevice(id = MentionDeviceId, host = lowerHost, expiresAt = expiry))
-        withAdapter(
-            devices = { currentDevices },
-            discover = { host, checkOwner ->
-                dialedHosts += host
-                checkOwner()
-                listOf(upperWork, lowerWork, sameName)
-            },
-        ) { adapter, _, _, _ ->
-            adapter.ensureEnabled()
-            observeProfiles(adapter, deviceId = upperDeviceId) { states, job ->
-                val available = states.last() as ComposerChromeProfileRead.Available
-                assertEquals(listOf(lowerHost), dialedHosts)
-                assertEquals(listOf(upperWork, sameName), available.profiles)
-                assertTrue(available.isCurrent())
-
-                expectAfter(30_000) { assertFalse(available.isCurrent()) }
-                assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
-                assertTrue(job.isCompleted)
-            }
-
-            // Lowercase request also matches an uppercase directory device entry.
-            currentDevices = listOf(allowedDevice(id = upperDeviceId, host = lowerHost))
-            observeProfiles(adapter, deviceId = MentionDeviceId) { states, _ ->
-                val available = states.last() as ComposerChromeProfileRead.Available
-                assertEquals(listOf(lowerHost, lowerHost), dialedHosts)
-                assertEquals(listOf(upperWork, sameName), available.profiles)
-                assertTrue(available.isCurrent())
             }
         }
     }

@@ -1,3 +1,4 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
@@ -36,8 +37,8 @@ export function generateNodeHostCredential(): {
   return { credential, hash: hashNodeHostCredential(credential) };
 }
 
-export function nodeHostSessionId(hostId: string): string {
-  return `${NODE_HOST_SESSION_PREFIX}${hostId}`;
+export function nodeHostSessionId(connectionId: string): string {
+  return `${NODE_HOST_SESSION_PREFIX}${connectionId}`;
 }
 
 function isNodeHostSessionId(sessionId: string): boolean {
@@ -54,12 +55,12 @@ export interface ComputerUseSessionIdentity {
 }
 
 export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
-  readonly hostId: string;
-  readonly connectionGeneration: number;
+  readonly connectionId: string;
+  readonly endpointId: string;
 };
 
 export interface NodeHostIdentity extends ComputerUseSessionIdentity {
-  readonly boundHostId: string;
+  readonly boundConnectionId: string;
   readonly credentialHash: string;
 }
 
@@ -95,7 +96,7 @@ export const resolveNodeHostByCredential$ = command(
       userId: host.userId,
       orgId: host.orgId,
       sessionId: nodeHostSessionId(host.id),
-      boundHostId: host.id,
+      boundConnectionId: host.id,
       credentialHash,
     };
   },
@@ -119,11 +120,11 @@ export function computerUseHostAuthorityCondition(
 ) {
   return and(
     isNull(computerUseHosts.revokedAt),
-    eq(computerUseHosts.id, authority.hostId),
+    eq(computerUseHosts.id, authority.connectionId),
     eq(computerUseHosts.userId, authority.userId),
     eq(computerUseHosts.orgId, authority.orgId),
     eq(computerUseHosts.sessionId, authority.sessionId),
-    eq(computerUseHosts.connectionGeneration, authority.connectionGeneration),
+    eq(registeredEndpointSql, authority.endpointId),
     eq(computerUseHosts.status, "online"),
   );
 }
@@ -207,7 +208,7 @@ export const checkPresenceAuthority$ = command(
     if (!sessions) {
       return (await set(resolveComputerUseHost$, authority, signal)) !== null;
     }
-    const validatedAt = sessions.get(authority.hostId);
+    const validatedAt = sessions.get(authority.connectionId);
     if (validatedAt === undefined) {
       return false;
     }

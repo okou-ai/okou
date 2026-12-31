@@ -62,6 +62,8 @@ include(":checks")
 
 include(":core:database")
 
+include(":core:action-cards")
+
 include(":core:api")
 
 include(":core:api-artifacts")
@@ -87,6 +89,8 @@ include(":core:api-workflows")
 include(":core:auth")
 
 include(":core:chat")
+
+include(":core:chat-cache")
 
 include(":core:markdown")
 

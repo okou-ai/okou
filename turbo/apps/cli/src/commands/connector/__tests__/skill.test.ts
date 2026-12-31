@@ -90,18 +90,30 @@ function missingSkill() {
 }
 
 it.each([
-  ["gmail", "google-gmail-mcp"],
-  ["google-drive", "google-workspace-drive-mcp"],
+  ["gmail", "google-gmail-mcp", "OKOU_WORKSPACE_MCP_ONLY"],
+  ["google-drive", "google-workspace-drive-mcp", "OKOU_GOOGLE_DRIVE_MCP_ONLY"],
+  ["google-docs", "google-workspace-docs-mcp", "OKOU_GOOGLE_DOCS_MCP_ONLY"],
+  [
+    "google-sheets",
+    "google-workspace-sheets-mcp",
+    "OKOU_GOOGLE_SHEETS_MCP_ONLY",
+  ],
+  [
+    "google-calendar",
+    "google-workspace-calendar-mcp",
+    "OKOU_GOOGLE_CALENDAR_MCP_ONLY",
+  ],
+  [
+    "google-contacts",
+    "google-workspace-people-mcp",
+    "OKOU_GOOGLE_CONTACTS_MCP_ONLY",
+  ],
 ])(
   "redirects an ordinary %s skill request to official discovery in an MCP-only Run",
-  async (slug, official) => {
+  async (slug, official, flag) => {
     vi.stubEnv("OKOU_TOKEN", capturedRunToken());
-    if (slug === "gmail") {
-      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
-    } else {
-      vi.stubEnv("OKOU_GOOGLE_DRIVE_MCP_ONLY", "1");
-      vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
-    }
+    vi.stubEnv(flag, "1");
+    if (slug === "google-drive") vi.stubEnv("OKOU_GOOGLE_SLIDES_MCP_ONLY", "1");
     const result = await cli.runCli(["connector", "skill", slug]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(`okou connector search ${official} --json`);
@@ -210,3 +222,101 @@ it("preserves the missing skill error when only an MCP display name matches", as
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("404: Skill unavailable");
 });
+
+it.each([
+  [
+    "slides",
+    ["read_presentation", "update_presentation"],
+    "writeControl.requiredRevisionId",
+    "create_file",
+  ],
+  [
+    "drive",
+    ["search_files", "create_file"],
+    "application/vnd.google-apps.presentation",
+    "update_presentation",
+  ],
+  ["slides", ["read_presentation"], "slides.objectId", "update_presentation"],
+  [
+    "docs",
+    ["read_doc", "update_doc"],
+    "writeControl.requiredRevisionId",
+    "get_spreadsheet",
+  ],
+  ["docs", ["read_doc"], "tab IDs", "update_doc"],
+  [
+    "sheets",
+    ["get_spreadsheet", "update_formulas"],
+    "two-dimensional formulas",
+    "update_values",
+  ],
+  [
+    "sheets",
+    ["get_values", "update_values"],
+    "two-dimensional values",
+    "update_formulas",
+  ],
+  ["sheets", ["get_spreadsheet"], "includeGridData", "append_values"],
+  ["sheets", ["insert_dimension"], "exclusive endIndex", "batch_clear_values"],
+  [
+    "calendar",
+    ["suggest_time", "create_event"],
+    "omittedAttendees",
+    "update_event",
+  ],
+  ["calendar", ["search_events"], "primary calendar", "suggest_time"],
+  ["people", ["search_contacts"], "even for a single match", "create_contact"],
+  [
+    "people",
+    ["search_directory_people"],
+    "explicit user confirmation",
+    "search_contacts",
+  ],
+] as const)(
+  "guides %s tasks using only its listed tools %j",
+  async (server, names, included, excluded) => {
+    vi.stubEnv("TMPDIR", await cli.directory());
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    const slug = "google-workspace-" + server + "-mcp";
+    const connector = runMcpConnector({
+      slug,
+      target: { kind: "builtin", connectorSlug: slug },
+      server,
+      endpoint:
+        server === "people"
+          ? "https://people.googleapis.com/mcp/v1"
+          : "https://" + server + "mcp.googleapis.com/mcp/v1",
+      toolPermissions: { allowed: [names[0]], presets: [] },
+    });
+    cli.use(
+      missingSkill(),
+      stubRunMcpConnectors([connector], "https://api.okou.ai"),
+      http.post(connector.endpoint, async ({ request }) => {
+        const rpc: unknown = await request.json();
+        if (!isJSONRPCRequest(rpc)) return HttpResponse.error();
+        const result =
+          rpc.method === "server/discover"
+            ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} } }
+            : {
+                resultType: "complete",
+                ttlMs: 0,
+                cacheScope: "private",
+                tools: [
+                  ...names,
+                  ...(server === "people" ? ["create_contact"] : []),
+                ].map((name) => {
+                  return { name, inputSchema: { type: "object" } };
+                }),
+              };
+        return HttpResponse.json({ jsonrpc: "2.0", id: rpc.id, result });
+      }),
+    );
+    const result = await cli.runCli(["connector", "skill", slug]);
+    expect(result.code, result.stderr).toBe(0);
+    const text = await readFile(result.stdout.trim(), "utf8");
+    expect(text).toContain(included);
+    expect(text).not.toContain(excluded);
+    expect(text).toContain("--elicitation-id");
+    if (names[1]) expect(text).toContain('"' + names[1] + '" [requestable]');
+  },
+);

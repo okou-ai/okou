@@ -40,6 +40,9 @@
     <string name="connector_needs_permissions">需要更新权限</string>
     <string name="connector_needs_attention">有账号需要处理</string>
     <string name="connector_ready_attention">%1$s · 有账号需要处理</string>
+    <string name="connector_scopes_added">新增权限</string>
+    <string name="connector_scopes_removed">已移除的权限</string>
+    <string name="connector_google_warning">Google 可能会显示安全警告。请核对请求的权限后再继续。</string>
     <string name="connector_update_permissions">更新权限</string>
     <string name="connector_rename">重命名</string>
     <string name="connector_rename_title">重命名账号</string>
@@ -253,4 +256,5 @@
     <string name="connector_category_memory">记忆/追踪</string>
     <string name="connector_category_memory_full">记忆/追踪/评估</string>
     <string name="connector_category_voice">语音/音频</string>
+    <string name="connector_custom_share_revoke_skills">其他成员将失去访问权限，相关技能可能无法运行。</string>
 </resources>

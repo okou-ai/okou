@@ -13,7 +13,16 @@
     <string name="composer_slash_workflow">Flusso di lavoro</string>
     <string name="composer_personal_skill">Competenza personale</string>
     <string name="composer_workspace_skill">Competenza dell’area di lavoro</string>
+    <string name="composer_project_skill">Abilità del progetto</string>
     <string name="composer_skills_loading">Caricamento delle competenze</string>
     <string name="composer_skills_failed">Impossibile caricare le competenze</string>
     <string name="composer_slash_no_match">Nessun flusso di lavoro o competenza corrispondente</string>
+    <string name="composer_okou_skill">Skill di Okou</string>
+    <string name="composer_skill_all">Tutte le skill</string>
+    <string name="composer_skill_empty">Nessuna skill disponibile</string>
+    <string name="composer_skill_loading">Caricamento delle skill</string>
+    <string name="composer_skill_no_match">Nessuna skill corrispondente</string>
+    <string name="composer_skill_read_failed">Le skill non sono disponibili al momento</string>
+    <string name="composer_skill_search">Cerca skill</string>
+    <string name="composer_skill_title">Skill</string>
 </resources>

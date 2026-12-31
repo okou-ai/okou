@@ -37,47 +37,17 @@ refresh_main() {
 # that queue, never from the selected historical target or marker creation date.
 refresh_main
 policy_main=$(git rev-parse origin/main)
-floor=$(git show "$policy_main:.github/rollback-floors/telegram-settings-app")
-[[ "$floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid explicit Telegram App floor."
-git merge-base --is-ancestor "$floor" "$policy_main" || fail "App floor is not on main."
-slack_floor=$(git show "$policy_main:.github/rollback-floors/slack-settings-app")
-[[ "$slack_floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid explicit Slack App floor."
-git merge-base --is-ancestor "$slack_floor" "$policy_main" || fail "Slack App floor is not on main."
-# PR1 migrated App consumers off the legacy overview endpoints. Keep that
-# preparation eligible independently of the later contract removal.
-connector_resource_split_floor=$(git show "$policy_main:.github/rollback-floors/connector-resource-split") \
-  || fail "Cannot read the Connector resource split rollback floor from main."
-[[ "$connector_resource_split_floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid Connector resource split rollback floor."
-git merge-base --is-ancestor "$connector_resource_split_floor" "$policy_main" || fail "Connector resource split rollback floor is not on main."
-# Router serves only stateless MCP 2026-07-28. #43560 moved the Settings tool
-# catalog request to that revision; earlier Apps cannot load the catalog.
-data_router_mcp_floor=$(git show "$policy_main:.github/rollback-floors/data-router-stateless-mcp-app") \
-  || fail "Cannot read the Data Router stateless MCP App rollback floor from main."
-[[ "$data_router_mcp_floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid Data Router stateless MCP App rollback floor."
-git merge-base --is-ancestor "$data_router_mcp_floor" "$policy_main" || fail "Data Router stateless MCP App rollback floor is not on main."
-# The App also imports downloaded Run diagnostics after an independent rollback.
-template_guidance_diagnostic_floor=$(git show "$policy_main:.github/rollback-floors/template-guidance-diagnostic-app") \
-  || fail "Cannot read the template guidance diagnostic App rollback floor from main."
-[[ "$template_guidance_diagnostic_floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid template guidance diagnostic App rollback floor."
-git merge-base --is-ancestor "$template_guidance_diagnostic_floor" "$policy_main" || fail "Template guidance diagnostic App rollback floor is not on main."
-# The first reader predates the API release that starts recording these kinds.
-remote_audit_floor=$(git show "$policy_main:.github/rollback-floors/remote-audit-host-kinds-app") \
-  || fail "Cannot read the remote audit App floor from main."
-[[ "$remote_audit_floor" =~ ^[0-9a-f]{40}$ ]] || fail "Missing or invalid remote audit App floor."
-git merge-base --is-ancestor "$remote_audit_floor" "$policy_main" || fail "Remote audit App floor is not on main."
+floor=$(git show "$policy_main:.github/rollback-floors/production") || fail "Cannot read the production rollback floor from main."
+if [[ ! "$floor" =~ ^[0-9a-f]{40}$ ]] || [[ "$(git cat-file -t "$floor")" != commit ]]; then
+  fail "Invalid production rollback floor."
+fi
 git cat-file -e "$TARGET_COMMIT^{commit}"
 git merge-base --is-ancestor "$TARGET_COMMIT" "$policy_main" || fail "App artifact is not reachable from main."
-git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "App artifact predates the signed Telegram reader floor ($floor)."
-git merge-base --is-ancestor "$slack_floor" "$TARGET_COMMIT" || fail "App artifact predates the authenticated bare Slack reader floor ($slack_floor)."
-
-git merge-base --is-ancestor "$connector_resource_split_floor" "$TARGET_COMMIT" || fail "App artifact predates the Connector resource split ($connector_resource_split_floor)."
-git merge-base --is-ancestor "$data_router_mcp_floor" "$TARGET_COMMIT" || fail "App artifact predates the Data Router stateless MCP catalog request ($data_router_mcp_floor)."
-git merge-base --is-ancestor "$template_guidance_diagnostic_floor" "$TARGET_COMMIT" || fail "App artifact predates anchor-free template diagnostics readers ($template_guidance_diagnostic_floor)."
-git merge-base --is-ancestor "$remote_audit_floor" "$TARGET_COMMIT" || fail "App artifact predates the remote audit host kind reader ($remote_audit_floor)."
+git merge-base --is-ancestor "$floor" "$TARGET_COMMIT" || fail "App artifact predates the production rollback floor ($floor)."
 
 # Fail closed if a later release removes a retained reader or its entry point.
 # Target source is data; no code from a rollback target is executed.
-python3 - "$TARGET_COMMIT" "$slack_floor" <<'PY'
+python3 - "$TARGET_COMMIT" "$floor" <<'PY'
 import re
 import subprocess
 import sys
@@ -94,7 +64,7 @@ for route in ("settingsTelegram", "telegramConnect"):
         sys.exit(f"Missing signed Telegram reader registration: {route}")
 if not re.search(r'settingsTelegram:\s*INTEGRATION_SETTINGS_PATHS\.telegram', paths) or not re.search(r'telegramConnect:\s*"/telegram/connect"', paths) or not re.search(r'telegram:\s*"/settings/telegram"', canonical):
     sys.exit("Telegram signed reader paths do not match the supported contract")
-if not re.search(r"path:\s*ROUTES\.settingsSlack,\s*setup:\s*setupAuthSidebarPageWrapper\(setupSlackConnectPage\$\)", bootstrap) or not re.search(r'import\s*\{\s*setupSlackConnectPage\$\s*\}\s*from\s*"\./okou-page/slack-connect-page\.ts"', bootstrap):
+if not re.search(r"path:\s*ROUTES\.settingsSlack,\s*\.\.\.workspacePanelRoute,\s*setup:\s*setupAuthSidebarPageWrapper\(setupSlackConnectPage\$\)", bootstrap) or not re.search(r'import\s*\{\s*setupSlackConnectPage\$\s*\}\s*from\s*"\./okou-page/slack-connect-page\.ts"', bootstrap):
     sys.exit("Missing authenticated canonical Slack reader registration")
 if not re.search(r'settingsSlack:\s*INTEGRATION_SETTINGS_PATHS\.slack', paths) or not re.search(r'slack:\s*"/settings/slack"', canonical):
     sys.exit("Slack reader path does not match the supported contract")
@@ -193,11 +163,7 @@ PY
 # Refresh policy and serving identity immediately before returning to the
 # mutation helper. A queue wait/build/policy change cannot reuse old evidence.
 refresh_main
-git diff --quiet "$policy_main" origin/main -- .github/rollback-floors/telegram-settings-app \
-  .github/rollback-floors/slack-settings-app .github/rollback-floors/connector-resource-split \
-  .github/rollback-floors/data-router-stateless-mcp-app \
-  .github/rollback-floors/template-guidance-diagnostic-app \
-  .github/rollback-floors/remote-audit-host-kinds-app \
+git diff --quiet "$policy_main" origin/main -- .github/rollback-floors/production \
   .github/scripts/release/resolve-app-rollback-target.sh .github/scripts/release/rollback-app-production.sh \
   .github/scripts/release/resolve-serving-api.sh .github/workflows/rollback-production.yml || fail "App rollback policy changed during validation; rerun from current main."
 git diff --quiet HEAD origin/main -- .github/scripts/release/resolve-app-rollback-target.sh \
@@ -206,7 +172,7 @@ verify_cf_version
 current_api=$(bash "$identity_script")
 [[ "$current_api" == "$api_deployment" ]] || fail "Serving API changed during App validation; rerun."
 jq -n --arg artifact "$TARGET_COMMIT" --arg version "$APP_VERSION_ID" --arg app "$app_version" \
-  --arg floor "$floor" --arg slack_floor "$slack_floor" --arg api_floor "$api_floor" --arg api_sha "$api_sha" --arg api_deployment "$api_deployment_id" \
+  --arg floor "$floor" --arg api_floor "$api_floor" --arg api_sha "$api_sha" --arg api_deployment "$api_deployment_id" \
   --arg cf_deployment "$cf_deployment_id" --arg github_deployment "$github_deployment_id" \
-  '{artifact_sha:$artifact, version_id:$version, app_version:$app, reader_floor:$floor, slack_reader_floor:$slack_floor, api_floor:$api_floor,
+  '{artifact_sha:$artifact, version_id:$version, app_version:$app, reader_floor:$floor, slack_reader_floor:$floor, api_floor:$api_floor,
     api_sha:$api_sha, api_deployment_id:$api_deployment, cf_deployment_id:$cf_deployment, github_deployment_id:$github_deployment}'

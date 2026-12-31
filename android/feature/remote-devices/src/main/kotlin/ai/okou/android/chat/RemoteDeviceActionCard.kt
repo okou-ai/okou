@@ -4,6 +4,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
@@ -79,7 +80,7 @@ fun RemoteDeviceApprovalCard(
     }
     val note =
         remoteDeviceStatusNote(status, cardState.followup)
-            ?: ActionStatusNote(UiR.string.conversation_action_check_failed).takeIf {
+            ?: ActionStatusNote(CardsR.string.conversation_action_check_failed).takeIf {
                 cardState.directoryFailed
             }
     val initialLoad =
@@ -93,8 +94,8 @@ fun RemoteDeviceApprovalCard(
             cardState.followup == FollowupState.Sending ->
                 stringResource(UiR.string.composer_sending)
             note != null -> stringResource(note.labelRes)
-            initialLoad -> stringResource(UiR.string.conversation_approval_loading)
-            else -> stringResource(UiR.string.conversation_approval_waiting)
+            initialLoad -> stringResource(CardsR.string.conversation_approval_loading)
+            else -> stringResource(CardsR.string.conversation_approval_waiting)
         }
     val batch = request.batch
     val subtitle =
@@ -142,7 +143,7 @@ fun RemoteDeviceBatchSheet(
     if (request.batch == null) return
     val note =
         remoteDeviceStatusNote(cardState.status, cardState.followup)
-            ?: ActionStatusNote(UiR.string.conversation_action_check_failed).takeIf {
+            ?: ActionStatusNote(CardsR.string.conversation_action_check_failed).takeIf {
                 cardState.directoryFailed
             }
     RemoteDeviceSheet(request, cardState, model, note, onDismiss)
@@ -158,7 +159,7 @@ private fun RemoteDeviceSheet(
 ) {
     val status = cardState.status
     val batch = request.batch
-    val duration = cardState.selectedDuration
+    val duration = cardState.choice.duration
     val approving = status == Status.Approving
     val sending = cardState.followup == FollowupState.Sending
     val showAllow =
@@ -186,13 +187,13 @@ private fun RemoteDeviceSheet(
                     else UiR.string.access_allow,
                 )
             val approvingLabel = stringResource(RemoteDevicesR.string.chat_remote_approving)
-            val continueLabel = stringResource(UiR.string.conversation_action_continue)
+            val continueLabel = stringResource(CardsR.string.conversation_action_continue)
             val sendingLabel = stringResource(UiR.string.composer_sending)
             val offlineLabel = stringResource(RemoteDevicesR.string.computers_status_offline)
             ConversationApprovalActions {
                 if (showAllow && batch == null) {
                     OkouActionButton(
-                        label = stringResource(UiR.string.conversation_action_cancel_request),
+                        label = stringResource(CardsR.string.conversation_action_cancel_request),
                         onClick = { model.cancel(request) },
                         enabled = cardState.canCancel,
                         treatment = OkouActionTreatment.Outline,
@@ -209,11 +210,9 @@ private fun RemoteDeviceSheet(
                         },
                     onClick = {
                         if (showContinue) model.continueAccess(request)
-                        else model.allow(request, duration)
+                        else model.allow(cardState.choice)
                     },
-                    enabled =
-                        if (showContinue) cardState.canContinue
-                        else cardState.canAllow && duration in cardState.durations,
+                    enabled = if (showContinue) cardState.canContinue else cardState.canAllow,
                     layoutLabels =
                         if (showContinue) listOf(continueLabel, sendingLabel)
                         else listOf(allowLabel, approvingLabel, offlineLabel),
@@ -224,7 +223,7 @@ private fun RemoteDeviceSheet(
     ) {
         note?.let { ConversationApprovalStatus(it) }
         // An earlier outcome keeps its line, but it does not explain why the button is disabled.
-        val checkFailed = ActionStatusNote(UiR.string.conversation_action_check_failed)
+        val checkFailed = ActionStatusNote(CardsR.string.conversation_action_check_failed)
         if (cardState.directoryFailed && note != checkFailed) {
             ConversationApprovalStatus(checkFailed)
         }
@@ -240,7 +239,7 @@ private fun RemoteDeviceSheet(
                 AccessDurationRow(
                     options = cardState.durations,
                     value = duration,
-                    enabled = cardState.canAllow,
+                    enabled = cardState.canSelectDuration,
                     label = ::durationLabel,
                     onSelect = { model.selectDuration(request, it) },
                 )
@@ -263,10 +262,14 @@ private fun RemoteDeviceFacts(
                 stringResource(RemoteDevicesR.string.chat_remote_mac_access_scope),
             )
         } else {
-            request.service?.let {
+            val service =
+                if (cardState.choice.target == RemoteDeviceAccessTarget.CONTROL)
+                    RemoteDeviceService.CONTROL
+                else request.service
+            if (service != null) {
                 OkouApprovalDetailRow(
                     stringResource(RemoteDevicesR.string.chat_remote_scope),
-                    stringResource(it.labelRes()),
+                    stringResource(service.labelRes()),
                 )
             }
         }
@@ -311,7 +314,7 @@ private fun RemoteDeviceBatchFacts(
 private fun remoteDeviceStatusNote(status: Status, followup: FollowupState): ActionStatusNote? =
     followupStatusCopy(
         followup,
-        failedRes = UiR.string.conversation_action_access_followup_failed,
+        failedRes = CardsR.string.conversation_action_access_followup_failed,
     )
         ?: when (status) {
             Status.ApprovalFailed ->
@@ -324,7 +327,7 @@ private fun remoteDeviceStatusNote(status: Status, followup: FollowupState): Act
                     RemoteDevicesR.string.chat_remote_allowed,
                     tone = ConversationNoteTone.Success,
                 )
-            Status.Cancelled -> ActionStatusNote(UiR.string.conversation_action_cancelled)
+            Status.Cancelled -> ActionStatusNote(CardsR.string.conversation_action_cancelled)
             else -> null
         }
 

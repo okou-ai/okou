@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.39.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.10...runner-supervisor-v0.39.11) (2026-12-31)
+
+## [0.39.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.9...runner-supervisor-v0.39.10) (2026-12-31)
+
+## [0.39.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.8...runner-supervisor-v0.39.9) (2026-12-30)
+
+## [0.39.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.7...runner-supervisor-v0.39.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* **runner,api:** prevent stale parked sandboxes and caches from skipping a completed turn ([#61325](https://github.com/okou-ai/okou/issues/61325)) ([c8bbc4c](https://github.com/okou-ai/okou/commit/c8bbc4c8801c48d684caa888c6e163e7f965271a))
+
+## [0.39.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.6...runner-supervisor-v0.39.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **runner:** preserve home continuity across rolling upgrades ([#61128](https://github.com/okou-ai/okou/issues/61128)) ([f9e2608](https://github.com/okou-ai/okou/commit/f9e260803bd695c8d37a55e986cc3ded3284ed1a))
+
+## [0.39.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.5...runner-supervisor-v0.39.6) (2026-12-29)
+
+
+### Refactoring
+
+* **api:** retire the runner group realtime token endpoint ([#60861](https://github.com/okou-ai/okou/issues/60861)) ([114f3ac](https://github.com/okou-ai/okou/commit/114f3ac37fef8409866d7aa157ff20be0d837327))
+
+## [0.39.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.4...runner-supervisor-v0.39.5) (2026-12-29)
+
+## [0.39.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.3...runner-supervisor-v0.39.4) (2026-12-29)
+
 ## [0.39.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.39.2...runner-supervisor-v0.39.3) (2026-12-29)
 
 

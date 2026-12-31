@@ -56,6 +56,7 @@ internal constructor(
         val description: String?,
         val defaultDecision: Boolean?,
         val grant: ConnectorPermissionGrant?,
+        internal val fromDirectory: Boolean = false,
     ) {
         val allowed: Boolean?
             get() = grant?.allowed ?: defaultDecision
@@ -113,6 +114,7 @@ internal constructor(
             get() {
                 val prompt = request.prompt ?: return null
                 if (action !is MemberApproval) return prompt
+                if (member?.reconnectRequired == true) return null
                 val kind = if (action.custom) "custom" else "builtin"
                 val target = "$kind:${action.connector}"
                 return "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
@@ -213,10 +215,7 @@ internal constructor(
         }
     }
 
-    fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!book.cards.activate(id)) return
-        if (entries.value[id]?.phase != Phase.Applying) prepare(id, request)
-    }
+    fun activate(id: String, request: ConnectorConversationRequest) = book.activate(id, request)
 
     fun deactivate(id: String) = book.deactivate(id)
 
@@ -437,11 +436,12 @@ internal constructor(
         canRead: () -> Boolean,
     ): Entry? {
         val grouped = action.items.groupBy { it.slug }
+        val live = entry.phase == Phase.Applying || entry.followup == FollowupState.Failed
         val session = PermissionBatchSession(id, grouped.keys)
         synchronized(activePermissionBatches) { activePermissionBatches.add(session) }
         val rows =
             try {
-                book.readWithRetry(id, canRead) { loadPermissionsAttempt(grouped, session) }
+                book.readWithRetry(id, canRead) { loadPermissionsAttempt(grouped, session, live) }
             } finally {
                 synchronized(activePermissionBatches) { activePermissionBatches.remove(session) }
             } ?: return null
@@ -461,6 +461,7 @@ internal constructor(
     private suspend fun loadPermissionsAttempt(
         grouped: Map<String, List<Permission>>,
         session: PermissionBatchSession,
+        live: Boolean,
     ): List<PermissionRow>? {
         val now = clock.now()
         val results = LinkedHashMap<String, List<PermissionRow>>(grouped.size)
@@ -484,7 +485,7 @@ internal constructor(
                                     reads.withPermit {
                                         val startedVersion = session.versionOf(slug)
                                         val review =
-                                            actions.permissionReview(slug)
+                                            actions.permissionReview(slug, live)
                                                 ?: throw PermissionUnavailable()
                                         if (requests.any { !review.supports(it.name) }) {
                                             throw PermissionUnavailable()
@@ -497,6 +498,7 @@ internal constructor(
                                                 review.description(item.name),
                                                 review.defaultDecision(item.name),
                                                 review.grants[item.name],
+                                                review.fromDirectory,
                                             )
                                         }
                                         session.record(slug, startedVersion, groupRows)
@@ -548,6 +550,7 @@ internal constructor(
         val entry = syncEntry(id) ?: return
         if (
             entry != reviewed ||
+                entry.member?.reconnectRequired == true ||
                 entry.followup != FollowupState.Idle ||
                 entry.phase != Phase.Ready && entry.phase != Phase.ApplyFailed
         ) {
@@ -555,7 +558,7 @@ internal constructor(
         }
         if (!entry.needsPolicyChange && entry.request.prompt == null) return
         if (book.publishRecorded(id, entry)) return
-        if (!entry.needsPolicyChange) {
+        if (!entry.needsPolicyChange && entry.permissions.none { it.fromDirectory }) {
             val prompt = entry.followupPrompt ?: return
             book.launchFollowup(id, entry, prompt)
             return
@@ -577,7 +580,7 @@ internal constructor(
                 if (book.publishRecorded(id, applied)) return@launchExclusive
                 if (applied.phase != Phase.Applying) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
-                if (active.needsPolicyChange) {
+                if (active.needsPolicyChange || active.member?.reconnectRequired == true) {
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
                     return@launchExclusive
                 }
@@ -623,12 +626,15 @@ internal constructor(
     ) {
         val remaining = review.permissionsNeedingChange.toMutableSet()
         var memberPending = review.action is MemberApproval
-        // A lost response may have committed. Check before retrying a failed save.
-        if (review.phase == Phase.ApplyFailed) book.cards.requestPending(id)
+        // A local review cannot authorize a continuation or enlarge the reviewed write set.
+        // A lost response may also have committed.
+        if (review.phase == Phase.ApplyFailed || review.permissions.any { it.fromDirectory }) {
+            book.cards.requestPending(id)
+        }
         while (true) {
             val current =
                 if (book.cards.takePending(id)) recheck(id) else currentEntry(id) ?: return
-            if (current.phase != Phase.Applying) return
+            if (current.phase != Phase.Applying || current.member?.reconnectRequired == true) return
             val needed = current.permissionsNeedingChange
             if (!remaining.containsAll(needed)) return
             remaining.retainAll(needed)
@@ -723,10 +729,7 @@ internal constructor(
     }
 
     private fun pruneInactive(id: String) {
-        val raw = entries.value[id] ?: return
-        if (book.isBusyOffscreen(id, raw) || raw.phase == Phase.Applying) return
-        val entry = book.put(id, raw)
-        val retain =
+        book.prune(id) { entry ->
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
                 entry.phase in setOf(Phase.Applied, Phase.ApplyFailed, Phase.Unavailable) -> true
@@ -736,7 +739,7 @@ internal constructor(
                     entry.chosenDuration != null -> true
                 else -> entry.selectedDuration != null
             }
-        book.evict(id, retain)
+        }
     }
 
     private fun Entry.withActivePermissions(now: Instant): Entry {

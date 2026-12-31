@@ -55,6 +55,7 @@ interface ConnectorsApi {
     @GET("/api/connector-account-access")
     suspend fun `memberConnectorOverview`(
         @Header("Authorization") token: String,
+        @Query("directorySlugs") `queryDirectorySlugs`: String? = null,
     ): Response<ConnectorOverview>
 
     @GET("/api/connector-account-access/policies")
@@ -101,6 +102,13 @@ interface ConnectorsApi {
         @Path("connectionId") `pathConnectionId`: String,
         @QueryMap parameters: Map<String, String>,
     ): Response<ConnectorAccount>
+
+    @GET("/api/connector-accounts/{connectionId}/scope-diff")
+    suspend fun `connectorAccountScopeDiff`(
+        @Header("Authorization") token: String,
+        @Path("connectionId") `pathConnectionId`: String,
+        @Query("connectorSlug") `queryConnectorSlug`: String,
+    ): Response<ConnectorAccountScopeDiff>
 
     @POST("/api/connector-accounts/inspect")
     suspend fun `connectorAccountInspectWire`(
@@ -214,6 +222,13 @@ interface ConnectorsApi {
         @Path("sessionId") `pathSessionId`: String,
         @Body body: ConnectorExternalCompleteRequest,
     ): Response<ConnectorExternalComplete>
+
+    @GET("/api/connector-sync")
+    suspend fun `syncConnectors`(
+        @Header("Authorization") token: String,
+        @Query("accountsSince") `queryAccountsSince`: Long? = null,
+        @Query("permissionsSince") `queryPermissionsSince`: Long? = null,
+    ): Response<ConnectorSyncPage>
 
     @GET("/api/custom-connectors")
     suspend fun `customConnectors`(
@@ -497,9 +512,13 @@ fun ConnectorAccountInspectQuery.toQueryParameters(): Map<String, String> {
         Json.encodeToJsonElement(ConnectorAccountInspectQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all { it in setOf("includeReconnectAction") } &&
+                (value.keys.all { it in setOf("includeReconnectAction", "includeSetup") } &&
                     (!value.containsKey("includeReconnectAction") ||
                         value["includeReconnectAction"].let { field ->
+                            (field is JsonPrimitive && field.isString && field.content == "true")
+                        }) &&
+                    (!value.containsKey("includeSetup") ||
+                        value["includeSetup"].let { field ->
                             (field is JsonPrimitive && field.isString && field.content == "true")
                         })),
             )

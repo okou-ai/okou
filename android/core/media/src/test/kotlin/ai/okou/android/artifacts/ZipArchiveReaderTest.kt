@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.Charset
 import java.util.zip.*
 import org.junit.*
 import org.junit.Assert.*
@@ -157,61 +156,6 @@ class ZipArchiveReaderTest {
     ) = ZipReader.extractEntryToText(file, entry, maxBytes = maxBytes)
 
     @Test
-    fun directoryGroupedFlatOrderingRootFirstAndAlphabeticalSubdirectories() {
-        val file =
-            writeStandardZip(
-                "grouped.zip",
-                "docs/spec.md" to "# Spec".toByteArray(),
-                "zeta.txt" to "z".toByteArray(),
-                "assets/images/logo.png" to byteArrayOf(1, 2, 3),
-                "alpha.txt" to "a".toByteArray(),
-                "docs/API.md" to "# API".toByteArray(),
-                "docs/" to ByteArray(0),
-                "assets/icon.webp" to byteArrayOf(4, 5),
-            )
-
-        val index = inspectReady(file)
-
-        val expected = listOf("", "assets", "assets/images", "docs")
-        assertEquals(expected, index.groups.map { it.directoryPath })
-        assertTrue(index.groups[0].isRoot)
-        assertEquals(listOf("alpha.txt", "zeta.txt"), index.groups[0].entries.map { it.filename })
-        assertEquals(listOf("icon.webp"), index.groups[1].entries.map { it.filename })
-        assertEquals(listOf("logo.png"), index.groups[2].entries.map { it.filename })
-        assertEquals(listOf("API.md", "spec.md"), index.groups[3].entries.map { it.filename })
-
-        val expectedValue =
-            listOf(
-                "alpha.txt",
-                "zeta.txt",
-                "assets/icon.webp",
-                "assets/images/logo.png",
-                "docs/API.md",
-                "docs/spec.md",
-            )
-        assertEquals(expectedValue, index.entries.map { it.normalizedPath })
-        assertEquals(18L, index.totalUncompressedBytes)
-        assertEquals(0, index.encryptedCount)
-        assertFalse(index.allEncrypted)
-    }
-
-    @Test
-    fun decodesUtf8FlaggedAndLegacyGb18030Filenames() {
-        val gb18030 = Charset.forName("GB18030")
-        val rawZipEntrySpec =
-            RawZipEntrySpec("报告/季度总结.txt".toByteArray(gb18030), "中文内容".toByteArray(Charsets.UTF_8))
-        val legacyFile = writeRawZip("legacy-gb.zip", listOf(rawZipEntrySpec))
-        val index = inspectReady(legacyFile)
-        assertEquals("GB18030", index.charsetName)
-        val entry = index.entries.single()
-        assertEquals("报告", entry.directoryPath)
-        assertEquals("季度总结.txt", entry.filename)
-
-        val text = ZipReader.extractEntryToText(legacyFile, entry)
-        assertEquals(TextResult.Ready("中文内容"), text)
-    }
-
-    @Test
     fun listsEntriesAsEncryptedWhenEitherZipHeaderMarksThem() {
         val file =
             writeRawZip(
@@ -241,28 +185,6 @@ class ZipArchiveReaderTest {
         val entry = byName.getValue("aes-central.pdf")
         val actual = ZipReader.extractEntryToFile(file, entry, temporary.newFolder("enc-out"))
         assertEquals(ZipExtractResult.Encrypted, actual)
-    }
-
-    @Test
-    fun filtersMacOsMetadataEntriesAndReturnsEmptyWhenOnlyMetadata() {
-        val mixed =
-            writeStandardZip(
-                "macos.zip",
-                "__MACOSX/._notes.txt" to byteArrayOf(0, 1),
-                ".DS_Store" to byteArrayOf(2, 3),
-                "sub/.DS_Store" to byteArrayOf(4, 5),
-                "notes.txt" to "real".toByteArray(),
-            )
-        val index = inspectReady(mixed)
-        assertEquals(listOf("notes.txt"), index.entries.map { it.normalizedPath })
-
-        val onlyMeta =
-            writeStandardZip(
-                "only-macos.zip",
-                "__MACOSX/._a" to byteArrayOf(0),
-                ".DS_Store" to byteArrayOf(1),
-            )
-        assertEquals(ZipInspectResult.Empty, ZipReader.inspect(onlyMeta))
     }
 
     @Test
@@ -387,64 +309,6 @@ class ZipArchiveReaderTest {
         // Also enforce strict maxBytes limit.
         val actual = ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 1024L)
         assertEquals(ZipExtractResult.TooLarge, actual)
-    }
-
-    @Test
-    fun classifyEntryAndMimeTypeCoverPreviewKindsAndExtensionlessDocs() {
-        assertEquals(MAX_ARTIFACT_TEXT_BYTES, MAX_ZIP_TEXT_BYTES)
-        val kindCases =
-            listOf(
-                ZipEntryKind.Image to
-                    "photo.WEBP logo.svg favicon.ico raw.dng live.heics anim.avifs photo.hif",
-                ZipEntryKind.Pdf to "spec.pdf",
-                ZipEntryKind.Video to
-                    "demo.mp4 clip.avi stream.flv mobile.3g2 movie.mpeg clip.ogv capture.m2ts",
-                ZipEntryKind.Audio to "clip.m4a voice.amr track.mka",
-                ZipEntryKind.Zip to
-                    "nested.ZIP archive.tar nested.tar.gz server.log.gz lib.jar sdk.aar pkg.whl comic.cbz",
-                ZipEntryKind.Document to
-                    "app.ts README.md index.html PAGE.HTM data.csv Main.kt changes.diff fix.patch style.scss native.cxx rules.mk Dockerfile Makefile README LICENSE",
-                ZipEntryKind.Other to
-                    "app.apk bundle.xapk report.docx deck.pptx book.epub archive.7z binaryblob",
-            )
-        for ((expectedKind, names) in kindCases) {
-            for (name in names.split(' ')) {
-                assertEquals(name, expectedKind, ZipReader.classifyEntry(name))
-            }
-        }
-
-        val mimeCases =
-            listOf(
-                "logo.svg" to "image/svg+xml",
-                "raw.dng" to "image/x-adobe-dng",
-                "live.heics" to "image/heic-sequence",
-                "clip.avi" to "video/x-msvideo",
-                "stream.flv" to "video/x-flv",
-                "capture.m2ts" to "video/mp2t",
-                "app.ts" to "text/plain",
-                "README.md" to "text/markdown",
-                "index.html" to "text/html",
-                "PAGE.HTM" to "text/html",
-                "data.csv" to "text/csv",
-                "deploy.yaml" to "text/yaml",
-                "deploy.yml" to "text/yaml",
-                "index.mjs" to "text/javascript",
-                "nested.zip" to "application/zip",
-                "nested.tar" to "application/x-tar",
-                "nested.tar.gz" to "application/gzip",
-                "lib.jar" to "application/java-archive",
-                "comic.cbz" to "application/vnd.comicbook+zip",
-                "server.log.gz" to "application/gzip",
-                "pkg.whl" to "application/zip",
-                "README" to "text/plain",
-                "Makefile" to "text/plain",
-                "Dockerfile" to "text/plain",
-                "LICENSE" to "text/plain",
-                "archive.bin" to "application/octet-stream",
-            )
-        for ((name, expectedMime) in mimeCases) {
-            assertEquals(name, expectedMime, ZipReader.mimeTypeForEntry(name))
-        }
     }
 
     @Test

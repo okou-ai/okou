@@ -1,3 +1,4 @@
+import { ownedArtifactLists$ } from "../context/artifact-directory";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -98,20 +99,13 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const query = get(queryOf(artifactFavoritesContract.list));
-  // A retired Project filter must never widen to the whole workspace. Remove
-  // after web floor >= 0.1372.0 excludes old clients (#60508).
-  if (query.projectId) {
-    return {
-      status: 200 as const,
-      body: { projectId: query.projectId, favorites: [], nextCursor: null },
-    };
-  }
   const result = await set(
     listArtifactFavorites$,
     {
       orgId: auth.orgId,
       userId: auth.userId,
       includeChatReferences: auth.tokenType === "session",
+      ownedOnly: get(ownedArtifactLists$),
       ...query,
     },
     signal,

@@ -12,6 +12,7 @@ import {
   clerkResourceVersion$,
 } from "../auth.ts";
 import { sessionTokenReader$, waitForClerkSession } from "../clerk-token.ts";
+import { threadRecentsEnabled$ } from "../external/feature-switch.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, resetSignal, throttleCommand } from "../utils.ts";
 import {
@@ -24,10 +25,16 @@ import {
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 type RefreshSource = "push" | "recovery";
 
+const indicatorQuery$ = computed((get) => {
+  return get(threadRecentsEnabled$) ? { includeRecents: "true" } : {};
+});
+
 const initialIndicators$ = computed(async (get) => {
   get(rootVersion$);
   const result = await accept(
-    get(apiClient$)(chatThreadsContract).indicators(),
+    get(apiClient$)(chatThreadsContract).indicators({
+      query: get(indicatorQuery$),
+    }),
     [200],
     undefined,
     {
@@ -40,7 +47,10 @@ const initialIndicators$ = computed(async (get) => {
   );
   return result.body;
 });
-const refreshedIndicators$ = state<Indicators | null>(null);
+const refreshedIndicators$ = state<{
+  query: ReturnType<typeof indicatorQuery$.read>;
+  body: Indicators;
+} | null>(null);
 
 const resetIndicatorRecovery$ = resetSignal();
 const suspendedIndicatorOwner$ = state<string | null>(null);
@@ -53,7 +63,11 @@ export const setupChatThreadIndicators$ = command(({ set }) => {
 // The initial read remains lazy. A failed background request is an error for
 // its caller, but cannot establish that any running chat has finished.
 export const chatThreadIndicators$ = computed(async (get) => {
-  return get(refreshedIndicators$) ?? (await get(initialIndicators$));
+  const refreshed = get(refreshedIndicators$);
+  // A Lab toggle changes which windows the next response must include.
+  return refreshed?.query === get(indicatorQuery$)
+    ? refreshed.body
+    : await get(initialIndicators$);
 });
 
 function activeIds(threads: Indicators["threads"]) {
@@ -160,6 +174,7 @@ const refreshChatThreadIndicators$ = command(
       return token;
     };
     const marks = get(optimisticReadMarks$);
+    const query = get(indicatorQuery$);
     const { body } = await accept(
       get(apiClient$)(chatThreadsContract, {
         getToken: () => {
@@ -167,6 +182,7 @@ const refreshChatThreadIndicators$ = command(
         },
         refreshToken: readCredential,
       }).indicators({
+        query,
         fetchOptions: { signal },
       }),
       [200],
@@ -187,7 +203,7 @@ const refreshChatThreadIndicators$ = command(
     if (authenticatedSessionKey(clerk) !== owner) {
       return;
     }
-    set(refreshedIndicators$, body);
+    set(refreshedIndicators$, { query, body });
     set(reconcileReadMarks$, marks, body.unreadAt);
   },
 );
@@ -244,7 +260,10 @@ export const handleChatThreadReadCursorUpdated$ = command(
       } else if (typeof payload.lastReadAt === "string") {
         const parsed = Date.parse(payload.lastReadAt);
         if (!Number.isNaN(parsed)) {
-          set(recordOptimisticReadMark$, payload.threadId, parsed);
+          set(recordOptimisticReadMark$, payload.threadId, {
+            at: parsed,
+            confirmed: true,
+          });
         }
       }
     }

@@ -3,6 +3,7 @@ import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts
 import { openIsolatedWindowAt } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
+import type { PlatformConnectorCatalogStatusItem } from "../../connector-domain.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 
@@ -30,6 +31,10 @@ export interface AuthorizationWindowRequest {
   readonly account: AuthorizationWindowAccount | null;
   readonly url: string;
   readonly standalone: boolean;
+  readonly review?: Pick<
+    PlatformConnectorCatalogStatusItem,
+    "scopeDiff$" | "connectNotice"
+  >;
 }
 
 export function authorizationWindowFeatures(standalone: boolean) {
@@ -43,6 +48,7 @@ export function authorizationWindowFeatures(standalone: boolean) {
  */
 export type AuthorizationWindowOutcome =
   | { readonly kind: "opened"; readonly window: Window }
+  | { readonly kind: "reviewed" }
   | { readonly kind: "blocked" }
   | { readonly kind: "dismissed" };
 
@@ -99,6 +105,11 @@ export const openRequestedAuthorizationWindow$ = command(({ get, set }) => {
   }
   const { url, standalone } = pending.request;
   set(pending$, null);
+  // Desktop opens the provider externally once the reviewed attempt starts.
+  if (pending.request.review && window.okouDesktop?.connector) {
+    pending.outcome.resolve({ kind: "reviewed" });
+    return;
+  }
   pending.outcome.resolve(
     openIsolatedWindowAt(url, authorizationWindowFeatures(standalone)),
   );

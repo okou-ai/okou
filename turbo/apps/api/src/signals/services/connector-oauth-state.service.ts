@@ -1,8 +1,9 @@
+import { bindConnectionAction$ } from "./chat-action-binding";
 import { command } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 import { and, eq, gt, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
-import { array, enum as zEnum, object, string } from "zod";
+import { array, enum as zEnum, literal, object, string } from "zod";
 import {
   pgBooleanDecoder,
   zodDriverValueDecoder,
@@ -88,6 +89,7 @@ export const insertConnectorOAuthState$ = command(
     if (!oauthState) {
       throw new Error("Failed to create connector OAuth state");
     }
+    await set(bindConnectionAction$, values, oauthState.id, signal);
     return oauthState.id;
   },
 );
@@ -199,6 +201,7 @@ const bindingDecoder = zodDriverValueDecoder(
     family: zEnum(["builtin", "openid", "automatic", "custom"]),
     mode: zEnum(["web", "native", "sdk"]),
     proofHash: string(),
+    desktopReturn: literal(true).optional(),
   }),
 );
 

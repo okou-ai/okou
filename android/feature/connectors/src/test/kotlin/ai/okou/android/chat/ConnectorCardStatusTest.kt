@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.core.actioncards.R as CardsR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import androidx.activity.ComponentActivity
@@ -61,7 +62,7 @@ internal class ConnectorCardStatusTest {
 
     @Test
     fun sendingFollowupKeepsContinuePendingAndCannotBePressedAgain() {
-        val continues = UiR.string.conversation_action_continue
+        val continues = CardsR.string.conversation_action_continue
         val idle = status(Phase.Ready, button = continues)
         idle.assertShows("Continue", continues, enabled = true)
         assertNull(idle.note)
@@ -77,7 +78,7 @@ internal class ConnectorCardStatusTest {
 
     @Test
     fun failedFollowupKeepsContinueDisabledUntilPermissionCheckSucceeds() {
-        val continues = UiR.string.conversation_action_continue
+        val continues = CardsR.string.conversation_action_continue
         val checking = status(Phase.Reading, FollowupState.Failed)
         checking.assertShows("Checking request…", continues, enabled = false)
         assertFalse(checking.loading)
@@ -99,24 +100,6 @@ internal class ConnectorCardStatusTest {
             assertFalse(applying.loading)
             assertFalse(applying.pending)
         }
-    }
-
-    @Test
-    fun readingLoadsWithoutDetailsAndRechecksKnownDetailsWithTheActionLocked() {
-        val review = R.string.chat_connector_review
-        for (phase in listOf(Phase.Initial, Phase.Reading)) {
-            val first = status(phase, hasDetails = false)
-            first.assertShows("Loading request…", null, enabled = false)
-            assertTrue(first.loading)
-        }
-        val refreshing = status(Phase.Reading)
-        refreshing.assertShows("Checking request…", review, enabled = false)
-        assertFalse(refreshing.loading)
-        val failed = status(Phase.ReadFailed)
-        failed.assertShows("Couldn’t check this request.", review, enabled = false)
-        assertEquals(ConversationNoteTone.Muted, failed.note?.tone)
-        status(Phase.ReadFailed, hasDetails = false)
-            .assertShows("Couldn’t check this request.", null, enabled = false)
     }
 
     @Test

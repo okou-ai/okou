@@ -1,8 +1,16 @@
+import { SIDEBAR_LINE_CLASS } from "../okou-page/sidebar-surface.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChatPanelEmptyState } from "../okou-page/chat-panel-empty-state.tsx";
 import {
+  PanelBody,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
+  DropdownMenuSeparator,
+  PanelClose,
   Button,
   cn,
   LoadErrorRow,
@@ -19,6 +27,8 @@ import {
 import { useLoadableSet } from "ccstate-react/experimental";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
+  Folder,
+  FolderOpen,
   FileDiff,
   GitBranch,
   GitCommitHorizontal,
@@ -30,15 +40,14 @@ import {
   RefreshCw,
   TriangleAlert,
   FolderX,
-  X,
 } from "lucide-react";
 
-import type { ReactNode } from "react";
 import { MarkdownEventBody } from "../components/markdown.tsx";
 import { useTranslation } from "react-i18next";
 import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
-import { projects$ } from "../../signals/projects/projects.ts";
+import { terminalTheme$ } from "../../signals/terminal-themes.ts";
+import { nodePanel } from "../../signals/remote-node.ts";
 import {
   folderKey,
   gitSummaries$,
@@ -134,8 +143,9 @@ export function ProjectGitSummary({
       )}
       aria-describedby={description}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
-        list ? "h-14 text-base" : "h-8 text-sm",
+        SIDEBAR_LINE_CLASS,
+        "flex w-full gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
+        list ? "h-14 text-base" : "text-sm",
       )}
     >
       <span
@@ -274,7 +284,7 @@ function FileList({ status }: { status: GitStatus }) {
     ],
   ];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <PanelBody data-git-review="" scrollable={false} className="flex flex-col">
       <div
         className="min-h-0 shrink-0 overflow-y-auto px-2 pb-2"
         style={{ height: choice ? split + "%" : "100%" }}
@@ -318,7 +328,7 @@ function FileList({ status }: { status: GitStatus }) {
           <FileDetail choice={choice} />
         </>
       )}
-    </div>
+    </PanelBody>
   );
 }
 
@@ -335,7 +345,7 @@ function LoadingChanges() {
 function CleanChanges() {
   const { t } = useTranslation();
   return (
-    <div role="status" className="flex min-h-0 flex-1 overflow-y-auto">
+    <PanelBody role="status" focusable="native" contentClassName="flex">
       <ChatPanelEmptyState
         className="m-auto px-4 pb-14 pt-4"
         title={t(($) => {
@@ -379,7 +389,7 @@ function CleanChanges() {
           </svg>
         }
       />
-    </div>
+    </PanelBody>
   );
 }
 
@@ -416,12 +426,12 @@ function ReviewHeader({
   const { t } = useTranslation();
   return (
     <div
-      className="flex shrink-0 items-center gap-2 px-4 py-3 text-sm"
+      className="flex shrink-0 items-center gap-2 px-3 py-1.5 text-[13px]"
       aria-busy={loading}
     >
       {ready && (
         <>
-          <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0">
+          <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0 mac-window:select-text">
             <Branch status={ready} />
           </div>
           {ready.branch && !ready.oid && (
@@ -438,7 +448,7 @@ function ReviewHeader({
       )}
       <span
         title={project.path ?? undefined}
-        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+        className="min-w-0 flex-1 truncate text-xs text-muted-foreground mac-window:select-text"
       >
         {project.path}
       </span>
@@ -569,43 +579,124 @@ function ReadFailure({ reason }: { reason: GitStatusError }) {
   );
 }
 
-export function ProjectGitPanel({
-  projectId,
-  header,
-}: {
-  projectId: string;
-  header: (title: string) => ReactNode;
-}) {
-  const { t } = useTranslation();
-  const project = useGet(projects$).find((p) => {
-    return p.id === projectId;
-  });
-  if (!project?.path || !project.connectionId) {
-    return (
-      <>
-        {header(
-          t(($) => {
-            return $.projects.unavailable;
-          }),
-        )}
-        <div
-          role="status"
-          className="m-auto flex flex-col items-center gap-4 px-6 pb-12 text-center text-sm text-muted-foreground"
-        >
-          <FolderX aria-hidden className="size-6" />
-          {t(($) => {
-            return $.projectGit.folderHint;
-          })}
-        </div>
-      </>
-    );
-  }
-
+function ProjectName({ project }: { readonly project: Project }) {
   return (
     <>
-      {header(project.name)}
-      <Review key={folderKey(project)} project={project} />
+      <Folder aria-hidden />
+      <span className="flex min-w-0 flex-1 flex-col text-start leading-4">
+        <span className="truncate" dir="auto">
+          {project.name}
+        </span>
+        <span
+          className="truncate font-mono text-xs text-muted-foreground"
+          dir="ltr"
+        >
+          {project.path}
+        </span>
+      </span>
     </>
+  );
+}
+
+export function ProjectMenu() {
+  const { t } = useTranslation();
+  const projects = useGet(nodePanel.localProjects$);
+  const project = useGet(nodePanel.project$);
+  const select = useSet(nodePanel.selectProject$);
+  const label = t(($) => {
+    return $.projects.projects;
+  });
+  const items = (
+    <>
+      <DropdownMenuRadioGroup
+        aria-label={label}
+        value={project?.id ?? null}
+        onValueChange={select}
+      >
+        {projects.map((item) => {
+          return (
+            <DropdownMenuRadioItem key={item.id} value={item.id} closeOnClick>
+              <ProjectName project={item} />
+              <DropdownMenuRadioItemIndicator />
+            </DropdownMenuRadioItem>
+          );
+        })}
+      </DropdownMenuRadioGroup>
+      {project && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => {
+              select(null);
+            }}
+          >
+            <FolderOpen />
+            {label}
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+  return items;
+}
+
+export function ProjectWorkspace() {
+  const { t } = useTranslation();
+  const id = useGet(nodePanel.projectId$);
+  const project = useGet(nodePanel.project$);
+  const projects = useGet(nodePanel.localProjects$);
+  const select = useSet(nodePanel.selectProject$);
+  if (project) {
+    return <Review key={folderKey(project)} project={project} />;
+  }
+  if (id || !projects.length) {
+    return (
+      <div
+        role="status"
+        className="m-auto flex flex-col items-center gap-3 px-6 pb-12 text-center text-sm text-muted-foreground"
+      >
+        <FolderX aria-hidden className="size-6" />
+        {id
+          ? t(($) => {
+              return $.projectGit.folderHint;
+            })
+          : t(($) => {
+              return $.projects.noMatches;
+            })}
+        {projects.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              select(null);
+            }}
+          >
+            {t(($) => {
+              return $.projects.projects;
+            })}
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <PanelBody contentClassName="p-2">
+      {projects.map((item) => {
+        return (
+          <Button
+            key={item.id}
+            variant="quiet"
+            className="h-auto w-full justify-start gap-3 py-2.5 font-normal text-foreground"
+            onClick={() => {
+              select(item.id);
+            }}
+          >
+            <ProjectName project={item} />
+            <ChevronRight aria-hidden className="text-muted-foreground" />
+          </Button>
+        );
+      })}
+    </PanelBody>
   );
 }
 
@@ -614,9 +705,9 @@ function FileDetail({ choice }: { choice: FileChoice }) {
   const select = useSet(selectGitFile$);
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-      <div className="flex items-center gap-1 px-3 py-2">
+      <div className="flex items-center gap-1 px-3 py-1">
         <span
-          className="min-w-0 flex-1 truncate font-mono text-xs"
+          className="min-w-0 flex-1 truncate font-mono text-xs mac-window:select-text"
           title={choice.file}
         >
           {choice.file}
@@ -640,17 +731,14 @@ function FileDetail({ choice }: { choice: FileChoice }) {
             })}
           </SegmentControlItem>
         </SegmentControl>
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          showTooltip
+        <PanelClose
           aria-label={t(($) => {
             return $.projectGit.closePreview;
           })}
           onClick={(event) => {
             // The close button unmounts. Return to the row or its collapsed group.
             event.currentTarget
-              .closest("aside")
+              .closest("[data-git-review]")
               ?.querySelector<HTMLElement>(`[data-git-group="${choice.kind}"]`)
               ?.querySelector<HTMLElement>(
                 'button[aria-expanded="false"], button[aria-pressed="true"]',
@@ -658,9 +746,7 @@ function FileDetail({ choice }: { choice: FileChoice }) {
               ?.focus();
             select(null);
           }}
-        >
-          <X />
-        </Button>
+        />
       </div>
       <FilePreview key={JSON.stringify(choice)} raw={choice.raw} />
     </div>
@@ -670,9 +756,31 @@ function FileDetail({ choice }: { choice: FileChoice }) {
 function FilePreview({ raw }: { raw: boolean }) {
   const { t } = useTranslation();
   const result = useLastLoadable(gitDetail$);
+  const palette = useGet(terminalTheme$);
+  const colors = {
+    backgroundColor: palette.background,
+    color: palette.foreground,
+    "--diffs-background": palette.background,
+    "--diffs-foreground": palette.foreground,
+    "--diffs-token-comment": palette.brightBlack,
+    "--diffs-token-string-expression": palette.green,
+    "--diffs-token-string": palette.green,
+    "--diffs-token-keyword": palette.magenta,
+    "--diffs-token-constant": palette.yellow,
+    "--diffs-token-parameter": palette.cyan,
+    "--diffs-token-function": palette.blue,
+    "--diffs-token-punctuation": palette.foreground,
+    "--diffs-token-link": palette.cyan,
+    "--diffs-token-inserted": palette.green,
+    "--diffs-token-deleted": palette.red,
+    "--diffs-addition-color-override": palette.green,
+    "--diffs-deletion-color-override": palette.red,
+    "--diffs-modified-color-override": palette.blue,
+  };
   return (
     <div
       aria-busy={result.state === "loading"}
+      style={raw ? undefined : colors}
       className="min-h-0 flex-1 overflow-auto text-xs"
     >
       {result.state === "loading" ? (

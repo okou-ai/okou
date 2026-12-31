@@ -16,6 +16,7 @@ import {
   buttonVariants,
   cn,
   Popover,
+  PopoverClose,
   PopoverContent,
   Skeleton,
   Tooltip,
@@ -26,6 +27,8 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactPreviewKind } from "../../signals/artifacts-page/artifact-location.ts";
 import type { ChatResourceArtifact } from "../../signals/chat-page/chat-resources.ts";
 import { FilePreviewIcon } from "./file-preview-icon.tsx";
 import { emptyArtifactImg } from "./platform-assets.ts";
@@ -87,7 +90,7 @@ function ChatResourcesButtonInner({
     >
       <ChatHeaderIconButton
         thread={thread}
-        icon={<Package size={18} />}
+        icon={<Package />}
         label={t(($) => {
           return $.chat.resources.title;
         })}
@@ -97,6 +100,7 @@ function ChatResourcesButtonInner({
       <PopoverContent
         align="end"
         sideOffset={8}
+        positionerClassName="data-anchor-hidden:invisible"
         aria-label={t(($) => {
           return $.chat.resources.title;
         })}
@@ -164,7 +168,7 @@ function ResourceOutputRow({
   copyLabel,
 }: {
   readonly artifact: ChatResourceArtifact;
-  readonly onOpen: (artifactId: string) => void;
+  readonly onOpen: (artifact: ArtifactSummary) => void;
   readonly copyLabel: string;
 }) {
   const link = useCatalogAttachmentLink(artifact);
@@ -197,16 +201,16 @@ function ResourceOutputRow({
           {content}
         </a>
       ) : (
-        <Button
+        <PopoverClose
           {...titleReveal}
-          variant="quiet"
+          render={<Button variant="quiet" />}
           className={className}
           onClick={() => {
-            onOpen(artifact.id);
+            onOpen(artifact);
           }}
         >
           {content}
-        </Button>
+        </PopoverClose>
       )}
       {text !== null && (
         <CopyButton
@@ -357,8 +361,8 @@ function ChatResourcesBody({ thread }: { readonly thread: ChatPanelSignals }) {
   const data = useLastResolved(thread.resources.content$);
   const expanded = useGet(thread.resources.expandedSections$);
   const openArtifact = useSet(openThreadCatalogArtifact$);
-  const onOpen = (artifactId: string) => {
-    openArtifact(thread.threadId, artifactId);
+  const onOpen = (artifact: ArtifactSummary) => {
+    openArtifact(thread.threadId, artifact.id, artifactPreviewKind(artifact));
   };
   return (
     <div

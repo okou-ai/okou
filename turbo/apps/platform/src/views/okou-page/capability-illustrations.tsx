@@ -107,26 +107,33 @@ function Shape({
 
 function BuildCollage() {
   return (
-    <span className="absolute block h-32 w-52 @2xl/cards:top-1/2 @2xl/cards:left-1/2 @2xl/cards:-translate-x-[45%] @2xl/cards:-translate-y-1/2 @2xl/cards:scale-80 @2xl/cards:@[430px]:scale-90 @max-2xl/cards:top-4 @max-2xl/cards:right-4 @max-2xl/cards:origin-top-right @max-2xl/cards:scale-75 @max-2xl/cards:@max-[580px]:scale-50 @max-[320px]:hidden">
+    <span className="absolute block h-33 w-54 @2xl/cards:-bottom-2.5 @2xl/cards:right-6 @2xl/cards:origin-bottom-right @max-2xl/cards:top-4 @max-2xl/cards:right-4 @max-2xl/cards:origin-top-right @max-2xl/cards:scale-75 @max-2xl/cards:@max-[580px]:scale-50 @max-[320px]:hidden">
       <Shape
         className="inset-0 rotate-6 rounded-2xl"
         brush={brushes.greenStripe}
-        imageClassName="w-[320px] [--brush-x:50%] [--brush-y:50%] opacity-60 dark:opacity-25"
+        imageClassName="w-[310px] [--brush-x:50%] [--brush-y:50%] opacity-60 dark:opacity-25"
       />
       <Shape
-        className="inset-0 -translate-x-6 -rotate-6 rounded-2xl motion-safe:transition-transform motion-safe:duration-700 motion-safe:capability-active:-translate-x-8 motion-safe:capability-active:-rotate-9"
+        className="inset-0 -translate-x-5.5 -rotate-5 rounded-2xl [box-shadow:0_0_0_2.5px_color-mix(in_oklab,var(--capability-paper)_16%,var(--color-muted))] motion-safe:transition-transform motion-safe:duration-700 motion-safe:capability-active:-translate-x-7.5 motion-safe:capability-active:-rotate-8"
         fill={PAPER_DEEP}
       >
-        <span className="flex h-7 items-center gap-1.5 bg-(--capability-ink)/40 px-3">
-          <span className="size-2 rounded-full bg-(--capability-ink)" />
-          <span className="size-2 rounded-full bg-(--capability-ink)" />
-          <span className="size-2 rounded-full bg-(--capability-ink)" />
+        <span className="flex h-6 items-center gap-1.5 bg-(--capability-ink)/38 px-2.5">
+          <span className="size-[7px] rounded-full bg-(--capability-ink)" />
+          <span className="size-[7px] rounded-full bg-(--capability-ink)" />
+          <span className="size-[7px] rounded-full bg-(--capability-ink)" />
         </span>
-        <Terminal
-          aria-hidden
-          className="mt-3 ml-5 size-16 text-(--capability-ink)"
-          strokeWidth={3}
-        />
+        <span className="mt-3 ml-4 flex items-center gap-3">
+          <Terminal
+            aria-hidden
+            className="size-13.5 shrink-0 text-(--capability-ink)"
+            strokeWidth={2.8}
+          />
+          <span className="mt-0.5 flex flex-col gap-[7px] opacity-55">
+            <span className="block h-[5px] w-15.5 rounded-full bg-(--capability-ink)" />
+            <span className="block h-[5px] w-11 rounded-full bg-(--capability-ink) opacity-72" />
+            <span className="block h-[5px] w-18 rounded-full bg-(--capability-ink) opacity-45" />
+          </span>
+        </span>
       </Shape>
     </span>
   );
@@ -422,7 +429,7 @@ const ART = {
   build: {
     Collage: BuildCollage,
     ground:
-      "[--capability-paper:var(--okou-capability-workflow-paper)] [--capability-ink:var(--okou-capability-workflow-ink)] bg-[radial-gradient(55%_140%_at_85%_70%,color-mix(in_oklab,var(--capability-paper)_30%,var(--color-muted)),transparent_72%)]",
+      "[--capability-paper:var(--okou-capability-workflow-paper)] [--capability-ink:var(--okou-capability-workflow-ink)] bg-[radial-gradient(55%_140%_at_85%_72%,color-mix(in_oklab,var(--capability-paper)_32%,var(--color-muted)),transparent_70%)]",
   },
   people: {
     Collage: PeopleCollage,

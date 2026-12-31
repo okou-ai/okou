@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automazione in pausa</string>
     <string name="for_you_automation_recovery">È stato programmato un tentativo di ripristino automatico.</string>
     <string name="for_you_enable">Attiva</string>
+    <string name="for_you_reflection">Come ti vede Okou</string>
     <string name="for_you_empty">Tutto fatto</string>
     <string name="for_you_read_failed">Impossibile caricare Per te</string>
     <string name="for_you_refresh_failed">Impossibile aggiornare Per te. Sono mostrate le ultime schede caricate.</string>
@@ -15,6 +16,7 @@
     <string name="for_you_action_failed">Impossibile completare questa azione</string>
     <string name="for_you_pending_action">Riprova l’azione precedente per confermarne l’esito</string>
     <string name="for_you_automation_enabled">Automazione attivata</string>
+    <string name="for_you_automation_dismiss_failed">Impossibile ignorare questo promemoria. Riprova.</string>
     <string name="for_you_empty_detail">Okou porterà qui la prossima cosa quando ci sarà qualcosa che merita il tuo tempo.</string>
     <string name="for_you_source">Vedi origine</string>
     <string name="for_you_source_named">Vedi origine · %1$s</string>

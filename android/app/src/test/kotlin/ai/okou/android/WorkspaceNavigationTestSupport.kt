@@ -38,14 +38,6 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         assertEquals(initial.width.value, dragged.width.value, 0.5f)
     }
 
-    fun assertContracts(page: Node, edge: Int = NavigationEvent.EDGE_LEFT) {
-        val initial = page.fetchSemanticsNode().boundsInRoot
-        start(edge)
-        val dragged = page.fetchSemanticsNode().boundsInRoot
-        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
-        assertTrue(diagnostic, dragged.width < initial.width)
-    }
-
     fun cancel() = compose.runOnIdle { input.backCancelled() }
 
     fun commit() = compose.runOnIdle { input.backCompleted() }
@@ -129,7 +121,8 @@ internal class StubDirectoryService(
     override suspend fun renameDevice(deviceId: String, displayName: String): String =
         renameHandler?.invoke(deviceId, displayName) ?: displayName
 
-    override suspend fun deleteDevice(deviceId: String) {
+    override suspend fun deleteDevice(deviceId: String, beforeWrite: () -> Unit) {
+        beforeWrite()
         deleteHandler?.invoke(deviceId)
     }
 
@@ -142,7 +135,6 @@ internal fun ownedDevice() =
     RemoteDeviceItem(
         id = "dev-owned",
         displayName = "Mac Studio",
-        accessAllowed = true,
         connections =
             listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
         accessDurations = listOf("1h", "24h", "always"),

@@ -106,7 +106,13 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const compact = isCreditReminder(foreground ?? settled.at(-1));
   const displayed = [...(foreground ? [foreground] : []), ...settled];
   return (
-    <div className={cn(STACK_FRAME, compact && "before:hidden")}>
+    <div
+      className={cn(
+        STACK_FRAME,
+        "col-start-1 row-start-1 self-start",
+        (compact || (complete && !settled.length)) && "before:hidden",
+      )}
+    >
       {STACK_LAYERS.slice(0, Math.max(0, (count ?? 0) - 1)).map((layer) => {
         return (
           <Card
@@ -354,24 +360,30 @@ function ForYouHeader({
   const firstStep = Math.max(0, Math.min(position - 3, (total ?? 0) - 7));
   const steps = Math.min(7, (total ?? 0) - firstStep);
   const cover = useLastResolved(forYouPaintedCover$);
+  // Reserve the same drag target while the cover loads. Keep it inside
+  // the scrollport so it leaves with the banner when cards scroll up.
+  const frame =
+    "absolute inset-x-0 top-0 h-14 sm:h-15 mac-window:[app-region:drag]";
   if (!cover) {
-    return null;
+    return <div aria-hidden className={cn(frame, "hidden mac-window:block")} />;
   }
   return (
     <header
       style={headerProgressVars(cover)}
       className={cn(
+        frame,
         cover.header.inkClassName,
-        "absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
+        "z-10 grid grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
       )}
     >
-      <div className="min-w-0">
-        <h1 className="text-base font-semibold text-[rgb(var(--for-you-ink))] sm:text-lg">
+      <div className="min-w-0 text-[rgb(var(--for-you-ink))] text-shadow-[0_0_1px,0_0_2px,0_0_4px,0_0_7px] text-shadow-[color:contrast-color(currentColor)]">
+        <h1 className="text-base font-semibold sm:text-lg">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.title;
           })}
         </h1>
-        <p className="mt-0.5 truncate text-xs text-[rgb(var(--for-you-ink))]">
+        {/* Leave room for the glow inside the subtitle's clipping edge. */}
+        <p className="-m-1 -mt-0.5 truncate p-1 text-xs">
           {t(($) => {
             return $.chat.agentSuggestions.forYou.subtitle;
           })}
@@ -469,12 +481,12 @@ function ForYouContent({ session }: { readonly session: SuggestionSession }) {
         />
         <ForYouCover />
         {hasStack ? (
-          <>
+          <div className="grid shrink-0 grid-cols-1">
             {remaining?.length === 0 && deck.cards.length === 0 && (
               <SuggestionsComplete celebrate={deck.settled.length > 0} />
             )}
             <ForYouStack deck={deck} />
-          </>
+          </div>
         ) : !failed ? (
           <div
             role="status"

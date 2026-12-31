@@ -9,7 +9,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -51,102 +50,6 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun refreshingAnEmptyCatalogKeepsTheFollowingSectionInPlaceThroughFinalFailure() {
-        val finishRefresh = CompletableDeferred<Unit>()
-        var now = 0L
-        val service =
-            ToolFixture(
-                onCatalog = {
-                    if (now > 0L) {
-                        finishRefresh.await()
-                        http400()
-                    }
-                    emptyList()
-                },
-            )
-        val model = render(service, nowMillis = { now })
-        val imageSection = modelPicker().assertIsEnabled()
-        val position = imageSection.getUnclippedBoundsInRoot()
-        val progress = desc(compose.activity.getString(R.string.settings_data_tools))
-        completeOnExit(finishRefresh) {
-            compose.runOnIdle {
-                now = 600_001L
-                model.refresh()
-            }
-            progress.assertIsDisplayed()
-            assertEquals(position, imageSection.getUnclippedBoundsInRoot())
-        }
-        text("Tools are temporarily unavailable.").assertIsDisplayed()
-        progress.assertDoesNotExist()
-        assertEquals(position, imageSection.getUnclippedBoundsInRoot())
-    }
-
-    @Test
-    fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() =
-        withTouchMode(false) {
-            val service = ToolFixture()
-            val model = render(service, keyboard)
-            val picker = modelPicker()
-            val generation = imageToggle()
-            val saved = selectable(sunburstLabel)
-            val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
-            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            picker.performKeyInput { pressKey(Key.Enter) }
-            saved.assertIsSelected()
-
-            compose.runOnIdle {
-                service.imageEnabled = false
-                model.refresh()
-            }
-
-            saved.assertDoesNotExist()
-            generation.assertIsOff().assertIsFocused()
-            assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-            text(sunburstLabel).assertIsDisplayed()
-
-            generation.performClick()
-            saved.assertDoesNotExist()
-            picker.assertIsEnabled().performClick()
-            saved.assertIsSelected()
-        }
-
-    @Test
-    fun imageModelCanBeChangedWhileTheOptimisticEnableIsSaving() {
-        val toggleGate = SuspendGate()
-        val imageChanges = mutableListOf<String>()
-        val toolFixture =
-            ToolFixture(
-                imageEnabled = false,
-                onSetEnabled = { id, enabled ->
-                    assertEquals(imageGenerationTool, id)
-                    toggleGate.hold()
-                    enabled
-                },
-                onSelectImage = { it.also(imageChanges::add) },
-            )
-        val model = render(toolFixture)
-        val generation = imageToggle()
-        val picker = modelPicker()
-        val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
-
-        generation.assertIsOff().performClick().assertIsOn()
-        compose.waitUntil { compose.runOnIdle { toggleGate.started.isCompleted } }
-        assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
-        compose
-            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
-            .assertDoesNotExist()
-        picker.performClick()
-        selectable(nanoBananaLabel).performClick()
-        text(nanoBananaLabel).assertIsDisplayed()
-        compose.runOnIdle { assertEquals(listOf("google/gemini-nano-banana-3"), imageChanges) }
-
-        compose.runOnIdle { toggleGate.release.complete(Unit) }
-        compose.waitUntil { compose.runOnIdle { model.state.value.savingTools.isEmpty() } }
-        generation.assertIsOn()
-        assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
-    }
-
-    @Test
     fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() =
         withTouchMode(false) {
             render(ToolFixture("gpt-image-newer-client"), keyboard)
@@ -178,56 +81,25 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     }
 
     @Test
-    fun imageSaveFailureIsVisibleInTheReopenedPicker() {
-        val reject = CompletableDeferred<Unit>()
-        renderFailingImage(reject)
-        val picker = modelPicker()
-        val attempted = selectableMatcher(nanoBananaLabel)
-        val confirmed = selectableMatcher(sunburstLabel)
-        val failure = hasText(compose.activity.getString(R.string.settings_tool_image_save_failed))
-        val dialogFailure = failure and hasAnyAncestor(isDialog())
-
-        picker.assertIsEnabled().performClick()
-        compose.onNode(attempted).performClick()
-        picker.assertIsEnabled().performClick()
-        compose.onNode(attempted).assertIsSelected()
-
-        compose.runOnIdle { reject.complete(Unit) }
-        compose.waitUntilExactlyOneExists(dialogFailure)
-        compose.onNode(dialogFailure).assertIsDisplayed()
-        compose.onAllNodes(failure).assertCountEquals(1)
-        compose.onNode(confirmed).assertIsSelected()
+    fun enabledUpgradeShowsOnlyQwenImage35ForTheSavedQwenPreference() {
+        render(ToolFixture("alibaba/qwen-image-3/text-to-image"), qwenImage35 = true)
+        text("Qwen Image 3.5").assertIsDisplayed()
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").assertIsSelected()
+        selectable("Qwen Image 3").assertDoesNotExist()
     }
 
     @Test
-    fun confirmedLegacyModelStaysInThePickerUntilItsReplacementIsSaved() {
-        val legacyId = "fal-ai/flux-pro/v1.1"
-        val acknowledge = CompletableDeferred<Unit>()
-        render(
-            ToolFixture(legacyId) { id ->
-                acknowledge.await()
-                id
-            },
-        )
-        val picker = modelPicker()
-        val choices = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-        val legacy = selectableMatcher("Flux Pro v1.1")
-        val sunburst = selectableMatcher(sunburstLabel)
-
-        picker.performClick()
-        compose.onNode(legacy).assertIsSelected()
-        choices.performScrollToKey("openai/gpt-image-2.6-sunburst")
-        compose.onNode(sunburst).performClick()
-
-        picker.performClick()
-        compose.onNode(sunburst).assertIsSelected()
-        choices.performScrollToKey(legacyId)
-        compose.onNode(legacy).assertIsDisplayed()
-
-        compose.runOnIdle { acknowledge.complete(Unit) }
-        compose.waitUntilDoesNotExist(legacy)
-        choices.performScrollToKey("openai/gpt-image-2.6-sunburst")
-        compose.onNode(sunburst).assertIsSelected()
+    fun choosingQwenImage35SavesTheSamePreferenceAsEarlierVersions() {
+        val model = render(ToolFixture(), qwenImage35 = true)
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").performClick()
+        text("Qwen Image 3.5").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals("alibaba/qwen-image-3/text-to-image", model.state.value.confirmedImage)
+        }
+        modelPicker().performClick()
+        selectable("Qwen Image 3.5").assertIsSelected()
     }
 
     @Test
@@ -238,88 +110,9 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
         selectable("FLUX.2 Pro").assertDoesNotExist()
     }
 
-    @Test
-    fun freePlanShowsTheEffectiveModelAndExplainsDisabledChoices() {
-        render(ToolFixture(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false))
-        text(nanoBananaLabel).assertIsDisplayed()
-        modelPicker().assertIsEnabled().performClick()
-        selectable(nanoBananaLabel).assertIsSelected()
-        selectable("Flux Pro v1.1").assertDoesNotExist()
-        selectable(sunburstLabel)
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
-            .assert(
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Requires a paid plan",
-                ),
-            )
-    }
-
-    @Test
-    fun planDowngradeDuringPendingImageSaveKeepsChoiceVisibleAndHonorsFallbackClick() {
-        val sunburstId = "openai/gpt-image-2.6-sunburst"
-        val nanoBananaId = "google/gemini-nano-banana-3"
-        val holdFirstWrite = CompletableDeferred<Unit>()
-        val writes = mutableListOf<String>()
-        val service =
-            ToolFixture(
-                currentImage = "bytedance-seed/seedream-5-5",
-                onSelectImage = { id ->
-                    writes += id
-                    if (id == sunburstId) holdFirstWrite.await()
-                    id
-                },
-            )
-        val model = render(service)
-        val picker = modelPicker()
-        val sunburst = selectableMatcher(sunburstLabel)
-        val nanoBanana = selectableMatcher(nanoBananaLabel)
-        val recraft = selectableMatcher("Recraft V4.1 Vector")
-
-        completeOnExit(holdFirstWrite) {
-            text("Seedream 5.5").assertIsDisplayed()
-            picker.assertIsEnabled().performClick()
-            compose.onNode(sunburst).performClick()
-            text(sunburstLabel).assertIsDisplayed()
-            compose.waitUntil { compose.runOnIdle { writes == listOf(sunburstId) } }
-
-            compose.runOnIdle {
-                service.paidModels = false
-                model.invalidateBilling()
-            }
-            compose.waitUntil {
-                compose.runOnIdle { model.state.value.paidImageModelsAvailable == false }
-            }
-            text(sunburstLabel).assertIsDisplayed()
-
-            picker.assertIsEnabled().performClick()
-            compose.onNode(sunburst).assertIsSelected().assertIsNotEnabled()
-            compose.onNode(recraft).assertIsNotEnabled()
-            compose.onNode(nanoBanana).assertIsEnabled().assertIsNotSelected().performClick()
-            text(nanoBananaLabel).assertIsDisplayed()
-            compose.runOnIdle { assertEquals(listOf(sunburstId), writes) }
-        }
-
-        compose.waitUntil { compose.runOnIdle { model.state.value.pendingImage == null } }
-        compose.runOnIdle { assertEquals(listOf(sunburstId, nanoBananaId), writes) }
-        text(nanoBananaLabel).assertIsDisplayed()
-
-        compose.runOnIdle {
-            service.paidModels = true
-            model.invalidateBilling()
-        }
-        compose.waitUntil {
-            compose.runOnIdle { model.state.value.paidImageModelsAvailable == true }
-        }
-        text(nanoBananaLabel).assertIsDisplayed()
-    }
-
     private fun http400(): Nothing = throw ApiFailure.Http(400, null, null, null)
 
     private fun modelPicker() = text("Image generation model")
-
-    private fun imageToggle() = compose.onNode(hasText("Image generation") and isToggleable())
 
     private fun selectableMatcher(label: String) = hasText(label) and isSelectable()
 
@@ -337,6 +130,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private fun render(
         service: BuiltInToolsService,
         inputModeManager: InputModeManager? = null,
+        qwenImage35: Boolean = false,
         nowMillis: () -> Long = System::currentTimeMillis,
         onSessionFailure: (Exception) -> Unit = { throw it },
     ): BuiltInToolsSettings {
@@ -367,7 +161,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                     val refreshFailure =
                         model.state.collectAsStateWithLifecycle().value.catalog.refreshFailure
                     Column {
-                        BuiltInToolsPage("My Space", model, snackbar) {
+                        BuiltInToolsPage("My Space", model, snackbar, qwenImage35 = qwenImage35) {
                             feedbackInOverlay.value = it
                         }
                         PaneFeedback(

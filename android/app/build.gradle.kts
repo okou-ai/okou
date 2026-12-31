@@ -163,6 +163,7 @@ android {
             ndk { abiFilters += allAbis }
         }
         release {
+            isProfileable = providers.gradleProperty("okouProfileable").orNull == "true"
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
         }
@@ -774,7 +775,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
-    implementation(libs.media3.ui.compose)
     implementation(libs.vectordrawable.seekable)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
@@ -785,10 +785,14 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
+    implementation(project(":core:action-cards"))
     implementation(project(":core:api"))
+    implementation(project(":core:api-artifacts"))
+    implementation(project(":core:api-connectors"))
+    implementation(project(":core:api-remote-devices"))
     implementation(project(":core:auth"))
     implementation(project(":core:chat"))
-    implementation(project(":core:database"))
+    implementation(project(":core:chat-cache"))
     implementation(project(":core:markdown"))
     implementation(project(":core:media"))
     implementation(project(":core:push"))
@@ -815,6 +819,8 @@ dependencies {
     testImplementation(testFixtures(project(":core:chat")))
     testImplementation(libs.junit)
     for (testConfig in listOf("testDebugImplementation", "testReleaseImplementation")) {
+        add(testConfig, testFixtures(project(":core:chat-cache")))
+        add(testConfig, testFixtures(project(":core:media")))
         add(testConfig, testFixtures(project(":core:network")))
         add(testConfig, testFixtures(project(":core:ui")))
         add(testConfig, testFixtures(project(":feature:artifacts")))

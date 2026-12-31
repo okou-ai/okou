@@ -1084,11 +1084,17 @@ internal class ChatComposerOwner(
     private fun ComposerJournal.forkLocked(key: String) =
         key.startsWith(ForkDraftPrefix) && (key !in drafts || entries[key]?.pending != null)
 
+    suspend fun newVoiceFile(): File {
+        // Restoration prunes unreferenced files in this workspace before admitting new work.
+        restoring?.join()
+        return attachmentFile(UUID.randomUUID().toString())
+    }
+
     fun addVoice(
         connection: Connection,
         input: DraftInput,
-        wav: ByteArray,
-        upload: VoiceOpusUpload? = null,
+        recording: VoiceResult,
+        upload: VoiceOpusUpload?,
     ): String? {
         if (!connection.current()) return null
         val journal = mutable.value.journal ?: return null
@@ -1097,17 +1103,18 @@ internal class ChatComposerOwner(
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         // A rejected first send can restore clips after capture starts. Keep the recording
         // and check the combined draft at send and sync time.
-        if (wav.size.toLong() !in 1..MaxVoiceBytes) return null
         val clip =
             DraftChatAttachment(
-                key = UUID.randomUUID().toString(),
+                key = recording.file.name,
                 filename = "voice.wav",
                 contentType = "audio/wav",
-                size = wav.size.toLong(),
+                size = recording.bytes,
+                staged = true,
                 voice = true,
             )
         putAttachments(connection, draftKey, draft, draft.attachments + clip, input)
-        attachmentUploads.stageVoice(clip, wav, upload)
+        recording.staged = true
+        attachmentUploads.uploadVoice(clip, upload)
         return clip.key
     }
 

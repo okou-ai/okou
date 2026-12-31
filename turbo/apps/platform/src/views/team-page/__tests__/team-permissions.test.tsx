@@ -4,6 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/connector-permissions";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
@@ -406,6 +407,24 @@ test("Restore removes a personal tool that expires while the drawer is open", as
       grants: [],
     },
   ]);
+});
+
+test("clearing a permission search returns focus for the next query", async () => {
+  const metadata = permissionMetadataFixture("gmail", "Gmail", [
+    "trash_message",
+    "create_filter",
+  ]);
+  mockConnectorPermissionRules(context, metadata, []);
+  const dialog = await openConnectorPermissions(context, "Gmail");
+  const scope = within(dialog);
+  const input = scope.getByRole("textbox", { name: "Find permissions" });
+  await fill(input, "trash_message");
+  const user = userEvent.setup();
+  await user.click(scope.getByLabelText("Clear permission search"));
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  await user.keyboard("create");
+  expect(input).toHaveValue("create");
 });
 
 test("a filtered tool reset replaces all grants, including the hidden personal entry", async () => {

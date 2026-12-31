@@ -29,7 +29,7 @@ export function createPublicComputerUseHosts(context: TestContext) {
       hostId?: string;
       stopped?: boolean;
       pendingStarts: number;
-      ambiguousGeneration: boolean;
+      ambiguousRegistration: boolean;
       readonly issuedConnections: Set<ComputerUseTestConnection>;
       readonly requestedNames: Set<string>;
     }
@@ -51,8 +51,8 @@ export function createPublicComputerUseHosts(context: TestContext) {
         hosts.get(key)?.options.hostName ??
         `Owned Desktop ${randomUUID()}`;
       const requested = { ...options, installationId, hostName };
-      // A reconnect may advance the generation before its response is received.
-      // Do not retain an earlier generation as proof of the new connection.
+      // A reconnect may replace the endpoint before its response is received.
+      // Do not retain an earlier endpoint as proof of the new connection.
       return await run(async () => {
         let host = hosts.get(key);
         if (!host) {
@@ -60,14 +60,14 @@ export function createPublicComputerUseHosts(context: TestContext) {
             actor,
             options: requested,
             pendingStarts: 0,
-            ambiguousGeneration: false,
+            ambiguousRegistration: false,
             issuedConnections: new Set(),
             requestedNames: new Set(),
           };
           hosts.set(key, host);
         }
-        host.ambiguousGeneration =
-          host.pendingStarts > 0 || host.ambiguousGeneration;
+        host.ambiguousRegistration =
+          host.pendingStarts > 0 || host.ambiguousRegistration;
         host.pendingStarts += 1;
         host.requestedNames.add(hostName);
         host.connection = undefined;
@@ -84,8 +84,8 @@ export function createPublicComputerUseHosts(context: TestContext) {
         const started = await result.value;
         host.issuedConnections.add(started.connection);
         // Concurrent starts can commit and respond in different orders. Neither
-        // response alone identifies the final generation for cleanup.
-        if (!host.ambiguousGeneration) {
+        // response alone identifies the final endpoint for cleanup.
+        if (!host.ambiguousRegistration) {
           host.connection = started.connection;
         }
         host.hostId = started.hostId;
@@ -132,7 +132,7 @@ export function createPublicComputerUseHosts(context: TestContext) {
       }
       return await run(async () => {
         // If this response is lost, cleanup must recover the connection through
-        // public discovery; it cannot assume the old generation is still valid.
+        // public discovery; it cannot assume the old endpoint is still valid.
         host.connection = undefined;
         const stopped = await api.stopComputerUseHost(connection.connection);
         host.stopped = true;

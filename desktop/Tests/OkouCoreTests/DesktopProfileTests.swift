@@ -32,10 +32,27 @@ final class DesktopProfileTests: XCTestCase {
   }
 
   func testReleaseKeepsItsExistingProfile() throws {
+    let identifier = "TEAM.ai.okou.desktop"
     let release = try DesktopProfile(
-      directory: directory, bundleIdentifier: "ai.okou.desktop", previewID: UUID().uuidString)
+      directory: directory, bundleIdentifier: "ai.okou.desktop", previewID: UUID().uuidString,
+      applicationIdentifier: identifier)
     XCTAssertEqual(release.directory, directory)
     XCTAssertEqual(release.keychainService, "ai.okou.desktop.native-auth")
+    XCTAssertEqual(release.keychainAccessGroup, identifier)
+  }
+
+  func testOnlyTheSignedReleaseUsesItsOwnKeychainGroup() throws {
+    let unsigned = try DesktopProfile(
+      directory: directory, bundleIdentifier: "ai.okou.desktop", previewID: nil)
+    let otherApp = try DesktopProfile(
+      directory: directory, bundleIdentifier: "ai.okou.desktop", previewID: nil,
+      applicationIdentifier: "TEAM.ai.okou.other")
+    let preview = try DesktopProfile(
+      directory: directory, bundleIdentifier: "ai.okou.desktop.dev", previewID: UUID().uuidString,
+      applicationIdentifier: "TEAM.ai.okou.desktop.dev")
+    XCTAssertNil(unsigned.keychainAccessGroup)
+    XCTAssertNil(otherApp.keychainAccessGroup)
+    XCTAssertNil(preview.keychainAccessGroup)
   }
 
   func testInvalidPreviewProfileCannotFallBackToSharedCredentials() {

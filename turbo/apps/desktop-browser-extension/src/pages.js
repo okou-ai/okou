@@ -140,14 +140,15 @@ export function documentAction(op, a) {
     return { dispatched: false, skipped: "user-edit" };
   }
   if (op === "driver.key") {
-    // Form controls use virtual focus. A native click can move focus again
-    // in a page handler, so it only binds keys while its target owns focus.
+    // A fill commits on blur. A clicked button can only bind keys while
+    // it still owns focus.
     const hasFocus = () =>
       this.matches("input,textarea,select") ||
       this.ownerDocument.activeElement === this;
     if (
       !this.isConnected ||
       !hasFocus() ||
+      (activity && !activity.canLeave(this)) ||
       this.matches(
         ":disabled,[aria-disabled=true],input[type=file],input[type=password],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]",
       ) ||
@@ -186,6 +187,7 @@ export function documentAction(op, a) {
     return { dispatched: true };
   }
   if (op === "driver.click") {
+    if (a.choice && !activity?.canChoose(this)) return skipEdit();
     const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
     if (
       !this.isConnected ||
@@ -195,35 +197,22 @@ export function documentAction(op, a) {
     )
       return null;
     if (editing(this) || (hit !== this && editing(hit))) return skipEdit();
+    if (activity && !activity.canLeave(this, a.backgroundOnly, true))
+      return skipEdit();
     const route = navigation(hit);
     if (route) return route;
     // A tab-scoped native press provides trusted pointer events even in a
     // background renderer. Check delivery without ever replaying a click.
-    if (
+    const native =
       !this.matches("input,textarea,select") ||
-      (a.fileChooser && this.matches("input[type=file]"))
-    ) {
+      (a.fileChooser && this.matches("input[type=file]"));
+    const trackFocus =
+      a.backgroundOnly &&
+      activity?.trackClick(a.clickId, native ? undefined : this);
+    if (native) {
       if (!activity) return null;
-      const { activeElement: active, hidden } = this.ownerDocument;
-      const leavesField =
-        active?.matches("input,textarea,select,iframe") ||
-        active?.isContentEditable ||
-        !!active?.shadowRoot?.activeElement;
-      // An untouched search box can autofocus even in a never-visible tab.
-      // Keep drafts, sensitive controls and nested editors protected.
-      if (leavesField) {
-        const untouched =
-          a.backgroundOnly &&
-          hidden &&
-          active.matches("input,textarea") &&
-          ["text", "search", "textarea"].includes(active.type) &&
-          active.value === "" &&
-          !activity.editing(active) &&
-          !activity.written.has(active);
-        if (!untouched) return skipEdit();
-      }
       activity.clicks.set(this, { id: a.clickId, x: a.x, y: a.y });
-      return { native: true };
+      return { native: true, trackFocus };
     }
     // Keep the agent's form controls virtual so the next fill does not
     // mistake our own click for a user's insertion point.
@@ -236,6 +225,7 @@ export function documentAction(op, a) {
       const checkbox = this.matches("input[type=checkbox]");
       const before = this.checked;
       this.click();
+      if (delivered && trackFocus) activity.finishClick(a.clickId);
       // Refuse a cancelled checkbox click at the dispatch boundary. The
       // upstream client otherwise attempts a second DOM click after probing.
       if (checkbox && (!this.isConnected || this.checked === before))
@@ -458,7 +448,12 @@ export function documentAction(op, a) {
       return { selected: el.selectedOptions.length };
     }
     case "element.fill": {
-      if (!el.matches("textarea,input") || el.readOnly) return null;
+      if (
+        !el.matches("textarea,input") ||
+        el.readOnly ||
+        activity?.sensitive(el)
+      )
+        return null;
       const numeric = el.type === "number";
       if (numeric) {
         const probe = el.cloneNode(false);
@@ -477,7 +472,7 @@ export function documentAction(op, a) {
         (!el.isConnected || el.type !== "number" || el.value !== a.value)
       )
         return { changed: true };
-      if (changed) activity?.recordEdit(el, false);
+      if (changed) activity?.recordEdit(el, false, a.value);
       break;
     }
     case "input.key":

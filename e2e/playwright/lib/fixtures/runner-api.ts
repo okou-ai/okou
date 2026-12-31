@@ -29,7 +29,27 @@ const started = new Set<string>();
 const settled = new Set<string>();
 const credited = new Set<string>();
 const approved = new Map<string, string>();
+const previewMisses = new Map<string, string>();
 let devices = 0;
+
+function gateway404() {
+  return new Response("PRIVATE_EDGE_ERROR", {
+    status: 404,
+    headers: { "x-vm0-preview-gateway": "1" },
+  });
+}
+
+function missOnce(request: Request, key: string) {
+  const requestId = request.headers.get("x-client-request-id");
+  assert.ok(requestId);
+  const previous = previewMisses.get(key);
+  if (previous) {
+    assert.equal(requestId, previous);
+    return false;
+  }
+  previewMisses.set(key, requestId);
+  return true;
+}
 
 function metadata(id: string) {
   return {
@@ -243,6 +263,13 @@ async function webhook(request: Request) {
     if (scenario === "checkout-error") {
       return new Response("PRIVATE_PROVIDER_ERROR", { status: 500 });
     }
+    if (
+      scenario === "gateway-404" &&
+      id === "3" &&
+      missOnce(request, event.id)
+    ) {
+      return gateway404();
+    }
   } else {
     assert.equal(event.type, "invoice.paid");
     assert.equal(event.data.object.id, `in_${id}`);
@@ -285,6 +312,22 @@ async function preview(request: Request, path: string) {
   assert.ok(id);
   switch (path) {
     case "/api/onboarding/complete":
+      if (scenario === "unmarked-404") {
+        return new Response("PRIVATE_HOST_ERROR", { status: 404 });
+      }
+      if (scenario === "persistent-404") return gateway404();
+      if (scenario === "api-404") {
+        return Response.json(
+          { error: "PRIVATE_API_ERROR" },
+          {
+            status: 404,
+            headers: { "x-vm0-preview-gateway": "1" },
+          },
+        );
+      }
+      if (scenario === "gateway-404" && id === "2" && missOnce(request, path)) {
+        return gateway404();
+      }
       return Response.json({
         onboardingComplete: true,
         needsOnboarding: false,
@@ -309,6 +352,7 @@ async function preview(request: Request, path: string) {
             },
       );
     case "/api/billing/usage-pack-checkout":
+      if (scenario === "purchase-404") return gateway404();
       assert.deepEqual((await request.json()).memberUsagePacks, [
         { memberId: `user_${id}`, usagePackUsd: 20 },
       ]);
@@ -320,6 +364,13 @@ async function preview(request: Request, path: string) {
       });
     case "/api/billing/usage-pack-credits": {
       if (!settled.has(id) && scenario !== "already-paid") {
+        if (
+          scenario === "gateway-404" &&
+          id === "1" &&
+          missOnce(request, path)
+        ) {
+          return gateway404();
+        }
         return Response.json({
           hasUsagePack: false,
           purchasedCredits: 0,

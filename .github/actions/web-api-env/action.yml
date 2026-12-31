@@ -495,7 +495,7 @@ runs:
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
         done
-        for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
+        for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID OKOU_ARTIFACT_REWARDS; do
           add_var "$key" "$key"
         done
         add_doppler_config AGENTPHONE_API_KEY

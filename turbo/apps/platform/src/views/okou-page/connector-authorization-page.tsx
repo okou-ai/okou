@@ -1,3 +1,5 @@
+import { ScopeChanges } from "./components/settings/scope-review-modal.tsx";
+import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import {
   Button,
   buttonVariants,
@@ -23,7 +25,8 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const [request, confirm] = useLoadableSet(confirmConnectorAuthorization$);
-  const { pending, workspace, user } = details;
+  const { pending, workspace, user, selected, changes } = details;
+  const label = useConnectorAccountLabel();
   const { target, account, connector, source, authMethod, scopes } = pending;
   const adding = account.intent === "add";
   const popup = request.state === "hasData" ? request.data : undefined;
@@ -67,11 +70,16 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
         },
       )}
     >
-      <div className="grid w-full gap-2 text-sm wrap-anywhere">
+      <div className="grid w-full gap-2 text-sm wrap-anywhere mac-window:select-text">
         <p>
           {sourceLabel} · {authMethod}
         </p>
-        <p>{adding ? account.displayName : account.connectionId}</p>
+        {selected ? (
+          <p>{label(selected)}</p>
+        ) : (
+          adding && <p>{account.displayName}</p>
+        )}
+        {changes && <ScopeChanges scopeDiff={changes} />}
         {scopes.length > 0 && (
           <ul className="text-xs text-muted-foreground">
             {scopes.map((scope) => {
@@ -94,7 +102,22 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
           })}
         </p>
       )}
-      {popup === "opened" ? (
+      {popup === "connected" ? (
+        <p role="status">
+          {t(
+            ($) => {
+              return $.connectors.callback.connected;
+            },
+            { connector },
+          )}
+        </p>
+      ) : popup === "expired" ? (
+        <p role="alert">
+          {t(($) => {
+            return $.connectors.callback.oauthRecovery;
+          })}
+        </p>
+      ) : popup === "opened" ? (
         <p role="status">
           {t(
             ($) => {
@@ -124,7 +147,11 @@ export function ConnectorAuthorizationPage(details: ConnectorConfirmation) {
   );
 }
 
-export function ConnectorRecoveryPage() {
+export function ConnectorRecoveryPage({
+  approval = false,
+}: {
+  approval?: boolean;
+}) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const memberships = useOtherMemberships();
@@ -135,10 +162,12 @@ export function ConnectorRecoveryPage() {
       connectorSlug={null}
       connectorIcon={undefined}
       title={t(($) => {
-        return $.connectors.callback.failed;
+        return approval ? $.chat.approval.title : $.connectors.callback.failed;
       })}
       description={t(($) => {
-        return $.connectors.callback.oauthRecovery;
+        return approval
+          ? $.chat.approval.unavailable
+          : $.connectors.callback.oauthRecovery;
       })}
     >
       {memberships.length > 0 && (

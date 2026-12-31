@@ -12,8 +12,7 @@ use runner_lifecycle::lifecycle::RunnerMode;
 use runner_lifecycle::resource_budget::{BudgetLease, ResourceBudget};
 use runner_lifecycle::status::StatusTracker;
 use runner_provider::{
-    ExecutionJob, JobCandidate, JobProvider, LocalJobSource, RunCancellationRegistration,
-    RunCancellationRegistry,
+    ExecutionJob, JobCandidate, JobProvider, LocalJobSource, RunControlRegistry, RunRegistration,
 };
 use runner_types::ids::RunId;
 use runner_types::types::ExecutionContext;
@@ -29,7 +28,7 @@ pub struct AcceptanceResources<'a> {
     pub idle_pool: &'a SharedIdlePool,
     pub status: &'a Arc<StatusTracker>,
     pub mode_rx: &'a watch::Receiver<RunnerMode>,
-    pub cancel_tokens: &'a RunCancellationRegistry,
+    pub run_registry: &'a RunControlRegistry,
     pub provider: &'a dyn JobProvider,
     pub budget: &'a Arc<ResourceBudget>,
     pub idle_destroy_tracker: &'a IdleDestroyTracker,
@@ -53,7 +52,7 @@ pub enum SandboxAcceptedResource {
 pub struct AcceptedJob {
     pub job: ExecutionJob,
     pub resource: AcceptedResource,
-    pub cancellation: RunCancellationRegistration,
+    pub cancellation: RunRegistration,
     pub accepted_at: Instant,
     pub blank_pool_selection: Option<BlankPoolSelection>,
 }
@@ -76,14 +75,19 @@ pub(crate) enum SuppliedAcceptance {
     Unknown,
 }
 
-pub(crate) fn supplied_handoff_source<'a>(
+fn supplied_handoff_source<'a>(
     context: &'a ExecutionContext,
     profile_name: &str,
+    required_source_run_id: Option<RunId>,
     active_runs: &ActiveRuns,
 ) -> Option<(RunId, &'a str, ActiveRunReuseProof)> {
     let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
-    let (source, predecessor) =
-        active_runs.unique_handoff_source(context.run_id, reuse_key, profile_name)?;
+    let (source, predecessor) = active_runs.handoff_source(
+        context.run_id,
+        reuse_key,
+        profile_name,
+        required_source_run_id,
+    )?;
     Some((source, reuse_key, predecessor))
 }
 
@@ -93,6 +97,7 @@ pub(crate) async fn accept_supplied(
     request: AcceptanceRequest<'_>,
     deadline: tokio::time::Instant,
     completed_predecessor_run_id: Option<RunId>,
+    required_source_run_id: Option<RunId>,
     ctx: &AcceptanceResources<'_>,
     acceptance_ready: oneshot::Sender<()>,
 ) -> SuppliedAcceptance {
@@ -101,10 +106,16 @@ pub(crate) async fn accept_supplied(
     }
     let run_id = context.run_id;
     // Live Run ownership outlasts the short HTTP deduplication window.
-    if ctx.cancel_tokens.handle(run_id).await.is_some() {
+    if ctx.run_registry.handle(run_id).await.is_some() {
         return SuppliedAcceptance::Unknown;
     }
-    let handoff = supplied_handoff_source(&context, request.profile_name, ctx.active_runs).map(
+    let handoff = supplied_handoff_source(
+        &context,
+        request.profile_name,
+        required_source_run_id,
+        ctx.active_runs,
+    )
+    .map(
         |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
             predecessor,
             deadline: deadline.into_std(),
@@ -119,10 +130,8 @@ pub(crate) async fn accept_supplied(
         let Some(resource) = acquire_local_acceptance_resource(
             run_id,
             context.reuse_key().filter(|key| !key.is_empty()),
-            request.profile_name,
-            request.job_vcpu,
-            request.job_memory,
-            request.device_rate_limits,
+            required_source_run_id,
+            &request,
             ctx,
         )
         .await
@@ -131,7 +140,7 @@ pub(crate) async fn accept_supplied(
         };
         resource
     };
-    let cancellation = match ctx.cancel_tokens.register(run_id).await {
+    let cancellation = match ctx.run_registry.register(run_id).await {
         Ok(registration) => registration,
         Err(_) => {
             rollback_untracked_resource(resource, ctx).await;
@@ -172,20 +181,12 @@ pub async fn accept_and_claim(
     acceptance_ready: oneshot::Sender<()>,
 ) -> LocalAcceptanceOutcome {
     let run_id = candidate.run_id();
-    let Some((resource, blank_pool_selection)) = acquire_local_acceptance_resource(
-        run_id,
-        candidate.reuse_key(),
-        request.profile_name,
-        request.job_vcpu,
-        request.job_memory,
-        request.device_rate_limits,
-        ctx,
-    )
-    .await
+    let Some((resource, blank_pool_selection)) =
+        acquire_local_acceptance_resource(run_id, candidate.reuse_key(), None, &request, ctx).await
     else {
         return LocalAcceptanceOutcome::Deferred;
     };
-    let cancellation = match ctx.cancel_tokens.register(run_id).await {
+    let cancellation = match ctx.run_registry.register(run_id).await {
         Ok(registration) => registration,
         Err(_) => {
             rollback_untracked_resource(resource, ctx).await;
@@ -230,10 +231,8 @@ pub async fn accept_and_claim(
 async fn acquire_local_acceptance_resource(
     run_id: RunId,
     reuse_key: Option<&str>,
-    profile_name: &str,
-    job_vcpu: u32,
-    job_memory: u32,
-    device_rate_limits: &Option<sandbox::DeviceRateLimits>,
+    required_source_run_id: Option<RunId>,
+    request: &AcceptanceRequest<'_>,
     ctx: &AcceptanceResources<'_>,
 ) -> Option<(AcceptedResource, Option<BlankPoolSelection>)> {
     let IdlePressureOutcome {
@@ -248,12 +247,13 @@ async fn acquire_local_acceptance_resource(
         IdlePressureRequest {
             run_id,
             reuse_key,
-            profile_name,
-            device_rate_limits,
+            required_source_run_id,
+            profile_name: request.profile_name,
+            device_rate_limits: request.device_rate_limits,
             allow_compatible_blank: true,
             blank_pool_diagnostics: Some(ctx.blank_pool_diagnostics),
-            vcpu: job_vcpu,
-            memory_mb: job_memory,
+            vcpu: request.job_vcpu,
+            memory_mb: request.job_memory,
             context: "job_acceptance_oldest",
         },
     )

@@ -16,7 +16,7 @@ const val QuestionAnswerContextPrefix = "Okou question answer v1:\n"
 
 internal val workspaceElicitationSource =
     Regex(
-        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
+        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|workspace-(?:drive|slides|docs|sheets|calendar|people)-mcp|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
     )
 
 data class HistoryQuestionAnswerItem(

@@ -183,7 +183,6 @@ internal data class ComputersCatalogPlan(
     val showPhone: Boolean,
     val matchedPhone: RemoteDeviceItem?,
     val remoteSections: ComputersCatalogSections?,
-    val quotaIncludesThisPhone: Boolean,
 )
 
 internal fun planComputersCatalog(
@@ -191,9 +190,8 @@ internal fun planComputersCatalog(
     sections: ComputersCatalogSections?,
     link: PhoneLink?,
     showConnect: Boolean,
-    hasStartupRecovery: Boolean,
 ): ComputersCatalogPlan {
-    val phoneEligible = link != null && showConnect && !hasStartupRecovery
+    val phoneEligible = link != null && showConnect
     val preparingPhone = phoneEligible && link == PhoneLink.Loading
     val showPhone = phoneEligible && link != PhoneLink.Loading
     val matchedPhone = link?.deviceIn(directory)
@@ -208,7 +206,6 @@ internal fun planComputersCatalog(
         showPhone = showPhone,
         matchedPhone = matchedPhone,
         remoteSections = remoteSections,
-        quotaIncludesThisPhone = showPhone && matchedPhone?.isLinkedComputer == true,
     )
 }
 
@@ -283,7 +280,6 @@ fun ComputersCatalogBody(
     query: String,
     hasPendingInput: Boolean,
     currentUserId: String?,
-    computerLimit: Int?,
     isWorkspaceAdmin: Boolean,
     activeChats: List<ActiveCloudChat>,
     runningIndicator: @Composable (Int) -> Unit,
@@ -301,7 +297,6 @@ fun ComputersCatalogBody(
     onOpenChat: (String) -> Unit,
     onManageLimit: (() -> Boolean)?,
     modifier: Modifier = Modifier,
-    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -317,8 +312,7 @@ fun ComputersCatalogBody(
         remember(directory.devices, directory.recentAccess, scope, query) {
             computersCatalogSections(directory, scope, query)
         }
-    val showCloudCard =
-        scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
+    val showCloudCard = scope == ComputersDirectoryScope.All && query.isEmpty()
     val input = LocalInputModeManager.current
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
@@ -330,9 +324,27 @@ fun ComputersCatalogBody(
             sections = sections,
             link = link,
             showConnect = showConnect,
-            hasStartupRecovery = startupRecovery != null,
         )
     val remoteSections = plan.remoteSections
+    val saved =
+        remember(
+            directory.savedComputers,
+            remoteSections,
+            scope,
+            query,
+            directory.directoryFailure,
+        ) {
+            if (
+                remoteSections != null ||
+                    scope == ComputersDirectoryScope.SharedWithMe ||
+                    directory.directoryFailure == RemoteDeviceReadFailure.Unavailable
+            )
+                emptyList()
+            else
+                directory.savedComputers.filter {
+                    it.displayName.contains(query, ignoreCase = true)
+                }
+        }
     val connect: () -> Unit = { model?.openComputerSetup() }
     val visibleDevices =
         remember(plan.showPhone, plan.matchedPhone, remoteSections) {
@@ -350,7 +362,6 @@ fun ComputersCatalogBody(
     val showDirectorySkeleton =
         remoteSections == null &&
             (directory.directoryFailure == null || directory.directoryRefreshing) &&
-            startupRecovery == null &&
             key(scope, query) {
                 rememberContentPresentationSkeleton(
                     directory.directoryStartedAt,
@@ -427,8 +438,8 @@ fun ComputersCatalogBody(
             !showCloudCard &&
                 !plan.showPhone &&
                 !plan.preparingPhone &&
-                startupRecovery == null &&
                 remoteSections == null &&
+                saved.isEmpty() &&
                 directory.directoryFailure != null &&
                 !directory.directoryRefreshing
         ) {
@@ -523,12 +534,27 @@ fun ComputersCatalogBody(
                             )
                         }
                     }
-                    when {
-                        remoteSections == null && startupRecovery != null -> {
-                            item(key = "computers-recovery") {
-                                Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
+                    if (saved.isNotEmpty()) {
+                        item(key = "saved-computers-heading") {
+                            WorkspaceSearchGroupHeading(
+                                stringResource(R.string.computers_scope_mine),
+                                Modifier.padding(horizontal = 16.dp),
+                                topPadding = OkouSpace.sm,
+                            )
+                        }
+                        items(saved, key = { "saved-computer-${it.id}" }) { row ->
+                            OkouListItem(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                supportingContent = { Text(row.osVersion) },
+                                trailingContent = {
+                                    Text(stringResource(R.string.computers_status_unavailable))
+                                },
+                            ) {
+                                Text(row.displayName)
                             }
                         }
+                    }
+                    when {
                         remoteSections == null &&
                             directory.directoryFailure != null &&
                             !directory.directoryRefreshing -> {
@@ -540,6 +566,7 @@ fun ComputersCatalogBody(
                                 )
                             }
                         }
+                        remoteSections == null && saved.isNotEmpty() -> Unit
                         remoteSections == null -> {
                             // Its room is held before it shows: were the cloud card first in the
                             // list, the list would stay on it as the computers arrive above.
@@ -600,23 +627,9 @@ fun ComputersCatalogBody(
                         else -> {
                             if (remoteSections.mine.isNotEmpty() || showConnect) {
                                 item(key = SetupEntryKey) {
-                                    val quota =
-                                        computerLimit
-                                            ?.takeIf { query.isEmpty() }
-                                            ?.let { limit ->
-                                                stringResource(
-                                                    if (plan.quotaIncludesThisPhone) {
-                                                        R.string.phone_quota_included
-                                                    } else {
-                                                        R.string.computers_quota_value
-                                                    },
-                                                    directory.linkedComputerCount,
-                                                    limit,
-                                                )
-                                            }
                                     ComputersSectionHeading(
                                         title = stringResource(R.string.computers_scope_mine),
-                                        trailingLabel = quota,
+                                        trailingLabel = null,
                                         topPadding =
                                             if (plan.showPhone) OkouSpace.md else OkouSpace.sm,
                                         action =
@@ -805,7 +818,6 @@ fun ComputersCatalogBody(
             model = model,
             state = state,
             setup = state.setup,
-            computerLimit = computerLimit,
             now = now,
             dates = dates,
             onDismiss = {

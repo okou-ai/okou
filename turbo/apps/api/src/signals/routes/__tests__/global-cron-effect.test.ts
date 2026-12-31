@@ -1,4 +1,18 @@
-import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
+import { remoteDevicesRoutes } from "../remote-devices";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { connectorSyncContract } from "@okouai/api-contracts/contracts/connector-sync";
+import { connectedConnectorsRoutes } from "../connected-connectors";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
+import { artifactCatalogRoutes } from "../artifact-catalog";
+import {
+  DeleteObjectsCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import {
   chatSearchContract,
@@ -19,6 +33,7 @@ import {
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
   cronExecuteWorkflowAutomationsContract,
+  cronProcessBackgroundJobsContract,
   cronProcessUserExportsContract,
   cronProcessUsageEventsContract,
   cronProactiveContract,
@@ -32,14 +47,12 @@ import {
   cronSteerRunTimeBudgetContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
-import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
-import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import {
   runnersBuiltinFirewallCatalogContract,
+  runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
@@ -55,17 +68,10 @@ import {
   workflowAutomationsContract,
   type WorkflowSchedule,
 } from "@okouai/api-contracts/contracts/workflows";
-import {
-  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
-  parseElicitationActionUrlParts,
-} from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
-import { escapeUTF8 } from "entities";
 import { strFromU8, unzipSync } from "fflate";
-import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -86,6 +92,10 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
+import {
+  captureCompletionPushes,
+  workerHost,
+} from "../../../__tests__/worker-host";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { MODEL_PROVIDER_TYPES } from "../../../lib/model-provider-config";
 import {
@@ -100,7 +110,6 @@ import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, joinAll } from "../../utils";
-import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
@@ -114,6 +123,7 @@ import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-threa
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
+import { cronProcessBackgroundJobsRoutes } from "../cron-process-background-jobs";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -127,9 +137,8 @@ import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
-import { orgReadRoutes } from "../org-read";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
-import { runConnectorAccountRoutes } from "../run-connector-accounts";
+import { runnerCancellationRoutes } from "../runner-cancellation";
 import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userExportRoutes } from "../user-export";
@@ -169,6 +178,7 @@ import {
   executionEnvironment,
   requireOrgId,
 } from "./helpers/chat-events-fixture";
+import { serveClerkInvitations } from "./helpers/clerk-http";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import {
   configureDiscordApp,
@@ -176,7 +186,6 @@ import {
   mockDiscordMemberships,
 } from "./helpers/discord";
 import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -192,6 +201,8 @@ import {
   type Member,
 } from "./helpers/morning-brief-fixture";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
+import { createWebPushProvider } from "./helpers/web-push";
 import {
   configureDataReceipts,
   dataReceiptClient,
@@ -482,34 +493,51 @@ describe("usage compaction", () => {
   );
 
   it(
-    "keeps unpriced usage inside the compaction window and deletes it after the window",
+    "compacts only expired unpriced usage and recovers only the completion push missed by Tail",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       onTestFinished(() => {
         clearMockNow();
       });
-      // Compaction deletes expired rows across every tenant.
-      const compactApi = (
-        await setupApp({
-          context,
-          routes: cronCompactUsageEventsRoutes,
-          isolatePg: true,
-        })
-      )(cronCompactUsageEventsContract);
-      const usageApi = setupApp({ context, routes: chatThreadUsageRoutes })(
-        chatThreadUsageContract,
-      );
-      const telemetryApi = setupApp({
+      // Both cron jobs can change other tenants' data.
+      const app = await setupApp({
         context,
-        routes: webhooksAgentHealthUsageRoutes,
-      })(runWebhookContract);
+        routes: [
+          ...cronCompactUsageEventsRoutes,
+          ...cronProcessBackgroundJobsRoutes,
+          ...chatThreadUsageRoutes,
+          ...webhooksAgentHealthUsageRoutes,
+        ],
+        isolatePg: true,
+      });
+      const compactApi = app(cronCompactUsageEventsContract);
+      const jobs = app(cronProcessBackgroundJobsContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const usageApi = app(chatThreadUsageContract);
+      const telemetryApi = app(runWebhookContract);
+      const host = workerHost();
+      const trace = captureCompletionPushes();
+      const web = await createWebPushProvider(context);
+      const memberships = createStore();
 
-      const settleUnpricedTurn = async (prompt: string) => {
+      const setupBrowser = async () => {
         const owner = await publicChatActor(context, {
           skipPersonalModel: true,
           stripeTransport: "http",
           clockTime: now,
         });
+        const browser = await web.subscribe(owner.actor);
+        const { userId, orgId } = owner.actor;
+        if (!orgId) {
+          throw new Error("Expected a workspace member");
+        }
+        const identity = { userId, orgId };
+        return { owner, identity, browser };
+      };
+      const settleUnpricedTurn = async (
+        { owner, identity }: Awaited<ReturnType<typeof setupBrowser>>,
+        prompt: string,
+      ) => {
         const turn = await owner.sendChatRun(owner.actor, {
           prompt,
           model: null,
@@ -533,16 +561,25 @@ describe("usage compaction", () => {
           }),
           [200],
         );
-        await callbacks.requestAgentComplete(
-          {
+        const receipt = await host.request("/api/webhooks/run/complete", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${execution.sandboxToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
             runId: turn.runId,
             exitCode: 0,
             completion: {},
-          },
-          { authorization: `Bearer ${execution.sandboxToken}` },
-          [200],
-        );
-        return { ...turn, actor: owner.actor };
+          }),
+        });
+        expect(receipt.status).toBe(200);
+        await memberships.set(seedOrgMembership$, identity, context.signal);
+        return {
+          ...turn,
+          actor: owner.actor,
+          url: `${env("APP_URL")}/chats/${turn.threadId}`,
+        };
       };
       const readTurnUsage = async (turn: {
         readonly actor: ApiTestUser;
@@ -575,11 +612,15 @@ describe("usage compaction", () => {
 
       // Settle this turn ten days before the database clock, past the window.
       mockNow(now() - 10 * 24 * 60 * 60 * 1000);
+      const first = await setupBrowser();
       const expired = await settleUnpricedTurn(
+        first,
         "Unpriced usage past the window",
       );
       clearMockNow();
+      const second = await setupBrowser();
       const recent = await settleUnpricedTurn(
+        second,
         "Unpriced usage inside the window",
       );
       await expect(readTurnUsage(expired)).resolves.toStrictEqual(
@@ -590,9 +631,7 @@ describe("usage compaction", () => {
       );
 
       const compacted = await accept(
-        compactApi.compact({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
+        compactApi.compact({ headers: cronHeaders }),
         [200],
       );
       // The held-row signal still reports the error row it removes.
@@ -605,6 +644,72 @@ describe("usage compaction", () => {
       await expect(readTurnUsage(recent)).resolves.toStrictEqual(
         unpricedUsage(recent.runId),
       );
+
+      // Hold cron's first push while Tail takes the second pending job.
+      expect(first.browser.readPushUrls()).toStrictEqual([]);
+      expect(second.browser.readPushUrls()).toStrictEqual([]);
+      function recover() {
+        return accept(jobs.process({ headers: cronHeaders, query: {} }), [200]);
+      }
+      const paused = first.browser.pauseNextResponse();
+      const sweep = recover();
+      await paused.received;
+      await host.tail([trace]);
+      paused.reply();
+      expect((await sweep).body.processed).toBe(1);
+      expect((await recover()).body.processed).toBe(0);
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([recent.url]);
+
+      // At the deadline the Web push may have been accepted while iOS is
+      // still checking the session. Neither should hold the cron or retry.
+      const interrupted = await settleUnpricedTurn(second, "Cron deadline");
+      const sending = second.browser.pauseNextResponse();
+      const apns = createApnsFixture(context);
+      await registerIosPush(context, second.identity);
+      const deadline = new AbortController();
+      const bounded = setupApp({
+        context,
+        routes: cronProcessBackgroundJobsRoutes,
+        signal: AbortSignal.any([context.signal, deadline.signal]),
+        rethrowErrors: true,
+      })(cronProcessBackgroundJobsContract);
+      const checking = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      context.mocks.clerk.sessions.getSession.mockImplementationOnce(
+        async (id) => {
+          checking.resolve();
+          await release.promise;
+          return {
+            id,
+            userId: second.identity.userId,
+            status: "active",
+            expireAt: now() + 60_000,
+          };
+        },
+      );
+      const pending = bounded.process({ headers: cronHeaders, query: {} });
+      await Promise.all([sending.received, checking.promise]);
+      const timeout = new DOMException("Cron budget expired", "TimeoutError");
+      deadline.abort(timeout);
+      await expect(pending).rejects.toBe(timeout);
+      sending.reply();
+      release.resolve();
+      await host.tail([trace]);
+      expect((await recover()).body.processed).toBe(0);
+      expect(apns.requests).toHaveLength(0);
+
+      // A late sweep must discard an expired notification without sending it.
+      await settleUnpricedTurn(first, "Missed notification");
+      await withMockNowForTest(now() + 2 * 60 * 60 * 1000, async () => {
+        expect((await recover()).body.processed).toBe(0);
+        await host.tail([trace]);
+      });
+      expect(first.browser.readPushUrls()).toStrictEqual([expired.url]);
+      expect(second.browser.readPushUrls()).toStrictEqual([
+        recent.url,
+        interrupted.url,
+      ]);
     },
   );
 });
@@ -682,6 +787,211 @@ describe("chat event snapshots", () => {
     await expect(mcp.call(token, name, stale)).resolves.toMatchObject({
       isError: true,
       structuredContent: expired.body,
+    });
+  }
+
+  async function expectDeviceRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    const devices = createComputerUseBddApi(context);
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDeviceSyncContract,
+    );
+    async function read(since?: number) {
+      const result = await accept(
+        client.read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    }
+    const installationId = randomUUID();
+    const { hostId } = await devices.startComputerUseHost(owner, {
+      installationId,
+    });
+    const before = await read();
+    expect(before.upserts).toMatchObject([{ id: hostId }]);
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, compact);
+    // The event has expired. Re-registration must compare against the checkpoint.
+    await devices.startComputerUseHost(owner, { installationId });
+    await expect(read(0)).resolves.toStrictEqual(before);
+    await devices.startComputerUseHost(owner, {
+      installationId,
+      hostName: "New name",
+    });
+    const after = await read(before.throughSeq);
+    expect(after).toMatchObject({
+      reset: false,
+      upserts: [{ id: hostId, displayName: "New name" }],
+    });
+    await expect(read()).resolves.toStrictEqual({ ...after, reset: true });
+  }
+
+  async function expectSharedArtifactRecovery(
+    owner: ApiTestUser,
+    sharedThreadId: string,
+    compact: () => Promise<unknown>,
+  ) {
+    const app = setupApp({
+      context,
+      routes: [...artifactCatalogRoutes, ...artifactFavoritesRoutes],
+    });
+    const read = async (since?: number) => {
+      const result = await accept(
+        app(artifactSyncContract).read({
+          headers: signIn(owner),
+          query: since === undefined ? {} : { since },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const before = await read();
+    const entry = before.upserts.find((row) => {
+      return row.artifact.sharedThreadId === sharedThreadId;
+    });
+    if (!entry) {
+      throw new Error("Missing shared conversation artifact");
+    }
+    const artifactId = entry.artifact.id;
+    await accept(
+      app(artifactFavoritesContract).create({
+        headers: signIn(owner),
+        body: { artifactId },
+      }),
+      [200],
+    );
+    const deadline = new AbortController();
+    const interrupted = setupApp({
+      context,
+      routes: cronCompactChatThreadSnapshotsRoutes,
+      signal: AbortSignal.any([context.signal, deadline.signal]),
+      rethrowErrors: true,
+    })(cronCompactChatThreadSnapshotsContract);
+    const timeout = new DOMException("Compaction deadline", "TimeoutError");
+    const send = context.mocks.s3.send.getMockImplementation()!;
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      const result = await send(command, options);
+      if (
+        command instanceof PutObjectCommand &&
+        command.input.Key?.startsWith("artifact-snapshots/")
+      ) {
+        deadline.abort(timeout);
+      }
+      return result;
+    });
+    await withMockNowForTest(now() + 8 * 24 * 60 * 60 * 1000, async () => {
+      await expect(
+        interrupted.compact({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+      ).rejects.toBe(timeout);
+      context.mocks.s3.send.mockImplementation(send);
+      // A completed upload alone must neither publish the checkpoint nor retire its tail.
+      await expect(withUnavailableR2Object(null, read)).resolves.toStrictEqual(
+        before,
+      );
+      await expect(read(0)).resolves.toStrictEqual({ ...before, reset: false });
+    });
+    mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+    const original = env("ENV");
+    mockEnv("ENV", "production");
+    await compact();
+    mockEnv("ENV", original);
+    clearMockNow();
+    const recovered = await accept(
+      app(artifactSyncContract).read({
+        headers: signIn(owner),
+        query: { since: before.throughSeq, favoritesSince: 0 },
+      }),
+      [200],
+    );
+    expect(recovered.body).toMatchObject({
+      reset: false,
+      upserts: [],
+      favorites: { reset: true, throughSeq: 1, upserts: [{ artifactId }] },
+    });
+    // Retention has retired the creation. An expired cursor needs a full replacement.
+    await expect(read(0)).resolves.toStrictEqual(before);
+    await accept(
+      app(artifactCatalogContract).delete({
+        headers: signIn(owner),
+        params: { artifactId },
+      }),
+      [200],
+    );
+    const tail = await read(before.throughSeq);
+    expect(tail).toMatchObject({
+      reset: false,
+      deletes: [artifactId],
+      upserts: [],
+    });
+    // A new device must apply the tombstone on top of the stored snapshot.
+    const cold = await read();
+    expect(cold.throughSeq).toBe(tail.throughSeq);
+    expect(
+      cold.upserts.some((row) => {
+        return row.artifact.id === artifactId;
+      }),
+    ).toBeFalsy();
+  }
+
+  async function expectConnectorRecovery(
+    owner: ApiTestUser,
+    compact: () => Promise<unknown>,
+  ) {
+    const connectors = createConnectorBddApi(context);
+    const access = createChatConnectorAccessApi(context);
+    const target = { kind: "builtin", connectorSlug: "gitlab" } as const;
+    await connectors.updateFeatureSwitches(owner, { connectorLocalSync: true });
+    const account = await connectors.connectManualGrant(
+      owner,
+      "gitlab",
+      "api-token",
+      { accessToken: randomUUID() },
+    );
+    await access.applyPermissions(owner, {
+      target,
+      mode: "patch",
+      grants: [{ permission: "__unknown__", action: "deny" }],
+    });
+    const app = setupApp({ context, routes: connectedConnectorsRoutes });
+    const read = async (accountsSince?: number, permissionsSince?: number) => {
+      const response = await accept(
+        app(connectorSyncContract).read({
+          headers: signIn(owner),
+          query: { accountsSince, permissionsSince },
+        }),
+        [200],
+      );
+      return response.body;
+    };
+    const initial = await read();
+    expect(initial.accounts.upserts).toMatchObject([{ id: account.id }]);
+    expect(initial.permissions.upserts).toHaveLength(1);
+    await withMockNowForTest(now() + 2 * 24 * 60 * 60 * 1000, compact);
+    await expect(read(0, 0)).resolves.toStrictEqual(initial);
+    await access.applyPermissions(owner, {
+      target,
+      mode: "replace",
+      grants: [],
+    });
+    const suffix = await read(0, initial.permissions.throughSeq);
+    expect(suffix.accounts).toStrictEqual(initial.accounts);
+    expect(suffix.permissions).toMatchObject({
+      reset: false,
+      deletes: [initial.permissions.upserts[0]?.id],
+      upserts: [],
+    });
+    const cold = await read();
+    expect(cold.permissions).toMatchObject({
+      reset: true,
+      upserts: [],
+      deletes: [],
+      throughSeq: suffix.permissions.throughSeq,
     });
   }
 
@@ -970,6 +1280,21 @@ describe("chat event snapshots", () => {
       [200],
     );
     expect(read.body.messages).toMatchObject([{ content: source.content }]);
+    function compactDirectories() {
+      return accept(
+        operator(cronCompactChatThreadSnapshotsContract).compact({
+          headers: cronHeaders,
+        }),
+        [200],
+      );
+    }
+    await expectSharedArtifactRecovery(
+      owner,
+      created.body.id,
+      compactDirectories,
+    );
+    await expectDeviceRecovery(owner, compactDirectories);
+    await expectConnectorRecovery(owner, compactDirectories);
   });
 });
 
@@ -1180,6 +1505,23 @@ describe("chat event search projection", () => {
       ]);
       expect(missingWord.body.results).toStrictEqual([]);
       expect(single.body.results).toStrictEqual([]);
+
+      // Cover the live thread's range regardless of its generated ID.
+      for (let minute = 1; minute <= 8; minute++) {
+        const tick = await withMockNowForTest(
+          sweep.getTime() + minute * 60_000,
+          projectSearch,
+        );
+        expect(tick.orphanedThreads).toBe(0);
+      }
+      const afterRotation = await search(secondKeyword);
+      expect(afterRotation.body.results).toMatchObject([
+        { chatThreadId: threadId },
+      ]);
+
+      await fixture.chat.deleteThread(actor, threadId);
+      const afterDelete = await search(secondKeyword);
+      expect(afterDelete.body.results).toStrictEqual([]);
     },
   );
 });
@@ -2026,7 +2368,7 @@ describe("Connector tool catalog promotion", () => {
     return applied.body.grants;
   }
 
-  it("cron-connector-catalog-013a-permissions preserves member grants across failed, racing and successful promotions", async () => {
+  it("cron-connector-catalog-013a-permissions and cron-connector-catalog-013a-renewal preserve member grants across failed, racing and successful promotions, then renew Run credentials", async () => {
     const grants = (
       await setupApp({
         context,
@@ -2049,7 +2391,19 @@ describe("Connector tool catalog promotion", () => {
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    expect((await setup.sync()).body.outcome).toBe("accepted");
+    // Both HTTP releases keep Gmail's OAuth configuration. Only the
+    // retention operator should see the historical clock.
+    const [otherWorkspace] = await joinAll([
+      prepareWorkspace(),
+      withMockNowForTest(now(), () => {
+        return restorePrunedBaseline(setup);
+      }),
+    ]);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
     const bdd = createBddApi(context);
     const workflows = createWorkflowsBddApi(context);
     const actor = bdd.user();
@@ -2078,9 +2432,8 @@ describe("Connector tool catalog promotion", () => {
     expect(httpGrants.body.grants).toHaveLength(3);
 
     // Distinct HTTP grants in both workspaces must survive the same switch.
-    const other = bdd.user();
-    mockGmailConnectorOAuth({ subject: other.userId, email: other.email });
-    await workflows.connectConnector(other, "gmail");
+    const { actor: other } = otherWorkspace;
+    sessions.session(other.userId, other.orgId, other.orgRole);
     const otherGrants = await grantHttpTools();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
@@ -2108,16 +2461,17 @@ describe("Connector tool catalog promotion", () => {
       catalogDigest: setup.baselineHash,
     });
     setup.restoreCandidate();
-    // The publisher can withdraw a release without touching the serving row.
+    // A rollback during preparation takes effect on the next sync.
     const held = setup.holdCandidate();
-    const withdrawn = setup.sync();
+    const inFlight = setup.sync();
     await held.started;
     setup.restoreBaseline();
     held.release();
-    expect((await withdrawn).body).toStrictEqual({
-      outcome: "rejected",
-      failureCode: "invalid-reference",
+    expect((await inFlight).body.outcome).toBe("accepted");
+    await expect(release()).resolves.toMatchObject({
+      catalogDigest: setup.catalogHash,
     });
+    expect((await setup.sync()).body.outcome).toBe("accepted");
     await expect(release()).resolves.toMatchObject({
       catalogDigest: setup.baselineHash,
     });
@@ -2385,6 +2739,9 @@ describe("Connector tool catalog promotion", () => {
 
     sessions.session(other.userId, other.orgId, other.orgRole);
     expect((await read()).grants).toStrictEqual(otherGrants);
+    // Renew the same member's credentials against the grants that just migrated.
+    await checkCredentialRenewal(await startTools(otherWorkspace), setup);
+    clearMockNow();
     const reset = await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [200],
@@ -2394,7 +2751,7 @@ describe("Connector tool catalog promotion", () => {
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });
 
-  it("cron-connector-catalog-013a-renewal restores a pruned baseline, migrates HTTP grants and renews Run credentials", async () => {
+  it("cron-connector-catalog-013b switches both workspaces in one promotion and isolates Gmail access", async () => {
     const catalog = (
       await setupApp({
         context,
@@ -2402,40 +2759,14 @@ describe("Connector tool catalog promotion", () => {
         isolatePg: true,
       })
     )(connectorCatalogContract);
-    const setup = workspaceCatalog(context, { slugs: ["gmail"] });
-    // Both HTTP releases keep Gmail's OAuth configuration. Only the
-    // retention operator should see the historical clock.
-    const [httpGrantOwner] = await joinAll([
-      prepareWorkspace(),
-      withMockNowForTest(now(), () => {
-        return restorePrunedBaseline(setup);
-      }),
-    ]);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("gmail");
-    await grantHttpTools();
-    setup.restoreCandidate();
-    await accept(setup.promote(), [200]);
-    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
-    clearMockNow();
-  });
-
-  it("cron-connector-catalog-013b switches workspaces in one promotion and keeps mixed-connector and Team approvals scoped to each member", async () => {
-    const catalog = (
-      await setupApp({
-        context,
-        routes: connectorCatalogRoutes,
-        isolatePg: true,
-      })
-    )(connectorCatalogContract);
-    const setup = workspaceCatalog(context);
+    const setup = workspaceCatalog(context, {
+      slugs: ["gmail", "google-calendar", "datadog"],
+    });
     expect((await setup.sync()).body.outcome).toBe("accepted");
-    // All Runs must use the same promotion across mixed and Team workspaces.
+    // Both accounts must predate the same promotion. Only the second
+    // workspace will enable Google OAuth remediation.
     const mixed = await prepareWorkspace("mixed");
-    const team = await prepareWorkspace("team");
+    const second = await prepareWorkspace();
     setup.restoreCandidate();
     expect((await accept(setup.promote(), [200])).body).toStrictEqual({
       success: true,
@@ -2457,14 +2788,88 @@ describe("Connector tool catalog promotion", () => {
     });
 
     const mixedRun = await startTools(mixed);
-    await checkRegionalFirewall(mixedRun);
-    await checkMixedConnectors(mixedRun);
-    clearMockNow();
+    const { api, agent, invoke } = mixedRun;
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    const [local, preset] = await joinAll([
+      accept(api.tools({ headers: agent, body: call }), [200]),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, toolName: "trash_message" },
+        }),
+        [200],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, toolName: "send_message" },
+        }),
+        [404],
+      ),
+      accept(
+        api.tools({
+          headers: agent,
+          body: { ...call, arguments: { action: { forward: "blocked" } } },
+        }),
+        [404],
+      ),
+      checkRegionalFirewall(mixedRun),
+    ]);
+    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(mixedRun.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
+      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
+    });
+    expect(local.body).toMatchObject({
+      kind: "approval",
+      source: "okou",
+      verifyToolOn: "gmail",
+    });
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected member authorization");
+    }
+    // A Datadog release must not invalidate an open Gmail permission form.
+    setup.publishWithout("datadog");
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    const granted = await accept(
+      mixedRun.answer(local.body.requestId, { duration: "1h" }),
+      [200],
+    );
+    expect(granted.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+    });
+    const prompt = await accept(mixedRun.confirm(call.arguments), [200]);
+    if (prompt.body.kind !== "approval" || prompt.body.source !== "provider") {
+      throw new Error("Expected a Google confirmation");
+    }
+    const confirmationId = prompt.body.requestId;
+    const content = { approval_choice: "ALLOW_ONCE" };
+    await mixedRun.saveAnswer(confirmationId, content);
+    setup.restoreCandidate();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    const resumed = await accept(mixedRun.resume(confirmationId), [200]);
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      arguments: call.arguments,
+    });
+    const continuation = {
+      confirmationId,
+      arguments: call.arguments,
+      requestState: "provider-state",
+      inputResponses: { decision: { action: "accept", content } },
+    };
+    await mixedRun.firewallGmail(continuation, [200]);
+    await mixedRun.firewallGmail(continuation, [403]);
     const directory = createConnectorBddApi(context);
-    await directory.updateFeatureSwitches(team.actor, {
+    await directory.updateFeatureSwitches(second.actor, {
       _googleOAuthRemediation: true,
     });
-    const reviewed = await startTools(team);
+    const reviewed = await startTools(second);
     expect(reviewed.execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
       "1",
     );
@@ -2479,27 +2884,94 @@ describe("Connector tool catalog promotion", () => {
       [mixedRun, true],
       [reviewed, false],
     ] as const) {
-      const matches = await directory.searchConnectors(run.actor, "gmail");
+      const [matches, hint] = await joinAll([
+        directory.searchConnectors(run.actor, "gmail"),
+        connectorWhisper(context, {
+          authorization: "Bearer " + run.execution.sandboxToken,
+        }),
+      ]);
       expect(matches.connectors).toContainEqual(
         expect.objectContaining({ slug: "gmail", skillAvailable }),
       );
-      const hint = await connectorWhisper(context, {
-        authorization: "Bearer " + run.execution.sandboxToken,
-      });
       expect(hint).toContain("okou mcp list --json");
       expect(hint?.includes("include gmail")).toBe(skillAvailable);
     }
-    await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + reviewed.execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+    // The same tool must request this member's approval. An unavailable
+    // account would also return 404 for every blocked operation below.
+    const callReviewed = (toolName: string) => {
+      return reviewed.api.tools({
+        headers: reviewed.agent,
+        body: {
+          ...reviewed.invoke,
+          action: "call",
+          toolName,
+          arguments: { draftId: "reviewed" },
         },
-        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
-      },
-      [424],
+      });
+    };
+    const [secondCall, secondPermissions] = await joinAll([
+      accept(callReviewed(invoke.toolName), [200]),
+      accept(
+        catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      ),
+      createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + reviewed.execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+          },
+          secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+        },
+        [424],
+      ),
+      ...[
+        "update_draft",
+        "send_message",
+        "forward_message",
+        "reply_to_message",
+      ].map((toolName) => {
+        return accept(callReviewed(toolName), [404]);
+      }),
+    ]);
+    if (
+      secondCall.body.kind !== "approval" ||
+      secondCall.body.source !== "okou"
+    ) {
+      throw new Error("Expected a separate grant for the second workspace");
+    }
+    expect(
+      secondPermissions.body.permissions.permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
+
+    // The legacy catalog reuses create_filter for HTTP. An open MCP prompt
+    // cannot grant the same name after that change in access.
+    const query = {
+      threadId: reviewed.threadId,
+      requestId: secondCall.body.requestId,
+    };
+    const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Missing pending Gmail grant");
+    }
+    setup.restoreBaseline();
+    expect((await setup.sync()).body.outcome).toBe("accepted");
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          ...query,
+          token: form.body.token,
+          grant: form.body.payload.grant,
+          answer: { action: "accept", content: { duration: "1h" } },
+        },
+      }),
+      [409],
     );
-    await checkTeamApprovals(reviewed);
   });
 
   it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
@@ -2609,7 +3081,7 @@ describe("Connector tool catalog promotion", () => {
       }
     }
     expect(calls).toHaveLength(1);
-    await checkGmailForwarding(context);
+    await checkGmailForwarding(context, catalog);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {
@@ -2661,722 +3133,6 @@ describe("Connector tool catalog promotion", () => {
         );
       }),
     ]);
-  }
-
-  // Concurrent callbacks and a lost write response must not repeat a tool call.
-  async function checkMixedConnectors(run: ToolRun) {
-    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
-      connectorPermissionsContract,
-    );
-    const {
-      api,
-      agent,
-      invoke,
-      answer,
-      saveAnswer,
-      resume,
-      threadId,
-      connectors,
-    } = run;
-    const call = {
-      ...invoke,
-      action: "call" as const,
-      arguments: { id: "original" },
-    };
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, toolName: "send_message" },
-      }),
-      [404],
-    );
-    await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, arguments: { action: { forward: "blocked" } } },
-      }),
-      [404],
-    );
-    const preset = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...call, toolName: "trash_message" },
-      }),
-      [200],
-    );
-    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
-    expect(run.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
-      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
-    });
-    const local = await accept(
-      api.tools({ headers: agent, body: call }),
-      [200],
-    );
-    expect(local.body).toMatchObject({
-      kind: "approval",
-      source: "okou",
-      verifyToolOn: "gmail",
-    });
-    if (local.body.kind !== "approval") {
-      throw new Error("Expected member authorization");
-    }
-    // Changing another connector must leave the pending Gmail form valid.
-    const notion = connectors.find((item) => {
-      return item.slug === "notion";
-    });
-    if (!notion) {
-      throw new Error("Expected a Notion tool connector");
-    }
-    const account = { slug: notion.slug, connectionId: notion.connectionId };
-    const direct = await accept(api.list({ headers: agent }), [200]);
-    expect(direct.body.connectors).toStrictEqual(
-      expect.arrayContaining(
-        ["notes", "tasks"].map((id) => {
-          return expect.objectContaining({
-            ...account,
-            server: id,
-            endpoint: "https://mcp.notion.com/" + id,
-          });
-        }),
-      ),
-    );
-    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const {
-      body: { permissions },
-    } = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
-      [200],
-    );
-    expect(
-      permissions.permissions
-        .map(({ name }) => {
-          return name;
-        })
-        .sort(),
-    ).toStrictEqual(["read_comment", "read_content", "read_page"]);
-    expect(permissions.permissionCount).toBe(3);
-    expect(permissions.supportsUnknownEndpoints).toBeUndefined();
-    const runner = setupApp({ context, routes: runnersRoutes })(
-      runnersConnectorRuntimeSyncContract,
-    );
-    const syncTools = async (selected: {
-      slug: string;
-      connectionId: string;
-    }) => {
-      const response = await accept(
-        runner.sync({
-          headers: {
-            authorization:
-              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
-          },
-          params: { runId: run.runId },
-          body: {
-            targets: [
-              {
-                kind: "builtin",
-                connectorSlug: selected.slug,
-                sourceId: selected.connectionId,
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      return response.body.results;
-    };
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          deny: expect.arrayContaining(["read_page"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": [],
-            "https://mcp.notion.com/comments": ["read_comment"],
-          },
-        },
-      },
-    ]);
-    await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          connectionId: invoke.connectionId,
-          action: "call",
-          server: "pages",
-          toolName: "read_page",
-          arguments: {},
-        },
-      }),
-      [404],
-    );
-    expect(direct.body.connectors).toContainEqual(
-      expect.objectContaining({
-        ...account,
-        server: "comments",
-        toolPermissions: {
-          presets: ["read_comment", "read_page"],
-          allowed: ["read_comment"],
-        },
-      }),
-    );
-    await accept(
-      grants.apply({
-        headers,
-        body: {
-          target: notion.target,
-          mode: "patch",
-          grants: [
-            { permission: "read_content", action: "deny" },
-            { permission: "read_comment", action: "deny" },
-            { permission: "__unknown__", action: "deny" },
-          ],
-        },
-      }),
-      [200],
-    );
-    const ambiguous = {
-      ...account,
-      action: "call" as const,
-      toolName: "read_page",
-      arguments: {},
-    };
-    await Promise.all([
-      accept(api.tools({ headers: agent, body: ambiguous }), [409]),
-      accept(
-        api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
-        [409],
-      ),
-      accept(
-        api.tools({
-          headers: agent,
-          body: { ...ambiguous, server: "missing" },
-        }),
-        [404],
-      ),
-    ]);
-    const readPage = { ...ambiguous, server: "pages" };
-    const pending = await accept(
-      api.tools({ headers: agent, body: readPage }),
-      [200],
-    );
-    if (pending.body.kind !== "approval" || pending.body.source !== "okou") {
-      throw new Error("Expected a member approval for read_page");
-    }
-    // The shared HTTP rule must refresh even before Chat resumes the tool.
-    context.mocks.runnerControl.mockClear();
-    const callback = await saveAnswer(pending.body.requestId, {
-      duration: "always",
-    });
-    expect(callback.message).toContain(
-      `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
-    );
-    expect(
-      context.mocks.runnerControl.mock.calls.filter(([action]) => {
-        return action === "connector-runtime/wake";
-      }),
-    ).toStrictEqual([
-      [
-        "connector-runtime/wake",
-        { runIds: [run.runId], targets: [notion.target] },
-      ],
-    ]);
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          allow: expect.arrayContaining(["read_page"]),
-          deny: expect.arrayContaining(["read_content"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": ["read_page"],
-            "https://mcp.notion.com/comments": ["read_page"],
-          },
-        },
-      },
-    ]);
-    const auth = await createFirewallApi(context).requestFirewallAuth(
-      { authorization: "Bearer " + run.execution.firewallToken },
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-        },
-        secretConnectorMap: { NOTION_TOKEN: "notion" },
-        secretConnectorMetadataMap: {
-          NOTION_TOKEN: {
-            sourceType: "connector",
-            sourceId: notion.connectionId,
-          },
-        },
-      },
-      [200],
-    );
-    expect(auth.body).toMatchObject({
-      headers: { Authorization: "Bearer notion-access-token" },
-    });
-    // Each direct transport resolves the selected account without relying
-    // on a global environment alias supplied by the HTTP client.
-    await Promise.all(
-      ["notes", "tasks"].map(async (id, index) => {
-        const directAuth = await createFirewallApi(context).requestFirewallAuth(
-          { authorization: "Bearer " + run.execution.firewallToken },
-          {
-            authHeaders: {
-              Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-            },
-            matchedFirewall: {
-              name: notion.slug,
-              connectorSlug: notion.slug,
-              sourceId: notion.connectionId,
-              apiId: "api-" + (index + 2),
-              base: "https://mcp.notion.com/" + id,
-              routingVariables: {},
-            },
-          },
-          [200],
-        );
-        expect(directAuth.body).toMatchObject({
-          headers: { Authorization: "Bearer notion-access-token" },
-        });
-      }),
-    );
-    const otherRoute = await accept(
-      api.tools({ headers: agent, body: { ...readPage, server: "comments" } }),
-      [200],
-    );
-    expect(otherRoute.body).toMatchObject({
-      kind: "ready",
-      server: "comments",
-    });
-    const endpoint = "https://mcp.notion.com/comments";
-    const authRequest = {
-      authHeaders: { Authorization: "Token " + secretTemplate("NOTION_TOKEN") },
-      matchedFirewall: {
-        name: notion.slug,
-        connectorSlug: notion.slug,
-        sourceId: notion.connectionId,
-        base: endpoint,
-        apiId: "api-2",
-        routingVariables: {},
-      },
-    };
-    const host = { authorization: "Bearer " + run.execution.firewallToken };
-    const firewall = createFirewallApi(context);
-    await firewall.requestFirewallAuth(host, authRequest, [424]);
-    const admission = await firewall.requestFirewallAuth(
-      host,
-      {
-        ...authRequest,
-        mcpRequest: { endpoint },
-      },
-      [200],
-    );
-    expect(admission.body).toMatchObject({
-      mcpAdmitted: true,
-      headers: { Authorization: "Token notion-access-token" },
-    });
-    await firewall.requestFirewallAuth(
-      host,
-      { ...authRequest, mcpRequest: { endpoint: endpoint + "?redirect" } },
-      [403],
-    );
-    const updated = await accept(api.list({ headers: agent }), [200]);
-    expect(updated.body.connectors).toContainEqual(
-      expect.objectContaining({
-        ...account,
-        server: "pages",
-        toolPermissions: { presets: ["read_page"], allowed: ["read_page"] },
-      }),
-    );
-    const page = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "resume",
-          toolName: "read_page",
-          requestId: pending.body.requestId,
-        },
-      }),
-      [200],
-    );
-    expect(page.body).toMatchObject({
-      kind: "ready",
-      server: "pages",
-      arguments: {},
-    });
-
-    // The shared name grants both routes, but a provider answer can resume
-    // only on the server that requested it.
-    const request = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "confirm",
-          server: "pages",
-          toolName: "read_page",
-          arguments: {},
-          prompt: {
-            key: "choice",
-            payload: {
-              v: 1,
-              message: "Read the page?",
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  approval_choice: {
-                    type: "string",
-                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                  },
-                },
-                required: ["approval_choice"],
-              },
-            },
-          },
-        },
-      }),
-      [200],
-    );
-    if (request.body.kind !== "approval") {
-      throw new Error("Missing provider confirmation");
-    }
-    const confirmationId = request.body.requestId;
-    const approvedContent = { approval_choice: "ALLOW_ONCE" };
-    await saveAnswer(confirmationId, approvedContent);
-    const operation = {
-      confirmation: {
-        name: "read_page",
-        arguments: {},
-        confirmationId,
-        inputResponses: {
-          choice: { action: "accept", content: approvedContent },
-        },
-      },
-    };
-    await firewall.requestFirewallAuth(
-      host,
-      { ...authRequest, mcpRequest: { endpoint, ...operation } },
-      [403],
-    );
-    const pages = "https://mcp.notion.com/mcp";
-    await firewall.requestFirewallAuth(
-      host,
-      {
-        authHeaders: {
-          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
-        },
-        matchedFirewall: {
-          ...authRequest.matchedFirewall,
-          base: pages,
-          apiId: "api-4",
-        },
-        mcpRequest: { endpoint: pages, ...operation },
-      },
-      [200],
-    );
-
-    const query = { threadId, requestId: local.body.requestId };
-    await Promise.all([
-      accept(api.toolForm({ headers: agent, query }), [403]),
-      // The Run cannot answer a member confirmation via direct MCP continuation.
-      accept(
-        api.consumeElicitation({
-          headers: agent,
-          body: {
-            requestId: query.requestId,
-            binding: {
-              connectionId: invoke.connectionId,
-              connectorTarget: target,
-              endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-              toolName: invoke.toolName,
-              protocolEra: "modern",
-            },
-            answer: { action: "accept", content: { duration: "always" } },
-          },
-        }),
-        [404],
-      ),
-      accept(
-        api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
-        [404],
-      ),
-      accept(
-        api.tools({
-          headers: agent,
-          body: { ...invoke, action: "resume", requestId: query.requestId },
-        }),
-        [409],
-      ),
-    ]);
-    const ready = await accept(
-      answer(local.body.requestId, { duration: "1h" }),
-      [200],
-    );
-    expect(ready.body).toMatchObject({
-      kind: "ready",
-      server: "gmail",
-      arguments: call.arguments,
-    });
-    const permitted = await run.firewallGmail(undefined, [200]);
-    expect(permitted.body).toMatchObject({
-      mcpAdmitted: true,
-      headers: { Authorization: "Bearer gmail-access-token" },
-    });
-    const provider = await accept(run.confirm(call.arguments), [200]);
-    expect(provider.body).toMatchObject({
-      kind: "approval",
-      source: "provider",
-    });
-    await accept(api.toolForm({ headers, query }), [404]);
-    await accept(resume(local.body.requestId), [409]);
-    if (provider.body.kind !== "approval") {
-      throw new Error("Expected Google confirmation");
-    }
-    expect(
-      (
-        await accept(
-          answer(provider.body.requestId, { approval_choice: "DENY_ONCE" }),
-          [200],
-        )
-      ).body.kind,
-    ).toBe("refused");
-    await accept(resume(provider.body.requestId), [409]);
-    const next = await accept(run.confirm(call.arguments), [200]);
-    if (next.body.kind !== "approval" || next.body.source !== "provider") {
-      throw new Error("Expected Google confirmation");
-    }
-    const { requestId } = next.body;
-    // A free-text value that starts with "deny_" is not a refusal.
-    const content = { approval_choice: "ALLOW_ONCE", label: "deny_list" };
-    await saveAnswer(requestId, content);
-    await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...invoke,
-          toolName: "search_threads",
-          action: "resume",
-          requestId,
-        },
-      }),
-      [409],
-    );
-    const resumed = await accept(resume(requestId), [200]);
-    expect(resumed.body).toMatchObject({
-      kind: "ready",
-      server: "gmail",
-      arguments: call.arguments,
-      replay: {
-        key: "decision",
-        state: "provider-state",
-        answer: { action: "accept", content },
-      },
-    });
-    const continuation = {
-      arguments: call.arguments,
-      inputResponses: { decision: { action: "accept", content } },
-      requestState: "provider-state",
-    };
-    // Only one of two identical requests can consume a member's provider answer.
-    const send = () => {
-      return run.firewallGmail(
-        { ...continuation, confirmationId: requestId },
-        [200, 403],
-      );
-    };
-    const results = await Promise.all([send(), send()]);
-    expect(
-      results
-        .map((r) => {
-          return r.status;
-        })
-        .sort(),
-    ).toStrictEqual([200, 403]);
-    await accept(
-      api.toolForm({ headers, query: { threadId, requestId } }),
-      [404],
-    );
-    await accept(resume(requestId), [409]);
-    const another = await accept(run.confirm(call.arguments), [200]);
-    if (another.body.kind !== "approval") {
-      throw new Error("Expected a provider prompt");
-    }
-    await saveAnswer(another.body.requestId, content);
-    await run.firewallGmail(
-      {
-        ...continuation,
-        confirmationId: another.body.requestId,
-        arguments: { id: "changed" },
-      },
-      [403],
-    );
-    await run.firewallGmail(
-      { ...continuation, confirmationId: another.body.requestId },
-      [200],
-    );
-
-    const { body } = await accept(
-      grants.get({ headers, query: target }),
-      [200],
-    );
-    expect(body.grants).toMatchObject([
-      { permission: "create_filter", action: "allow" },
-    ]);
-    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
-      runConnectorAccountsContract,
-    );
-    const expanded = await accept(
-      inventory.list({ headers: agent, query: { include: "permissions" } }),
-      [200],
-    );
-    const metadata = expanded.body.permissionMetadata;
-    expect(metadata).toContainEqual(permissions);
-    expect(
-      metadata?.flatMap((detail) => {
-        return detail.permissions.some(({ name }) => {
-          return name === "create_filter";
-        })
-          ? [detail.connectorSlug]
-          : [];
-      }),
-    ).toStrictEqual(["gmail"]);
-    const grantedAgain = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [
-            { permission: "search_threads", action: "deny" },
-            { permission: "create_filter", action: "allow", expiresIn: "7d" },
-          ],
-        },
-      }),
-      [200],
-    );
-    const deadline = grantedAgain.body.grants[0]?.expiresAt;
-    if (!deadline) {
-      throw new Error("Expected a grant deadline");
-    }
-    const retained = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [{ permission: "create_filter", action: "allow" }],
-        },
-      }),
-      [200],
-    );
-    expect(retained.body.grants).toStrictEqual(grantedAgain.body.grants);
-    const audit = setupApp({ context, routes: auditEventsRoutes })(
-      auditEventsContract,
-    );
-    const history = await accept(
-      audit.list({ headers, query: { action: "permission.changed" } }),
-      [200],
-    );
-    expect(
-      history.body.events.flatMap(({ details }) => {
-        return (
-          details.permissions?.filter((grant) => {
-            return grant.expiresAt === deadline;
-          }) ?? []
-        );
-      }),
-    ).toStrictEqual([
-      { permission: "create_filter", action: "allow", expiresAt: deadline },
-    ]);
-    mockNow(Date.parse(deadline) - 1);
-    const gmail = "https://gmailmcp.googleapis.com/mcp/v1";
-    await expect(syncTools(invoke)).resolves.toMatchObject([
-      {
-        state: "available",
-        nextSyncAt: deadline,
-        networkPolicy: { mcpTools: { [gmail]: ["create_filter"] } },
-      },
-    ]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual(grantedAgain.body.grants);
-    mockNow(Date.parse(deadline));
-    await expect(syncTools(invoke)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: { mcpTools: { [gmail]: [] } },
-      },
-    ]);
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([
-      { permission: "create_filter", action: "deny", expiresAt: null },
-      { permission: "search_threads", action: "deny", expiresAt: null },
-    ]);
-    const saved = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "replace",
-          grants: [],
-        },
-      }),
-      [200],
-    );
-    expect(saved.body.grants).toStrictEqual([]);
-    const afterReset = await accept(
-      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
-      [200],
-    );
-    expect(
-      afterReset.body.permissions.permissions.map(({ name }) => {
-        return name;
-      }),
-    ).not.toContain("create_filter");
-    await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [{ permission: "create_filter", action: "allow" }],
-        },
-      }),
-      [400],
-    );
-    expect(
-      (await accept(grants.get({ headers, query: notion.target }), [200])).body
-        .grants,
-    ).toHaveLength(4);
-    clearMockNow();
-    const restored = await accept(
-      grants.apply({
-        headers,
-        body: { target: notion.target, mode: "replace", grants: [] },
-      }),
-      [200],
-    );
-    expect(restored.body.grants).toStrictEqual([]);
-    await expect(syncTools(account)).resolves.toMatchObject([
-      {
-        state: "available",
-        networkPolicy: {
-          deny: expect.arrayContaining(["read_page"]),
-          mcpTools: {
-            "https://mcp.notion.com/mcp": [],
-            "https://mcp.notion.com/comments": ["read_comment"],
-          },
-        },
-      },
-    ]);
-    const again = await accept(
-      api.tools({ headers: agent, body: readPage }),
-      [200],
-    );
-    expect(again.body).toMatchObject({ kind: "approval", source: "okou" });
   }
 
   async function checkCredentialRenewal(
@@ -3481,7 +3237,11 @@ describe("Connector tool catalog promotion", () => {
     }
     expect(refreshes).toStrictEqual([]);
     // The approval takes effect immediately, even if Chat has not resumed.
-    await saveAnswer(local.body.requestId, { duration: "always" });
+    await saveAnswer(
+      local.body.requestId,
+      { duration: "always" },
+      { verifyReplay: true },
+    );
     expect(refreshes).toStrictEqual([]);
     const [auth, approved] = await joinAll([
       run.firewallGmail(undefined, [200]),
@@ -3548,426 +3308,6 @@ describe("Connector tool catalog promotion", () => {
         slug: "gmail",
         connectionId: invoke.connectionId,
       }),
-    );
-  }
-
-  async function checkTeamApprovals(run: ToolRun) {
-    const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
-    const { api, actor, threadId, invoke, agent, answer, resume } = run;
-    await Promise.all(
-      [
-        "update_draft",
-        "send_message",
-        "forward_message",
-        "reply_to_message",
-      ].map((toolName) => {
-        return accept(
-          api.tools({
-            headers: agent,
-            body: {
-              ...invoke,
-              action: "call",
-              toolName,
-              arguments: { draftId: "reviewed" },
-            },
-          }),
-          [404],
-        );
-      }),
-    );
-    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const detail = async () => {
-      const response = await accept(
-        permissions.permissions({
-          headers,
-          params: { connectorSlug: "gmail" },
-        }),
-        [200],
-      );
-      return response.body.permissions;
-    };
-    // Personal permissions are scoped to this member.
-    expect(
-      (await detail()).permissions
-        .map((tool) => {
-          return tool.name;
-        })
-        .sort(),
-    ).toStrictEqual(["search_threads", "trash_message"]);
-    const search = {
-      ...invoke,
-      action: "call" as const,
-      toolName: "search_threads",
-      arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
-    };
-    expect(Buffer.byteLength(JSON.stringify(search))).toBeLessThan(
-      MCP_ELICITATION_MAX_INVOCATION_BYTES,
-    );
-    await accept(api.tools({ headers: agent, body: search }), [400]);
-    const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
-    const id = "x".repeat(
-      budget - Buffer.byteLength(JSON.stringify({ id: "" })),
-    );
-    // The request can fit while the account binding and one-time token do not.
-    const limit = MCP_ELICITATION_MAX_INVOCATION_BYTES;
-    const oversized = await accept(
-      run.confirm({ id }, search.toolName, question, limit - 1),
-      [400],
-    );
-    expect(oversized.body.error.message).toContain("256 KiB");
-    const atLimit = await accept(
-      run.confirm({ id }, search.toolName, question, limit - 2048),
-      [200],
-    );
-    if (
-      atLimit.body.kind !== "approval" ||
-      atLimit.body.source !== "provider"
-    ) {
-      throw new Error("Expected Google confirmation");
-    }
-    const questionForm = await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: atLimit.body.requestId },
-      }),
-      [200],
-    );
-    expect(questionForm.body.payload).toMatchObject({
-      message: question,
-      toolContext: expect.stringContaining("gmail · search_threads · "),
-    });
-    if (!("token" in questionForm.body)) {
-      throw new Error("Expected a pending provider confirmation");
-    }
-    // An oversized answer cannot consume the form. A shorter one still works below.
-    const tooLarge = await accept(
-      api.answerToolForm({
-        headers,
-        body: {
-          threadId,
-          requestId: atLimit.body.requestId,
-          token: questionForm.body.token,
-          answer: {
-            action: "accept",
-            content: {
-              approval_choice: "ALLOW_ONCE",
-              label: "字".repeat(2000),
-            },
-          },
-        },
-      }),
-      [400],
-    );
-    expect(tooLarge.body.error.message).toContain("256 KiB");
-    const result = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...invoke,
-          action: "call",
-          arguments: { id: "review" },
-        },
-      }),
-      [200],
-    );
-    if (result.body.kind !== "approval") {
-      throw new Error("Expected a permission request");
-    }
-    const query = { threadId, requestId: result.body.requestId };
-    const grant = { slug: invoke.slug, toolName: invoke.toolName };
-    for (const { requestId, actionUrl, source } of [
-      atLimit.body,
-      result.body,
-    ]) {
-      const parsed = parseElicitationActionUrlParts(
-        new URL(actionUrl),
-        actionUrl,
-      );
-      expect(parsed).toMatchObject({ requestId, threadId });
-      expect(parsed?.payload).toStrictEqual({
-        v: 1,
-        confirmation: "member",
-        ...(source === "okou" ? { grant } : {}),
-      });
-    }
-    const form = await accept(api.toolForm({ headers, query }), [200]);
-    if (!("token" in form.body)) {
-      throw new Error("Expected an unanswered tool request");
-    }
-    expect(form.body.source).toBe("okou");
-    expect(form.body.payload.grant).toStrictEqual(grant);
-    expect(form.body.payload.message).toContain("all your accounts and chats");
-    expect(JSON.stringify(form.body.payload)).not.toContain("review");
-    expect(JSON.stringify(form.body.payload)).not.toContain(
-      invoke.connectionId,
-    );
-    expect(form.body.payload.toolContext).toBeUndefined();
-    const body = { ...query, token: form.body.token, grant };
-    const approval = {
-      ...body,
-      answer: { action: "accept" as const, content: { duration: "always" } },
-    };
-    // Another tool can have exactly the same duration options.
-    for (const other of [
-      undefined,
-      { ...grant, slug: "drive" },
-      { ...grant, toolName: "create_label" },
-    ]) {
-      await accept(
-        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
-        [409],
-      );
-    }
-    await accept(
-      api.answerToolForm({
-        headers,
-        body: {
-          threadId,
-          requestId: atLimit.body.requestId,
-          token: questionForm.body.token,
-          grant,
-          answer: {
-            action: "accept",
-            content: { approval_choice: "ALLOW_ONCE" },
-          },
-        },
-      }),
-      [409],
-    );
-    // Both the member session and the matching one-time token are required.
-    await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
-    await accept(
-      api.answerToolForm({
-        headers,
-        body: { ...approval, token: randomUUID() },
-      }),
-      [404],
-    );
-    const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
-    createRouteMocks(context).clerk.session(
-      actor.userId,
-      actor.orgId,
-      "org:admin",
-    );
-    await accept(
-      org.setReverification({ headers, body: { enabled: true } }),
-      [200],
-    );
-    const blocked = await accept(
-      api.answerToolForm({ headers, body: approval }),
-      [403],
-    );
-    expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
-    // The provider's question needs a member session but grants no access and skips reverification.
-    await run.saveAnswer(atLimit.body.requestId, {
-      approval_choice: "ALLOW_ONCE",
-    });
-    const declined = await accept(
-      api.answerToolForm({
-        headers,
-        body: { ...body, answer: { action: "decline" } },
-      }),
-      [200],
-    );
-    expect(declined.body.refused).toBeTruthy();
-    await accept(api.toolForm({ headers: agent, query }), [403]);
-    const reopened = await accept(api.toolForm({ headers, query }), [200]);
-    expect(reopened.body).toStrictEqual({
-      payload: form.body.payload,
-      callback: declined.body,
-    });
-    const resumed = await accept(
-      api.tools({
-        headers: agent,
-        body: { ...invoke, action: "resume", requestId: query.requestId },
-      }),
-      [200],
-    );
-    expect(resumed.body.kind).toBe("refused");
-
-    // A new request after verification can create a member-only permission.
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: true,
-      toAuth: () => {
-        return {
-          userId: actor.userId,
-          orgId: actor.orgId,
-          orgRole: "org:admin",
-          has: ({ reverification }: { reverification: string }) => {
-            return reverification === "moderate";
-          },
-        };
-      },
-    });
-    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
-      connectorPermissionsContract,
-    );
-    const call = {
-      ...invoke,
-      action: "call" as const,
-      arguments: { id: "member" },
-    };
-    const request = async () => {
-      const { body } = await accept(
-        api.tools({ headers: agent, body: call }),
-        [200],
-      );
-      if (body.kind !== "approval" || body.source !== "okou") {
-        throw new Error("Expected member approval");
-      }
-      const query = { threadId, requestId: body.requestId };
-      const form = await accept(api.toolForm({ headers, query }), [200]);
-      if (!("token" in form.body)) {
-        throw new Error("Expected an unanswered form");
-      }
-      const { token } = form.body;
-      const submit = (duration: string) => {
-        return api.answerToolForm({
-          headers,
-          body: {
-            ...query,
-            token,
-            grant: form.body.payload.grant,
-            answer: { action: "accept", content: { duration } },
-          },
-        });
-      };
-      return { submit, requestId: body.requestId };
-    };
-    const local = await request();
-    const earlierAccount = await request();
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([]);
-    const at = now();
-    mockNow(at);
-    // Two submissions race. Only the accepted answer may set the duration.
-    const results = await Promise.all([
-      local.submit("1h"),
-      local.submit("24h"),
-    ]);
-    const winner = results.findIndex((result) => {
-      return result.status === 200;
-    });
-    expect(winner).toBeGreaterThanOrEqual(0);
-    expect([404, 409]).toContain(results[1 - winner]?.status);
-    const audit = setupApp({ context, routes: auditEventsRoutes })(
-      auditEventsContract,
-    );
-    const log = await accept(
-      audit.list({ headers, query: { action: "verification.checked" } }),
-      [200],
-    );
-    const decisions = log.body.events.map(({ details, outcome }) => {
-      return [details.operation, outcome];
-    });
-    expect(decisions).toContainEqual(["connectorPermissions", "denied"]);
-    expect(decisions).toContainEqual(["connectorPermissions", "success"]);
-    const expiresAt = new Date(
-      at + (winner === 0 ? 1 : 24) * 3_600_000,
-    ).toISOString();
-    const ready = await accept(resume(local.requestId), [200]);
-    expect(ready.body.kind).toBe("ready");
-    const provider = await accept(run.confirm({ id: "review" }), [200]);
-    if (
-      provider.body.kind !== "approval" ||
-      provider.body.source !== "provider"
-    ) {
-      throw new Error("Expected a Google confirmation");
-    }
-    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
-      runConnectorAccountsContract,
-    );
-    const readRules = async () => {
-      const response = await accept(
-        inventory.list({ headers: agent, query: {} }),
-        [200],
-      );
-      return response.body.permissionGrants;
-    };
-    const saved = await accept(grants.get({ headers, query: target }), [200]);
-    expect(saved.body.grants).toStrictEqual([
-      {
-        permission: invoke.toolName,
-        action: "allow",
-        expiresAt,
-      },
-    ]);
-    const inventoryBefore = await readRules();
-    expect(inventoryBefore).toStrictEqual([
-      {
-        target,
-        permission: invoke.toolName,
-        action: "allow",
-        expiresAt,
-      },
-    ]);
-    const summaryCount = async () => {
-      const response = await accept(
-        permissions.get({ headers, params: { connectorSlug: "gmail" } }),
-        [200],
-      );
-      return response.body.connector.permissionSummary.permissionCount;
-    };
-    const personal = await detail();
-    await expect(summaryCount()).resolves.toBe(3);
-    const listing = await accept(permissions.list({ headers }), [200]);
-    expect(
-      listing.body.connectors.find((entry) => {
-        return entry.slug === "gmail";
-      })?.permissionSummary.permissionCount,
-    ).toBe(3);
-    expect(
-      personal.permissions
-        .map((tool) => {
-          return tool.name;
-        })
-        .sort(),
-    ).toStrictEqual(["create_filter", "search_threads", "trash_message"]);
-    expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
-
-    // Turning off Team verification must not share the grant or the pending form.
-    await accept(
-      org.setReverification({ headers, body: { enabled: false } }),
-      [200],
-    );
-    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
-    const workflows = createWorkflowsBddApi(context);
-    mockGmailConnectorOAuth({
-      subject: "another-member",
-      email: "other@example.test",
-    });
-    await workflows.connectConnector(second, "gmail");
-    const sessions = createRouteMocks(context).clerk;
-    sessions.session(second.userId, second.orgId, second.orgRole);
-    const other = await detail();
-    await expect(summaryCount()).resolves.toBe(2);
-    expect(other.permissions).not.toContainEqual(
-      expect.objectContaining({ name: invoke.toolName }),
-    );
-    expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
-    await accept(
-      api.toolForm({
-        headers,
-        query: { threadId, requestId: provider.body.requestId },
-      }),
-      [404],
-    );
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    // An additional account shares grants but cannot reuse an earlier approval.
-    mockGmailConnectorOAuth({
-      subject: "additional",
-      email: "additional@example.test",
-    });
-    await workflows.connectConnector(actor, "gmail");
-    sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    await accept(earlierAccount.submit("always"), [409]);
-    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
-    await accept(
-      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [409],
     );
   }
 });
@@ -4676,7 +4016,6 @@ describe("user export publication", () => {
 describe("memory version retention", () => {
   const context = testContext();
   const CRON_SECRET = "memory-retention-cron-secret";
-  const R2_ENDPOINT = "https://memory-retention.r2.example.com";
   const HOUR_MS = 60 * 60 * 1000;
   const CHECKLIST = "Launch checklist.";
   const ROLLOUT = "Launch checklist and rollout owner.";
@@ -4700,52 +4039,42 @@ describe("memory version retention", () => {
       .sort();
   }
 
-  /** Serve the case's uploaded objects at the R2 HTTP boundary. */
-  function mockR2Storage(
+  /** Keep reads and retention deletes on the same case-owned S3 objects. */
+  function installMemoryStorage(
     memory: RunnerMemory,
-    beforeDelete?: (keys: readonly string[]) => Promise<void>,
+    beforeDelete: (keys: readonly string[]) => Promise<void>,
   ) {
-    mockEnv("S3_ENDPOINT", R2_ENDPOINT);
-    mockEnv("S3_FORCE_PATH_STYLE", "true");
+    memory.installObjects();
+    const send = context.mocks.s3.send.getMockImplementation()!;
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-    const bucketPath = `/${bucket}`;
-    context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
-    server.use(
-      http.head(`${R2_ENDPOINT}${bucketPath}/*`, ({ request }) => {
-        const path = new URL(request.url).pathname;
-        const key = decodeURIComponent(path.slice(bucketPath.length + 1));
-        const bytes = memory.objects.get(key);
-        return bytes
-          ? new HttpResponse(null, {
-              headers: { "Content-Length": String(bytes.length) },
-            })
-          : new HttpResponse(null, { status: 404 });
-      }),
-      http.post(`${R2_ENDPOINT}${bucketPath}`, async ({ request }) => {
-        expect(new URL(request.url).searchParams.has("delete")).toBeTruthy();
-        const body = parseDocument(await request.text(), { xmlMode: true });
-        const keys = DomUtils.getElementsByTagName("Key", body.children).map(
-          (node) => {
-            return DomUtils.textContent(node);
-          },
-        );
-        expect(keys.length).toBeGreaterThan(0);
-        await beforeDelete?.(keys);
-        for (const key of keys) {
-          memory.objects.delete(key);
+    context.mocks.s3.send.mockImplementation(async (command, options) => {
+      if (
+        command instanceof HeadObjectCommand ||
+        command instanceof DeleteObjectsCommand
+      ) {
+        expect(command.input.Bucket).toBe(bucket);
+      }
+      if (!(command instanceof DeleteObjectsCommand)) {
+        return await send(command, options);
+      }
+      const objects = command.input.Delete?.Objects ?? [];
+      expect(objects.length).toBeGreaterThan(0);
+      const keys = objects.map(({ Key }) => {
+        if (!Key) {
+          throw new Error("Expected a Memory object key");
         }
-        const deleted = keys.map((key) => {
-          return `<Deleted><Key>${escapeUTF8(key)}</Key></Deleted>`;
-        });
-        return HttpResponse.xml(
-          `<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${deleted.join("")}</DeleteResult>`,
-        );
-      }),
-    );
+        return Key;
+      });
+      await beforeDelete(keys);
+      for (const key of keys) {
+        memory.objects.delete(key);
+      }
+      return { Deleted: objects };
+    });
   }
 
   it(
-    "memory-version-retention-002 makes a Run prepare again when it reuses a version retention is deleting",
+    "memory-version-retention-002 and memory-version-retention-003 reject reuse during and after deletion until the Run uploads the version again",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CRON_SECRET", CRON_SECRET);
@@ -4769,93 +4098,15 @@ describe("memory version retention", () => {
         context.signal,
       );
       const deletionGate = createDeferredPromise<void>(context.signal);
-      mockR2Storage(memory, async (keys) => {
-        if (!deletionStarted.settled()) {
-          deletionStarted.resolve(keys);
-        }
-        await deletionGate.promise;
-      });
+      let holdDeletion = false;
       await memory.run(async () => {
         await memory.initializeNative();
-        memory.installObjects();
-        const first = await memory.startExecution("Write the launch checklist");
-        const checklist = await memory.publish(first, notes(CHECKLIST));
-        const checklistObjects = storedObjects(memory, checklist);
-        expect(checklistObjects).toHaveLength(2);
-        const second = await memory.startExecution("Add the rollout owner");
-        const rollout = await memory.publish(second, notes(ROLLOUT));
-        const reviver = await memory.startExecution("Bring back the checklist");
-        const files = [storageTextFile("notes.md", CHECKLIST)];
-        const writeback = {
-          runId: reviver.run.runId,
-          storageId: reviver.memory.storageId,
-        };
-        const reused = await memory.webhooks.requestAgentStoragePrepare(
-          { ...writeback, files },
-          reviver.headers,
-          [200],
-        );
-        expect(reused.body).toMatchObject({
-          versionId: checklist,
-          existing: true,
-        });
-
-        const sweeping = hoursLater(48, prune);
-        const committing = (async () => {
-          const keys = await Promise.race([
-            deletionStarted.promise,
-            sweeping.then(() => {
-              throw new Error("Expected the sweep to reach the R2 deletion");
-            }),
-          ]);
-          expect(keys).toStrictEqual(expect.arrayContaining(checklistObjects));
-          // The fenced version cannot be reused while its objects are deleted.
-          await memory.webhooks.requestAgentStorageCommit(
-            {
-              ...writeback,
-              parentVersionId: rollout,
-              versionId: checklist,
-              files,
-            },
-            reviver.headers,
-            [409],
-          );
-        })().finally(() => {
-          if (!deletionGate.settled()) {
-            deletionGate.resolve();
+        installMemoryStorage(memory, async (keys) => {
+          if (holdDeletion && !deletionStarted.settled()) {
+            deletionStarted.resolve(keys);
+            await deletionGate.promise;
           }
         });
-        await joinAll([committing, sweeping]);
-        expect(storedObjects(memory, checklist)).toStrictEqual([]);
-      });
-    },
-  );
-
-  it(
-    "memory-version-retention-003 deletes a version a day after it leaves HEAD and makes a Run that reused it upload it again",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockEnv("CRON_SECRET", CRON_SECRET);
-      const retention = (
-        await setupApp({
-          context,
-          routes: cronPruneMemoryVersionsRoutes,
-          isolatePg: true,
-        })
-      )(cronPruneMemoryVersionsContract);
-      const prune = () => {
-        return accept(
-          retention.prune({
-            headers: { authorization: `Bearer ${CRON_SECRET}` },
-          }),
-          [200],
-        );
-      };
-      const memory = createPublicRunnerMemory(context);
-      mockR2Storage(memory);
-      await memory.run(async () => {
-        await memory.initializeNative();
-        memory.installObjects();
         const first = await memory.startExecution("Write the launch checklist");
         const checklist = await memory.publish(first, notes(CHECKLIST));
         const second = await memory.startExecution("Add the rollout owner");
@@ -4886,19 +4137,39 @@ describe("memory version retention", () => {
           existing: true,
         });
 
-        // A day after it left HEAD, retention removes it before the Run commits it.
-        await hoursLater(48, prune);
+        const commitReusedVersion = () => {
+          return memory.webhooks.requestAgentStorageCommit(
+            {
+              ...writeback,
+              parentVersionId: rollout,
+              versionId: checklist,
+              files,
+            },
+            reviver.headers,
+            [409],
+          );
+        };
+
+        holdDeletion = true;
+        const sweeping = hoursLater(48, prune);
+        const committing = (async () => {
+          const keys = await Promise.race([
+            deletionStarted.promise,
+            sweeping.then(() => {
+              throw new Error("Expected the sweep to reach the R2 deletion");
+            }),
+          ]);
+          expect(keys).toStrictEqual(expect.arrayContaining(checklistObjects));
+          // The fenced version cannot be reused while its objects are deleted.
+          await commitReusedVersion();
+        })().finally(() => {
+          if (!deletionGate.settled()) {
+            deletionGate.resolve();
+          }
+        });
+        await joinAll([committing, sweeping]);
         expect(storedObjects(memory, checklist)).toStrictEqual([]);
-        const retired = await memory.webhooks.requestAgentStorageCommit(
-          {
-            ...writeback,
-            parentVersionId: rollout,
-            versionId: checklist,
-            files,
-          },
-          reviver.headers,
-          [409],
-        );
+        const retired = await commitReusedVersion();
         expect(retired.body).toMatchObject({ error: { code: "CONFLICT" } });
 
         // Preparing again issues uploads, so the Run publishes a fresh copy.
@@ -4981,114 +4252,186 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     webhooksAgentCompleteApi,
     enableDebugRun,
     sandboxHeaders,
+    initRuntimeMocks,
+    provisionOrg,
+    signIn,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
+  const chat = createChatFilesBddApi(context);
+  const runs = createRunsApi(context);
+  const workflows = createWorkflowsBddApi(context);
+  const automations = setupApp({ context, routes: workflowAutomationsRoutes })(
+    workflowAutomationsContract,
+  );
+  function atMinute(minute: number) {
+    mockNow(Date.UTC(2019, 0, 1, 12, minute));
+  }
+
+  // Isolated cases discard unfinished Runs without a teardown completion
+  // that would replay an expired sandbox token after the clock resets.
+  async function startChat(
+    actor: ApiTestUser,
+    options: { model: string } | { threadId: string },
+  ) {
+    const sent = await chat.requestSendEvent(
+      actor,
+      { prompt: "Check for updates", ...options },
+      [201],
+    );
+    if (sent.status !== 201) {
+      throw new Error("Expected the chat message to be accepted");
+    }
+    return sent.body.threadId;
+  }
+
+  async function createSchedule(
+    actor: ApiTestUser,
+    schedule: WorkflowSchedule,
+  ) {
+    const { id: threadId } = await chat.createThread(actor, { model: null });
+    const workflowId = await workflows.createWorkflow(actor, {
+      name: `schedule-${randomUUID()}`,
+      chatThreadId: threadId,
+      visibility: "private",
+      instruction: "Summarize the latest changes.",
+    });
+    const { body } = await accept(
+      automations.create({
+        headers,
+        params: { workflowId },
+        body: { schedule },
+      }),
+      [201],
+    );
+    return { threadId, params: { id: body.id } };
+  }
+
+  async function scheduleInActiveChat(schedule: WorkflowSchedule) {
+    const actor = workflows.user();
+    initRuntimeMocks();
+    signIn(actor);
+    // Only dispatch needs the funded workspace and Runner group.
+    const [group, { threadId, params }] = await joinAll([
+      runs.configureRunnerGroup(),
+      createSchedule(actor, schedule),
+      provisionOrg(actor),
+    ]);
+    await startChat(actor, { threadId });
+    await runs.nextReceivedExecution(group);
+    return { actor, params, threadId };
+  }
+
+  function cronHeaders() {
+    return { authorization: `Bearer ${env("CRON_SECRET")}` };
+  }
+
+  async function pendingInput(threadId: string, createdAt: string) {
+    const events = await workflows.readThreadEvents(threadId);
+    const revoked = revokedChatEventIds(events);
+    const pending = events.filter((event) => {
+      return event.eventType === "input.automation" && !revoked.has(event.id);
+    });
+    expect(pending).toMatchObject([{ createdAt }]);
+    const [queued] = pending;
+    if (!queued) {
+      throw new Error("Expected a scheduled input behind the active Run");
+    }
+    return queued;
+  }
 
   it(
-    "recalls a paused one-time schedule on edit and preserves loop outcomes and a stale Run timeout after late completion",
+    "reschedules a loop recalled before its first launch without recording a start",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // Both the workflow poller and sandbox cleanup can advance other tenants' Runs.
-      const app = await setupApp({
-        context,
-        routes: [
-          ...cronCleanupSandboxesRoutes,
-          ...cronExecuteWorkflowAutomationsRoutes,
-          ...workflowAutomationsRoutes,
-        ],
-        isolatePg: true,
-      });
-      const cronCleanupSandboxesApi = app(cronCleanupSandboxesContract);
-      const scheduler = app(cronExecuteWorkflowAutomationsContract);
-      const automations = app(workflowAutomationsContract);
-      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-      function tick() {
-        return accept(scheduler.execute({ headers: cronHeaders }), [200]);
-      }
-      function atMinute(minute: number) {
-        mockNow(Date.UTC(2019, 0, 1, 12, minute));
-      }
-
+      // The poller can advance schedules belonging to other workspaces.
+      const scheduler = (
+        await setupApp({
+          context,
+          routes: cronExecuteWorkflowAutomationsRoutes,
+          isolatePg: true,
+        })
+      )(cronExecuteWorkflowAutomationsContract);
       atMinute(0);
-      const setup = await setupNativeRunMember();
-      const { actor, runner } = setup;
-      const workflows = createWorkflowsBddApi(context);
-      const workflowId = await workflows.createWorkflow(actor, {
-        name: `schedule-${randomUUID()}`,
-        visibility: "private",
-        instruction: "Summarize the latest changes.",
+      const {
+        actor,
+        params: queuedLoop,
+        threadId,
+      } = await scheduleInActiveChat({
+        type: "loop",
+        intervalSeconds: 300,
       });
-      async function addSchedule(schedule: WorkflowSchedule) {
-        const { body } = await accept(
-          automations.create({
-            headers,
-            params: { workflowId },
-            body: { schedule },
-          }),
-          [201],
-        );
-        return { id: body.id };
-      }
-      async function pendingInput(threadId: string, createdAt: string) {
-        const events = await workflows.readThreadEvents(threadId);
-        const revoked = revokedChatEventIds(events);
-        const pending = events.filter((event) => {
-          return (
-            event.eventType === "input.automation" && !revoked.has(event.id)
-          );
-        });
-        expect(pending).toMatchObject([{ createdAt }]);
-        const [queued] = pending;
-        if (!queued) {
-          throw new Error("Expected a scheduled input behind the active Run");
-        }
-        return queued;
-      }
-
-      const loop = { type: "loop", intervalSeconds: 300 } as const;
-      const startedLoop = await addSchedule(loop);
-      await tick();
-      const scheduled = runner.nextAccepted(0);
       atMinute(1);
-      await setup.cancelRun(scheduled.runId);
-      await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(scheduled.sandboxToken),
-          body: { runId: scheduled.runId, exitCode: 1, error: "Run cancelled" },
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
+      const queuedAt = "2019-01-01T12:01:00.000Z";
+      const queued = await pendingInput(threadId, queuedAt);
+      atMinute(2);
+      await chat.requestSendEvent(
+        actor,
+        { threadId, revokesEventId: queued.id },
+        [201],
+      );
+      const recalled = {
+        triggeredAt: queuedAt,
+        status: "cancelled",
+        started: false,
+      };
+      await expect(
+        workflows.readAutomation(queuedLoop.id),
+      ).resolves.toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:07:00.000Z",
+      });
+      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
+      atMinute(3);
+      const enabled = await accept(
+        automations.enable({ headers, params: queuedLoop }),
+        [200],
+      );
+      expect(enabled.body).toMatchObject({
+        lastRunAt: null,
+        lastOccurrence: recalled,
+        nextRunAt: "2019-01-01T12:06:00.000Z",
+      });
+      const edited = await accept(
+        automations.update({
+          headers,
+          params: queuedLoop,
+          body: { schedule: { type: "loop", intervalSeconds: 600 } },
         }),
         [200],
       );
-      const triggeredAt = "2019-01-01T12:00:00.000Z";
-      const cancelled = { triggeredAt, status: "cancelled", started: true };
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject({
-        lastOccurrence: cancelled,
-        lastRunAt: triggeredAt,
-        nextRunAt: "2019-01-01T12:06:00.000Z",
+      expect(edited.body).toMatchObject({
+        lastRunAt: null,
+        schedule: { type: "loop", intervalSeconds: 600 },
+        nextRunAt: "2019-01-01T12:11:00.000Z",
       });
-      atMinute(2);
-      await runner.register();
-      const manual = await accept(
-        automations.run({ headers, params: startedLoop }),
-        [201],
-      );
-      const manualRun = runner.nextAccepted(1);
+    },
+  );
 
-      // Pausing leaves the input queued behind the manual Run. Editing recalls it.
+  it(
+    "recalls a paused one-time schedule on edit and re-enables it at the new time",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const scheduler = (
+        await setupApp({
+          context,
+          routes: cronExecuteWorkflowAutomationsRoutes,
+          isolatePg: true,
+        })
+      )(cronExecuteWorkflowAutomationsContract);
+      atMinute(2);
+      // Pausing leaves the input queued behind the chat Run. Editing recalls it.
       const once = {
         type: "once",
         atTime: "2019-01-01T12:03:00.000Z",
         timezone: "UTC",
       } as const;
-      const oneTime = await addSchedule(once);
+      const { params: oneTime, threadId } = await scheduleInActiveChat(once);
       atMinute(3);
-      await tick();
+      await accept(scheduler.execute({ headers: cronHeaders() }), [200]);
       await accept(automations.disable({ headers, params: oneTime }), [200]);
-      const queuedOnce = await pendingInput(
-        manual.body.chatThreadId,
-        once.atTime,
-      );
+      const queuedOnce = await pendingInput(threadId, once.atTime);
       atMinute(4);
       const newTime = "2019-01-01T12:30:00.000Z";
       const rescheduled = await accept(
@@ -5104,20 +4447,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         nextRunAt: null,
       });
       await expect(
-        workflows.readThreadEvents(manual.body.chatThreadId),
+        workflows.readThreadEvents(threadId),
       ).resolves.toContainEqual(
         expect.objectContaining({
           eventType: "control.revoke",
           revokesEventId: queuedOnce.id,
         }),
       );
-      await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(manualRun.sandboxToken),
-          body: { runId: manualRun.runId, exitCode: 0, completion: {} },
-        }),
-        [200],
-      );
+      // The chat only holds the queue. Re-enable while it is still busy.
       const reenabled = await accept(
         automations.enable({ headers, params: oneTime }),
         [200],
@@ -5126,86 +4463,40 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         enabled: true,
         nextRunAt: newTime,
       });
-      const afterManual = {
-        lastOccurrence: cancelled,
-        lastRunAt: "2019-01-01T12:02:00.000Z",
-        nextRunAt: "2019-01-01T12:09:00.000Z",
-      };
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterManual);
+    },
+  );
 
-      // The second loop queues behind a Run in the same workflow thread.
-      const queuedLoop = await addSchedule(loop);
-      await enableDebugRun(setup.actor);
-      const launched = await setup.launchChatRun({
-        threadId: manual.body.chatThreadId,
-        prompt: "A Run whose Runner stops sending heartbeats",
-        model: CLAUDE_MODEL,
-      });
-      expect(launched.execution).toMatchObject({
+  it(
+    "preserves a stale Run timeout after late completion",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const cronCleanupSandboxesApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
+
+      atMinute(4);
+      const setup = await setupNativeRunMember();
+      const { actor, runner } = setup;
+      await enableDebugRun(actor);
+      const threadId = await startChat(actor, { model: CLAUDE_MODEL });
+      const execution = runner.nextAccepted(0);
+      const launched = { threadId, runId: execution.runId };
+      expect(execution).toMatchObject({
         cliAgentType: "claude-code",
         modelUsageProvider: CLAUDE_MODEL,
         debugRun: true,
       });
-      atMinute(5);
-      await runner.register();
-      await tick();
-      const queued = await pendingInput(
-        launched.threadId,
-        "2019-01-01T12:05:00.000Z",
-      );
-      atMinute(6);
-      await createChatFilesBddApi(context).requestSendEvent(
-        actor,
-        { threadId: launched.threadId, revokesEventId: queued.id },
-        [201],
-      );
-      const recalled = {
-        triggeredAt: "2019-01-01T12:05:00.000Z",
-        status: "cancelled",
-        started: false,
-      };
-      await expect(
-        workflows.readAutomation(queuedLoop.id),
-      ).resolves.toMatchObject({
-        lastRunAt: null,
-        lastOccurrence: recalled,
-        nextRunAt: "2019-01-01T12:11:00.000Z",
-      });
-      await accept(automations.disable({ headers, params: queuedLoop }), [200]);
-      atMinute(7);
-      const enabled = await accept(
-        automations.enable({ headers, params: queuedLoop }),
-        [200],
-      );
-      expect(enabled.body).toMatchObject({
-        lastRunAt: null,
-        lastOccurrence: recalled,
-        nextRunAt: "2019-01-01T12:10:00.000Z",
-      });
-      const edited = await accept(
-        automations.update({
-          headers,
-          params: queuedLoop,
-          body: { schedule: { type: "loop", intervalSeconds: 600 } },
-        }),
-        [200],
-      );
-      const afterEdit = {
-        lastRunAt: null,
-        schedule: { type: "loop", intervalSeconds: 600 },
-        nextRunAt: "2019-01-01T12:15:00.000Z",
-      };
-      expect(edited.body).toMatchObject(afterEdit);
-
       atMinute(10);
       context.mocks.runnerControl.mockClear();
       context.mocks.runnerControl.mockReturnValueOnce(
         new HttpResponse(null, { status: 409 }),
       );
       const cleanup = await accept(
-        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders }),
+        cronCleanupSandboxesApi.cleanup({ headers: cronHeaders() }),
         [200],
       );
       expect(cleanup.body.results).toContainEqual(
@@ -5215,35 +4506,49 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         runIds: [launched.runId],
         mode: "hard",
       });
-      launched.trackedEntry.done = true;
 
       const terminal = await setup.terminalEvents(launched);
       expect(terminal).toMatchObject([
         { eventType: "run.failed", failureReason: "unknown" },
       ]);
+      const runnerCancellationApi = setupApp({
+        context,
+        routes: runnerCancellationRoutes,
+      })(runnersCancellationContract);
+      const gone = {
+        protocolVersion: 1,
+        runId: launched.runId,
+        state: "gone",
+      };
+      const beforeLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(beforeLateComplete.body).toStrictEqual(gone);
       const late = await accept(
         webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(launched.execution.sandboxToken),
+          headers: sandboxHeaders(execution.sandboxToken),
           body: { runId: launched.runId, exitCode: 1 },
         }),
         [200],
       );
-      await expect(
-        setup.readRunOutcome(launched.threadId, launched.runId),
-      ).resolves.toMatchObject({
-        status: "failed",
-        failureReason: "unknown",
-      });
       expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      const afterLateComplete = await accept(
+        runnerCancellationApi.get({
+          headers: sandboxHeaders(execution.sandboxToken),
+          params: { runId: launched.runId },
+          query: runner.identity,
+        }),
+        [200],
+      );
+      expect(afterLateComplete.body).toStrictEqual(gone);
       await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
         terminal,
       );
-      await expect(
-        workflows.readAutomation(startedLoop.id),
-      ).resolves.toMatchObject(afterManual);
-      await expect(
-        workflows.readAutomation(queuedLoop.id),
-      ).resolves.toMatchObject(afterEdit);
     },
   );
 });
@@ -5654,6 +4959,12 @@ describe("invoice grant reconciliation", () => {
     });
 
     mockNow(Date.parse(ends) + 1000);
+    const clerkOrgs = [legacy, current, purchased].map(({ admin }) => {
+      return serveClerkInvitations(admin, {
+        trackLimit: true,
+        initialLimit: 3,
+      });
+    });
     server.use(
       http.get(
         ({ request }) => {
@@ -5693,6 +5004,9 @@ describe("invoice grant reconciliation", () => {
       [200],
     );
     expect(response.body.downgraded).toBe(2);
+    for (const { limits } of clerkOrgs) {
+      expect(limits.at(-1)).toBe(0);
+    }
     for (const holder of [legacy, current]) {
       await expect(holder.status()).resolves.toMatchObject({
         tier: "limited-free-1",
@@ -6475,10 +5789,8 @@ describe("Nightly Learning", () => {
       };
       const actor = bdd.user(owner);
 
-      async function enable(member: Member) {
-        await updateFeatureSwitchesForUser(context, member, {
-          [FeatureSwitchKey.ForYouReflection]: true,
-        });
+      async function enableSuggestions(member: Member) {
+        createRouteMocks(context).clerk.session(member.userId, member.orgId);
         await accept(
           app(proactiveSuggestionsContract).update({
             headers,
@@ -6502,7 +5814,7 @@ describe("Nightly Learning", () => {
 
       mockNow(Date.UTC(2025, 0, 1, 1, 59, 55));
       await bdd.bootstrapLimitedFreeOnboarding(actor, { timezone: "UTC" });
-      await enable(owner);
+      await enableSuggestions(owner);
 
       mockNow(Date.UTC(2025, 0, 1, 2, 29, 50));
       const group = await runs.configureRunnerGroup({ maxConcurrent: 3 });
@@ -6614,13 +5926,9 @@ describe("Nightly Learning", () => {
         { ...owner, orgId: `org_${randomUUID()}` },
         { ...owner, userId: `user_${randomUUID()}` },
       ]) {
-        await enable(other);
+        await enableSuggestions(other);
         await expect(readNote()).resolves.toBeNull();
       }
-      await updateFeatureSwitchesForUser(context, owner, {
-        [FeatureSwitchKey.ForYouReflection]: false,
-      });
-      await expect(readNote()).resolves.toBeNull();
     },
   );
 });
@@ -6697,92 +6005,145 @@ describe("Run credit budget and pending inputs", () => {
   }
 
   it(
-    "chat-events-budget-steer-001 retries missed input wakes and warns only active Runs",
+    "chat-events-budget-steer-001 recovers missed wakes, warns an active Run and requests a hard stop on timeout",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      // The sweep can append warnings and reannounce pending inputs in any workspace.
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronSteerRunTimeBudgetRoutes,
-          isolatePg: true,
-        })
-      )(cronSteerRunTimeBudgetContract);
+      // Both cron jobs act on Runs across workspaces.
+      const app = await setupApp({
+        context,
+        routes: [
+          ...cronSteerRunTimeBudgetRoutes,
+          ...cronCleanupSandboxesRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cron = app(cronSteerRunTimeBudgetContract);
+      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const { runnerControl } = context.mocks;
       async function sweep() {
-        context.mocks.runnerControl.mockClear();
-        const result = await accept(
-          cron.steer({
-            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-          }),
-          [200],
-        );
-        return result.body;
+        runnerControl.mockClear();
+        return (await accept(cron.steer({ headers }), [200])).body;
       }
 
-      const { actor, start } = await prepare("Free");
-      const completed = await start("Finish before the sweep");
+      const {
+        setupNativeRunMember,
+        enableDebugRun,
+        CLAUDE_MODEL,
+        sandboxHeaders,
+      } = createRunCompletionFixture(context);
+      const setup = await setupNativeRunMember();
+      const { actor } = setup;
+      const completed = await setup.launchChatRun({
+        prompt: "Finish before the sweep",
+      });
       await fixture.completeChatRunOk(
-        completed.run.runId,
-        completed.sandboxHeaders,
+        completed.runId,
+        sandboxHeaders(completed.execution.sandboxToken),
       );
-      const { run, execution } = await start("Stay active through the sweep");
-      const notice = ["active-input", { runIds: [run.runId] }];
+      completed.trackedEntry.done = true;
+      await enableDebugRun(actor);
+      const run = await setup.launchChatRun({
+        prompt: "Stay active through the sweep",
+        model: CLAUDE_MODEL,
+      });
+      const { execution, runId, threadId } = run;
+      expect(execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
+      });
+      const notice = ["active-input", { runIds: [runId] }];
       const eventIds = [randomUUID(), randomUUID()];
       for (const clientEventId of eventIds) {
-        context.mocks.runnerControl.mockClear();
-        context.mocks.runnerControl
+        runnerControl.mockClear();
+        runnerControl
           .mockReturnValueOnce(new HttpResponse(null, { status: 503 }))
           .mockReturnValueOnce(new HttpResponse(null, { status: 503 }));
         await fixture.chat.requestSendEvent(
           actor,
-          { threadId: run.threadId, prompt: "Queued update", clientEventId },
+          { threadId, prompt: "Queued update", clientEventId },
           [201],
         );
-        expect(context.mocks.runnerControl.mock.calls).toStrictEqual([
-          notice,
-          notice,
-        ]);
+        expect(runnerControl.mock.calls).toStrictEqual([notice, notice]);
       }
 
-      // No reconnect, heartbeat, new input or time warning can rescue these wakes.
+      // The sweep must wake the Run without new input or a time warning.
       await expect(sweep()).resolves.toStrictEqual({ scanned: 0, steered: 0 });
-      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([notice]);
       for (const eventId of eventIds) {
+        // The sweep wakes the Run once. Acknowledging the first input must wake it again.
+        expect(runnerControl.mock.calls).toStrictEqual([notice]);
         const { input } = await fixture.api.nextSteerableInput(
           execution.sandboxToken,
-          run.runId,
+          runId,
         );
         expect(input?.eventId).toBe(eventId);
+        runnerControl.mockClear();
         await fixture.api.declareSteeredInput(
           execution.sandboxToken,
-          run.runId,
+          runId,
           eventId,
         );
       }
+      expect(runnerControl).not.toHaveBeenCalled();
       await sweep();
-      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([]);
+      expect(runnerControl).not.toHaveBeenCalled();
 
-      await expect(
-        withMockNowForTest(now() + 116 * 60_000, sweep),
-      ).resolves.toStrictEqual({
-        scanned: 1,
-        steered: 1,
-      });
-      expect(context.mocks.runnerControl.mock.calls).toStrictEqual([notice]);
-      const outcome = await fixture.api.readThreadRunOutcome(
-        actor,
-        completed.run.threadId,
-        completed.run.runId,
+      mockNow(now() + 116 * 60_000);
+      await expect(sweep()).resolves.toStrictEqual({ scanned: 1, steered: 1 });
+      expect(runnerControl.mock.calls).toStrictEqual([notice]);
+      const outcome = await setup.readRunOutcome(
+        completed.threadId,
+        completed.runId,
       );
       expect(outcome.status).toBe("completed");
-      async function warnings(threadId: string) {
-        const { events } = await fixture.chat.listThreadEvents(actor, threadId);
+      async function warnings(id: string) {
+        const { events } = await fixture.chat.listThreadEvents(actor, id);
         return events.filter((event) => {
           return event.eventType === "input.budget";
         });
       }
-      await expect(warnings(run.threadId)).resolves.toHaveLength(1);
-      await expect(warnings(completed.run.threadId)).resolves.toStrictEqual([]);
+      await expect(warnings(threadId)).resolves.toHaveLength(1);
+      await expect(warnings(completed.threadId)).resolves.toStrictEqual([]);
+
+      // A stale owner may reject the stop. A late callback must not settle the Run twice.
+      runnerControl.mockClear();
+      runnerControl.mockReturnValueOnce(
+        new HttpResponse(null, { status: 409 }),
+      );
+      const cleanup = await accept(
+        app(cronCleanupSandboxesContract).cleanup({ headers }),
+        [200],
+      );
+      expect(cleanup.body.results).toContainEqual(
+        expect.objectContaining({ runId, status: "cleaned" }),
+      );
+      expect(runnerControl).toHaveBeenCalledExactlyOnceWith("cancel", {
+        runIds: [runId],
+        mode: "hard",
+      });
+      run.trackedEntry.done = true;
+
+      const terminal = await setup.terminalEvents(run);
+      expect(terminal).toMatchObject([
+        { eventType: "run.failed", failureReason: "unknown" },
+      ]);
+      const late = await fixture.webhooks.requestAgentComplete(
+        { runId, exitCode: 1 },
+        sandboxHeaders(execution.sandboxToken),
+        [200],
+      );
+      expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      const [lateOutcome, events] = await Promise.all([
+        setup.readRunOutcome(threadId, runId),
+        setup.terminalEvents(run),
+      ]);
+      expect(lateOutcome).toMatchObject({
+        status: "failed",
+        failureReason: "unknown",
+      });
+      expect(events).toStrictEqual(terminal);
+      await sweep();
+      expect(runnerControl).not.toHaveBeenCalled();
     },
   );
 

@@ -1,15 +1,8 @@
 //! Dispatch intake preserves admission capacity and retry ownership.
 
 use super::*;
-use crate::home_image_cache::HomeImageCache;
 use crate::ingress::test_support::RUNNER_VERSION;
-use runner_host::paths::RunnerPaths;
-use runner_lifecycle::{
-    active_runs::ActiveRuns, home_image_cache::snapshot::HomeCacheStateSnapshot,
-    idle_pool::IdlePool, lifecycle::RunnerMode,
-};
 use serde_json::json;
-use tokio::sync::{Mutex as AsyncMutex, Notify, oneshot};
 use tokio::task::JoinHandle;
 
 fn body(identity: RunnerProcessIdentity, run_id: RunId, not_after: u64) -> String {
@@ -56,154 +49,40 @@ fn submit(
     })
 }
 
-fn preferred_probe(cache: HomeImageCache, mode: watch::Receiver<RunnerMode>) -> PreferredHomeProbe {
-    PreferredHomeProbe::new(
-        cache,
-        HomeCacheStateSnapshot::new(),
-        [("vm0/default".to_owned(), 1)].into(),
-        ActiveRuns::new(Arc::new(Notify::new())),
-        Arc::new(AsyncMutex::new(IdlePool::new(Default::default()))),
-        None,
-        mode,
-    )
-}
-
-fn preferred_body(identity: RunnerProcessIdentity, run_id: RunId, source: RunId) -> String {
-    let mut preferred: serde_json::Value =
-        serde_json::from_str(&body(identity, run_id, 2_000)).unwrap();
-    preferred["executionContext"]["reuseKey"] = json!("thread:preferred-admission");
-    preferred["preferredHomeCheckout"] = json!({
-        "predecessorRunId": source,
-        "waitUntil": 1_500,
-    });
-    preferred.to_string()
-}
-
-#[test]
-fn ordinary_dispatch_can_take_the_only_admission_slot_during_a_home_probe() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .start_paused(true)
-        .max_blocking_threads(1)
-        .build()
-        .unwrap();
-    runtime.block_on(async {
-        let root = tempfile::tempdir().unwrap();
-        let cache = HomeImageCache::new(RunnerPaths::new(root.path().to_path_buf()));
-        let (_mode, mode) = watch::channel(RunnerMode::Running);
-        let probe = preferred_probe(cache, mode);
-        let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(1)), Some(probe));
-
-        // Occupy the single blocking worker so the real probe stays pending.
-        let (started, waiting) = oneshot::channel();
-        let (release, released) = oneshot::channel();
-        let worker = tokio::task::spawn_blocking(move || {
-            started.send(()).unwrap();
-            let _ = released.blocking_recv();
-        });
-        waiting.await.unwrap();
-
-        let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
-        let preferred_id = RunId::new_v4();
-        let preferred = preferred_body(identity, preferred_id, RunId::new_v4());
-        let mut preferred_timing = DispatchTiming::start(RUNNER_VERSION);
-        let mut pending = Box::pin(intake.submit(
-            identity,
-            preferred_id,
-            preferred.as_bytes(),
-            intake.try_reserve().unwrap(),
-            1_000,
-            &mut preferred_timing,
-        ));
-        assert!(futures_util::poll!(pending.as_mut()).is_pending());
-        assert!(receiver.try_recv().is_err(), "probing must precede custody");
-
-        let ordinary_id = RunId::new_v4();
-        let ordinary = body(identity, ordinary_id, 2_000);
-        let ordinary_permit = intake.try_reserve().expect("probe released the slot");
-        let mut ordinary_timing = DispatchTiming::start(RUNNER_VERSION);
-        let ordinary = intake.submit(
-            identity,
-            ordinary_id,
-            ordinary.as_bytes(),
-            ordinary_permit,
-            1_000,
-            &mut ordinary_timing,
-        );
-        tokio::pin!(ordinary);
-        assert!(futures_util::poll!(ordinary.as_mut()).is_pending());
-        let work = receiver
-            .try_recv()
-            .expect("ordinary work entered admission");
-        assert_eq!(work.context.as_ref().unwrap().run_id, ordinary_id);
-        let accepted = Disposition::Accepted(Instant::now());
-        work.settle(accepted);
-        drop(work);
-        assert_eq!(ordinary.await, accepted);
-
-        release.send(()).unwrap();
-        worker.await.unwrap();
-        let work = tokio::select! {
-            work = receiver.recv() => work.expect("preferred work entered admission"),
-            result = &mut pending => panic!("preferred dispatch finished before admission: {result:?}"),
-        };
-        assert_eq!(work.context.as_ref().unwrap().run_id, preferred_id);
-        let accepted = Disposition::Accepted(Instant::now());
-        work.settle(accepted);
-        assert_eq!(pending.await, accepted);
-    });
-}
-
-#[tokio::test]
-async fn same_bytes_are_admitted_at_preference_expiry_while_home_is_still_locked() {
-    use crate::home_image_cache::{HomeImageLeaseIdentity, HomeImageLeaseRequest};
-    use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
-
-    let root = tempfile::tempdir().unwrap();
-    let cache = HomeImageCache::new(RunnerPaths::new(root.path().to_path_buf()));
-    let source = RunId::new_v4();
-    let lease = cache
-        .lease_active(HomeImageLeaseRequest {
-            identity: HomeImageLeaseIdentity {
-                run_id: source,
-                sandbox_id: sandbox::SandboxId::new_v4(),
-                profile_name: "vm0/default",
-                rootfs_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                reuse_key: Some("thread:preferred-admission"),
-                working_dir: CANONICAL_WORKING_DIR,
-                image_size_bytes: 1024 * 1024,
-            },
-            home_drive_available: true,
-        })
-        .await;
-    let (_mode, mode) = watch::channel(RunnerMode::Running);
-    let (intake, mut receiver) = DispatchIntake::new(
-        Arc::new(Semaphore::new(1)),
-        Some(preferred_probe(cache, mode)),
-    );
+#[tokio::test(start_paused = true)]
+async fn preferred_checkout_keeps_the_wire_deadline_and_source_across_replay() {
+    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(2)));
     let intake = Arc::new(intake);
     let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
-    let run_id = RunId::new_v4();
-    let body = preferred_body(identity, run_id, source);
-
-    let mut first = submit(&intake, identity, run_id, body.clone(), 1_000);
-    tokio::select! {
-        result = &mut first => assert_eq!(result.unwrap(), Disposition::Busy),
-        _ = receiver.recv() => panic!("contended offer took custody before expiry"),
+    let source = RunId::new_v4();
+    for (wait_until, remaining) in [(1_500, 500), (1_000, 0), (4_000, 1_000)] {
+        let run_id = RunId::new_v4();
+        let mut offer: serde_json::Value =
+            serde_json::from_str(&body(identity, run_id, 5_000)).unwrap();
+        offer["executionContext"]["reuseKey"] = json!("thread:preferred-admission");
+        offer["preferredHomeCheckout"] = json!({
+            "predecessorRunId": source, "waitUntil": wait_until,
+        });
+        let bytes = offer.to_string();
+        let started = tokio::time::Instant::now();
+        let first = submit(&intake, identity, run_id, bytes.clone(), 1_000);
+        let work = receiver.recv().await.unwrap();
+        let home = work.home_checkout.unwrap();
+        assert_eq!(home.source, source);
+        assert_eq!(
+            home.wait_until,
+            Some(started + Duration::from_millis(remaining))
+        );
+        let accepted = Disposition::Accepted(Instant::now());
+        work.settle(accepted);
+        assert_eq!(first.await.unwrap(), accepted);
+        assert_eq!(
+            submit(&intake, identity, run_id, bytes, 1_000)
+                .await
+                .unwrap(),
+            accepted
+        );
     }
-
-    // Advance only the request clock. The original Home lock stays held.
-    let mut retry = submit(&intake, identity, run_id, body, 1_500);
-    let work = tokio::select! {
-        work = receiver.recv() => work.expect("same-byte retry entered admission"),
-        result = &mut retry => panic!("same-byte retry finished before admission: {result:?}"),
-    };
-    assert_eq!(work.context.as_ref().unwrap().run_id, run_id);
-    assert_eq!(work.preferred_home_source, Some(source));
-    let accepted = Disposition::Accepted(Instant::now());
-    work.settle(accepted);
-    assert_eq!(retry.await.unwrap(), accepted);
-    drop(lease);
 }
 
 #[tokio::test]
@@ -224,7 +103,7 @@ async fn idle_listener_releases_expired_history_on_its_own_tick() {
     )
     .await
     .unwrap();
-    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)), None);
+    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)));
     runtime.enable_dispatch(intake);
     let socket = directory.join(format!("{}.sock", identity.runner_id()));
     let run_id = RunId::new_v4();
@@ -269,7 +148,7 @@ async fn idle_listener_releases_expired_history_on_its_own_tick() {
 #[tokio::test]
 async fn original_window_replays_then_reclaims_settled_history_without_closing_new_intake() {
     let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
-    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)), None);
+    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)));
     let intake = Arc::new(intake);
     let mut originals = Vec::new();
     for accepted in [true, false] {
@@ -350,7 +229,7 @@ async fn original_window_replays_then_reclaims_settled_history_without_closing_n
 #[tokio::test]
 async fn owner_loss_is_unknown_and_never_reopens_original_input_after_expiry() {
     let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
-    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)), None);
+    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)));
     let intake = Arc::new(intake);
     let run_id = RunId::new_v4();
     let bytes = body(identity, run_id, 2_000);
@@ -377,7 +256,7 @@ async fn owner_loss_is_unknown_and_never_reopens_original_input_after_expiry() {
 #[tokio::test]
 async fn history_expiry_does_not_drop_owned_admission_or_its_existing_observers() {
     let identity = RunnerProcessIdentity::new(uuid::Uuid::new_v4(), 1).unwrap();
-    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)), None);
+    let (intake, mut receiver) = DispatchIntake::new(Arc::new(Semaphore::new(4)));
     let intake = Arc::new(intake);
     let run_id = RunId::new_v4();
     let bytes = body(identity, run_id, 2_000);

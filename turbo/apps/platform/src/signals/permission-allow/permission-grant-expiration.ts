@@ -1,4 +1,3 @@
-import { command, computed, state } from "ccstate";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 
 import { now } from "../../lib/time.ts";
@@ -76,21 +75,3 @@ export function permissionGrantExpiryText(
     { count: hourCount },
   );
 }
-
-const internalPermissionGrantExpiresInByScope$ = state<
-  Record<string, UserPermissionGrantExpiresIn>
->({});
-
-export const permissionGrantExpiresInByScope$ = computed((get) => {
-  return get(internalPermissionGrantExpiresInByScope$);
-});
-
-export const setPermissionGrantExpiresIn$ = command(
-  ({ get, set }, scope: string, expiresIn: UserPermissionGrantExpiresIn) => {
-    const current = get(internalPermissionGrantExpiresInByScope$);
-    set(internalPermissionGrantExpiresInByScope$, {
-      ...current,
-      [scope]: expiresIn,
-    });
-  },
-);

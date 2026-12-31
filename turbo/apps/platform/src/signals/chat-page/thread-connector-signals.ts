@@ -1,3 +1,8 @@
+import {
+  localAccountPolicies,
+  localConnectorAccounts$,
+} from "../connector-directory.ts";
+import { inspectBuiltinAccounts } from "../builtin-account-setup.ts";
 import { command, computed, state, type State } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
@@ -11,6 +16,55 @@ import {
   withMemberAccount,
 } from "../external/connectors.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
+
+function targetDefaultAccount(
+  target: ConnectorAccountTarget,
+  reloadVersion$: State<number>,
+) {
+  return computed(async (get) => {
+    get(reloadVersion$);
+    if (target.kind === "builtin") {
+      const local = await get(localConnectorAccounts$);
+      if (local) {
+        const rows = local.filter((row) => {
+          return row.connectorSlug === target.connectorSlug;
+        });
+        const current = rows.find((row) => {
+          return row.isDefault;
+        });
+        if (!current) {
+          return rows.length ? undefined : null;
+        }
+        const checked = await inspectBuiltinAccounts(get(apiClient$), [
+          current,
+        ]);
+        if (checked) {
+          return checked.get(current.id);
+        }
+      }
+    }
+    const result = await accept(
+      get(apiClient$)(connectorAccountsContract).connections({
+        query: {
+          ...target,
+          limit: 1,
+          ...(target.kind === "builtin"
+            ? { includeScopeMismatch: "true" as const }
+            : {}),
+        },
+      }),
+      [200, 404],
+    );
+    // A missing target or a list without a default cannot be treated as a first connection.
+    if (
+      result.status === 404 ||
+      (!result.body.defaultConnection && result.body.connections.length > 0)
+    ) {
+      return undefined;
+    }
+    return result.body.defaultConnection;
+  });
+}
 
 function createTargetSignals(
   target: ConnectorAccountTarget,
@@ -26,22 +80,32 @@ function createTargetSignals(
     target.kind === "builtin"
       ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
       : undefined;
+  const defaultAccount$ = targetDefaultAccount(target, reloadVersion$);
   const catalogItem$ = computed(async (get) => {
     const definition = definition$ && (await get(definition$));
-    if (!definition || target.kind !== "builtin") {
+    if (!definition) {
       return null;
     }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connections({
-        query: { ...target, limit: 1, includeScopeMismatch: "true" },
-      }),
-      [200],
-    );
-    return withMemberAccount(definition, result.body.defaultConnection);
+    const account = await get(defaultAccount$);
+    return account === undefined
+      ? null
+      : withMemberAccount(definition, account);
   });
   const policies$ = computed(async (get) => {
     get(reloadVersion$);
     get(accessReload$);
+    if (target.kind === "builtin") {
+      const localAccounts = await get(localConnectorAccounts$);
+      if (localAccounts) {
+        return new Map(
+          localAccountPolicies(localAccounts, target.connectorSlug).map(
+            (policy) => {
+              return [policy.connectionId, policy.enabled] as const;
+            },
+          ),
+        );
+      }
+    }
     const result = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({
         query: target,
@@ -101,6 +165,7 @@ function createTargetSignals(
       return get(reloadVersion$);
     }),
     invalidate$,
+    defaultAccount$,
     definition$,
     catalogItem$,
     connection,

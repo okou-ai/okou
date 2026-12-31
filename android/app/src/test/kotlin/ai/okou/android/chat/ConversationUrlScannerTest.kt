@@ -1,60 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.chat.ConnectorConversationAction as CardAction
-import ai.okou.android.chat.ConversationActionBlock as ActionBlock
+import ai.okou.android.BuildConfig
 import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
-import ai.okou.android.connectors.PermissionDuration
-import ai.okou.android.settings.CodexResetRequest
-import java.util.Locale
 import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationUrlScannerTest : ConversationLinkFixture() {
-
-    @Test
-    fun elicitationAndOptionsLinksKeepPayloadsAndWaitForTheStreamingBoundary() {
-        val elicitation = elicitationFixtureLink(thread = threadId)
-        val options = optionsFixtureLink(thread = threadId)
-        for (url in listOf(elicitation, options)) {
-            val link = bareLinks(url).single()
-            assertEquals(url, link.destination)
-            assertFalse(url, link.terminated)
-            assertTrue(url, bareLinks("$url ").single().terminated)
-        }
-        assertTrue(action(elicitation) is ActionBlock.Elicitation)
-        assertTrue(action(options) is ActionBlock.Options)
-        assertUnavailable(elicitationFixtureLink(thread = otherThreadId))
-        assertUnavailable(optionsFixtureLink(thread = otherThreadId))
-    }
-
-    @Test
-    fun inlineParserKeepsUrlTokensAndExplicitMarkdownBoundaries() {
-        val destination = "https://example.com/a*b*c?name=_value_&page=2"
-        val source =
-            """
-            $destination **after**
-
-            [Read $destination][ref]
-
-            `$destination`
-
-            | Link |
-            | --- |
-            | escaped \| pipe $destination |
-
-            [ref]: https://example.org/reference
-            """
-                .trimIndent()
-        val nodes = markdownNodes(source)
-        val bareLinks = nodes.filterIsInstance<BareConversationLink>()
-        assertEquals(List(3) { destination }, bareLinks.map { it.destination })
-        val actualDestination = nodes.filterIsInstance<Link>().single().destination
-        assertEquals("https://example.org/reference", actualDestination)
-        assertEquals(1, nodes.filterIsInstance<StrongEmphasis>().size)
-        val span = bareLinks.first().sourceSpans.single()
-        assertEquals(destination, source.substring(span.inputIndex, span.inputIndex + span.length))
-    }
 
     @Test
     fun streamingTableLinkRecognizesAClosingSpaceAfterAnEscapedPipe() {
@@ -66,32 +18,6 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         assertEquals(listOf(false, false), bareLinks(adjacent).map { it.terminated })
         assertEquals(listOf(false, true), bareLinks("$adjacent ").map { it.terminated })
         assertEquals(listOf(false, true), bareLinks("$adjacent|").map { it.terminated })
-    }
-
-    @Test
-    fun bareUrlKeepsLiteralMarkdownCharactersInItsDestination() {
-        for (url in
-            listOf(
-                "https://example.com/archive.zip_backup/part",
-                "https://example.com/foo._bar_.py",
-                "https://example.com/pkg/__init__.py",
-                "https://example.com/foo*bar*baz",
-                "https://example.com/report.md_2026",
-                "https://example.com/report.md*production",
-                "https://example.com/report.md*production*",
-                "https://example.com/report.md*production*version",
-                "https://example.com/site/~",
-                "https://example.com/path_(section)/photo.jpg",
-                "https://example.com/files/Quarterly_(2026).pdf",
-                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Confirm_file_",
-            )) {
-            val source = "Open ($url) next."
-            val link = bareLinks(source).single()
-            assertEquals(url, link.destination)
-            assertTrue(url, link.terminated)
-            val span = link.sourceSpans.single()
-            assertEquals(url, source.substring(span.inputIndex, span.inputIndex + span.length))
-        }
     }
 
     @Test
@@ -115,150 +41,6 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun incompleteInlineHtmlKeepsQuotedValuesLiteralAcrossSoftBreaks() {
-        val visible = "https://example.com/visible"
-        for (source in
-            listOf(
-                """
-                Example <a title="https://example.com/title >
-                /artifacts/inside.png" href='/artifacts/second.png'
-                After $visible
-                """
-                    .trimIndent(),
-                "Compare <10, then $visible",
-                "Write `<a title=\"https://example.com/example` before $visible",
-                "Write \\<a title=\"text before $visible",
-            )) {
-            assertEquals(listOf(visible), bareLinks(source).map { it.destination })
-        }
-    }
-
-    @Test
-    fun trustedPlatformOriginsMatchConfiguredVariantsAndPreviewHosts() {
-        val web = "https://staging-app.example.test"
-        val api = "https://staging-api.example.test"
-        for (url in
-            listOf(
-                "https://staging-app.example.test/connectors/github/connect",
-                "https://staging-api.example.test/connectors/github/connect",
-                "https://staging-platform.example.test/connectors/github/connect",
-                "https://staging-www.example.test/connectors/github/connect",
-                "https://app.okou.ai/connectors/github/connect",
-                "https://pr-42-app.vm7.ai/connectors/github/connect",
-                "https://pr-42-platform.vm7.ai/connectors/github/connect",
-                "/connectors/github/connect",
-            )) assertNotNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
-        for (url in
-            listOf(
-                "https://app.okou.ai.evil.com/connectors/github/connect",
-                "https://evil.vm7.ai/connectors/github/connect",
-                "http://app.okou.ai/connectors/github/connect",
-                "https://app.okou.ai:8443/connectors/github/connect",
-                "http://pr-42-app.vm7.ai/connectors/github/connect",
-                "/foo/../connectors/github/connect",
-                "https://user@app.okou.ai/connectors/github/connect",
-                "https://@app.okou.ai/connectors/github/connect",
-                "https://app.okou.ai/foo/../connectors/github/connect",
-                "https://app.okou.ai/foo/%2e%2E/connectors/github/connect",
-                "/foo/.%2e/connectors/github/connect",
-                "https://app.okou.ai/connectors/github/con nect",
-                "https://app.okou.ai\\connectors/github/connect",
-                "//app.okou.ai/connectors/github/connect",
-                "javascript:alert(1)",
-            )) {
-            assertNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))
-        }
-
-        fun assertPlan(url: String, paywall: Boolean) {
-            val plan = ConversationHandoff.Plan(url, presentationPaywall = paywall)
-            val actual =
-                classifyConversationActionUrl(
-                    url,
-                    actionContext,
-                    "https://app.okou.ai",
-                    "https://api.okou.ai",
-                )
-            assertEquals(url, HandoffAction(url, plan), actual)
-        }
-
-        val upgrade = "/?settings=billing&billingView=plans"
-        for (origin in listOf("https://platform.okou.ai", "https://pr-42-platform.vm7.ai")) {
-            val url = "$origin$upgrade"
-            assertPlan(url, paywall = false)
-            for (runId in listOf(threadId, threadId.uppercase(Locale.ROOT))) assertPlan(
-                "$url&presentationPaywallRun=$runId",
-                paywall = true,
-            )
-        }
-        val lookalike = "https://platform.okou.ai.example.org$upgrade"
-        assertNull(action(lookalike))
-        assertNull(action("$lookalike&presentationPaywallRun=$threadId"))
-        for (malformed in
-            listOf(
-                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=not-a-uuid",
-                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=",
-                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=$threadId&presentationPaywallRun=$actionId",
-            )) assertPlan(malformed, paywall = false)
-        val relativePaywall = "$upgrade&presentationPaywallRun=$threadId"
-        assertEquals(listOf(relativePaywall), bareLinks(relativePaywall).map { it.destination })
-    }
-
-    @Test
-    fun bareUrlBoundariesAcceptUnicodeDelimitersAndRejectEmbeddedPrefixes() {
-        val url = "https://a.okou.io/abc1234567.png"
-        val flag = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC7F"
-        for (source in
-            listOf(
-                "链接：$url。",
-                "1\uFE0F\u20E3$url",
-                "❤️$url",
-                "$flag$url",
-                "```kotlin\nif (a <b) return\n```\n\n$url",
-                "For <p90: $url",
-                "When a <b and $url",
-                "When a <b then \"$url\"",
-            )) assertEquals(source, listOf(url), bareLinks(source).map { it.destination })
-        assertEquals(url, markdownNodes("<$url>").filterIsInstance<Link>().single().destination)
-        val actualDestination = bareLinks("「/artifacts/abc1234567.png」").single().destination
-        assertEquals("/artifacts/abc1234567.png", actualDestination)
-        val permission = "/connectors/permissions?permission=read&orgId=org_1&userId=user_1"
-        assertEquals(permission, bareLinks("Latency (<p90)\n\n$permission").single().destination)
-
-        for (embedded in
-            listOf(
-                "prefix$url",
-                "foo/artifacts/abc1234567.png",
-                "url=$url",
-                "foo_$url",
-                "e\u0301$url",
-                "<a href=\"$url\"",
-                "<iframe title=\"a>b\" src='/artifacts/abc1234567.png'",
-            )) assertTrue(embedded, bareLinks(embedded).isEmpty())
-    }
-
-    @Test
-    fun bareUrlDestinationsStripProsePunctuationWhilePreservingWalletSignatures() {
-        fun destination(value: String) = bareLinks(value).single().destination
-
-        val expectedText = "https://a.okou.io/abc1234567.png"
-        assertEquals(expectedText, destination("https://a.okou.io/abc1234567.png。**"))
-        assertEquals(
-            "https://app.okou.ai/connectors/github/connect?threadId=$threadId",
-            destination("https://app.okou.ai/connectors/github/connect?threadId=$threadId),"),
-        )
-        val wallet = "https://login.link.com/auth?scope=payment_methods.agentic&state=sig_abc_123_"
-        assertEquals(wallet, destination("$wallet."))
-        assertEquals(wallet, destination("$wallet）"))
-        val multiScopeWallet =
-            "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
-        assertEquals(multiScopeWallet, destination("$multiScopeWallet."))
-
-        val storedBatch = "/mail/drafts/batch?batch=$actionId"
-        assertEquals(storedBatch, destination("$storedBatch."))
-        assertEquals(storedBatch, destination("$storedBatch）"))
-    }
-
-    @Test
     fun mailReviewUsesTrustedStoredBatchIdsAndSingleDraftPaths() {
         val shortLink = "/mail/drafts/batch?batch=$actionId"
         assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink))
@@ -272,262 +54,87 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     }
 
     @Test
-    fun streamingUrlBoundaryHoldsUnterminatedTailUntilWhitespaceOrClosingWrapper() {
-        val url = "https://a.okou.io/abc1234567.png"
-        val raw = "Open $url"
-        val separated = bareLinks("Result\u00A0$url\u3000下一步").single()
-        assertEquals(url, separated.destination)
-        assertTrue(separated.terminated)
-        assertFalse(hasStreamingUrlBoundary(raw, raw.length))
-        assertFalse(hasStreamingUrlBoundary("$raw.", raw.length))
-        for (suffix in listOf(" ", "\n", ")", "）", "】", ". Next", "。 ")) assertTrue(
-            "suffix: [$suffix]",
-            hasStreamingUrlBoundary(raw + suffix, raw.length),
-        )
-
-        val first = "https://[2001:db8::1]/images?size[]=small"
-        val second = "https://example.com/?filter=items[0]"
-        val wrapped = "[$first]{$second}Next"
-        assertEquals(listOf(first, second), bareLinks(wrapped).map { it.destination })
-    }
-
-    @Test
-    fun connectorActionsKeepTheirValidatedTargetsAndOptions() {
-        val validBatchItems =
-            """
-            [
-              {"connectorSlug":"slack","permission":"repo:read"},
-              {"connectorSlug":"github","permission":"repo:write"},
-              {"connectorSlug":"github","permission":"repo:read"},
-              {"connectorSlug":"github","permission":"repo:write"}
-            ]
-            """
-                .trimIndent()
-        fun classify(url: String) =
-            (action(url) as ExternalBlock.Connector)
-                .also {
-                    assertEquals(url, it.originalUrl)
-                    assertEquals(threadId, it.request.threadId)
-                }
-                .request
-        val authorize = CardAction.Authorize("github", null)
-        val expected = ConnectorConversationRequest(threadId, "Continue", authorize)
-        assertEquals(expected, classify(authorizeUrl))
-        assertEquals(CardAction.CustomConnect("_my-conn"), classify(customConnectUrl).action)
-        assertEquals(CardAction.CustomReconnect(accountId, deviceId), classify(reconnectUrl).action)
-        val approvalUrl =
-            "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue"
-        val approval = CardAction.MemberApproval("github", false, accountId, requestId)
-        assertEquals(approval, classify(approvalUrl).action)
-        val single = classify(permissionsUrl)
-        assertEquals("Check tax + fees", single.prompt)
-        val expectedValue =
-            CardAction.Permissions(
-                listOf(Permission("github", "read")),
-                true,
-                PermissionDuration.Hour,
-                false,
-                "GET",
-                "/files",
-                "Review",
-            )
-        assertEquals(expectedValue, single.action)
-        val batch =
-            "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue"
-        assertEquals(
-            CardAction.Permissions(
-                listOf(
-                    Permission("github", "repo:read"),
-                    Permission("github", "repo:write"),
-                    Permission("slack", "repo:read"),
-                ),
-                true,
-                PermissionDuration.Day,
-                true,
-            ),
-            classify(batch).action,
-        )
-        val oneItemBatch =
-            "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1"
-        val items = listOf(Permission("github", "repo:read"))
-        val oneHour = CardAction.Permissions(items, true, PermissionDuration.Hour, true)
-        assertEquals(oneHour, classify(oneItemBatch).action)
-    }
-
-    @Test
-    fun browserInputPromotesOnlyTheExactCurrentThreadRequest() {
-        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
-        val url = "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue+task"
-        val request = BrowserUserActionRequest(validToken, threadId, "Continue task")
-        assertEquals(ExternalBlock.BrowserUserAction(url, request), action(url))
-        assertUnavailable(
-            listOf(
-                url.replace(threadId, otherThreadId),
-                "$url#fragment",
-                "$url&threadId=$threadId",
-                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%ZZ",
-                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%FF",
-            ),
-        )
-        // Non-app service origins stay ordinary links on /connectors/:slug/connect.
-        for (host in listOf("api.okou.ai", "www.okou.ai")) {
-            val link = "https://$host/connectors/github/connect"
-            assertNull(link, action(link))
-        }
-        assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
-        assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
-    }
-
-    @Test
-    fun browserAndCodexLinksKeepTheServerRequestAndExplicitContinuationScope() {
+    fun browserActionsKeepTheirTrustedDestinationAndRejectCrossChatCallbacks() {
         val token = "vm0_browser_authorization_request_${"A".repeat(43)}"
+        val inputToken = "vm0_browser_user_action_${"B".repeat(43)}"
         val authorization = "/browser/authorize/$token"
-        val callback =
-            "https://app.okou.ai$authorization?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
-        val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
+        val input = "/browser/actions/$inputToken"
+        val callback = "?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
+        assertNull(action(authorization))
+        assertNull(action("https://app.okou.ai$authorization$callback"))
+        val request = BrowserUserActionRequest(inputToken, threadId, "Check A + B")
+        assertEquals(
+            ExternalBlock.BrowserUserAction(input + callback, request),
+            action(input + callback),
+        )
+        assertUnavailable(input + callback.replace(threadId, otherThreadId))
+        assertNull(action("https://other.example$input$callback"))
+        assertNull(action("https://app.okou.ai/other/..$input$callback"))
+    }
 
-        for ((url, prompt) in listOf(authorization to null, callback to "Check A + B")) {
-            val target = BrowserAuthorizationTarget(token, threadId, prompt)
-            assertEquals(url, ExternalBlock.BrowserAuthorization(url, target), action(url))
-        }
-        val expected =
-            ExternalBlock.WorkspaceAction(
-                reset,
-                CodexResetRequest(accountId, requestId),
+    @Test
+    fun confirmationRetainsTheWholeLabelOnceAndWaitsForStreamingBoundaries() {
+        val url = BuildConfig.WEB_ORIGIN.trimEnd('/') + "/actions/$actionId"
+        val label = "Choose **Drive** account second@example.invalid"
+        val hooks =
+            MarkdownParseHooks(
+                classifyAction = { destination, _, _ -> action(destination) },
+                standaloneParagraphAction = ::classifyStandaloneConversationAction,
             )
-        assertEquals(expected, action(reset))
-        assertUnavailable(
-            listOf(
-                "/browser/authorize/not-a-request-token",
-                "$authorization?threadId=$otherThreadId&callbackPrompt=Continue",
-                "$authorization?threadId=$threadId",
-                "$callback&threadId=$threadId",
-                "$authorization#stale",
-                "$reset&idempotencyKey=$deviceId",
-                "$reset&callbackPrompt=Continue",
-            ),
+        fun parse(source: String, streaming: Boolean = false) =
+            (markdownBlocks(
+                        source,
+                        interactiveLinks = true,
+                        requireUrlTerminator = streaming,
+                        parseHooks = hooks,
+                    )
+                    .single() as MarkdownBlock.Paragraph)
+                .content
+        val labeled = parse("[$label]($url)", streaming = true)
+        val card = labeled.actions.single()
+        assertEquals(ExternalBlock.Approval(url, actionId, threadId), card.payload)
+        assertEquals(
+            "Choose Drive account second@example.invalid",
+            labeled.text.text.substring(0, card.start),
         )
-        assertNull(action("https://other.example$authorization"))
-        assertNull(classifyConversationActionUrl(reset, null))
+        assertTrue(card.retainsLabel)
+        assertEquals(card.start, card.end)
+        val bare = parse(url).actions.single()
+        assertEquals(0, bare.start)
+        assertEquals(url.length, bare.end)
+        assertFalse(bare.retainsLabel)
+        assertTrue(parse(url, streaming = true).actions.isEmpty())
+        assertTrue(parse("[Select]($url", streaming = true).actions.isEmpty())
+        assertTrue(parse("[$label]($url.)").actions.isEmpty())
     }
 
     @Test
-    fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
-        val query = "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
-        val callback = "$query&threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
-        val request = RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose build", null)
-        for (slash in listOf("", "/")) assertRemoteRequest(
-            "/chats/$threadId$slash?$callback",
-            request.copy(callbackPrompt = "Use build + logs"),
-        )
-        val source = "/chats/$threadId?$callback"
-        val withoutCallback = "/chats/$threadId?$query"
-        assertRemoteRequest(
-            "$withoutCallback&remoteService=exec",
-            request.copy(service = RemoteDeviceService.EXEC),
-        )
-        assertRemoteRequest(withoutCallback, request)
-        assertTrue(conversationLink(source) is ConversationLink.Web)
-        assertNull(action("https://example.org$source"))
-        assertUnavailable(
+    fun onlyCanonicalActionUrlsBecomeApprovals() {
+        val path = "/actions/$actionId"
+        val url = BuildConfig.WEB_ORIGIN.trimEnd('/') + path
+        val card = ExternalBlock.Approval(url, actionId, threadId)
+        assertEquals(card, action(path))
+        assertEquals(card, action(url))
+        assertEquals(card.copy(threadId = null), classifyStandaloneConversationAction(url))
+        for (legacy in
             listOf(
-                "$source&actionId=$requestId",
-                "$source&%74hreadId=$threadId",
-                "$withoutCallback&callbackPrompt",
-                "$withoutCallback&callbackPrompt=Continue",
-                "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
-                "/chats/$otherThreadId?$query",
-                "$withoutCallback&remoteService=ssh",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build",
-            ),
-        )
-    }
-
-    @Test
-    fun retiredCrossChatCrossMemberAndMalformedActionUrlsBecomeUnavailable() {
-        val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
-        val invalidUrls =
-            listOf(
-                // Retired connector account select
-                "/connectors/accounts/$accountId/select?kind=builtin&connectorSlug=github",
-                // Cross-chat member-approval
-                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$otherThreadId&callbackPrompt=Continue",
-                // Missing required threadId or duplicate query keys on connector connect
-                "/connectors/github/connect",
-                "/connectors/github/connect?threadId=$threadId&threadId=$threadId",
-                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&connectorSlug=slack&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
-                // Cross-member single permission
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_other&userId=user_1",
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_other",
-                // Malformed single permission action, slug, expiry, or duplicate query keys
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=grant",
-                "/connectors/permissions?connectorSlug=Bad_Slug&permission=read&orgId=org_1&userId=user_1",
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&action=deny&expiresIn=1h",
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
-                "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
-                "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
-                // Missing idempotencyKey on subscription reset
-                "/subscriptions/$accountId/reset",
-                // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner
-                "/banking/access?reason=%20%20&threadId=$threadId&callbackPrompt=Continue",
-                "/banking/access?reason=+++&threadId=$threadId&callbackPrompt=Continue",
-                "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
-                "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
-                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=+",
-                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
-                // Extra query param or bad token on browser user action
-                "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",
-                "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue&extra=1",
-                "/browser/actions/$validToken/nested?threadId=$threadId&callbackPrompt=Continue",
-            )
-        assertUnavailable(invalidUrls)
-    }
-
-    @Test
-    fun gmailAttachmentLinkPromotesOnlyExactTrustedCurrentThreadUrlWithoutQuery() {
-        val relative = "/chats/$threadId#gmail-attachment"
-        val bare = bareLinks(relative).single()
-        assertEquals(relative, bare.destination)
-        assertFalse(bare.terminated)
-        assertTrue(bareLinks("$relative ").single().terminated)
-
-        for (valid in
-            listOf(
-                relative,
-                "/chats/${threadId.uppercase()}#gmail-attachment",
-                "https://app.okou.ai$relative",
-                "https://pr-42-app.vm7.ai$relative",
+                "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
+                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build",
+                "/mail/drafts/$actionId",
+                "/mail/drafts/batch?batch=$actionId",
+                "/connectors/github/connect?threadId=$threadId",
+                "/connectors/permissions?permission=search",
+                "https://other.example$path",
+                "https://user@app.okou.ai$path",
+                "$url?duration=1h",
+                "$url#approve",
+                "$path/",
+                "/actions/not-a-uuid",
+                "/connectors/oauth/confirm?attemptId=$actionId",
+                ".$path",
             )) {
-            assertEquals(ExternalBlock.GmailAttachment(valid), action(valid))
-            assertWebPath(valid)
+            assertNull(legacy, action(legacy))
+            assertNull(legacy, classifyStandaloneConversationAction(legacy))
         }
-        for (path in
-            listOf(
-                "/chats/$threadId/#gmail-attachment",
-                "/chats/$threadId?from=chat#gmail-attachment",
-            )) {
-            assertNull(path, action(path))
-            assertWebPath(path)
-        }
-
-        for (ignored in
-            listOf(
-                "/chats/$otherThreadId#gmail-attachment",
-                "/chats/not-a-uuid#gmail-attachment",
-                "/chats/$threadId?#gmail-attachment",
-                "/chats/$threadId#gmail%2Dattachment",
-                "/chats/$threadId#GMAIL-ATTACHMENT",
-                "/chats/$threadId#gmail-other",
-                "/chats/$threadId#event-123",
-                "/chats/$threadId#run-456",
-                "/chats/$threadId",
-                "https://example.org$relative",
-                "/foo/../chats/$threadId#gmail-attachment",
-            )) assertNull(ignored, action(ignored))
-        assertNull(classifyConversationActionUrl(relative, null))
-        assertUnavailable(
-            "/subscriptions/$accountId/reset?idempotencyKey=$requestId#gmail-attachment",
-        )
     }
 }

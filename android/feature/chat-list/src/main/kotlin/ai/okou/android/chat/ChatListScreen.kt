@@ -272,8 +272,8 @@ fun ChatListScreen(
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
     startupPending: Boolean,
-    startupRecovery: @Composable (() -> Unit)?,
     ground: () -> Color,
+    startupFailed: Boolean = false,
     openProjectCreation: (() -> Unit)? = null,
     retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
@@ -561,10 +561,13 @@ fun ChatListScreen(
         filterFocusPending = filter
         selectFilter(filter)
     }
-    // Whether archived ungrouped chats are left out of the inbox.
-    val hasArchivedInboxChats =
+    // Only an empty Inbox needs this scan. Keep its result across filter changes.
+    val hasArchivedInboxChats by
         remember(state.threads) {
-            state.threads.any { it.archived && it.hidden != true && it.projectId == null }
+            val threads = state.threads
+            lazy(LazyThreadSafetyMode.NONE) {
+                threads.any { it.archived && it.hidden != true && it.projectId == null }
+            }
         }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
@@ -576,10 +579,10 @@ fun ChatListScreen(
         state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
     val firstLoadFailed =
         when {
-            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed
+            needsInboxProjects -> state.projectsPhase == ChatReadPhase.Failed || startupFailed
             state.hasUsableList -> false
-            missingUnread -> state.indicatorsNonRetryableFailure
-            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
+            missingUnread -> state.indicatorsNonRetryableFailure || startupFailed
+            else -> state.listReadFailure == ChatListReadFailure.NeedsRetry || startupFailed
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
     val skeletonVisible =
@@ -591,11 +594,9 @@ fun ChatListScreen(
                     missingUnread -> state.indicatorsSkeletonStartedAt
                     else -> state.listSkeletonStartedAt
                 }
-            if (startupRecovery != null && startedAt == null) false
-            else
-                key(state.filter) {
-                    rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
-                }
+            key(state.filter) {
+                rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
+            }
         }
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
@@ -776,7 +777,6 @@ fun ChatListScreen(
                         }
                         if (inlineControls != null) inlineControls()
                         else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
-                        startupRecovery?.invoke()
                         if (!hasUsableList && skeletonVisible) {
                             OkouLoadingRow(
                                 stringResource(R.string.chat_loading),
@@ -1069,7 +1069,12 @@ fun ChatListScreen(
                                                         it,
                                                         threadIndex,
                                                     )
-                                                state.rowActions(it, actionGroup, actionIndex)
+                                                state.rowActions(
+                                                    it,
+                                                    actionGroup,
+                                                    actionIndex,
+                                                    includeProjectMove = false,
+                                                )
                                             }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],

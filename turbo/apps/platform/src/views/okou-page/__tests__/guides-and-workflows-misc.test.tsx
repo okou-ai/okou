@@ -1,3 +1,5 @@
+import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import {
   computerUseHostSchema,
@@ -52,30 +54,18 @@ import {
   mockSlack,
 } from "./connector-integrations-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
-import {
-  action,
-  billing,
-  packages,
-  setBilling,
-} from "./workspace-billing-fixtures.ts";
+import { action } from "./workspace-billing-fixtures.ts";
 
 const context = testContext();
 
-async function openComputers(
-  role: "admin" | "member" = "admin",
-  shared = false,
-) {
+async function openComputers(shared = false) {
   context.mocks.data.org({
     tier: "limited-free-1",
-    role,
+    role: "member",
     computerLimit: 1,
     computerUpgrade: { tier: "pro", limit: 5 },
   });
-  setBilling(context, () => {
-    return billing("limited-free-1");
-  });
-  packages(context);
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+  mockDeviceDirectory(context, () => {
     const id = crypto.randomUUID();
     const displayName = shared ? "Shared Node" : "Work Mac";
     const devices = [
@@ -95,7 +85,7 @@ async function openComputers(
         ],
       },
     ];
-    return respond(200, { devices });
+    return { devices };
   });
   await setupPage({
     context,
@@ -106,11 +96,10 @@ async function openComputers(
 
 test("owned phones, Macs and standalone Nodes share chat and permissions while only browser-panel hosts link to dashboard", async () => {
   context.mocks.data.org({
-    computerLimit: 3,
     role: "admin",
     tier: "limited-free-1",
   });
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+  mockDeviceDirectory(context, () => {
     const devices = (["desktop", "standalone", "android"] as const).map(
       (hostKind) => {
         const id = crypto.randomUUID();
@@ -149,11 +138,10 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
         };
       },
     );
-    return respond(200, { devices });
+    return { devices };
   });
   await setupPage({ context, path: "/computers" });
-  await screen.findByText("3 of 3 registered");
-  expect(screen.getByText("Pixel")).toBeVisible();
+  await expect(screen.findByText("Pixel")).resolves.toBeInTheDocument();
   expect(screen.getByLabelText("Manage Pixel permissions")).toBeInTheDocument();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
@@ -165,37 +153,20 @@ test("owned phones, Macs and standalone Nodes share chat and permissions while o
   ).toHaveLength(3);
 });
 
-test("a Free admin at the computer limit can open the plan chooser", async () => {
+test("a Free member with a registered Mac can connect another device", async () => {
   const connect = await openComputers();
-  await screen.findByText("1 of 1 registered");
+  await screen.findByText("Work Mac");
   click(connect);
-  const notice = await screen.findByRole("dialog", {
-    name: "Device limit reached",
-  });
-  expect(notice).toHaveTextContent("5 devices per person");
-  click(await findFastControl("button", "Upgrade to Pro", notice));
-  await screen.findByRole("dialog", { name: "Choose a plan" });
+  await expect(
+    screen.findByText("Download for macOS"),
+  ).resolves.toBeInTheDocument();
 });
 
-test("members at the Free limit see admin guidance", async () => {
-  click(await openComputers("member"));
-  const notice = await screen.findByRole("dialog", {
-    name: "Device limit reached",
-  });
-  expect(notice).toHaveTextContent("Ask a workspace admin to upgrade.");
-  expect(
-    queryAllByRoleFast("button", notice).map((button) => {
-      return button.textContent;
-    }),
-  ).not.toContain("Upgrade to Pro");
-});
-
-test("a shared standalone Node leaves the Free member's slot available", async () => {
-  const connect = await openComputers("member", true);
+test("a member can connect a device from the shared Node list", async () => {
+  const connect = await openComputers(true);
   click(await findFastControl("tab", /Shared with me/));
   await expect(screen.findByText("Shared Node")).resolves.toBeVisible();
   click(connect);
-  await screen.findByText("0 of 1 registered");
   await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
 });
 
@@ -210,8 +181,8 @@ async function openComputer(
   let version = "1.9.0";
   let presenceAvailable = true;
   const requests: string[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
+  mockDeviceDirectory(context, () => {
+    return {
       devices: [
         {
           id,
@@ -230,7 +201,7 @@ async function openComputer(
           ],
         },
       ],
-    });
+    };
   });
   context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
     if (!presenceAvailable) {
@@ -746,9 +717,10 @@ test("A prefetched feature guide renders without fetching and route navigation d
 const standup =
   "Set up a daily standup report that pulls data from GitHub, Sentry, Axiom, and Plausible every morning, generates a pptx, and posts it to #team-updates";
 
-async function visitIdeas(path: string) {
+async function visitIdeas(path: string, asSkills = false) {
   const available = [
     "github",
+    "gitlab",
     "sentry",
     "axiom",
     "plausible",
@@ -785,7 +757,12 @@ async function visitIdeas(path: string) {
       }),
     });
   });
-  await setupPage({ context, path, host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.WorkflowAsSkills]: asSkills },
+  });
   return await screen.findByRole("searchbox");
 }
 
@@ -803,6 +780,28 @@ async function activeDraft(prompt: string) {
     expect(window.location.pathname).toBe("/");
   });
 }
+
+test.each([
+  { enabled: false, noun: "workflow" },
+  { enabled: true, noun: "skill" },
+])(
+  "the GitLab idea prepares an Okou $noun and keeps Zapier terminology",
+  async ({ enabled, noun }) => {
+    const search = await visitIdeas("/ideas", enabled);
+    await fill(search, "Zapier");
+    const zapier = await ideaCard("Zapier → Okou migration");
+    expect(new URL(zapier.href).searchParams.get("prompt")).toContain(
+      "Zapier workflows",
+    );
+    await fill(search, "GitLab");
+    click(await ideaCard("GitLab to GitHub migration helper"));
+    await activeDraft(
+      "Set up a " +
+        noun +
+        " that mirrors GitLab issues to GitHub issues and notifies on Slack when new items are synced",
+    );
+  },
+);
 
 test("ideas-page-009 the standup card opens its exact prompt with Enter", async () => {
   const search = await visitIdeas("/ideas");

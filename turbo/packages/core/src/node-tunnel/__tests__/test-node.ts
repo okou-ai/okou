@@ -5,6 +5,14 @@ export function encodeJson(value: unknown) {
   return new TextEncoder().encode(JSON.stringify(value));
 }
 
+export function frameJson(value: unknown) {
+  const body = encodeJson(value);
+  const out = new Uint8Array(4 + body.byteLength);
+  new DataView(out.buffer).setUint32(0, body.byteLength, false);
+  out.set(body, 4);
+  return out;
+}
+
 export class TestStream extends ByteStreamChannel {
   private stream?: NodeTunnelStream;
   private bodyWriter?: WritableStreamDefaultWriter<Uint8Array>;
@@ -49,7 +57,7 @@ export class TestNode implements NativeTunnelLink {
   readonly closed = new Promise<string>((resolve) => {
     this.settle = resolve;
   });
-  private readonly streams = new Set<(error: Error) => void>();
+  private readonly streams = new Set<(error: Error | string) => void>();
   private stopped = false;
   get streamCount() {
     return this.streams.size;
@@ -67,12 +75,12 @@ export class TestNode implements NativeTunnelLink {
     };
   }
 
-  close(reason = "closed") {
+  close(reason = "closed", readError?: string) {
     if (this.stopped) return;
     this.stopped = true;
     this.handlers.onClose?.(this);
     this.settle(reason);
-    for (const abort of this.streams) abort(new Error(reason));
+    for (const abort of this.streams) abort(readError ?? new Error(reason));
   }
 
   async open() {
@@ -92,9 +100,11 @@ export class TestNode implements NativeTunnelLink {
       callbacks.push(callback);
     };
     const control = !this.control;
-    const abort = (error: Error) => {
+    const abort = (error: Error | string) => {
       if (!this.streams.delete(abort)) return;
-      if (!control && !this.stopped) this.resets.push(error.message);
+      if (!control && !this.stopped) {
+        this.resets.push(typeof error === "string" ? error : error.message);
+      }
       for (const controller of controllers) controller.error(error);
       for (const callback of callbacks) callback();
     };

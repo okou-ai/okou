@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   gmailActionName,
+  approvalConnectorName,
   gmailActionQuestion,
   isGmail,
   workspaceAction,
@@ -164,7 +165,7 @@ export function useProviderSummary(
     form,
     recorded?.toolName,
   );
-  const remediation = useGoogleRemediation();
+  const remediation = useGoogleRemediation(source);
   const gmailTool = remediation && gmail ? verifiedTool : undefined;
   const operation = gmailOperation(gmailTool, t);
   return {
@@ -179,7 +180,7 @@ export function useProviderSummary(
       ? t(($) => {
           return $.chat.elicitation.gmail.name;
         })
-      : (metadata?.label ?? source),
+      : approvalConnectorName(source, metadata?.label, remediation),
     icon: metadata?.icon ?? (source ? connectorCatalogIcon(source) : undefined),
     account,
     title:
@@ -343,7 +344,7 @@ export function ProviderApprovalSummary({
       {(name || account) && (
         <div className="flex min-w-0 items-center gap-3">
           <PermissionIcon icon={icon} />
-          <div className="min-w-0 space-y-0.5">
+          <div className="min-w-0 space-y-0.5 mac-window:select-text">
             {name && (
               <p className="text-[0.9375rem] font-medium leading-5 text-foreground">
                 {name}
@@ -357,7 +358,7 @@ export function ProviderApprovalSummary({
           </div>
         </div>
       )}
-      <div className="space-y-2">
+      <div className="space-y-2 mac-window:select-text">
         {title && (
           <h3 className="text-base font-medium leading-6 text-foreground">
             {title}

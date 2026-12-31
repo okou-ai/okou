@@ -10,9 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,9 +18,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -33,19 +29,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
@@ -73,8 +61,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 internal const val WORKFLOW_RELEASE = "a1111111-1111-4111-8111-111111111111"
-internal const val WORKFLOW_SHARED = "a2222222-2222-4222-8222-222222222222"
-
 internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
 
 internal fun parseJsonObject(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -107,23 +93,8 @@ internal inline fun <T> TestScope.expectAfter(millis: Long, expectation: () -> T
     return expectation()
 }
 
-internal inline fun <T> TestScope.expectCurrent(expectation: () -> T): T {
-    runCurrent()
-    return expectation()
-}
-
-internal inline fun <reified T : ViewModel> ViewModelStore.testModel(
-    noinline create: CreationExtras.() -> T,
-): T = ViewModelProvider(this, viewModelFactory { initializer<T>(create) })[T::class.java]
-
 internal fun ViewModelStore.viewModelScopeJobs(): List<Job> =
     keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
-
-internal suspend fun ViewModelStore.clearAndJoin() {
-    val jobs = viewModelScopeJobs()
-    clear()
-    jobs.forEach { it.join() }
-}
 
 internal fun runAllCleanups(vararg cleanups: () -> Unit) {
     val failures = mutableListOf<Throwable>()
@@ -161,8 +132,6 @@ internal interface ComposeRuleFixture {
     fun unmergedText(label: String) = text(label, useUnmergedTree = true)
 
     fun unmergedTag(name: String) = tag(name, useUnmergedTree = true)
-
-    fun partialText(label: String) = text(label, substring = true)
 
     fun clickThrough(vararg labels: String) {
         for (label in labels) text(label).performClick()
@@ -209,15 +178,8 @@ internal interface ComposeRuleFixture {
 
     fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
 
-    fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
-
     fun advanceAndSettle(millis: Long) {
         advance(millis)
-        compose.waitForIdle()
-    }
-
-    fun nextFrameAndSettle() {
-        advanceFrame()
         compose.waitForIdle()
     }
 
@@ -228,15 +190,7 @@ internal interface ComposeRuleFixture {
         useUnmergedTree: Boolean = false,
     ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
 
-    fun waitTag(tag: String, timeoutMillis: Long = 10_000) =
-        waitExists(hasTestTag(tag), timeoutMillis)
-
     fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
-
-    fun updateAndSettle(action: () -> Unit) {
-        compose.runOnIdle(action)
-        compose.waitForIdle()
-    }
 
     fun waitIdle(timeoutMillis: Long = 10_000, condition: () -> Boolean) =
         compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
@@ -273,12 +227,6 @@ internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable 
     setContent {
         OkouTheme(content = content)
     }
-
-/** Keep the observation on the calling test thread after Compose settles. */
-internal inline fun <T> ComposeTestRule.expectAfterIdle(expectation: () -> T): T {
-    waitForIdle()
-    return expectation()
-}
 
 internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) =
     runWithManualClockResult(block)
@@ -342,8 +290,6 @@ internal class InitialSystemScale(private val scale: MutableFloatState, private 
         }
 }
 
-internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
-
 internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertExists()
 }
@@ -373,19 +319,6 @@ internal fun SemanticsNodeInteraction.focus(
     } else {
         performSemanticsAction(SemanticsActions.RequestFocus)
     }
-
-internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction = performKeyInput {
-    pressKey(key)
-}
-
-internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
-    fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-
-/** Resolve the expected node or state after dispatching the click. */
-internal inline fun <T> SemanticsNodeInteraction.clickAndExpect(expectation: () -> T): T {
-    performClick()
-    return expectation()
-}
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()

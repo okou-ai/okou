@@ -7,7 +7,6 @@ import ai.okou.android.api.httpError
 import ai.okou.android.completeOnExit
 import ai.okou.android.settings.CodexResetModel.Phase
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,9 +14,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -30,6 +28,346 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CodexResetModelTest {
+    @Test
+    fun restoringCreditsOrIdentityRequiresFreshConfirmationEvenWithoutAnObserver() = runTest {
+        val request = CodexResetRequest("account", "reset")
+        val original = resettableCodexSubscription(request.accountId)
+        val changes =
+            listOf(
+                original.copy(subscriptionResetCredits = 0),
+                original.copy(accountEmail = "changed@example.test"),
+            )
+        for (changed in changes) {
+            var account = original
+            val writes = mutableListOf<CodexResetRequest>()
+            val service =
+                fakeService(
+                    onSubscription = { account },
+                    onReset = { id, key ->
+                        writes += CodexResetRequest(id, key)
+                        SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                    },
+                )
+            withModel(service) { model ->
+                runStep { model.activate(request) }
+                val stale = model.review(request)
+
+                account = changed
+                runStep { model.refreshVisible() }
+                val intermediate = model.currentEntry(request)
+                assertEquals(Phase.Ready, intermediate.phase)
+                assertEquals(changed, intermediate.account)
+                assertFalse(intermediate.canConfirm(stale))
+
+                account = original
+                runStep { model.refreshVisible() }
+                assertEquals(original, model.currentEntry(request).account)
+                val fresh = model.review(request)
+                runStep { model.reset(request, stale) }
+                assertTrue(writes.isEmpty())
+
+                runStep {
+                    model.reset(request, fresh)
+                    model.reset(request, fresh)
+                }
+                assertEquals(listOf(request), writes)
+            }
+        }
+    }
+
+    @Test
+    fun refreshAndTransientFailureSuspendReviewUntilEligibleCountUpdate() = runTest {
+        val request = CodexResetRequest("account", "reset")
+        var account = resettableCodexSubscription(request.accountId)
+        var failing = false
+        var writes = 0
+        val service =
+            fakeService(
+                onSubscription = {
+                    if (failing) throw httpError(503)
+                    account
+                },
+                onReset = { _, _ ->
+                    writes++
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(service) { model ->
+            runStep { model.activate(request) }
+            val review = model.review(request)
+            failing = true
+            runStep { model.refreshVisible() }
+            assertEquals(Phase.Reading, model.currentEntry(request).phase)
+            assertEquals(review, model.currentEntry(request).review)
+            runStep { model.reset(request, review) }
+            advanceUntilIdle()
+            assertEquals(Phase.ReadFailed, model.currentEntry(request).phase)
+            assertEquals(review, model.currentEntry(request).review)
+            runStep { model.reset(request, review) }
+            assertEquals(0, writes)
+
+            failing = false
+            account = account.copy(subscriptionResetCredits = 2)
+            runStep { model.refreshVisible() }
+            assertEquals(2L, model.currentEntry(request).account?.subscriptionResetCredits)
+            runStep { model.reset(request, review) }
+            assertEquals(1, writes)
+        }
+    }
+
+    @Test
+    fun twoKeysShareActivationRefreshAndEachRetryForOneAccount() = runTest {
+        val first = CodexResetRequest("account", "first")
+        val second = first.copy(idempotencyKey = "second")
+        val account = resettableCodexSubscription(first.accountId)
+        var reads = 0
+        var failing = false
+        val service =
+            fakeService({
+                reads++
+                if (failing) throw httpError(503)
+                account
+            })
+        withModel(service) { model ->
+            runStep {
+                model.activate(first)
+                model.activate(second)
+            }
+            assertEquals(1, reads)
+            reads = 0
+            runStep { model.refreshVisible() }
+            assertEquals(1, reads)
+            for (request in listOf(first, second)) {
+                assertEquals(account, model.currentEntry(request).account)
+                assertEquals(account.visibleName, model.review(request).visibleName)
+            }
+
+            reads = 0
+            failing = true
+            model.refreshVisible()
+            advanceUntilIdle()
+            assertEquals(3, reads)
+            for (request in listOf(first, second)) {
+                assertEquals(Phase.ReadFailed, model.currentEntry(request).phase)
+                assertEquals(account, model.currentEntry(request).account)
+            }
+        }
+    }
+
+    @Test
+    fun staggeredRetryAfterWaitsShareOnlyTheCoincidentAttempt() = runTest {
+        val first = CodexResetRequest("account", "first")
+        val second = first.copy(idempotencyKey = "second")
+        val times = mutableListOf<Long>()
+        val service =
+            fakeService({ id ->
+                val now = testScheduler.currentTime
+                times += now
+                if (now < 27_000L) throw httpError(429, retryAfter = if (now == 10_000L) 8 else 9)
+                resettableCodexSubscription(id)
+            })
+        withModel(service) { model ->
+            model.activate(first)
+            advanceTimeBy(10_000L)
+            model.activate(second)
+            advanceAndRun(8_000L)
+
+            // At 18 s the first request exhausts its budget and the second has one retry left.
+            assertEquals(Phase.ReadFailed, model.currentEntry(first).phase)
+            assertEquals(Phase.Reading, model.currentEntry(second).phase)
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 10_000L, 18_000L, 27_000L), times)
+            assertEquals(Phase.Ready, model.currentEntry(second).phase)
+        }
+    }
+
+    @Test
+    fun sharedReadSurvivesOneDetachAndServesLaterDemandWithOneFollowUp() = runTest {
+        val first = CodexResetRequest("account", "first")
+        val second = first.copy(idempotencyKey = "second")
+        val other = CodexResetRequest("other", "first")
+        val gate = SuspendGate()
+        var reads = 0
+        val service =
+            fakeService({ id ->
+                if (id == other.accountId) return@fakeService resettableCodexSubscription(id)
+                val version = ++reads
+                if (version == 1) gate.hold()
+                resettableCodexSubscription(id, "version$version@example.test")
+            })
+        withModel(service) { model ->
+            completeOnExit(gate.release) {
+                model.activate(first)
+                model.activate(second)
+                model.activate(other)
+                gate.started.await()
+                runCurrent()
+                assertEquals(other.accountId, model.currentEntry(other).account?.id)
+                assertEquals(Phase.Ready, model.currentEntry(other).phase)
+
+                runStep {
+                    model.deactivate(first)
+                    model.refreshVisible()
+                    model.refreshVisible()
+                }
+                assertEquals(1, reads)
+                assertEquals(Phase.Reading, model.currentEntry(second).phase)
+            }
+            advanceUntilIdle()
+            assertEquals(2, reads)
+            assertNull(model.state.value[first])
+            assertEquals(
+                "version2@example.test",
+                model.review(second).visibleName,
+            )
+        }
+    }
+
+    @Test
+    fun resetReadsBackFreshCreditsWhileAnotherKeyHasAnOlderReadInFlight() = runTest {
+        val reset = CodexResetRequest("account", "reset")
+        val other = reset.copy(idempotencyKey = "other")
+        val before = resettableCodexSubscription(reset.accountId)
+        val after = before.copy(subscriptionResetCredits = 0)
+        val gate = SuspendGate()
+        val writes = mutableListOf<CodexResetRequest>()
+        var reads = 0
+        val service =
+            fakeService(
+                onSubscription = {
+                    val snapshot = if (writes.isEmpty()) before else after
+                    if (++reads == 2) gate.hold()
+                    snapshot
+                },
+                onReset = { id, key ->
+                    writes += CodexResetRequest(id, key)
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(service) { model ->
+            runStep { model.activate(reset) }
+            completeOnExit(gate.release) {
+                model.activate(other)
+                gate.started.await()
+                runStep { model.reset(reset, model.review(reset)) }
+                assertEquals(listOf(reset), writes)
+                assertEquals(after, model.currentEntry(reset).account)
+                assertEquals(Phase.Reading, model.currentEntry(other).phase)
+            }
+            advanceUntilIdle()
+            assertEquals(3, reads)
+            assertEquals(SubscriptionResetOutcome.RESET, model.currentEntry(reset).outcome)
+            assertEquals(after, model.currentEntry(reset).account)
+            assertNull(model.currentEntry(other).outcome)
+        }
+    }
+
+    @Test
+    fun sharedSessionFailureClearsBothCardsBeforeRetirementAndDropsLateResults() = runTest {
+        val first = CodexResetRequest("account", "first")
+        val second = first.copy(idempotencyKey = "second")
+        val other = CodexResetRequest("other", "third")
+        val late = SuspendGate()
+        val failure = httpError(401)
+        var denied = false
+        val service =
+            fakeService({ id ->
+                if (id == other.accountId) withContext(NonCancellable) { late.hold() }
+                else if (denied) throw failure
+                resettableCodexSubscription(id)
+            })
+        val reported = mutableListOf<ApiFailure>()
+        lateinit var current: CodexResetModel
+        withModel(
+            service,
+            onFailure = {
+                reported += it
+                for (request in listOf(first, second)) {
+                    assertEquals(Phase.Unavailable, current.currentEntry(request).phase)
+                    assertNull(current.currentEntry(request).account)
+                }
+            },
+            retireOnFailure = true,
+        ) { model ->
+            current = model
+            completeOnExit(late.release) {
+                model.activate(first)
+                model.activate(second)
+                model.activate(other)
+                late.started.await()
+                runCurrent()
+                assertEquals(Phase.Ready, model.currentEntry(first).phase)
+                assertEquals(Phase.Ready, model.currentEntry(second).phase)
+                denied = true
+                runStep { model.refreshVisible() }
+                assertEquals(listOf(failure), reported)
+            }
+            advanceUntilIdle()
+            assertNull(model.state.value[other])
+        }
+    }
+
+    @Test fun pauseDuringFirstSubscriptionWaitKeepsBothRetries() = checkSubscriptionPause(1_000L)
+
+    @Test
+    fun pauseDuringSecondSubscriptionWaitKeepsOnlyTheLastRetry() = checkSubscriptionPause(10_000L)
+
+    private fun checkSubscriptionPause(pauseAt: Long) = runTest {
+        val request = CodexResetRequest("account", "operation")
+        val times = mutableListOf<Long>()
+        val service =
+            fakeService(
+                onSubscription = {
+                    times += testScheduler.currentTime
+                    throw httpError(429, retryAfter = 9)
+                },
+            )
+        withModel(service) { model ->
+            model.activate(request)
+            advanceTimeBy(pauseAt)
+            model.deactivate(request)
+            advanceTimeBy(1_000L)
+            model.activate(request)
+            advanceUntilIdle()
+
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(Phase.ReadFailed, model.currentEntry(request).phase)
+        }
+    }
+
+    @Test
+    fun subscriptionWaitFollowsOnlyVisibleObserversOfTheSameRequest() = runTest {
+        val request = CodexResetRequest("account", "operation")
+        val other = request.copy(idempotencyKey = "other")
+        val times = mutableListOf<Long>()
+        val service =
+            fakeService(
+                onSubscription = { id ->
+                    times += testScheduler.currentTime
+                    if (times.size <= 2) throw httpError(429, retryAfter = 9)
+                    resettableCodexSubscription(id)
+                },
+            )
+        withModel(service) { model ->
+            model.activate(request)
+            model.activate(request)
+            advanceTimeBy(1_000L)
+            model.deactivate(request)
+            advanceTimeBy(9_000L)
+            model.deactivate(request)
+            model.activate(other)
+            advanceTimeBy(10_000L)
+
+            assertEquals(listOf(0L, 9_000L, 10_000L), times)
+            assertEquals(Phase.Ready, model.currentEntry(other).phase)
+            assertNull(model.state.value[request])
+
+            runStep { model.activate(request) }
+            assertEquals(listOf(0L, 9_000L, 10_000L, 20_000L), times)
+            assertEquals(Phase.Ready, model.currentEntry(request).phase)
+        }
+    }
+
     @Test
     fun ordinaryDeniedReadClearsAccountCancelsQueuedReadAndRecoversOnExplicitTriggers() = runTest {
         val request = CodexResetRequest("denied-account", "denied-op")
@@ -128,68 +466,31 @@ class CodexResetModelTest {
     }
 
     @Test
-    fun ordinaryConfirmedRemovalClearsAccountCancelsQueuedReadAndStaysTerminal() = runTest {
-        val mismatch = resettableCodexSubscription("other-account", "other@example.test")
-        val scenarios =
-            listOf<Pair<String, () -> ModelAccountSubscription>>(
-                "404" to { throw httpError(404) },
-                "410" to { throw httpError(410) },
-                "mismatch" to { mismatch },
+    fun syncDuringLastSubscriptionAttemptSettlesUntilANewRefresh() = runTest {
+        val request = CodexResetRequest("account", "reset")
+        val times = mutableListOf<Long>()
+        val last = SuspendGate()
+        val service =
+            fakeService(
+                onSubscription = { accountId ->
+                    times += testScheduler.currentTime
+                    if (times.size == 3) last.hold()
+                    if (times.size <= 3) throw httpError(429, retryAfter = 9)
+                    resettableCodexSubscription(accountId, "recovered@example.test")
+                },
             )
-        for ((name, failWith) in scenarios) {
-            val request = CodexResetRequest("removed-$name", "op-$name")
-            var reads = 0
-            var restored = false
-            val gate = SuspendGate()
-            val service =
-                fakeService(
-                    onSubscription = { accountId ->
-                        when (++reads) {
-                            1 -> resettableCodexSubscription(accountId, "loaded-$name@example.test")
-                            2 -> {
-                                gate.hold()
-                                failWith()
-                            }
-                            else ->
-                                if (restored) {
-                                    resettableCodexSubscription(accountId, "back@example.test")
-                                } else {
-                                    error("Unexpected read $reads for $name")
-                                }
-                        }
-                    },
-                )
-            withModel(service) { model ->
-                completeOnExit(gate.release) {
-                    runStep { model.activate(request) }
-                    assertEquals(Phase.Ready, model.state.value[request]?.phase)
-
-                    runStep { model.refreshVisible() }
-                    gate.started.await()
-                    runStep { model.refreshVisible() }
-                    runStep { gate.release.complete(Unit) }
-                    advanceUntilIdle()
-
-                    val removed = requireNotNull(model.state.value[request])
-                    assertEquals(Phase.Unavailable, removed.phase)
-                    assertNull(removed.account)
-                    assertTrue(removed.removed)
-                    assertEquals(2, reads)
-
-                    restored = true
-                    runStep { model.refreshVisible() }
-                    runStep { model.refreshVisible() }
-                    runStep { model.deactivate(request) }
-                    runStep { model.activate(request) }
-                    advanceUntilIdle()
-
-                    val afterTriggers = requireNotNull(model.state.value[request])
-                    assertEquals(Phase.Unavailable, afterTriggers.phase)
-                    assertNull(afterTriggers.account)
-                    assertTrue(afterTriggers.removed)
-                    assertEquals(2, reads)
-                }
+        withModel(service) { model ->
+            completeOnExit(last.release) {
+                model.activate(request)
+                last.started.await()
+                model.refreshVisible()
             }
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), times)
+            assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
+
+            runStep { model.refreshVisible() }
+            assertEquals(Phase.Ready, model.state.value[request]?.phase)
         }
     }
 
@@ -238,45 +539,6 @@ class CodexResetModelTest {
                     assertEquals(listOf(failure), reported)
                 }
             }
-        }
-    }
-
-    @Test
-    fun ordinaryTransientReadFailurePreservesAuthorizedAccount() = runTest {
-        val request = CodexResetRequest("transient-account", "transient-op")
-        var mode = "initial"
-        val service =
-            fakeService(
-                onSubscription = { accountId ->
-                    when (mode) {
-                        "initial" -> resettableCodexSubscription(accountId, "keep@example.test")
-                        "503" -> throw httpError(503)
-                        "network" -> throw ApiFailure.Network(IOException("offline"))
-                        "fresh" -> resettableCodexSubscription(accountId, "fresh@example.test")
-                        else -> error("Unexpected mode: $mode")
-                    }
-                },
-            )
-        withModel(service) { model ->
-            runStep { model.activate(request) }
-            assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
-
-            mode = "503"
-            runStep { model.refreshVisible() }
-            advanceUntilIdle()
-            assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
-            assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
-
-            mode = "network"
-            runStep { model.refreshVisible() }
-            advanceUntilIdle()
-            assertEquals(Phase.ReadFailed, model.state.value[request]?.phase)
-            assertEquals("keep@example.test", model.state.value[request]?.account?.accountEmail)
-
-            mode = "fresh"
-            runStep { model.refreshVisible() }
-            assertEquals(Phase.Ready, model.state.value[request]?.phase)
-            assertEquals("fresh@example.test", model.state.value[request]?.account?.accountEmail)
         }
     }
 
@@ -346,8 +608,7 @@ class CodexResetModelTest {
         withModel(completedService) { model ->
             completeOnExit(releaseCompletedStale) {
                 runStep { model.activate(completed) }
-                val account = requireNotNull(model.state.value[completed]?.account)
-                runStep { model.reset(completed, account) }
+                runStep { model.reset(completed, model.review(completed)) }
                 assertEquals(Phase.ResetDone, model.state.value[completed]?.phase)
 
                 runStep { model.refreshVisible() }
@@ -404,8 +665,7 @@ class CodexResetModelTest {
         withModel(service) { model ->
             completeOnExit(denyGate.release, removeGate.release) {
                 runStep { model.activate(request) }
-                val initial = requireNotNull(model.state.value[request]?.account)
-                runStep { model.reset(request, initial) }
+                runStep { model.reset(request, model.review(request)) }
                 assertEquals(Phase.ResetDone, model.state.value[request]?.phase)
                 assertEquals(SubscriptionResetOutcome.RESET, model.state.value[request]?.outcome)
                 assertEquals(2, reads)
@@ -503,8 +763,7 @@ class CodexResetModelTest {
         withModel(service, onFailure = { reported += it }) { model ->
             completeOnExit(gate.release) {
                 runStep { model.activate(request) }
-                val account = requireNotNull(model.state.value[request]?.account)
-                runStep { model.reset(request, account) }
+                runStep { model.reset(request, model.review(request)) }
                 assertEquals(Phase.ResetDone, model.state.value[request]?.phase)
 
                 runStep { model.refreshVisible() }
@@ -545,10 +804,10 @@ class CodexResetModelTest {
                 )
             withModel(rejectedService) { model ->
                 runStep { model.activate(rejected) }
-                val account = requireNotNull(model.state.value[rejected]?.account)
+                val review = model.review(rejected)
                 assertEquals(1, readCount)
 
-                runStep { model.reset(rejected, account) }
+                runStep { model.reset(rejected, review) }
                 val after403Write = requireNotNull(model.state.value[rejected])
                 assertEquals(Phase.ReadFailed, after403Write.phase)
                 assertEquals("readable@example.test", after403Write.account?.accountEmail)
@@ -559,7 +818,9 @@ class CodexResetModelTest {
                 assertEquals(2, readCount)
 
                 writeError = httpError(404)
-                runStep { model.reset(rejected, account) }
+                runStep { model.reset(rejected, review) }
+                assertEquals(Phase.Ready, model.currentEntry(rejected).phase)
+                runStep { model.reset(rejected, model.review(rejected)) }
                 val after404Write = requireNotNull(model.state.value[rejected])
                 assertEquals(Phase.ReadFailed, after404Write.phase)
                 assertEquals("readable@example.test", after404Write.account?.accountEmail)
@@ -594,8 +855,7 @@ class CodexResetModelTest {
                 )
             withModel(uncertainService) { model ->
                 runStep { model.activate(uncertain) }
-                val account = requireNotNull(model.state.value[uncertain]?.account)
-                runStep { model.reset(uncertain, account) }
+                runStep { model.reset(uncertain, model.review(uncertain)) }
                 assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
                 assertEquals(
                     "original@example.test",
@@ -619,203 +879,6 @@ class CodexResetModelTest {
                     SubscriptionResetOutcome.ALREADYREDEEMED,
                     model.state.value[uncertain]?.outcome,
                 )
-            }
-        }
-
-    @Test
-    fun queuedRefreshKeepsTheAccountVisibleWithoutFlashingReadFailed() = runTest {
-        val suppressReq = CodexResetRequest("suppress", "suppress-op")
-        var suppressReads = 0
-        val finalAttemptGate = SuspendGate()
-        val recoveryGate = SuspendGate()
-        val suppressService =
-            fakeService(
-                onSubscription = { accountId ->
-                    when (++suppressReads) {
-                        1 -> resettableCodexSubscription(accountId, "keep@example.test")
-                        2,
-                        3 -> throw httpError(503)
-                        4 -> {
-                            finalAttemptGate.hold()
-                            throw httpError(503)
-                        }
-                        5 -> {
-                            recoveryGate.hold()
-                            resettableCodexSubscription(accountId, "recovered@example.test")
-                        }
-                        else -> error("Unexpected read #$suppressReads")
-                    }
-                },
-            )
-        withModel(suppressService) { model ->
-            val observedPhases = mutableListOf<Phase>()
-            val collector =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    model.observe(suppressReq).collect { observedPhases += it.phase }
-                }
-            try {
-                runStep { model.activate(suppressReq) }
-                observedPhases.clear()
-
-                completeOnExit(finalAttemptGate.release, recoveryGate.release) {
-                    runStep { model.refreshVisible() }
-                    advanceAndRun(3_000L)
-                    advanceAndRun(3_000L)
-                    assertTrue(finalAttemptGate.started.isCompleted)
-                    assertEquals(4, suppressReads)
-
-                    runStep { model.refreshVisible() }
-                    runStep { finalAttemptGate.release.complete(Unit) }
-                    assertTrue(recoveryGate.started.isCompleted)
-                    assertEquals(5, suppressReads)
-                    assertEquals(Phase.Reading, model.state.value[suppressReq]?.phase)
-                    assertEquals(
-                        "keep@example.test",
-                        model.state.value[suppressReq]?.account?.accountEmail,
-                    )
-                    assertTrue(observedPhases.none { it == Phase.ReadFailed })
-
-                    runStep { recoveryGate.release.complete(Unit) }
-                }
-                assertEquals(Phase.Ready, model.state.value[suppressReq]?.phase)
-                assertEquals(
-                    "recovered@example.test",
-                    model.state.value[suppressReq]?.account?.accountEmail,
-                )
-                assertTrue(observedPhases.none { it == Phase.ReadFailed })
-            } finally {
-                collector.cancel()
-            }
-        }
-    }
-
-    @Test
-    fun duplicateVisibilityPreservesRetryWaitFinalUnmountCancelsAndRequestsStayIndependent() =
-        runTest {
-            // Duplicate mounts preserve Retry-After across one unmount; final unmount cancels
-            // active retry work.
-            val dupReq = CodexResetRequest("dup-account", "dup-op")
-            val dupTimes = mutableListOf<Long>()
-            val dupRetryGate = SuspendGate()
-            var cancelled = false
-            val dupService =
-                fakeService(
-                    onSubscription = { accountId ->
-                        dupTimes += testScheduler.currentTime
-                        if (dupTimes.size == 1) {
-                            throw httpError(429, retryAfter = 7)
-                        } else {
-                            try {
-                                dupRetryGate.hold()
-                                resettableCodexSubscription(accountId, "late@example.test")
-                            } catch (error: CancellationException) {
-                                cancelled = true
-                                throw error
-                            }
-                        }
-                    },
-                )
-            withModel(dupService) { model ->
-                val start = testScheduler.currentTime
-                completeOnExit(dupRetryGate.release) {
-                    runStep {
-                        model.activate(dupReq)
-                        model.activate(dupReq)
-                    }
-                    assertEquals(listOf(start), dupTimes)
-
-                    runStep { model.deactivate(dupReq) }
-                    advanceAndRun(6_999L)
-                    assertEquals(listOf(start), dupTimes)
-                    advanceAndRun(1L)
-                    assertTrue(dupRetryGate.started.isCompleted)
-                    assertEquals(listOf(start, start + 7_000L), dupTimes)
-                    assertEquals(Phase.Reading, model.state.value[dupReq]?.phase)
-
-                    runStep { model.deactivate(dupReq) }
-                    assertTrue(cancelled)
-                    assertNull(model.state.value[dupReq])
-                }
-                advanceAndRun(30_000L)
-                assertEquals(listOf(start, start + 7_000L), dupTimes)
-            }
-
-            // Final unmount during retry backoff cancels the scheduled retry and restores Ready
-            // when a confirmed account exists.
-            val backoffReq = CodexResetRequest("backoff-account", "backoff-op")
-            val backoffTimes = mutableListOf<Long>()
-            val backoffService =
-                fakeService(
-                    onSubscription = { accountId ->
-                        backoffTimes += testScheduler.currentTime
-                        if (backoffTimes.size == 1) {
-                            resettableCodexSubscription(accountId, "keep@example.test")
-                        } else {
-                            throw ApiFailure.Network(IOException("offline"))
-                        }
-                    },
-                )
-            withModel(backoffService) { model ->
-                val start = testScheduler.currentTime
-                runStep { model.activate(backoffReq) }
-                runStep { model.refreshVisible() }
-                assertEquals(listOf(start, start), backoffTimes)
-                assertEquals(Phase.Reading, model.state.value[backoffReq]?.phase)
-
-                advanceAndRun(1_000L)
-                runStep { model.deactivate(backoffReq) }
-                assertEquals(Phase.Ready, model.state.value[backoffReq]?.phase)
-                assertEquals(
-                    "keep@example.test",
-                    model.state.value[backoffReq]?.account?.accountEmail,
-                )
-
-                advanceAndRun(30_000L)
-                assertEquals(listOf(start, start), backoffTimes)
-                assertEquals(Phase.Ready, model.state.value[backoffReq]?.phase)
-            }
-
-            // Unrelated ResetRequests coalesce, retry, and cancel independently.
-            val firstReq = CodexResetRequest("first-account", "first-op")
-            val secondReq = CodexResetRequest("second-account", "second-op")
-            val timesByAccount = mutableMapOf<String, MutableList<Long>>()
-            val independentService =
-                fakeService(
-                    onSubscription = { accountId ->
-                        val times = timesByAccount.getOrPut(accountId) { mutableListOf() }
-                        times += testScheduler.currentTime
-                        if (accountId == firstReq.accountId) {
-                            if (times.size == 1) throw httpError(429, retryAfter = 9)
-                            resettableCodexSubscription(accountId, "first@example.test")
-                        } else {
-                            resettableCodexSubscription(
-                                accountId,
-                                "second-${times.size}@example.test",
-                            )
-                        }
-                    },
-                )
-            withModel(independentService) { model ->
-                val start = testScheduler.currentTime
-                runStep { model.activate(firstReq) }
-                assertEquals(listOf(start), timesByAccount[firstReq.accountId])
-
-                runStep { model.activate(secondReq) }
-                assertEquals(Phase.Ready, model.state.value[secondReq]?.phase)
-                assertEquals(
-                    "second-1@example.test",
-                    model.state.value[secondReq]?.account?.accountEmail,
-                )
-
-                runStep { model.deactivate(secondReq) }
-                advanceAndRun(9_000L)
-                assertEquals(listOf(start, start + 9_000L), timesByAccount[firstReq.accountId])
-                assertEquals(Phase.Ready, model.state.value[firstReq]?.phase)
-                assertEquals(
-                    "first@example.test",
-                    model.state.value[firstReq]?.account?.accountEmail,
-                )
-                assertEquals(listOf(start), timesByAccount[secondReq.accountId])
             }
         }
 
@@ -886,50 +949,6 @@ class CodexResetModelTest {
     }
 
     @Test
-    fun queuedRefreshPreservesTheCompletedResetOutcome() = runTest {
-        val doneReq = CodexResetRequest("done-coalesce", "done-coalesce-op")
-        val doneTimes = mutableListOf<Long>()
-        val doneService =
-            fakeService(
-                onSubscription = { accountId ->
-                    doneTimes += testScheduler.currentTime
-                    when (doneTimes.size) {
-                        1 -> resettableCodexSubscription(accountId, "before@example.test")
-                        2 -> throw ApiFailure.Network(IOException("offline"))
-                        3 -> resettableCodexSubscription(accountId, "after-reset@example.test")
-                        else -> error("Unexpected read #${doneTimes.size}")
-                    }
-                },
-                onReset = { _, _ -> SubscriptionResetResult(SubscriptionResetOutcome.RESET) },
-            )
-        withModel(doneService) { model ->
-            val start = testScheduler.currentTime
-            runStep { model.activate(doneReq) }
-            val initial = requireNotNull(model.state.value[doneReq]?.account)
-            runStep { model.reset(doneReq, initial) }
-            assertEquals(Phase.ResetDone, model.state.value[doneReq]?.phase)
-            assertEquals(SubscriptionResetOutcome.RESET, model.state.value[doneReq]?.outcome)
-            assertEquals(listOf(start, start), doneTimes)
-
-            advanceAndRun(1_000L)
-            runStep {
-                model.refreshVisible()
-                model.refreshVisible()
-                model.refreshVisible()
-            }
-            assertEquals(listOf(start, start), doneTimes)
-
-            advanceAndRun(2_000L)
-            advanceAndRun(10_000L)
-            assertEquals(listOf(start, start, start + 3_000L), doneTimes)
-            val settled = requireNotNull(model.state.value[doneReq])
-            assertEquals(Phase.ResetDone, settled.phase)
-            assertEquals(SubscriptionResetOutcome.RESET, settled.outcome)
-            assertEquals("after-reset@example.test", settled.account?.accountEmail)
-        }
-    }
-
-    @Test
     fun resyncDuringHeldWriteDefersUntilSettleAndPreservesWriteOutcomes() = runTest {
         // 1. Held write succeeding: zero reads while held, duplicate reset ignored, exactly one
         // immediate post-reset refresh after settle.
@@ -958,9 +977,9 @@ class CodexResetModelTest {
             )
         withModel(okService) { model ->
             runStep { model.activate(okReq) }
-            val account = requireNotNull(model.state.value[okReq]?.account)
+            val review = model.review(okReq)
             completeOnExit(okWriteGate.release, okPostReadGate.release) {
-                runStep { model.reset(okReq, account) }
+                runStep { model.reset(okReq, review) }
                 assertTrue(okWriteGate.started.isCompleted)
                 assertEquals(Phase.Applying, model.state.value[okReq]?.phase)
                 assertEquals(1, okReads)
@@ -970,7 +989,7 @@ class CodexResetModelTest {
                     model.refreshVisible()
                     model.refreshVisible()
                     model.refreshVisible()
-                    model.reset(okReq, account)
+                    model.reset(okReq, review)
                 }
                 assertEquals(Phase.Applying, model.state.value[okReq]?.phase)
                 assertEquals(1, okReads)
@@ -1020,9 +1039,8 @@ class CodexResetModelTest {
             )
         withModel(rejectedService) { model ->
             runStep { model.activate(rejectedReq) }
-            val account = requireNotNull(model.state.value[rejectedReq]?.account)
             completeOnExit(rejectedWriteGate.release, reconcileGate.release) {
-                runStep { model.reset(rejectedReq, account) }
+                runStep { model.reset(rejectedReq, model.review(rejectedReq)) }
                 assertTrue(rejectedWriteGate.started.isCompleted)
                 runStep {
                     model.refreshVisible()
@@ -1071,9 +1089,8 @@ class CodexResetModelTest {
             )
         withModel(uncertainService) { model ->
             runStep { model.activate(uncertainReq) }
-            val account = requireNotNull(model.state.value[uncertainReq]?.account)
             completeOnExit(uncertainWriteGate.release) {
-                runStep { model.reset(uncertainReq, account) }
+                runStep { model.reset(uncertainReq, model.review(uncertainReq)) }
                 assertTrue(uncertainWriteGate.started.isCompleted)
                 runStep {
                     model.refreshVisible()
@@ -1125,9 +1142,8 @@ class CodexResetModelTest {
             )
         withModel(offscreenService) { model ->
             runStep { model.activate(offscreenReq) }
-            val account = requireNotNull(model.state.value[offscreenReq]?.account)
             completeOnExit(offscreenWriteGate.release) {
-                runStep { model.reset(offscreenReq, account) }
+                runStep { model.reset(offscreenReq, model.review(offscreenReq)) }
                 assertTrue(offscreenWriteGate.started.isCompleted)
                 runStep {
                     model.refreshVisible()
@@ -1149,86 +1165,6 @@ class CodexResetModelTest {
                 "reentered@example.test",
                 model.state.value[offscreenReq]?.account?.accountEmail,
             )
-        }
-    }
-
-    @Test
-    fun resetIgnoresTapWhileScheduledRefreshHasNotDispatched() = runTest {
-        val request = CodexResetRequest("pre-dispatch", "pre-dispatch-op")
-        var reads = 0
-        var resets = 0
-        val service =
-            fakeService(
-                onSubscription = { accountId ->
-                    when (++reads) {
-                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
-                        2 -> resettableCodexSubscription(accountId, "refreshed@example.test")
-                        else -> error("Unexpected read #$reads")
-                    }
-                },
-                onReset = { _, _ ->
-                    resets++
-                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
-                },
-            )
-        withModel(service) { model ->
-            runStep { model.activate(request) }
-            val initial = requireNotNull(model.state.value[request]?.account)
-            assertEquals(1, reads)
-
-            model.refreshVisible()
-            model.reset(request, initial)
-            runCurrent()
-
-            assertEquals(0, resets)
-            assertEquals(2, reads)
-            assertEquals(Phase.Ready, model.state.value[request]?.phase)
-            assertEquals(
-                "refreshed@example.test",
-                model.state.value[request]?.account?.accountEmail,
-            )
-        }
-    }
-
-    @Test
-    fun confirmationRequiresTheReviewedAccountAndSettlesOnlyItsOwnRequest() = runTest {
-        val request = CodexResetRequest("account", "first")
-        val other = request.copy(idempotencyKey = "second")
-        val reviewed = resettableCodexSubscription(request.accountId, "before@example.test")
-        val updated = reviewed.copy(accountEmail = "after@example.test")
-        var account = reviewed
-        val writes = mutableListOf<CodexResetRequest>()
-        val service =
-            fakeService(
-                onSubscription = { account },
-                onReset = { id, key ->
-                    writes += CodexResetRequest(id, key)
-                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
-                },
-            )
-        withModel(service) { model ->
-            runStep {
-                model.activate(request)
-                model.activate(other)
-            }
-            assertTrue(model.currentEntry(request).canConfirm(reviewed))
-            account = updated
-            runStep { model.refreshVisible() }
-
-            val differentId = updated.copy(id = "another-account")
-            val entry = model.currentEntry(request)
-            assertFalse(entry.canConfirm(reviewed))
-            assertFalse(entry.canConfirm(differentId))
-            runStep {
-                model.reset(request, reviewed)
-                model.reset(request, differentId)
-            }
-            assertTrue(writes.isEmpty())
-
-            runStep { model.reset(request, updated) }
-            assertEquals(listOf(request), writes)
-            assertEquals(SubscriptionResetOutcome.RESET, model.currentEntry(request).outcome)
-            assertEquals(Phase.Ready, model.currentEntry(other).phase)
         }
     }
 
@@ -1264,55 +1200,15 @@ class CodexResetModelTest {
             )
         withModel(service) { model ->
             runStep { model.activate(uncertain) }
-            val account = requireNotNull(model.state.value[uncertain]?.account)
-            runStep { model.reset(uncertain, account) }
+            runStep { model.reset(uncertain, model.review(uncertain)) }
             assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
             model.deactivate(uncertain)
             assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
         }
     }
 
-    @Test
-    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
-        val request = CodexResetRequest("cancel-account", "cancel-op")
-        var calls = 0
-        val firstStarted = CompletableDeferred<Unit>()
-        val releaseFirst = CompletableDeferred<Unit>()
-        val secondGate = SuspendGate()
-        val service =
-            fakeService({ accountId ->
-                if (++calls == 1) {
-                    firstStarted.complete(Unit)
-                    withContext(NonCancellable) {
-                        releaseFirst.await()
-                        throw httpError(400)
-                    }
-                } else {
-                    secondGate.hold()
-                    resettableCodexSubscription(accountId, "fresh@example.com")
-                }
-            })
-        withModel(service) { model ->
-            completeOnExit(releaseFirst, secondGate.release) {
-                runStep { model.activate(request) }
-                firstStarted.await()
-
-                runStep { model.deactivate(request) }
-                assertEquals(null, model.state.value[request])
-
-                runStep { model.activate(request) }
-                secondGate.started.await()
-                assertEquals(Phase.Reading, model.state.value[request]?.phase)
-
-                runStep { releaseFirst.complete(Unit) }
-                assertEquals(Phase.Reading, model.state.value[request]?.phase)
-
-                runStep { secondGate.release.complete(Unit) }
-                assertEquals(Phase.Ready, model.state.value[request]?.phase)
-                assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
-            }
-        }
-    }
+    private fun CodexResetModel.review(request: CodexResetRequest) =
+        requireNotNull(currentEntry(request).readyReview)
 
     private fun fakeService(
         onSubscription: suspend (String) -> ModelAccountSubscription,

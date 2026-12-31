@@ -74,14 +74,13 @@ export const admitMcpFirewallRequest$ = command(
         connectionId,
         toolName: name,
         requestId: confirmationId,
+        view,
       },
       ({ state, answer }) => {
         return (
           !refused(answer) &&
           state.prompt.kind === "provider" &&
           state.server === server.id &&
-          state.binding === view.binding &&
-          state.catalogHash === view.catalogHash &&
           state.prompt.state === requestState &&
           isDeepStrictEqual(state.arguments, input) &&
           isDeepStrictEqual(inputResponses, { [state.prompt.key]: answer })

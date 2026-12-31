@@ -1,5 +1,7 @@
+import { LocalAgentReference } from "./local-agent-reference.tsx";
 import { desktopMenu } from "./desktop-menu.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
+import { MainTabs } from "./main-tabs.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import {
@@ -16,7 +18,7 @@ import {
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import {
   ChatComposerFooter,
-  ChatPageHeader,
+  ChatPageActions,
   ChatPageLayout,
 } from "./chat-page-layout.tsx";
 import { DeviceReference } from "./device-reference.tsx";
@@ -33,11 +35,10 @@ import {
   emptyChatRunUsage$,
 } from "../../signals/chat-page/chat-run-usage.ts";
 import { ExternalSourceMessageAnnotation } from "./external-source-message-annotation.tsx";
-import { RemoteDeviceApprovalLinkDialog } from "./remote-device-approval-card.tsx";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
-import { isCreateTask, useTemplatePages } from "./create-template-page.tsx";
+import { isCreateTask } from "./create-template-page.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { RunEstimateChip } from "./run-estimate-chip.tsx";
@@ -77,6 +78,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
+import { RefreshButton } from "../components/refresh-button.tsx";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import {
   runUsagePopoverOpenRunId$,
@@ -116,7 +118,6 @@ import {
   Package,
   Route,
   Search,
-  X,
   Clock,
   Hourglass,
   Share2,
@@ -126,7 +127,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  panelSurfaceClassName,
+  Panel,
+  PanelBody,
+  PanelTitle,
   cn,
   getShortcutLabel,
   getShortcutParts,
@@ -152,7 +155,6 @@ import {
   ElapsedTime,
   LazySpinner,
   ThinkingMessages,
-  useMediaQuery,
   buttonVariants,
   inlineReferenceVariants,
   surfaceVariants,
@@ -185,8 +187,8 @@ import type {
 } from "@okouai/api-contracts/contracts/workflows";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
-  findUserModel,
   userModelDisplayName,
+  userModelIconType,
   userModelShortName,
   userModels$,
 } from "../../signals/external/user-models.ts";
@@ -215,15 +217,18 @@ import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { MessageMediaPreview } from "./chat-body-cards.tsx";
-import { detach, Reason } from "../../signals/utils.ts";
+import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import {
   ChatConversationLandingHighlight,
   ChatConversationLocator,
 } from "./chat-conversation-locator.tsx";
 import {
   chatReplyLayout$,
+  workflowAsSkills$,
   featureSwitches$,
+  workspaceModeEnabled$,
 } from "../../signals/external/feature-switch.ts";
+import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { resolveRunDebugUrl } from "../../lib/platform-host.ts";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 import {
@@ -273,7 +278,6 @@ import {
   defaultBuiltinConnectorAccountOptions,
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
@@ -330,7 +334,6 @@ import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
-  isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
@@ -362,6 +365,12 @@ import type {
   ChatPanelSignals,
   ThinkingIndicators,
 } from "../../signals/chat-page/chat-panel-signals.ts";
+import { fixedShortcuts } from "@okouai/api-contracts/validators/keyboard-shortcuts";
+import {
+  ariaShortcut,
+  numberedShortcutBinding,
+  numberedShortcutModifiers,
+} from "../../lib/global-keyboard-shortcuts.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   chatThreadEmojiActiveCategory$,
@@ -397,12 +406,11 @@ import {
   ChatResponseFeedbackDialog,
 } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
+import { SidebarReveal } from "./sidebar.tsx";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { OkouMessageAvatar } from "../components/okou-message-avatar.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
-import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
   openSettingsBillingPlansDialog$,
   openSettingsDialogAt$,
@@ -421,7 +429,10 @@ import {
   unloadRightThread$,
   currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
-import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import {
+  sideChatVisible$,
+  type ChatThreadPaneState,
+} from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
@@ -443,6 +454,7 @@ import {
   CHAT_THREAD_NAME_LINE_USER_MESSAGE_ROW_CLASS,
   CHAT_THREAD_RESPONSE_FLUSH_CLASS,
   CHAT_THREAD_RESPONSE_LINE_CLASS,
+  CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
   CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS,
   CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
   CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
@@ -510,7 +522,7 @@ export function AutomationMenuButton({
   return (
     <ChatHeaderIconButton
       thread={thread}
-      icon={<Clock size={18} />}
+      icon={<Clock />}
       label={
         ariaLabel ??
         t(($) => {
@@ -535,13 +547,19 @@ export function AutomationMenuButton({
 
 export function ChatThreadHeaderTitle({
   thread,
+  readOnly = false,
+  emptyTitle,
 }: {
   thread: ChatPanelSignals;
+  readOnly?: boolean;
+  emptyTitle?: string;
 }) {
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
   const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
+  const editable = !readOnly && !optimisticCreateUnsettled;
+  const title = readOnly ? threadTitle : threadTitleText || emptyTitle;
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -557,32 +575,25 @@ export function ChatThreadHeaderTitle({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {!optimisticCreateUnsettled && (
+      {editable && (
         <ChatThreadEmojiMenuButton
           threadId={thread.threadId}
           title={threadTitle}
           emoji={threadTitleEmoji}
         />
       )}
-      {threadTitleText && (
-        <span
-          className="min-w-0 truncate text-sm font-medium text-foreground"
+      {title && (
+        <PanelTitle
+          render={<span />}
+          className="text-foreground mac-window:[app-region:no-drag]"
           data-testid="chat-thread-header-title"
-          onDoubleClick={
-            optimisticCreateUnsettled ? undefined : openRenameDialog
-          }
+          onDoubleClick={editable ? openRenameDialog : undefined}
         >
-          {threadTitleText}
-        </span>
+          {title}
+        </PanelTitle>
       )}
     </div>
   );
-}
-
-function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
-  const isDesktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
-  // Only mount one emoji picker for the thread's shared menu state.
-  return isDesktop ? <DesktopChatThreadHeader thread={thread} /> : null;
 }
 
 export function SettledChatThreadActions({
@@ -595,34 +606,50 @@ export function SettledChatThreadActions({
   return useGet(thread.optimisticCreateUnsettled$) ? null : children;
 }
 
-function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const side = useGet(currentRightThread$) === thread;
+  const unified = useGet(desktopWorkspaceMode$);
+  const shareOnly = useGet(workspaceModeEnabled$) && side;
   const close = useSet(unloadRightThread$);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
   const sharingPhase = useGet(thread.sharing.phase$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
-    return (
-      <ChatPageHeader>
-        <ChatShareHeaderControls sharing={thread.sharing} />
-      </ChatPageHeader>
-    );
+    return <ChatShareHeaderControls sharing={thread.sharing} />;
   }
 
   return (
-    <ChatPageHeader className="mac-window:gap-x-10">
+    <>
       <div className="flex min-w-0 items-center gap-2 pr-3 mac-window:pr-0">
-        <ChatThreadHeaderTitle thread={thread} />
-        <SettledChatThreadActions thread={thread}>
-          <ChatThreadMutedButton thread={thread} />
-        </SettledChatThreadActions>
+        {!side && <SidebarReveal />}
+        {side ? (
+          <ChatThreadHeaderTitle thread={thread} readOnly={shareOnly} />
+        ) : (
+          <MainTabs>
+            <ChatThreadHeaderTitle
+              thread={thread}
+              emptyTitle={
+                unified
+                  ? t(($) => {
+                      return $.chat.newChat;
+                    })
+                  : undefined
+              }
+            />
+          </MainTabs>
+        )}
+        {!shareOnly && (
+          <SettledChatThreadActions thread={thread}>
+            <ChatThreadMutedButton thread={thread} />
+          </SettledChatThreadActions>
+        )}
       </div>
-      <SettledChatThreadActions thread={thread}>
-        <div className="flex shrink-0 items-center gap-0.5">
+      <ChatPageActions onClose={side ? close : undefined}>
+        <SettledChatThreadActions thread={thread}>
           <ChatHeaderIconButton
             thread={thread}
-            icon={<Share2 size={18} />}
+            icon={<Share2 />}
             label={t(($) => {
               return $.chat.sharing.start;
             })}
@@ -637,28 +664,17 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
               },
             }}
           />
-          <ChatResourcesButton thread={thread} />
-          <ProjectGitAction thread={thread} />
-          <ChatComputersAction thread={thread} />
-          <DesktopChatThreadMoreMenu thread={thread} />
-          {side && (
-            <ChatHeaderIconButton
-              thread={thread}
-              icon={<X size={18} />}
-              label={t(($) => {
-                return $.actions.close;
-              })}
-              usage={{
-                kind: "action",
-                onClick: () => {
-                  close();
-                },
-              }}
-            />
+          {!shareOnly && (
+            <>
+              <ChatResourcesButton thread={thread} />
+              <ProjectGitAction thread={thread} />
+              {!unified && <ChatComputersAction thread={thread} />}
+              <DesktopChatThreadMoreMenu thread={thread} />
+            </>
           )}
-        </div>
-      </SettledChatThreadActions>
-    </ChatPageHeader>
+        </SettledChatThreadActions>
+      </ChatPageActions>
+    </>
   );
 }
 
@@ -729,7 +745,7 @@ function ChatThreadEmojiMenuButton({
                 aria-label={t(($) => {
                   return $.chat.thread.changeIcon;
                 })}
-                aria-keyshortcuts="Shift+F2"
+                aria-keyshortcuts={ariaShortcut(fixedShortcuts.changeIcon)}
                 variant="quiet"
                 size="icon-xs"
                 iconSize="md"
@@ -743,7 +759,7 @@ function ChatThreadEmojiMenuButton({
                     {emoji}
                   </span>
                 ) : (
-                  <SmilePlus size={18} aria-hidden="true" />
+                  <SmilePlus aria-hidden="true" />
                 )}
               </Button>
             }
@@ -756,7 +772,7 @@ function ChatThreadEmojiMenuButton({
           })}
         </span>
         <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
-          {getShortcutLabel("shift+f2")}
+          {getShortcutLabel(fixedShortcuts.changeIcon)}
         </kbd>
       </TooltipHint>
       <PopoverContent align="start" className="w-80 p-0" aria-busy={busy}>
@@ -1204,9 +1220,11 @@ function ChatThreadEmojiSection({
   // as a quiet hint next to the label rather than repeating it on each emoji.
   // getShortcutParts keeps the modifiers OS-aware (⌃⇧ on Mac, Ctrl+Shift else).
   const shortcutHint = showShortcutDigits
-    ? `${formatModifierPrefix(getShortcutParts("ctrl+shift"))} + ${t(($) => {
-        return $.chat.shortcuts.number;
-      })}`
+    ? `${formatModifierPrefix(getShortcutParts(numberedShortcutModifiers.threadIcon))} + ${t(
+        ($) => {
+          return $.chat.shortcuts.number;
+        },
+      )}`
     : null;
   return (
     <div
@@ -1277,7 +1295,12 @@ function ChatThreadEmojiGrid({
           showShortcutDigits && index < 9 ? index + 1 : null;
         const shortcutLabel =
           shortcutDigit !== null
-            ? getShortcutLabel(`ctrl+shift+${shortcutDigit}`)
+            ? getShortcutLabel(
+                numberedShortcutBinding({
+                  group: "threadIcon",
+                  digit: shortcutDigit,
+                }),
+              )
             : undefined;
         return (
           <button
@@ -2106,11 +2129,10 @@ function HeaderAutomationSidebar({
     lastResolvedAutomations === undefined;
 
   return (
-    <aside
+    <Panel
       aria-label={t(($) => {
         return $.chat.automations.title;
       })}
-      className={panelSurfaceClassName}
       data-testid="automation-sidebar"
     >
       <ThreadPanelHeader
@@ -2122,7 +2144,10 @@ function HeaderAutomationSidebar({
         })}
         onClose={onClose}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <PanelBody
+        className="px-4 py-4"
+        contentClassName={isEmpty && !loading ? "grid" : undefined}
+      >
         {loading ? (
           <div className="grid gap-3">
             <Skeleton className="h-36 rounded-lg" />
@@ -2162,8 +2187,8 @@ function HeaderAutomationSidebar({
             })}
           </div>
         )}
-      </div>
-    </aside>
+      </PanelBody>
+    </Panel>
   );
 }
 
@@ -2186,10 +2211,7 @@ function ChatThreadAppSkeletonHandoff({
   return <span ref={hideAppSkeletonOnContentReadyRef} hidden />;
 }
 
-const chatPaneClassName = cn(
-  panelSurfaceClassName,
-  "flex-1 bg-transparent focus:outline-none",
-);
+const chatPaneClassName = "flex-1 bg-transparent focus:outline-none";
 
 function ChatThread({
   isMain,
@@ -2204,7 +2226,8 @@ function ChatThread({
   );
 
   return (
-    <section
+    <Panel
+      render={<section />}
       aria-label={t(($) => {
         return $.chat.thread.ariaLabel;
       })}
@@ -2214,26 +2237,10 @@ function ChatThread({
       tabIndex={-1}
     >
       <ChatResponseFeedbackDialog signals={thread.responseFeedback}>
-        <ChatThreadContent thread={thread} />
+        <ChatThreadContent thread={thread} isMain={isMain} />
       </ChatResponseFeedbackDialog>
       {isMain ? <ChatThreadAppSkeletonHandoff thread={thread} /> : null}
-    </section>
-  );
-}
-
-function MissingChatThread({ threadId }: { threadId: string }) {
-  const { t } = useTranslation();
-  return (
-    <section
-      aria-label={t(($) => {
-        return $.chat.thread.ariaLabel;
-      })}
-      className={chatPaneClassName}
-      data-chat-thread-container-id={threadId}
-      tabIndex={-1}
-    >
-      <ChatThreadNotFound />
-    </section>
+    </Panel>
   );
 }
 
@@ -2242,22 +2249,43 @@ function ChatThreadPane({
   pane,
 }: {
   isMain?: boolean;
-  pane: Exclude<ChatThreadPaneState, null>;
+  pane: ChatThreadPaneState;
 }) {
-  return pane.kind === "thread" ? (
-    <ChatThread
-      key={pane.thread.threadId}
-      isMain={isMain}
-      thread={pane.thread}
-    />
-  ) : (
-    <MissingChatThread threadId={pane.threadId} />
+  const { t } = useTranslation();
+  const close = useSet(unloadRightThread$);
+  if (pane?.kind === "thread") {
+    return (
+      <ChatThread
+        key={pane.thread.threadId}
+        isMain={isMain}
+        thread={pane.thread}
+      />
+    );
+  }
+
+  // Keep the window controls available without displaying a previous chat.
+  const title = t(($) => {
+    return $.chat.thread.ariaLabel;
+  });
+  return (
+    <Panel
+      render={<section />}
+      aria-label={title}
+      aria-busy={!pane}
+      className={chatPaneClassName}
+      data-chat-thread-container-id={pane?.threadId}
+      tabIndex={-1}
+    >
+      {!isMain && <ThreadPanelHeader title={title} onClose={close} />}
+      {pane && <ChatThreadNotFound isMain={isMain} />}
+    </Panel>
   );
 }
 
 export function SideChatPanel() {
   const pane = useGet(currentRightPane$);
-  return pane && <ChatThreadPane pane={pane} />;
+  const current = useGet(sideChatVisible$);
+  return <ChatThreadPane pane={current ? pane : null} />;
 }
 
 export function ThreadAutomationsSidebarSlot({
@@ -2281,7 +2309,6 @@ export function ChatThreadPage() {
         {leftPane && <ChatThreadPane isMain pane={leftPane} />}
       </div>
       <ChatConnectorActionConnectModal />
-      <RemoteDeviceApprovalLinkDialog />
     </>
   );
 }
@@ -2305,7 +2332,7 @@ function useRunStatusRow(
     useLastResolved(
       thread?.thinkingIndicatorsShown$ ?? idleThinkingIndicatorsShown$,
     ) ?? true;
-  const runFinished = useLastResolved(thread?.runFinished$ ?? idleRunFinished$);
+  const runFinished = useGet(thread?.runFinished$ ?? idleRunFinished$);
   if (!thread) {
     return undefined;
   }
@@ -2371,9 +2398,7 @@ function ChatThreadRenderedEventGroups({
 
 function ChatThreadEmptyState({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const initialEventsReady = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  if (!initialEventsReady || hasEvents !== false) {
+  if (!useEmptyThreadReady(thread)) {
     return null;
   }
   return (
@@ -2422,9 +2447,7 @@ function ChatThreadNextRunModelNotice({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const runningSelection = useLastResolved(
-    thread.composer.model.runningModelSelection$,
-  );
+  const runningSelection = useGet(thread.composer.model.runningModelSelection$);
   return runningSelection ? (
     <ActiveRunModelNotice thread={thread} runningSelection={runningSelection} />
   ) : null;
@@ -2623,7 +2646,7 @@ function formatCompactDuration(totalSeconds: number): string {
 const RUN_SECTION_LABEL_CLASS =
   "min-w-0 max-w-full shrink-0 break-words font-serif text-sm leading-5 italic text-muted-foreground";
 const RUN_SECTION_ROW_CLASS =
-  "grid grid-cols-1 @[900px]:grid-cols-[36px_minmax(0,1fr)] @[900px]:gap-2.5 @[900px]:-ml-[46px] @[900px]:items-start";
+  "grid grid-cols-1 transcript-wide:grid-cols-[36px_minmax(0,1fr)] transcript-wide:gap-2.5 transcript-wide:-ml-[46px] transcript-wide:items-start";
 
 function ChatThreadDateDivider({ divider }: { divider: ChatDateDivider }) {
   const fullDateFormat = useGet(fullDateFormat$);
@@ -2695,7 +2718,7 @@ function RunSectionDividerRow({
       aria-live={announce ? "polite" : undefined}
       className={avatarColumn ? RUN_SECTION_ROW_CLASS : undefined}
     >
-      {avatarColumn && <div className="hidden @[900px]:block" />}
+      {avatarColumn && <div className="hidden transcript-wide:block" />}
       <div className="min-w-0">
         <RunSectionDivider label={label} labelPosition="right" />
       </div>
@@ -2750,12 +2773,6 @@ function modelChangeLabel(
         });
 }
 
-const RUN_MODEL_ICONS = Object.freeze({
-  claude: settingsIcon("anthropic"),
-  codex: settingsIcon("openai"),
-  antigravity: settingsIcon("gemini"),
-});
-
 function ModelWorkSectionRow({
   model,
   section,
@@ -2764,40 +2781,21 @@ function ModelWorkSectionRow({
   section: RunWorkSectionControl;
 }) {
   const models = useLastResolved(userModels$);
-  const { hideAvatar } = useGet(chatReplyLayout$);
-  const entry = findUserModel(models, model);
-  const icon =
-    hideAvatar &&
-    (isAutoSelectedModel(model) || entry?.provider === "built-in") ? (
-      <ProviderIcon type="built-in" className="size-[1lh]" />
-    ) : entry && entry.provider !== "built-in" ? (
-      <ConnectorIcon
-        icon={RUN_MODEL_ICONS[entry.provider]}
-        className={hideAvatar ? "size-[1lh]" : "size-4"}
-      />
-    ) : undefined;
+  const iconType = userModelIconType(models, model);
   return (
     <RunWorkSectionRow
       {...section}
       modelName={userModelShortName(models, model)}
-      separateModelIcon={hideAvatar && icon !== undefined}
       modelIcon={
-        icon && (
+        iconType && iconType !== "built-in" ? (
           <span
             role="img"
             aria-label={userModelDisplayName(models, model)}
-            className={
-              hideAvatar
-                ? cn(
-                    CHAT_THREAD_RESPONSE_LINE_CLASS,
-                    "mr-2 flex w-7 shrink-0 items-center justify-center @[960px]:-ml-[46px] @[960px]:mr-2.5 @[960px]:w-9",
-                  )
-                : "inline-flex"
-            }
+            className="inline-flex"
           >
-            {icon}
+            <ProviderIcon type={iconType} className="size-4" />
           </span>
-        )
+        ) : undefined
       }
     />
   );
@@ -2806,7 +2804,6 @@ function ModelWorkSectionRow({
 function RunWorkSectionRow({
   modelName,
   modelIcon,
-  separateModelIcon,
   startTime,
   endTime,
   stepCount,
@@ -2815,7 +2812,6 @@ function RunWorkSectionRow({
 }: RunWorkSectionControl & {
   modelName?: string;
   modelIcon?: ReactNode;
-  separateModelIcon?: boolean;
 }) {
   const collapsible = stepCount > 0;
   const showModel = modelName !== undefined;
@@ -2823,11 +2819,9 @@ function RunWorkSectionRow({
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      {!separateModelIcon && (
-        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-          {modelIcon ?? <Hourglass aria-hidden />}
-        </span>
-      )}
+      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+        {modelIcon ?? <Hourglass aria-hidden />}
+      </span>
       <span
         className={cn(
           "min-w-0",
@@ -2906,7 +2900,6 @@ function RunWorkSectionRow({
       data-chat-selection-actions-disabled
       className="flex min-h-9 items-center"
     >
-      {separateModelIcon && modelIcon}
       {collapsible ? (
         <Button
           type="button"
@@ -3003,9 +2996,10 @@ function ChatThreadEventsPane({ thread }: { thread: ChatPanelSignals }) {
   );
 }
 
-function ChatThreadNotFound() {
+function ChatThreadNotFound({ isMain }: { isMain?: boolean }) {
   const { t } = useTranslation();
-  return (
+  const desktop = useGet(desktopWorkspaceMode$);
+  const message = (
     <main
       data-chat-thread-not-found
       className="flex min-h-0 flex-1 items-center justify-center px-6 py-16 text-center"
@@ -3016,6 +3010,23 @@ function ChatThreadNotFound() {
         })}
       </h1>
     </main>
+  );
+  if (!desktop || !isMain) {
+    return message;
+  }
+  return (
+    <ChatPageLayout
+      header={
+        <>
+          <SidebarReveal />
+          <MainTabs />
+          <ChatPageActions>{null}</ChatPageActions>
+        </>
+      }
+      footer={null}
+    >
+      {message}
+    </ChatPageLayout>
   );
 }
 
@@ -3031,10 +3042,38 @@ export function ChatThreadFeedbackSlot({
   return <ChatFeedbackSelection feedback={thread.feedback} />;
 }
 
-function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
+function ChatThreadContent({
+  thread,
+  isMain,
+}: {
+  thread: ChatPanelSignals;
+  isMain?: boolean;
+}) {
   const exists = useGet(thread.threadExists$);
+  const ready = useGet(thread.initialEventsReady$);
+  const events = useLoadable(thread.initialEventsRequest$);
+  const contentReady = useSet(hideAppSkeletonOnContentReadyRef$);
+  const { t } = useTranslation();
   if (!exists) {
-    return <ChatThreadNotFound />;
+    return <ChatThreadNotFound isMain={isMain} />;
+  }
+  // Rows can be ready before the read receipt checks thread indicators.
+  // A workspace switch also cancels the old archive while the new draft loads.
+  if (!ready && events.state === "hasError" && !isAbortError(events.error)) {
+    return (
+      <main
+        ref={contentReady}
+        role="alert"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+      >
+        <h1 className="text-lg font-semibold">
+          {t(($) => {
+            return $.global.errors.loadFailed;
+          })}
+        </h1>
+        <RefreshButton />
+      </main>
+    );
   }
 
   return <ChatThreadBody thread={thread} />;
@@ -3042,8 +3081,8 @@ function ChatThreadContent({ thread }: { thread: ChatPanelSignals }) {
 
 function useEmptyThreadReady(thread: ChatPanelSignals) {
   const ready = useGet(thread.initialEventsReady$);
-  const hasEvents = useLastResolved(thread.hasEvents$);
-  return ready && hasEvents === false;
+  const hasEvents = useGet(thread.hasEvents$);
+  return ready && !hasEvents;
 }
 
 function ChatThreadMainContent({
@@ -3055,14 +3094,13 @@ function ChatThreadMainContent({
 }) {
   const empty = useEmptyThreadReady(thread);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const pages = useTemplatePages();
   const menu = useGet(thread.composer.taskChips.home.menuTask$);
   if (empty && sharingPhase === "idle") {
     return <CapabilityHomeContent signals={thread.composer} />;
   }
   // Keep the transcript mounted at its reading position while the catalog
   // occupies the same space. The composer below remains the thread's own.
-  const browsing = pages && isCreateTask(menu);
+  const browsing = isCreateTask(menu);
   return (
     <div
       className={
@@ -3090,6 +3128,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <ChatPageLayout
+        divided
         header={<ChatThreadHeader thread={thread} />}
         footer={<ChatThreadBottomBar thread={thread} />}
       >
@@ -3467,9 +3506,8 @@ function ThreadComposerCapabilityTray({
 }: {
   thread: ChatPanelSignals;
 }) {
-  const pages = useTemplatePages();
   const menu = useGet(thread.composer.taskChips.home.menuTask$);
-  return useEmptyThreadReady(thread) || (pages && isCreateTask(menu)) ? null : (
+  return useEmptyThreadReady(thread) || isCreateTask(menu) ? null : (
     <ComposerCapabilityTray signals={thread.composer} />
   );
 }
@@ -3496,7 +3534,7 @@ function ChatThreadComposer({ thread }: { readonly thread: ChatPanelSignals }) {
 // ---------------------------------------------------------------------------
 
 function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
-  const { nameLine, hideAvatar, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   return (
     <>
       {/* User bubble skeleton */}
@@ -3519,14 +3557,19 @@ function ChatEventSkeletonPair({ compact = false }: { compact?: boolean }) {
             : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? (
+        {avatarColumn ? (
+          <Skeleton
+            className={cn(
+              REPLY_AVATAR_SIZE_CLASS,
+              "shrink-0 transcript-wide:mt-0.5 rounded-xl",
+            )}
+          />
+        ) : (
           <div className={CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS}>
-            {!hideAvatar && <Skeleton className="size-7 shrink-0 rounded-lg" />}
+            <Skeleton className="size-7 shrink-0 rounded-lg" />
             <Skeleton className="h-3 w-16 rounded-lg" />
           </div>
-        ) : avatarColumn ? (
-          <Skeleton className="h-7 w-7 @[900px]:h-9 @[900px]:w-9 shrink-0 @[900px]:mt-0.5 rounded-xl" />
-        ) : null}
+        )}
         <div className="flex flex-col gap-2">
           <Skeleton
             className={cn("h-4 rounded-lg", compact ? "w-[85%]" : "w-[90%]")}
@@ -3822,7 +3865,6 @@ function ChatConnectorActionConnectModal() {
 function ActiveChatConnectorActionConnectModal() {
   const active = useGet(activeChatConnectorAction$);
   const close = useSet(closeChatConnectorActionConnectDialog$);
-  const customConnectors = useLastResolved(customConnectors$);
   const accountLabelOf = useConnectorAccountLabel();
 
   if (!active) {
@@ -3834,15 +3876,19 @@ function ActiveChatConnectorActionConnectModal() {
   }
 
   if (active.kind === "custom") {
-    const connector = customConnectors?.find((candidate) => {
-      return candidate.slug === active.connectorSlug;
-    });
-    const accountOptions = connector
-      ? defaultCustomConnectorAccountOptions(connector)
-      : null;
-    return connector && accountOptions ? (
+    const { connector, account } = active;
+    const accountOptions = defaultCustomConnectorAccountOptions(
+      connector,
+      account,
+    );
+    return accountOptions ? (
       <CustomConnectorConnectDialog
         connector={connector}
+        accountMode={
+          account
+            ? { kind: "reconnect", connectionId: account.id, account }
+            : { kind: "add" }
+        }
         accountOptions={accountOptions}
         origin={{ kind: "chat-action" }}
       />
@@ -4290,7 +4336,7 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
       <div className="flex h-full min-w-0 flex-col justify-between gap-3 p-3 @[640px]:flex-row @[640px]:items-center">
         <div className="flex min-w-0 items-start gap-2.5 @[640px]:flex-1">
           {icon}
-          <div className="min-w-0">
+          <div className="min-w-0 mac-window:select-text">
             <p
               title={headline}
               className={cn(
@@ -4648,7 +4694,7 @@ function AssistantErrorCard({
         ) : (
           <Icon size={16} className="mt-1 shrink-0 text-brand-text" />
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 mac-window:select-text">
           <div
             title={pending ? undefined : title}
             className={cn(
@@ -5467,7 +5513,9 @@ function SharePickerGroup({
         }}
       >
         <ShareGroupSelectionColumn role={group.role} {...selection} />
-        <div className={cn("min-w-0", avatarColumn && "@[900px]:pl-[46px]")}>
+        <div
+          className={cn("min-w-0", avatarColumn && "transcript-wide:pl-[46px]")}
+        >
           {messages}
         </div>
       </div>
@@ -6253,6 +6301,9 @@ function UserMessageInlinePart({
     case "artifact": {
       return <UserMessageArtifactReference part={part} />;
     }
+    case "local_agent": {
+      return <LocalAgentReference part={part} />;
+    }
     case "remote_device": {
       return <DeviceReference part={part} threadId={threadId} />;
     }
@@ -6604,6 +6655,28 @@ function UserMessageTextActions({
   );
 }
 
+// These two fixed summaries are emitted by workflow-automation-context.service.
+// Only translate them on the automation card. Never rewrite chat text or briefs.
+function automationDisplayText(t: TFunction<"common">, text: string | null) {
+  switch (text) {
+    case "The scheduled run started.":
+    case "This workflow started on schedule.": {
+      return t(($) => {
+        return $.chat.automations.scheduledStart;
+      });
+    }
+    case "A manual run was requested.":
+    case "A manual run of this workflow was requested.": {
+      return t(($) => {
+        return $.chat.automations.manualStart;
+      });
+    }
+    default: {
+      return text;
+    }
+  }
+}
+
 function WorkflowUserMessage({
   event,
   thread,
@@ -6613,6 +6686,8 @@ function WorkflowUserMessage({
 }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const asSkills = useGet(workflowAsSkills$);
   const { avatarColumn } = useGet(chatReplyLayout$);
   const renderPart = userMessageAnnotationRenderPart(
     event.userMessageRenderDocument,
@@ -6621,8 +6696,9 @@ function WorkflowUserMessage({
     return null;
   }
   const { part } = renderPart;
+  const text = messageDocumentToDisplayText(event.userMessage);
   const workflowBody =
-    messageDocumentToDisplayText(event.userMessage)?.trim() ||
+    (asSkills ? automationDisplayText(t, text) : text)?.trim() ||
     part.automationBrief?.trim();
   const body = workflowBody ? (
     <ChatUserMessageBubble className="whitespace-pre-wrap transition-colors duration-150">
@@ -6647,7 +6723,7 @@ function WorkflowUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex w-full flex-col items-end">
           <MessageAnnotation renderPart={renderPart} />
@@ -6780,7 +6856,22 @@ function useUserMessageMenu(
   };
 }
 
-function PagedUserMessage({
+// A server continuation can consist entirely of context for the agent.
+function isAgentContextOnly(event: EnrichedChatEvent) {
+  const parts = event.userMessageRenderDocument?.document.parts;
+  return (
+    parts?.length &&
+    parts.every((part) => {
+      return part.type === "additional_info" || part.type === "model";
+    })
+  );
+}
+
+function PagedUserMessage(props: Parameters<typeof UserMessageRow>[0]) {
+  return isAgentContextOnly(props.event) ? null : <UserMessageRow {...props} />;
+}
+
+function UserMessageRow({
   event,
   thread,
   stackedOnPrevious = false,
@@ -6797,10 +6888,10 @@ function PagedUserMessage({
   const menu = useUserMessageMenu(thread, renderDocument);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
-  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn } = useGet(chatReplyLayout$);
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
-  const collapseForSharing = nameLine && sharingPhase !== "idle";
+  const collapseForSharing = !avatarColumn && sharingPhase !== "idle";
   if (isWorkflowUserMessage(event)) {
     return <WorkflowUserMessage event={event} thread={thread} />;
   }
@@ -6841,7 +6932,7 @@ function PagedUserMessage({
         }
       >
         {avatarColumn && (
-          <div className="hidden @[900px]:block @[900px]:w-9 @[900px]:h-9 @[900px]:shrink-0" />
+          <div className="hidden transcript-wide:block transcript-wide:w-9 transcript-wide:h-9 transcript-wide:shrink-0" />
         )}
         <div className="flex flex-col items-end w-full">
           {annotationPart ? (
@@ -7129,6 +7220,26 @@ function useReplyMenu() {
   };
 }
 
+const REPLY_AVATAR_SIZE_CLASS = "size-7 transcript-wide:size-9";
+
+function ReplyModelAvatar({ model }: { model: string | undefined }) {
+  const models = useLastResolved(userModels$);
+  return (
+    <span
+      className={cn(
+        REPLY_AVATAR_SIZE_CLASS,
+        CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
+        "inline-flex items-center justify-center",
+      )}
+    >
+      <ProviderIcon
+        type={userModelIconType(models, model)}
+        className="size-[1lh]"
+      />
+    </span>
+  );
+}
+
 function AssistantGroupLayout({
   group,
   thread,
@@ -7145,7 +7256,7 @@ function AssistantGroupLayout({
   const menu = useReplyMenu();
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, avatarColumn } = useGet(chatReplyLayout$);
+  const { avatarColumn, modelAvatar } = useGet(chatReplyLayout$);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -7192,15 +7303,21 @@ function AssistantGroupLayout({
             : CHAT_THREAD_NAME_LINE_ASSISTANT_MESSAGE_ROW_CLASS
         }
       >
-        {nameLine ? (
+        {avatarColumn ? (
+          <MyOkouAvatarButton>
+            {modelAvatar ? (
+              <ReplyModelAvatar model={group.runModel} />
+            ) : (
+              <OkouMessageAvatar
+                size={36}
+                animated={animateAvatar}
+                className={REPLY_AVATAR_SIZE_CLASS}
+              />
+            )}
+          </MyOkouAvatarButton>
+        ) : (
           <AssistantNameLine />
-        ) : avatarColumn ? (
-          <MyOkouAvatarButton
-            size={36}
-            animated={animateAvatar}
-            className="size-7 @[900px]:size-9"
-          />
-        ) : null}
+        )}
         <div
           className={cn(
             "relative",
@@ -7437,6 +7554,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const viewSignal = useViewSignal();
   const { t } = useTranslation();
+  const rootSignal = useGet(rootSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
@@ -7512,7 +7630,10 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
           aria-label={label}
           data-chat-run-related-artifact-url={card.signals.url}
           onClick={() => {
-            detach(openArtifact(card, viewSignal), Reason.DomCallback);
+            detach(
+              openArtifact(card, rootSignal, viewSignal),
+              Reason.DomCallback,
+            );
           }}
         />
       }
@@ -7844,7 +7965,7 @@ function PagedGroupActions({
   }
   return (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS}>
-      <div className="hidden @[900px]:block" />
+      <div className="hidden transcript-wide:block" />
       {actions}
     </div>
   );

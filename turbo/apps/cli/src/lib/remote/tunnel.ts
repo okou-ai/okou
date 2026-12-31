@@ -28,8 +28,8 @@ const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
 export interface CliTunnel {
   readonly session: NodeTunnelSession;
-  /** Stop issuing new credentials while the daemon drains admitted work. */
-  stopRenewal?(): void;
+  /** Keep the current ticket until expiry without requesting another one. */
+  stopRenewal(): void;
   beforeOpen?(): Promise<void>;
   /** The calling run's chat thread, for the Desktop activity log. */
   readonly managed?: boolean;

@@ -3,17 +3,17 @@ import XCTest
 
 @testable import OkouCore
 
-private func registeredHostResponse(generation: Int = 1) -> JSONValue {
+private func registeredHostResponse() -> JSONValue {
   .object([
     "hostId": .string("00000000-0000-0000-0000-000000000001"),
-    "connectionGeneration": .number(Double(generation)),
+    "endpointId": .string(String(repeating: "a", count: 64)),
     "v3Channel": .string("host-channel"),
   ])
 }
 
-private let hostGeneration: JSONValue = .object([
+private let hostRegistration: JSONValue = .object([
   "hostId": .string("00000000-0000-0000-0000-000000000001"),
-  "connectionGeneration": .number(1),
+  "endpointId": .string(String(repeating: "a", count: 64)),
 ])
 
 private final class RequestCount: @unchecked Sendable {
@@ -59,6 +59,11 @@ private func hostNodeRecorder(automaticallyReady: Bool = true) -> NodeLaunchReco
     default: break
     }
   }
+}
+
+private func hostTestNode() -> NodeProcessManager {
+  let recorder = hostNodeRecorder()
+  return NodeProcessManager(launcher: { recorder.launch(onOutputLine: $0, onExit: $1) })
 }
 
 private func hostTestRuntime(
@@ -270,7 +275,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         pending.hold(connection)
         received.fulfill()
       } else if path == "/api/node-tunnel/v3/unregister" {
-        XCTAssertEqual(connection.body, hostGeneration)
+        XCTAssertEqual(connection.body, hostRegistration)
         XCTAssertFalse(finished.value)
         XCTAssertEqual(
           connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer clerk-session")
@@ -284,7 +289,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.49.72", session: session),
-      node: NodeProcessManager(),
+      node: hostTestNode(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.49.72",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -310,7 +315,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
 
   func testUpgradeRejectionClosesAdmissionAndKeepsStopAuthenticated() async throws {
     let rejected = expectation(description: "Upgrade state is published")
-    let stopped = expectation(description: "Rejected generation is stopped with its session")
+    let stopped = expectation(description: "Rejected endpoint is stopped with its session")
     let transitions = StateTransitions()
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [URLProtocolFixture.self]
@@ -334,7 +339,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.1", session: session),
-      node: NodeProcessManager(),
+      node: hostTestNode(),
       installationId: UUID().uuidString, hostName: "Test Mac", version: "0.50.1",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -787,7 +792,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "1.9.1", session: session),
-      node: NodeProcessManager(),
+      node: hostTestNode(),
       installationId: UUID().uuidString, hostName: "Mac", version: "1.9.1",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in
@@ -815,7 +820,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     let runtime = HostRuntime(
       api: APIClient(
         baseURL: URL(string: "https://api.example.test")!, version: "0.50.0", session: session),
-      node: NodeProcessManager(),
+      node: hostTestNode(),
       installationId: UUID().uuidString, hostName: "Mac", version: "0.50.0",
       tokenProvider: { _ in "clerk-session" },
       onChange: { state in if state.status == "error" { unavailable.fulfill() } })
@@ -895,8 +900,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       } else if path.hasSuffix("/state") {
         let body = connection.body
         XCTAssertEqual(body["permissions"]["accessibility"], .bool(true))
-        XCTAssertEqual(body["hostId"], hostGeneration["hostId"])
-        XCTAssertEqual(body["connectionGeneration"], hostGeneration["connectionGeneration"])
+        XCTAssertEqual(body["hostId"], hostRegistration["hostId"])
+        XCTAssertEqual(body["endpointId"], hostRegistration["endpointId"])
         connection.reply(stateResponse())
         synchronized.fulfill()
       } else if path == "/api/node-tunnel/v3/unregister" {
@@ -1071,7 +1076,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     defer { session.invalidateAndCancel() }
 
     let deviceId = "00000000-0000-0000-0000-0000000000aa"
-    let hostId = "00000000-0000-0000-0000-000000000001"
+    let connectionId = "00000000-0000-0000-0000-000000000001"
     let timedExpiry = Date().addingTimeInterval(3600).ISO8601Format()
     let saved = CompletionFlag()
     URLProtocolFixture.boundary.set { connection in
@@ -1095,7 +1100,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
               ])]),
               "connections": .array([
                 .object([
-                  "id": .string(hostId),
+                  "id": .string(connectionId),
                   "kind": .string("desktop"),
                   "displayName": .string("lisa"),
                   "lastSeenAt": .null,
@@ -1145,6 +1150,79 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(updated.phase(), .always)
     await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()
+  }
+
+  func testReplacementChildJoinsItsOwnChannelDespiteAnEarlierStateFailure() async throws {
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let first = String(repeating: "a", count: 64)
+    let second = String(repeating: "b", count: 64)
+    let crashes = RequestCount()
+    let recorder = NodeLaunchRecorder(automaticallyReady: true) { message, process in
+      if message["type"].string == "refreshIrohTransport" {
+        let endpoint = crashes.value == 0 ? first : second
+        process.output(
+          #"{"type":"irohTransport","irohTransport":{"endpointId":"\#(endpoint)","endpointProof":"proof","proofTimestamp":1234,"relayUrls":[],"directAddrs":[]}}"#)
+      }
+    }
+    let hostId = "00000000-0000-0000-0000-000000000001"
+    let pending = PendingResponse()
+    let syncing = expectation(description: "The first endpoint is synchronizing")
+    let stopped = expectation(description: "The replacement endpoint is withdrawn")
+    URLProtocolFixture.boundary.set { request in
+      let path = request.request.url!.path
+      let body = request.body
+      if path.hasSuffix("/register") {
+        let transport = body["irohTransport"]
+        XCTAssertEqual(transport["endpointRegistration"], .bool(true))
+        let endpoint = transport["endpointId"]
+        request.reply(.object([
+          "hostId": .string(hostId), "endpointId": endpoint, "v3Channel": endpoint,
+        ]))
+      } else if path.hasSuffix("/state") {
+        XCTAssertEqual(body["endpointId"], .string(first))
+        XCTAssertEqual(body["irohTransport"]["endpointId"], .string(first))
+        pending.hold(request)
+        syncing.fulfill()
+      } else if path.hasSuffix("/unregister") {
+        XCTAssertEqual(body, .object(["hostId": .string(hostId), "endpointId": .string(second)]))
+        stopped.fulfill()
+        request.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request \(path)")
+        request.reply(.object([:]), status: 404)
+      }
+    }
+    let node = NodeProcessManager(
+      launcher: { recorder.launch(onOutputLine: $0, onExit: $1) },
+      restartPolicy: NodeRestartPolicy(initialDelay: .zero))
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
+      node: node, installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+      tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    let previous = try XCTUnwrap(recorder.processes.first)
+    XCTAssertTrue(previous.messages.contains { $0["channel"].string == first })
+    await runtime.refreshIrohRelay()
+    await fulfillment(of: [syncing], timeout: 3)
+    _ = crashes.next()
+    previous.crash()
+    await waitForNode("replacement launch") { recorder.processes.count == 2 }
+    let ready = await node.start()
+    XCTAssertTrue(ready)
+    let advertised = await node.freshIrohTransport()
+    XCTAssertEqual(advertised?["endpointId"].string, second)
+    await runtime.refreshAdvertisement()
+    pending.reply(.object([:]), status: 503)
+    await waitForNode("replacement presence") {
+      recorder.processes.count == 2 && recorder.processes[1].messages.contains { $0["channel"].string == second }
+    }
+    let replacement = try XCTUnwrap(recorder.processes.last)
+    XCTAssertEqual(replacement.messages.compactMap { $0["channel"].string }, [second])
+    await runtime.stop()
+    await fulfillment(of: [stopped], timeout: 3)
   }
 
   func testHostReadvertisesTheTunnelAfterANodeRestart() async throws {
@@ -1204,7 +1282,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         NodeProcessManager.nodeTunnelV3Capability,
         "node.v3.presence.v1",
       ]))
-    // Tunnel clients compare `welcome.nodeId` with the registered host ID.
+    // Tunnel clients compare `welcome.nodeId` with the registered connection ID.
     let configuration = first.messages.last { $0["type"].string == "configure" }
     XCTAssertEqual(
       configuration?["hostId"].string, "00000000-0000-0000-0000-000000000001")
@@ -1373,7 +1451,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       if path.hasSuffix("/register") {
         connection.reply(registeredHostResponse())
       } else if path == "/api/node-tunnel/v3/realtime-token" {
-        XCTAssertEqual(connection.body, hostGeneration)
+        XCTAssertEqual(connection.body, hostRegistration)
         let expected = renewals.next() == 1 ? "cached" : "refreshed"
         XCTAssertEqual(
           connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(expected)")

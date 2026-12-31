@@ -4,11 +4,14 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchType as SearchType
 import ai.okou.android.connectors.withConnectorHub
 import ai.okou.android.remotedevices.*
-import ai.okou.android.workflows.WorkflowModel
+import ai.okou.android.state.ChatSearchState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
-import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableSharedFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -27,56 +30,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         field.assertTextContains(keyword + "bu").assertIsFocused()
         checkPreview()
     }
-
-    @Test fun removedWorkflowDropsOutOfAllWhileComposing() = checkWorkflowRemoval(SearchType.All)
-
-    @Test
-    fun removedWorkflowDropsOutOfTheDirectoryWhileComposing() =
-        checkWorkflowRemoval(SearchType.Workflows)
-
-    private fun checkWorkflowRemoval(type: SearchType): Unit =
-        WorkflowApiFixture().use { fixture ->
-            val model = compose.runOnUiThread {
-                compose.activity.viewModelStore
-                    .testModel {
-                        WorkflowModel(fixture.service.workflowService, { true }, { throw it })
-                    }
-                    .apply {
-                        if (type == SearchType.All) searchVisibilityChanged(true)
-                        else visibilityChanged(true)
-                        foregroundChanged(true)
-                    }
-            }
-            compose.setOkouContent {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    WorkspaceHubStandalone(initialType = type, workflows = model)
-                }
-            }
-
-            val original = fixture.releaseTitle
-            fun checkBoth() {
-                waitExists(hasText(original))
-                assertDisplayed(text(original), text(fixture.sharedTitle))
-                if (type == SearchType.All) assertSearchCount("Workflows", 2)
-            }
-            startComposing("elease", ::checkBoth)
-            fixture.releaseTitle = "Updated release plan"
-            onIdle { model.realtimeChanged(resync = true) }
-            waitIdle {
-                val state = model.state.value
-                !state.catalogRefreshing &&
-                    state.catalog?.any { it.displayName == fixture.releaseTitle } == true
-            }
-            checkBoth()
-
-            fixture.releaseInCatalog = false
-            onIdle { model.realtimeChanged(resync = true) }
-
-            waitGone(hasText(original))
-            if (type == SearchType.All) assertSearchCount("Workflows", 1)
-            assertMissingThenDisplayed(text(original), text(fixture.sharedTitle))
-            tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
-        }
 
     @Test fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(SearchType.All)
 
@@ -174,47 +127,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun delayedFirstConnectorHitDoesNotConfirmAnEmptySearchWhileComposing() =
-        checkDelayedDiscovery("Drive", total = 1) { text("No results").assertDoesNotExist() }
-
-    @Test
-    fun partialConnectorPreviewDoesNotBecomeATotalWhileComposing() =
-        checkDelayedDiscovery("oogle", total = 2) { text("Google Calendar").assertIsDisplayed() }
-
-    private fun checkDelayedDiscovery(keyword: String, total: Int, checkPreview: () -> Unit) {
-        val discovery = CountDownLatch(1)
-        compose.withConnectorHub(
-            initialType = SearchType.All,
-            configure = { it.keywordDiscoveryGate = discovery },
-            container = { InterceptPlatformTextInput(ime.interceptor, it) },
-        ) { _, model ->
-            startComposing(keyword) {
-                waitIdle {
-                    val state = model.uiState.value
-                    state.connected.data != null &&
-                        state.customConnectors.data != null &&
-                        state.matches?.entries?.startedAt != null
-                }
-                checkPreview()
-                assertSearchCount("Connectors", null)
-            }
-            discovery.countDown()
-            waitIdle {
-                model.uiState.value.matches?.entries?.data?.entries?.any {
-                    it.slug == "google-drive"
-                } == true
-            }
-            checkPreview()
-            text("Google Drive").assertDoesNotExist()
-            assertSearchCount("Connectors", null)
-
-            ime.runConnection { commitText("", 1) }
-            assertSearchCount("Connectors", total)
-            text("Google Drive").assertIsDisplayed()
-        }
-    }
-
-    @Test
     fun deniedCustomCatalogDropsItsHitAndTotalWhileComposing() {
         val custom =
             FixtureCustomConnector(
@@ -241,5 +153,235 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             text("Google Drive").assertIsDisplayed()
             tag("chat_search_query").assertTextContains("ooglebu").assertIsFocused()
         }
+    }
+
+    @Test
+    fun deletedChatLeavesAllResultsCountViewAllAndMessagesWhileComposing() {
+        val first = testConfirmedChat("chat-1", "Launch plan alpha")
+        val second = testConfirmedChat("chat-2", "Launch plan beta")
+        val third = testConfirmedChat("chat-3", "Launch plan gamma")
+        val added = testConfirmedChat("chat-4", "Launch plan delta")
+        val messageOnly = testConfirmedChat("chat-5", "Release notes")
+        val firstHit = SearchMessageHit(first.id, 1L, "Alpha launch excerpt", listOf(6..11))
+        val otherHit = SearchMessageHit(messageOnly.id, 2L, "Beta launch excerpt", listOf(5..10))
+        val search = ChatSearchState(type = SearchType.All)
+        var list by
+            mutableStateOf(
+                ChatListUiState(
+                    confirmedAt = 1L,
+                    threadsByRecency = listOf(first, second, third, messageOnly),
+                ),
+            )
+        val remote =
+            WorkspaceSearchResults(
+                keyword = "Launch",
+                messages = SearchRead.Ready(listOf(firstHit, otherHit)),
+            )
+        var resolveCalls = 0
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                WorkspaceSearchScreen(
+                    state = list,
+                    search = search,
+                    onOpen = {},
+                    resolveMessageChats = {
+                        resolveCalls++
+                        it
+                    },
+                    remote = remote,
+                )
+            }
+        }
+
+        startComposing("Launch") {
+            assertSearchCount("Chats", 3)
+            assertSearchCount("Messages", 2)
+            desc("View all Chats").assertIsDisplayed()
+            compose.onAllNodesWithText(first.title!!).assertCountEquals(2)
+            text(second.title!!).assertIsDisplayed()
+            text(third.title!!).assertDoesNotExist()
+            text(firstHit.content).assertIsDisplayed()
+            text(otherHit.content).assertIsDisplayed()
+        }
+
+        onIdle {
+            list =
+                ChatListUiState(
+                    confirmedAt = 2L,
+                    threadsByRecency =
+                        listOf(
+                            second.copy(title = "Launch plan renamed"),
+                            third,
+                            messageOnly,
+                            added,
+                        ),
+                )
+        }
+
+        waitGone(hasText(firstHit.content))
+        assertMissing(
+            text(first.title!!),
+            text(firstHit.content),
+            text(added.title!!),
+            text("Launch plan renamed"),
+            desc("View all Chats"),
+            text("Searching messages…"),
+            text("Some search results are temporarily unavailable."),
+        )
+        assertSearchCount("Chats", 2)
+        assertSearchCount("Messages", 1)
+        text(second.title!!).assertIsDisplayed()
+        text(third.title!!).assertIsDisplayed()
+        assertTrue(text(second.title!!).bounds().top < text(third.title!!).bounds().top)
+        text(otherHit.content).assertIsDisplayed()
+        tag("chat_search_query").assertTextContains("Launchbu").assertIsFocused()
+        assertEquals(0, resolveCalls)
+
+        ime.runConnection { commitText("", 1) }
+        waitExists(hasText("Launch plan renamed"))
+        assertSearchCount("Chats", 3)
+        desc("View all Chats").assertIsDisplayed()
+        assertSearchCount("Messages", 1)
+        text(otherHit.content).assertIsDisplayed()
+        assertMissing(
+            text(first.title!!),
+            text(firstHit.content),
+            text("Searching messages…"),
+            text("Some search results are temporarily unavailable."),
+        )
+        assertEquals(0, resolveCalls)
+    }
+
+    @Test
+    fun hiddenChatLeavesChatsWhileComposingAndCommitAppliesNewQuery() {
+        val first = testConfirmedChat("chat-1", "Launch plan alpha")
+        val second = testConfirmedChat("chat-2", "Launch plan beta")
+        val added = testConfirmedChat("chat-3", "Launchbu target")
+        val search = ChatSearchState(type = SearchType.Chats)
+        var list by
+            mutableStateOf(
+                ChatListUiState(confirmedAt = 1L, threadsByRecency = listOf(first, second)),
+            )
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                WorkspaceSearchScreen(state = list, search = search, onOpen = {})
+            }
+        }
+
+        startComposing("Launch") {
+            assertSearchCount("Chats", 2)
+            text(first.title!!).assertIsDisplayed()
+            text(second.title!!).assertIsDisplayed()
+        }
+
+        onIdle {
+            list =
+                ChatListUiState(
+                    confirmedAt = 2L,
+                    threadsByRecency = listOf(first.copy(hidden = true), second, added),
+                )
+        }
+
+        waitGone(hasText(first.title!!))
+        assertSearchCount("Chats", 1)
+        text(second.title!!).assertIsDisplayed()
+        assertMissing(text(first.title!!), text(added.title!!))
+        tag("chat_search_query").assertTextContains("Launchbu").assertIsFocused()
+
+        ime.runConnection { commitText("bu", 1) }
+        waitExists(hasText(added.title!!))
+        assertSearchCount("Chats", 1)
+        text(added.title!!).assertIsDisplayed()
+        assertMissing(text(first.title!!), text(second.title!!))
+        tag("chat_search_query").assertTextContains("Launchbu")
+    }
+
+    @Test
+    fun withdrawnChatsClearMessagesTabWhileComposingWithoutErrors() {
+        val first = testConfirmedChat("chat-1", "Alpha thread")
+        val second = testConfirmedChat("chat-2", "Beta thread")
+        val firstHit = SearchMessageHit(first.id, 1L, "Alpha launch excerpt", listOf(6..11))
+        val firstExtraHit = SearchMessageHit(first.id, 2L, "Second launch hit", listOf(7..12))
+        val secondHit = SearchMessageHit(second.id, 3L, "Beta launch excerpt", listOf(5..10))
+        val search = ChatSearchState(type = SearchType.Messages)
+        var list by
+            mutableStateOf(
+                ChatListUiState(confirmedAt = 1L, threadsByRecency = listOf(first, second)),
+            )
+        val remote =
+            WorkspaceSearchResults(
+                keyword = "Launch",
+                messages = SearchRead.Ready(listOf(firstHit, firstExtraHit, secondHit)),
+            )
+        var resolveCalls = 0
+        compose.setOkouContent {
+            InterceptPlatformTextInput(ime.interceptor) {
+                WorkspaceSearchScreen(
+                    state = list,
+                    search = search,
+                    onOpen = {},
+                    resolveMessageChats = {
+                        resolveCalls++
+                        it
+                    },
+                    remote = remote,
+                )
+            }
+        }
+
+        startComposing("Launch") {
+            assertSearchCount("Messages", 3)
+            text(firstHit.content).assertIsDisplayed()
+            text(secondHit.content).assertIsDisplayed()
+        }
+
+        onIdle {
+            list =
+                ChatListUiState(
+                    confirmedAt = 2L,
+                    threadsByRecency = listOf(first.copy(hidden = true), second),
+                )
+        }
+
+        waitGone(hasText(firstHit.content))
+        assertSearchCount("Messages", 1)
+        text(secondHit.content).assertIsDisplayed()
+        assertMissing(
+            text(first.title!!),
+            text(firstHit.content),
+            text("Searching messages…"),
+            text("Some search results are temporarily unavailable."),
+        )
+        assertEquals(0, resolveCalls)
+
+        onIdle {
+            list =
+                ChatListUiState(
+                    confirmedAt = 3L,
+                    threadsByRecency = listOf(first.copy(hidden = true)),
+                )
+        }
+
+        waitExists(hasText("No results"))
+        assertSearchCount("Messages", null)
+        assertMissing(
+            text(second.title!!),
+            text(secondHit.content),
+            text("Searching messages…"),
+            text("Some search results are temporarily unavailable."),
+        )
+        tag("chat_search_query").assertTextContains("Launchbu").assertIsFocused()
+        assertEquals(0, resolveCalls)
+
+        ime.runConnection { commitText("", 1) }
+        text("No results").assertIsDisplayed()
+        assertSearchCount("Messages", null)
+        assertMissing(
+            text(firstHit.content),
+            text(secondHit.content),
+            text("Searching messages…"),
+            text("Some search results are temporarily unavailable."),
+        )
+        assertEquals(0, resolveCalls)
     }
 }

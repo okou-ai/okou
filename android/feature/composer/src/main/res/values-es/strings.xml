@@ -10,6 +10,7 @@
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
     <string name="composer_accept_followup">Aceptar sugerencia</string>
+    <string name="composer_use_followup">Usar</string>
     <string name="composer_empty_prompt">¿En qué puedo ayudarte?</string>
     <string name="composer_message">Mensaje</string>
     <string name="composer_model_attention">La configuración del modelo requiere atención</string>

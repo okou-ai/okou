@@ -7,7 +7,7 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue,
+    connectionId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
   case v3Presence(String)
@@ -22,11 +22,11 @@ public enum NodeControlMessage: Sendable, Equatable {
     let value: JSONValue
     switch self {
     case .configure(
-      let hostId, let workspaces, let permissions, let installationId,
+      let connectionId, let workspaces, let permissions, let installationId,
       let irohRelays, let irohRelayToken):
       var fields: [String: JSONValue] = [
         "type": .string("configure"),
-        "hostId": hostId.map(JSONValue.string) ?? .null,
+        "hostId": connectionId.map(JSONValue.string) ?? .null,
         "workspaces": .array(
           workspaces.keys.sorted().map { id in
             JSONValue.object(["id": .string(id), "path": .string(workspaces[id] ?? "")])
@@ -120,7 +120,7 @@ public typealias NodeLauncher =
     _ onExit: @escaping @Sendable () -> Void
   ) throws -> any NodeProcessHandle
 
-public struct ChromeProfile: Decodable, Sendable, Identifiable, Equatable {
+public struct ChromeProfile: Codable, Sendable, Identifiable, Equatable {
   public let profileId: String
   public var id: String { profileId }
   public let name: String
@@ -196,7 +196,7 @@ public actor NodeProcessManager {
   private static let stopTimeout: Duration = .seconds(5)
 
   public let isAvailable: Bool
-  private let hasAgentTools: Bool
+  public private(set) var hasLocalAgentSession = false
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
   private var readyWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
@@ -210,10 +210,9 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
-  private var v3Channel: String?
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
-  private var hostId: String?
+  private var connectionId: String?
   private var chromeRegistration: ChromeRegistration?
   private var chromeUpdates: AsyncStream<ChromeStatus>.Continuation?
   private var chromeRetry: Task<Void, Never>?
@@ -333,7 +332,6 @@ public actor NodeProcessManager {
   public func supportedCapabilities() -> [String] {
     guard isAvailable, isReady else { return [] }
     var capabilities = Self.capabilities
-    if hasAgentTools { capabilities.append("node.agent.v1") }
     if nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if nativeScreenEnabled && chromeReady { capabilities.append("node.chrome.v2") }
     if irohTransport != nil {
@@ -351,11 +349,6 @@ public actor NodeProcessManager {
     launcher: NodeLauncher? = nil,
     restartPolicy: NodeRestartPolicy = NodeRestartPolicy()
   ) {
-    self.hasAgentTools = helpersDirectory.map { directory in
-      ["kantutani", "herdr-core"].allSatisfy { name in
-        FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent(name).path)
-      }
-    } ?? false
     self.restartPolicy = restartPolicy
     if let launcher {
       self.isAvailable = true
@@ -422,12 +415,12 @@ public actor NodeProcessManager {
     updateWaiter = nil
   }
 
-  /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
-  /// new signatures do not trigger spurious `/state` re-advertisements.
+  /// Fresh proofs and the registration-only opt-in do not change the advertised routes.
   public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
     guard case .object(var fields) = value else { return value }
     fields.removeValue(forKey: "proofTimestamp")
     fields.removeValue(forKey: "endpointProof")
+    fields.removeValue(forKey: "endpointRegistration")
     return .object(fields)
   }
 
@@ -476,14 +469,14 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
+    hasLocalAgentSession = false
     stopChrome()
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
-    v3Channel = nil
     v3Requests?.finish()
     v3Requests = nil
-    hostId = nil
+    connectionId = nil
     guard let running = process else { return }
     if !exitWaiters.isEmpty {
       await withCheckedContinuation { exitWaiters.append($0) }
@@ -511,14 +504,14 @@ public actor NodeProcessManager {
   }
 
   public var nativeScreenEnabled: Bool {
-    hostId != nil && permissions["accessibility"].bool == true
+    connectionId != nil && permissions["accessibility"].bool == true
       && permissions["screenRecording"].bool == true
   }
 
-  public func setHostId(_ id: String?) {
-    guard hostId != id else { return }
-    if hostId != nil { stopChrome() }
-    hostId = id
+  public func setConnectionId(_ id: String?) {
+    guard connectionId != id else { return }
+    if connectionId != nil { stopChrome() }
+    connectionId = id
     sendConfiguration()
     startChromeIfNeeded()
   }
@@ -551,12 +544,14 @@ public actor NodeProcessManager {
     startChromeIfNeeded()
   }
 
-  func startPresence(_ channel: String) -> AsyncStream<JSONValue> {
+  func startPresence(_ channel: String, endpointId: String) -> AsyncStream<JSONValue> {
     let stream = AsyncStream<JSONValue>.makeStream()
     v3Requests?.finish()
     v3Requests = stream.continuation
-    v3Channel = channel
-    if isReady { _ = send(.v3Presence(channel)) }
+    // A replacement child must never inherit the previous endpoint's channel.
+    if isReady, endpointId == irohTransport?["endpointId"].string {
+      _ = send(.v3Presence(channel))
+    }
     return stream.stream
   }
 
@@ -596,6 +591,13 @@ public actor NodeProcessManager {
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "agentPresence", let present = value["hasLocalAgentSession"].bool {
+      if hasLocalAgentSession != present {
+        hasLocalAgentSession = present
+        notifyReadinessObserver()
+      }
+      return
+    }
     if value["type"].string == "chromeProfiles" {
       if awaitingChromeStop, value["extension"] == .null {
         awaitingChromeStop = false
@@ -643,7 +645,6 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     isReady = true
     startChromeIfNeeded()
-    if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     finishStarts(ready: true)
     notifyReadinessObserver()
   }
@@ -660,6 +661,7 @@ public actor NodeProcessManager {
     ]))
     let wasReady = isReady
     isReady = false
+    hasLocalAgentSession = false
     stopChrome()
     irohTransport = nil
     irohRelayToken = nil
@@ -689,7 +691,7 @@ public actor NodeProcessManager {
   private func sendConfiguration() {
     _ = send(
       .configure(
-        hostId: hostId, workspaces: workspaces, permissions: permissions,
+        connectionId: connectionId, workspaces: workspaces, permissions: permissions,
         installationId: installationId, irohRelays: irohRelays,
         irohRelayToken: irohRelayToken))
   }

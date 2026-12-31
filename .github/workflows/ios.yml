@@ -421,7 +421,7 @@ jobs:
         if: steps.offer.outputs.child != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-simulator-grant-${{ steps.offer.outputs.child }}
+          name: ${{ steps.offer.outputs.grant }}
           path: ${{ runner.temp }}/ios-queue-commit
           if-no-files-found: error
           retention-days: 1
@@ -431,7 +431,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IOS_SIMULATOR_RUN: ${{ steps.offer.outputs.child }}
-          IOS_SIMULATOR_MAIN_SHA: ${{ steps.base.outputs.commit }}
+          IOS_SIMULATOR_MAIN_SHA: ${{ steps.offer.outputs.worker_sha }}
         run: python3 -I ios/scripts/select-simulator-runner.py --finish
       - name: Stop the worker if the parent was cancelled
         if: cancelled() && steps.offer.outputs.child != ''

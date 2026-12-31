@@ -102,6 +102,52 @@
             OkouChip(title: Text("Engineering"), isSelected: false) {}
           }
         }
+        OkouCatalogSection("Task chips") {
+          // Offered above an empty composer, then the chosen task inside it.
+          HStack(spacing: OkouSpace.sm) {
+            OkouTaskChip(title: Text("Slides"), icon: "presentation") {}
+            OkouTaskChip(title: Text("Website"), icon: "globe") {}
+            OkouChosenTaskChip(
+              title: Text("Slides"), icon: "presentation", removeLabel: Text("Remove Slides"),
+              action: {}, remove: {})
+          }
+        }
+        OkouCatalogSection("Attachment cards") {
+          VStack(alignment: .leading, spacing: OkouSpace.sm) {
+            OkouAttachmentCard {
+              HStack(spacing: OkouSpace.sm) {
+                OkouAttachmentLabel(
+                  title: Text(verbatim: "Quarterly review"), detail: Text("Presentation template"),
+                  pictureWidth: OkouControl.attachmentCoverWidth
+                ) { OkouColor.stateHover }
+                OkouAttachmentRemoveButton(name: "Quarterly review") {}
+              }
+            }
+            OkouAttachmentCard {
+              OkouAttachmentLabel(
+                title: Text(verbatim: "Missing template"),
+                detail: Text(verbatim: "No longer available"), isProblem: true
+              ) { OkouColor.stateHover }
+            }
+          }
+        }
+        OkouCatalogSection("Color swatches") {
+          HStack(spacing: 0) {
+            OkouSwatch(name: "Amber", color: OkouColor.primary, isSelected: true) {}
+            OkouSwatch(name: "Ink", color: OkouColor.foreground, isSelected: false) {}
+            OkouSwatch(name: "Red", color: OkouColor.destructive, isSelected: false) {}
+          }
+        }
+        OkouCatalogSection("Floating panel") {
+          OkouFloatingPanel(
+            title: Text(verbatim: "Quarterly review"), detail: Text(verbatim: "Slides · 1 / 15")
+          ) {
+            Button("Use this template") {}
+              .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true, isCapsule: true))
+          }
+          .padding(.vertical, OkouSpace.sm)
+          .background(OkouColor.accent, in: RoundedRectangle(cornerRadius: OkouRadius.sheet))
+        }
         OkouCatalogSection("Add") {
           // A card's trailing control: "+" adds at once; once added, a chevron opens the item.
           HStack(spacing: OkouSpace.md) {
@@ -423,6 +469,17 @@
             OkouActionTile(title: "Camera", icon: "camera")
             OkouMediaThumbnail(image: nil, isSelected: true)
             OkouMediaThumbnail(image: nil, isSelected: false)
+          }
+        }
+        OkouCatalogSection("Cover tiles") {
+          // Loading, no picture, and chosen.
+          HStack(alignment: .top, spacing: OkouSpace.ten) {
+            OkouCoverTile(title: "Loading", cover: .loading, aspect: 16.0 / 9)
+            OkouCoverTile(
+              title: "No cover", cover: .placeholder(icon: "presentation"), aspect: 16.0 / 9)
+            OkouCoverTile(
+              title: "Chosen", cover: .placeholder(icon: "presentation"), aspect: 16.0 / 9,
+              isSelected: true)
           }
         }
         OkouCatalogSection("Results in the transcript") {

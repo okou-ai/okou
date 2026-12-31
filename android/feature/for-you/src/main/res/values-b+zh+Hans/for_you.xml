@@ -13,6 +13,7 @@
     <string name="for_you_automation_recovery">系统已安排一次自动恢复尝试。</string>
     <string name="for_you_enable">启用</string>
     <string name="for_you_loading">正在加载推荐</string>
+    <string name="for_you_reflection">Okou 眼中的你</string>
     <string name="for_you_empty">全部处理完了</string>
     <string name="for_you_read_failed">暂时无法加载推荐内容</string>
     <string name="for_you_refresh_failed">无法刷新“为你推荐”。正在显示上次加载的卡片。</string>
@@ -20,6 +21,7 @@
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">请重试上一次操作以确认结果</string>
     <string name="for_you_automation_enabled">自动化已启用</string>
+    <string name="for_you_automation_dismiss_failed">未能忽略这条提醒，请重试。</string>
     <plurals name="for_you_automation_failures"><item quantity="other">这个自动化连续 %d 次运行未能成功完成，我们已将它暂停。你可以先看看发生了什么，再让它继续运行。</item></plurals>
     <string name="for_you_source_named">查看来源 · %1$s</string>
     <string name="for_you_empty_detail">有值得你花时间的事时，Okou 会把下一件带到这里。</string>

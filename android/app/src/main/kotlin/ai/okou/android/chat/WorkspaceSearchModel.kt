@@ -5,6 +5,7 @@ import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.artifacts.ArtifactCatalogSearch
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactQuery
@@ -267,7 +268,7 @@ internal constructor(
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onCatalogDenied: (() -> Unit)? = null,
-) : ViewModel() {
+) : ViewModel(), ArtifactCatalogSearch {
     private val mutable = MutableStateFlow(WorkspaceSearchResults())
     internal val results = mutable.asStateFlow()
     internal val recentlyOpened =
@@ -327,7 +328,11 @@ internal constructor(
         visibleType.value = null
     }
 
-    internal fun catalogRefreshed(query: ArtifactQuery) {
+    fun directoryChanged() {
+        catalogRefreshed(ArtifactQuery(keyword = mutable.value.keyword))
+    }
+
+    override fun catalogRefreshed(query: ArtifactQuery) {
         val keyword = mutable.value.keyword
         if (query != ArtifactQuery(keyword = keyword) || WorkspaceSearchType.Artifacts !in searches)
             return
@@ -336,11 +341,11 @@ internal constructor(
         if (visibleType.value == WorkspaceSearchType.All) requestArtifacts(keyword, retry = false)
     }
 
-    internal fun evictDeniedArtifacts() {
+    override fun evictDeniedArtifacts() {
         clearArtifacts(SearchRead.AccessLost)
     }
 
-    internal fun artifactsUnavailable(ids: Set<String>) {
+    override fun artifactsUnavailable(ids: Set<String>) {
         val current = mutable.value
         val read = current.artifacts
         if (read is SearchRead.Ready) {

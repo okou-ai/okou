@@ -52,7 +52,7 @@ async fn blank_prefetch_recovery_preserves_budget_and_one_completion() {
         drop(holder);
 
         if cancelled {
-            let cancellation = wait_cancel_handle(&env.cancel_tokens, run_id, WAIT).await;
+            let cancellation = wait_cancel_handle(&env.run_registry, run_id, WAIT).await;
             cancellation.request_hard_cancellation().await;
             destroy.release_one();
         } else {

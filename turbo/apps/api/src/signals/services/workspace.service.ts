@@ -1,5 +1,16 @@
+import { registeredEndpointSql } from "./computer-use-endpoint";
 import { command } from "ccstate";
-import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type {
   HostWorkspaceTarget,
   WorkspaceSkill,
@@ -8,6 +19,10 @@ import type {
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { projects } from "@okouai/db/schema/project";
 import { workspaces } from "@okouai/db/schema/workspace";
+import {
+  computerUseHostAuthorityCondition,
+  type ComputerUseHostAuthority,
+} from "./computer-use-host-auth.service";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/contracts/realtime";
@@ -70,12 +85,12 @@ export function mergeWorkspaceSkills(
 }
 
 function activeOwnedHostWhere(params: {
-  readonly hostId: string;
+  readonly connectionId: string;
   readonly orgId: string;
   readonly userId: string;
 }) {
   return and(
-    eq(computerUseHosts.id, params.hostId),
+    eq(computerUseHosts.id, params.connectionId),
     eq(computerUseHosts.orgId, params.orgId),
     eq(computerUseHosts.userId, params.userId),
     isNull(computerUseHosts.revokedAt),
@@ -90,18 +105,18 @@ const publishHostWorkspacesChangedIfConnected$ = command(
     host:
       | {
           readonly id: string;
-          readonly connectionGeneration: number;
-          readonly supportedCapabilities: readonly string[];
+          readonly endpointId: string | null;
+          readonly hostKind: typeof computerUseHosts.$inferSelect.hostKind;
         }
       | undefined,
   ): void => {
-    if (host && host.connectionGeneration > 0) {
+    if (host?.hostKind === "desktop" && host.endpointId) {
       set(publishComputerUseWorkspacesChangedSafely$, {
         userId: params.userId,
         orgId: params.orgId,
-        hostId: host.id,
-        supportedCapabilities: host.supportedCapabilities,
-        connectionGeneration: host.connectionGeneration,
+        connectionId: host.id,
+        hostKind: host.hostKind,
+        endpointId: host.endpointId,
       });
     }
   },
@@ -126,18 +141,12 @@ export const upsertWorkspace$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
-        connectionGeneration: computerUseHosts.connectionGeneration,
+        hostKind: computerUseHosts.hostKind,
+        endpointId: registeredEndpointSql,
         status: computerUseHosts.status,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     if (!host) {
@@ -298,8 +307,8 @@ export const updateWorkspace$ = command(
       const [host] = await db
         .select({
           id: computerUseHosts.id,
-          supportedCapabilities: computerUseHosts.supportedCapabilities,
-          connectionGeneration: computerUseHosts.connectionGeneration,
+          hostKind: computerUseHosts.hostKind,
+          endpointId: registeredEndpointSql,
         })
         .from(computerUseHosts)
         .where(
@@ -337,17 +346,11 @@ export const notifyComputerUseHostWorkspacesChanged$ = command(
     const [host] = await get(db$)
       .select({
         id: computerUseHosts.id,
-        supportedCapabilities: computerUseHosts.supportedCapabilities,
-        connectionGeneration: computerUseHosts.connectionGeneration,
+        hostKind: computerUseHosts.hostKind,
+        endpointId: registeredEndpointSql,
       })
       .from(computerUseHosts)
-      .where(
-        activeOwnedHostWhere({
-          hostId: params.connectionId,
-          orgId: params.orgId,
-          userId: params.userId,
-        }),
-      )
+      .where(activeOwnedHostWhere(params))
       .limit(1);
     signal.throwIfAborted();
     set(publishHostWorkspacesChangedIfConnected$, params, host);
@@ -459,7 +462,7 @@ export const listHostWorkspaceTargets$ = command(
   async (
     { get },
     params: {
-      readonly hostId: string;
+      readonly connectionId: string;
       readonly orgId: string;
       readonly userId: string;
     },
@@ -494,7 +497,7 @@ export const listHostWorkspaceTargets$ = command(
       .from(projects)
       .where(
         and(
-          eq(projects.connectionId, params.hostId),
+          eq(projects.connectionId, params.connectionId),
           eq(projects.orgId, params.orgId),
           eq(projects.userId, params.userId),
           eq(projects.archived, false),
@@ -530,15 +533,13 @@ type SyncSkillsResult =
       readonly changed: boolean;
       readonly revision: number;
     }
-  | { readonly status: "not_found" };
+  | { readonly status: "not_found" }
+  | { readonly status: "invalid_connection" };
 
 export const syncOwnedSkills$ = command(
   async (
     { set },
-    args: {
-      readonly hostId: string;
-      readonly orgId: string;
-      readonly userId: string;
+    args: ComputerUseHostAuthority & {
       readonly workspaceId?: string;
       readonly skillsHash: string;
       readonly skills: readonly WorkspaceSkill[];
@@ -547,8 +548,16 @@ export const syncOwnedSkills$ = command(
   ): Promise<SyncSkillsResult> => {
     signal.throwIfAborted();
     const db = set(writeDb$);
-    const isWorkspace = args.workspaceId !== undefined;
-    const [existing] = isWorkspace
+    const project =
+      args.workspaceId !== undefined
+        ? and(
+            eq(projects.id, args.workspaceId),
+            eq(projects.connectionId, args.connectionId),
+            eq(projects.orgId, args.orgId),
+            eq(projects.userId, args.userId),
+          )
+        : undefined;
+    const [existing] = project
       ? await db
           .select({
             id: projects.id,
@@ -556,14 +565,7 @@ export const syncOwnedSkills$ = command(
             revision: projects.skillsRevision,
           })
           .from(projects)
-          .where(
-            and(
-              eq(projects.id, args.workspaceId),
-              eq(projects.connectionId, args.hostId),
-              eq(projects.orgId, args.orgId),
-              eq(projects.userId, args.userId),
-            ),
-          )
+          .where(project)
           .limit(1)
       : await db
           .select({
@@ -581,12 +583,14 @@ export const syncOwnedSkills$ = command(
     if (existing.hash === args.skillsHash) {
       return { status: "ok", changed: false, revision: existing.revision };
     }
-    const scope = isWorkspace ? "workspace" : "personal";
+    const scope = project ? "workspace" : "personal";
     const normalizedSkills: WorkspaceSkill[] = args.skills.map((skill) => {
       return { ...skill, scope };
     });
     const now = nowDate();
-    const [updated] = isWorkspace
+    // A replacement can register between the route's session check and this write.
+    const currentHost = computerUseHostAuthorityCondition(args);
+    const [updated] = project
       ? await db
           .update(projects)
           .set({
@@ -596,7 +600,17 @@ export const syncOwnedSkills$ = command(
             skillsSyncedAt: now,
             updatedAt: now,
           })
-          .where(eq(projects.id, existing.id))
+          .where(
+            and(
+              project,
+              exists(
+                db
+                  .select({ id: computerUseHosts.id })
+                  .from(computerUseHosts)
+                  .where(currentHost),
+              ),
+            ),
+          )
           .returning({ revision: projects.skillsRevision })
       : await db
           .update(computerUseHosts)
@@ -607,20 +621,23 @@ export const syncOwnedSkills$ = command(
             personalSkillsSyncedAt: now,
             updatedAt: now,
           })
-          .where(eq(computerUseHosts.id, existing.id))
+          .where(currentHost)
           .returning({ revision: computerUseHosts.personalSkillsRevision });
     signal.throwIfAborted();
+    if (!updated) {
+      return { status: "invalid_connection" };
+    }
     await set(
       publishChatDatabaseSignal$,
       { userId: args.userId, orgId: args.orgId },
       workspaceSkillsChangedEvent,
-      isWorkspace && existing.id ? { workspaceId: existing.id } : null,
+      project ? { workspaceId: existing.id } : null,
     );
     signal.throwIfAborted();
     return {
       status: "ok",
       changed: true,
-      revision: updated?.revision ?? existing.revision + 1,
+      revision: updated.revision,
     };
   },
 );

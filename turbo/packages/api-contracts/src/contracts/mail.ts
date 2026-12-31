@@ -119,17 +119,38 @@ export const linkMailDraftInputSchema = union([
   // instead of stripping the connection ID and linking the default mailbox.
   object({
     threadId: uuid(),
+    resumePrompt: string()
+      .trim()
+      .min(1)
+      .refine((value) => {
+        return [...value].length <= 200;
+      })
+      .optional(),
     provider: literal("gmail"),
     draftId: string().min(1),
     connectionId: uuid(),
   }).strict(),
   object({
     threadId: uuid(),
+    resumePrompt: string()
+      .trim()
+      .min(1)
+      .refine((value) => {
+        return [...value].length <= 200;
+      })
+      .optional(),
     provider: literal("gmail").optional(),
     gmailDraftId: string().min(1),
   }).strict(),
   object({
     threadId: uuid(),
+    resumePrompt: string()
+      .trim()
+      .min(1)
+      .refine((value) => {
+        return [...value].length <= 200;
+      })
+      .optional(),
     provider: literal("outlook"),
     outlookMessageId: string().min(1),
   }),

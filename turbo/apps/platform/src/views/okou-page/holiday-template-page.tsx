@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowRight } from "lucide-react";
 import { Button, SegmentControl, SegmentControlItem, cn } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { ENGLISH_TEMPLATE_SEARCH } from "../../i18n/resources.ts";
 import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { holidayRideRef$ } from "../../signals/okou-page/holiday-ride.ts";
 import { newYearAsset, newYearCards } from "./new-year-templates.ts";
@@ -15,6 +14,7 @@ import {
   christmasCards,
 } from "./holiday-cards.tsx";
 import {
+  type HolidaySeason,
   buildChristmasWebsites,
   buildNewYearWebsites,
 } from "./holiday-website-catalog.ts";
@@ -25,26 +25,10 @@ import { matchesTemplateQuery } from "./template-search.ts";
 import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
-type HolidayMode = "christmas" | "newYear" | "both";
-
-export function useHolidayTemplates(): HolidayMode | undefined {
-  const switches = useLastResolved(featureSwitches$);
-  const christmas = switches?.[FeatureSwitchKey.HolidayTemplates] === true;
-  if (switches?.[FeatureSwitchKey.NewYear] === true) {
-    return christmas ? "both" : "newYear";
-  }
-  return christmas ? "christmas" : undefined;
-}
-
-function useStudioTitle(mode: HolidayMode) {
+function useStudioTitle() {
   const { t } = useTranslation();
   return t(($) => {
-    if (mode === "both") {
-      return $.chat.holidayTemplates.holidayTitle;
-    }
-    return mode === "newYear"
-      ? $.chat.holidayTemplates.newYearTitle
-      : $.chat.holidayTemplates.title;
+    return $.chat.holidayTemplates.holidayTitle;
   });
 }
 
@@ -161,12 +145,10 @@ const ENTRY_TITLE = "hidden font-semibold tracking-tight @2xl:inline";
  */
 export function HolidayTemplateEntry({
   signals,
-  mode,
 }: {
   readonly signals: ComposerSignals;
-  readonly mode: HolidayMode;
 }) {
-  const title = useStudioTitle(mode);
+  const title = useStudioTitle();
   const openHolidayTemplates = useSet(
     signals.taskChips.home.openHolidayTemplates$,
   );
@@ -243,7 +225,7 @@ function HolidaySeasonControl({
   season,
 }: {
   readonly signals: ComposerSignals;
-  readonly season: Exclude<HolidayMode, "both">;
+  readonly season: HolidaySeason;
 }) {
   const { t } = useTranslation();
   const copy = t(
@@ -285,16 +267,13 @@ function HolidaySeasonControl({
 export function HolidayTemplatePage({
   signals,
   closeButton,
-  mode,
 }: {
   readonly signals: ComposerSignals;
-  readonly mode: HolidayMode;
   readonly closeButton: ReactNode;
 }) {
   const { t } = useTranslation();
-  const title = useStudioTitle(mode);
-  const selected = useGet(signals.taskChips.home.holidaySeason$);
-  const season = mode === "both" ? selected : mode;
+  const title = useStudioTitle();
+  const season = useGet(signals.taskChips.home.holidaySeason$);
   const newYear = season === "newYear";
   const asset = newYear ? newYearAsset : holidayAsset;
   const query = useGet(signals.taskChips.home.templateQuery$);
@@ -322,14 +301,27 @@ export function HolidayTemplatePage({
             }),
         ]
   ).filter((site) => {
-    return matchesTemplateQuery(query, site.title, [
-      site.description,
-      site.slug,
-    ]);
+    return matchesTemplateQuery(
+      query,
+      [site.title, site.englishTitle],
+      [site.description, site.slug],
+    );
   });
-  const designs = (newYear ? newYearCards : christmasCards).filter((design) => {
-    return matchesTemplateQuery(query, design.title, [copy[season]]);
-  });
+  const designs = (newYear ? newYearCards : christmasCards).flatMap(
+    (design) => {
+      const key =
+        typeof design.id === "number"
+          ? (`christmas-${design.id}` as const)
+          : design.id;
+      const title = t(($) => {
+        return $.chat.templates.cardTitles[key];
+      });
+      const englishTitle = ENGLISH_TEMPLATE_SEARCH.cards[key];
+      return matchesTemplateQuery(query, [title, englishTitle], [copy[season]])
+        ? [{ ...design, title }]
+        : [];
+    },
+  );
   return (
     <section
       aria-label={title}
@@ -342,7 +334,7 @@ export function HolidayTemplatePage({
           newYear
             ? "bg-slate-950 text-on-filled"
             : "bg-sky-100 text-emerald-950",
-          mode === "both" && "min-h-28 @lg:min-h-32",
+          "min-h-28 @lg:min-h-32",
         )}
       >
         <picture key={season} className="absolute inset-0 -z-10">
@@ -360,9 +352,7 @@ export function HolidayTemplatePage({
           <h2 className="text-balance text-[clamp(1rem,5.2cqw,2.5rem)] font-semibold leading-tight tracking-tight">
             {title}
           </h2>
-          {mode === "both" && (
-            <HolidaySeasonControl signals={signals} season={season} />
-          )}
+          <HolidaySeasonControl signals={signals} season={season} />
         </div>
       </div>
       <div className="flex items-center justify-between gap-2 pt-1">

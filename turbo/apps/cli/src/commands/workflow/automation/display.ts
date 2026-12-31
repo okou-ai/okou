@@ -1,3 +1,4 @@
+import { workflowTerms } from "../../../lib/workflow-terms";
 import chalk from "chalk";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
@@ -30,6 +31,7 @@ export interface WorkflowAutomationThreadModel {
 }
 
 interface WorkflowAutomationDetailsOptions {
+  readonly itemLabel?: string;
   readonly workflowRef?: string;
   readonly workflowId?: string;
   readonly threadModel?: WorkflowAutomationThreadModel;
@@ -394,7 +396,7 @@ function workflowAutomationKindLabel(
     case "webhook-received":
       return "Webhook";
   }
-  throw new Error("Unsupported workflow automation event");
+  throw new Error(`Unsupported ${workflowTerms.automation} event`);
 }
 
 function googleAutomationKindLabel(
@@ -575,7 +577,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
   if (automation.kind !== "schedule") {
     return {
       label: "Edit automation",
-      command: ["okou workflow automation update --help"],
+      command: [`okou ${workflowTerms.command} automation update --help`],
     };
   }
 
@@ -584,7 +586,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change schedule",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           '  --expr "<cron-expression>" -z <timezone>',
         ],
@@ -593,7 +595,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change interval",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           "  --every <duration>",
         ],
@@ -602,7 +604,7 @@ function automationUpdateGuidance(automation: WorkflowAutomationSummary): {
       return {
         label: "Change run time",
         command: [
-          "okou workflow automation update \\",
+          `okou ${workflowTerms.command} automation update \\`,
           `  ${automation.id} \\`,
           '  --at "<iso-time>" -z <timezone>',
         ],
@@ -631,9 +633,9 @@ function printManagementCommands(
 
   console.log("");
   console.log(chalk.bold("Manage with Okou CLI:"));
-  console.log("  Edit workflow:");
+  console.log(`  Edit ${workflowTerms.noun}:`);
   printCommand([
-    `okou workflow edit ${options.workflowId} \\`,
+    `okou ${workflowTerms.command} edit ${options.workflowId} \\`,
     "  --instruction-file <path>",
   ]);
   console.log("");
@@ -642,12 +644,12 @@ function printManagementCommands(
   console.log("");
   console.log(`  ${statusAction.label}:`);
   printCommand([
-    `okou workflow automation ${statusAction.command} \\`,
+    `okou ${workflowTerms.command} automation ${statusAction.command} \\`,
     `  ${automation.id}`,
   ]);
   console.log("");
   console.log("  More automation options:");
-  printCommand(["okou workflow automation --help"]);
+  printCommand([`okou ${workflowTerms.command} automation --help`]);
 
   if (!automation.chatThreadId || !options.threadModel) {
     return;
@@ -659,7 +661,7 @@ function printManagementCommands(
     "  The selected model affects run behavior, output quality, and cost.",
   );
   console.log(
-    "  Automations do not store a separate model. All automations on this workflow",
+    `  Automations do not store a separate model. All automations on this ${workflowTerms.noun}`,
   );
   console.log(
     "  share one chat thread and use that thread's model. Changing the thread model",
@@ -770,7 +772,9 @@ export function printWorkflowAutomationDetails(
   console.log(`${"Kind:".padEnd(14)}${automation.kind}`);
   console.log(`${"ID:".padEnd(14)}${automation.id}`);
   if (options?.workflowRef) {
-    console.log(`${"Workflow:".padEnd(14)}${options.workflowRef}`);
+    console.log(
+      `${`${options.itemLabel ?? workflowTerms.label}:`.padEnd(14)}${options.workflowRef}`,
+    );
   }
   console.log(`${"Status:".padEnd(14)}${status}`);
   console.log(

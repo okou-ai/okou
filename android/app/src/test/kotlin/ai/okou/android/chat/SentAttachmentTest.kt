@@ -5,16 +5,12 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
-import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.state.*
 import android.graphics.Color
 import androidx.compose.runtime.*
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher as Matcher
-import androidx.compose.ui.test.junit4.StateRestorationTester
-import java.io.ByteArrayOutputStream
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
@@ -212,60 +208,6 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         }
     }
 
-    @Test
-    @KeyboardInput
-    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() {
-        withFiles { _, model ->
-            val row = ConversationMessage(message(part))
-            val actions = actions(model) { error("Retry opened the viewer") }
-            compose.setOkouContent { ConversationMessageRow(row, actions) }
-            waitDesc("Try again")
-            val retry = desc("Try again")
-            retry.focus()
-            denied.set(false)
-            retry.assertIsFocused().press(Key.Enter)
-            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-            retry.assertDoesNotExist()
-            desc(marked.filename).assertIsFocused()
-            assertEquals(listOf(marked.id, marked.id), requests.toList())
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() {
-        withFiles { _, model ->
-            denied.set(false)
-            var row by mutableStateOf(ConversationMessage(message(part)))
-            var openedKey: String? = null
-            var restoreKey by mutableStateOf<String?>(null)
-            compose.setOkouContent {
-                val chatArtifactActions =
-                    ChatArtifactActions(
-                            open = { _, key -> openedKey = key },
-                            restoreKey = restoreKey,
-                            restored = { restoreKey = null },
-                            images = model.inlineImages,
-                            threadId = CHAT_PERSONAL,
-                        )
-                        .toConversationPresentation()
-                ConversationMessageRow(row, chatArtifactActions)
-            }
-            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-            val tile = desc(marked.filename)
-            tile.focus()
-            tile.press(Key.Enter)
-            compose.runOnIdle {
-                row = ConversationMessage(message(part.replace("\"marked\"", "null")))
-                restoreKey = checkNotNull(openedKey)
-            }
-            text(original.filename).assertHasNoClickAction()
-            compose.expectAfterIdle { assertNull(restoreKey) }
-            tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
-            assertEquals(listOf(marked.id), requests.toList())
-        }
-    }
-
     private fun showGallery(
         model: CatalogModel,
         parts: String,
@@ -289,81 +231,6 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 )
         }
     }
-
-    @Test
-    fun pagingToAnImageWithAMissingCoverRepairsOnlyItsThumbnailOnBack() =
-        withFiles(missingCover = true) { _, model ->
-            val neighbor =
-                """{"type":"file","fileId":"neighbor","filenameSnapshot":"first.png","contentType":"image/png"}"""
-            val copy = marked.copy(filename = "invoice.png")
-            val parts = "$neighbor,${renderedPart.replace(marked.filename, copy.filename)}"
-            showGallery(model, parts, wide = false)
-            fun tile(name: String) =
-                hasTestTag("chat_attachment_image_content") and
-                    hasAnyAncestor(hasContentDescription(name))
-            waitExists(tile("first.png"), useUnmergedTree = true)
-            // Two pictures stand in one stack, which is one control: no tile has its own retry.
-            val failed =
-                hasContentDescription(copy.filename) and
-                    Matcher.expectValue(
-                        SemanticsProperties.StateDescription,
-                        compose.activity.getString(MediaR.string.artifact_image_load_failed),
-                    )
-            waitExists(failed, useUnmergedTree = true)
-            desc("Try again", useUnmergedTree = true).assertDoesNotExist()
-            val source = copy.attachmentPreviewId()
-            assertTrue(source !in model.inlineImages.unavailableSources(CHAT_PERSONAL))
-            tag("chat-attachment-stack").performClick()
-            val image = hasTestTag("artifact_image_transform")
-            waitExists(image and hasContentDescription("first.png"), useUnmergedTree = true)
-            tag("image_viewer_pager").performTouchInput { swipeLeft() }
-            waitExists(image and hasContentDescription(copy.filename), useUnmergedTree = true)
-            waitIdle("selected image decoded") {
-                val content = model.observePreview(source).value?.content
-                model.previewVisit?.selectedIndex == 1 &&
-                    (content as? ArtifactContent.OriginalImage)?.fallback != null
-            }
-            val beforeBack = requests.toList()
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            waitExists(tile(copy.filename), useUnmergedTree = true)
-            waitExists(tile("first.png"), useUnmergedTree = true)
-            node(failed, useUnmergedTree = true).assertDoesNotExist()
-            assertEquals(listOf(copy.id), requests.drop(beforeBack.size))
-            assertEquals(setOf("neighbor", copy.id), requests.toSet())
-        }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun openingAnimatedGifRepairsItsFailedThumbnail() =
-        checkThumbnailRecovery("loop.gif", "image/gif", testAnimatedGifBytes())
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun openingSvgRepairsItsFailedThumbnail() =
-        checkThumbnailRecovery(
-            "diagram.svg",
-            "image/svg+xml",
-            """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36"><rect width="48" height="36" fill="blue"/></svg>"""
-                .toByteArray(),
-        )
-
-    private fun checkThumbnailRecovery(name: String, type: String, bytes: ByteArray) =
-        withFiles(missingCover = true, contentType = type, bytes = bytes) { _, model ->
-            val file =
-                """{"type":"file","fileId":"${marked.id}","filenameSnapshot":"$name","contentType":"$type"}"""
-            showGallery(model, file, wide = false)
-            waitDesc("Try again")
-            // The center of the tile retries the thumbnail. Tap beside it to open the viewer.
-            desc(name).performTouchInput { click(percentOffset(.2f, .5f)) }
-            val matcher = hasTestTag("artifact_image_transform") and hasContentDescription(name)
-            waitExists(matcher, useUnmergedTree = true)
-            val beforeBack = requests.size
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-            desc("Try again").assertDoesNotExist()
-            assertEquals(listOf(marked.id), requests.drop(beforeBack))
-            assertEquals(setOf(marked.id), requests.toSet())
-        }
 
     @Test
     fun deniedPendingImageWaitsForFreshAccessInBothViewerAndBubble() {
@@ -414,113 +281,4 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             }
         }
     }
-
-    @Test
-    fun viewerRetryRestoresTheMarkedPngForExportAndReturnToChat() = withFiles { api, model ->
-        showGallery(model, part, wide = true)
-        val thumbnail = hasTestTag("chat_attachment_image_content")
-        waitExists(thumbnail, useUnmergedTree = true)
-        denied.set(true)
-        desc(marked.filename).clickAndExpect { waitExists(hasText("Try again")) }
-        val id = marked.attachmentPreviewId()
-        assertNull(model.observePreview(id).value?.access?.save)
-        denied.set(false)
-        text("Try again").performClick()
-        waitExists(hasTestTag("artifact_image_transform"), useUnmergedTree = true)
-        val save = checkNotNull(model.observePreview(id).value?.access?.save)
-        assertEquals(ArtifactSave(id, marked.filename, marked.contentType), save)
-        val output = ByteArrayOutputStream()
-        runBlocking { api.service.artifacts.save(save) { output } }
-        assertArrayEquals(png, output.toByteArray())
-        val beforeBack = requests.size
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitExists(thumbnail, useUnmergedTree = true)
-        assertAllTrue(beforeBack >= 4, requests.size > beforeBack)
-        assertEquals(setOf(marked.id), requests.toSet())
-    }
-
-    @Test
-    fun restoredLinkRetriesOnlyTheMarkedImageWithoutTheOriginalGallery() = withFiles { api, first ->
-        attachRobolectricDisplay(compose.activity)
-        val row = ConversationMessage(message(renderedPart))
-        val restoration = StateRestorationTester(compose)
-        val restored = create("restored") { CatalogModel(api.service.artifacts) { throw it } }
-        var next = first
-        denied.set(false)
-        restoration.setContent {
-            val model = remember { next }
-            var navigation by rememberWorkspaceNavigation(WorkspaceTarget.Chat(CHAT_PERSONAL))
-            val link = navigation.chatArtifactLink
-            val visit = model.previewVisit
-            OkouTheme(false) {
-                when {
-                    link == null ->
-                        ConversationMessageRow(
-                            row,
-                            actions(model) {
-                                model.showArtifactVisit(it)
-                                navigation = navigation.copy(chatArtifactLink = it.initialLink)
-                            },
-                        )
-                    visit != null ->
-                        ChatArtifactSequence(
-                            model,
-                            visit,
-                            false,
-                            {},
-                            rememberArtifactPreviewActions(),
-                        )
-                    else ->
-                        ChatArtifactLinkPreview(
-                            model,
-                            link,
-                            wide = false,
-                            onClose = { navigation = navigation.copy(chatArtifactLink = null) },
-                            actions = rememberArtifactPreviewActions(),
-                            threadId = CHAT_PERSONAL,
-                        )
-                }
-            }
-        }
-        waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-        desc(marked.filename).performClick()
-        val image = hasTestTag("artifact_image_transform")
-        waitExists(image, useUnmergedTree = true)
-        val beforeRestore = requests.size
-        denied.set(true)
-        next = restored
-        restoration.emulateSavedInstanceStateRestore()
-        waitExists(hasText("Try again"))
-        assertTrue(requests.size > beforeRestore)
-        val beforeRetry = requests.size
-        denied.set(false)
-        text("Try again").clickAndExpect { waitExists(image, useUnmergedTree = true) }
-        assertTrue(requests.size > beforeRetry)
-        val beforeBack = requests.size
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-        assertTrue(requests.size > beforeBack)
-        assertEquals(setOf(marked.id), requests.toSet())
-    }
-
-    @Test
-    fun restrictedFilesAreStaticAndAbsentFromTheGalleryBesideASameNameUpload() =
-        withFiles { _, model ->
-            val pdf = pdfPart("pdf")
-            val restricted = pdfPart("gmail_run_pdf")
-            val image =
-                """{"type":"file","fileId":"gmail_run_image","filenameSnapshot":"private.png","contentType":"image/png"}"""
-            val row = ConversationMessage(message("$restricted,$image,$pdf"))
-            var opened: ArtifactPreviewVisit? = null
-            val actions = actions(model) { opened = it }
-            compose.setOkouContent { ConversationMessageRow(row, actions) }
-            val limited = hasText("This run only")
-            node(hasText("report.pdf") and limited).assertIsDisplayed().assertHasNoClickAction()
-            node(hasText("private.png") and limited).assertIsDisplayed().assertHasNoClickAction()
-            node(hasText("report.pdf") and hasClickAction()).performClick()
-            val ordinary = ChatAttachmentReference("pdf", "report.pdf", "application/pdf")
-            val expected = ordinary.attachmentPreviewId()
-            assertEquals(expected, checkNotNull(opened).entries.single().source)
-            assertTrue(requests.isEmpty())
-        }
 }

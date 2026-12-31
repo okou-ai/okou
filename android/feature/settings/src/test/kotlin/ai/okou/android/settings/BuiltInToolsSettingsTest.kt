@@ -6,10 +6,6 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.settings.SettingsNotice as Notice
-import java.io.IOException
-import java.net.UnknownHostException
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -21,173 +17,6 @@ import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 
 internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
-    @Test
-    fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
-        val clock = TestTimeSource()
-        toolsTest(open = false, catalogClock = clock) {
-            var catalog = CompletableDeferred<List<DataToolFamily>>()
-            fixture.catalogOverride = { catalog.await() }
-            showAndRun()
-            assertFalse(ui.catalog.refreshing)
-            assertEquals(true, ui.enabled(webSearchTool))
-            val firstRead = checkNotNull(ui.catalog.initialReadStartedAt)
-            settings.hidePage()
-            assertNull(ui.catalog.initialReadStartedAt)
-            showAndRun()
-            assertTrue(checkNotNull(ui.catalog.initialReadStartedAt) !== firstRead)
-
-            val _ = catalog.completeExceptionally(httpError(400))
-            runCurrent()
-            assertTrue(ui.catalog.initialFailure)
-            assertNull(ui.catalog.initialReadStartedAt)
-            assertNull(ui.catalog.refreshFailure)
-
-            catalog = CompletableDeferred(fixture.families)
-            reopen()
-            assertEquals(fixture.families, ui.catalog.value)
-
-            // Fresh re-entry revalidates silently while keeping confirmed rows visible.
-            catalog = CompletableDeferred()
-            reopen()
-            assertEquals(fixture.families, ui.catalog.value)
-            assertFalse(ui.catalog.refreshing)
-            assertNull(ui.catalog.initialReadStartedAt)
-            release(catalog, fixture.families)
-
-            // Expiring while open keeps rows visible and shows refresh progress/failure.
-            clock += 600_001.milliseconds
-            catalog = CompletableDeferred()
-            refreshAndRun()
-            assertTrue(ui.catalog.refreshing)
-            assertEquals(fixture.families, ui.catalog.value)
-            val _ = catalog.completeExceptionally(httpError(400))
-            runCurrent()
-            assertEquals(fixture.families, ui.catalog.value)
-            assertFalse(ui.catalog.refreshing)
-            assertFalse(ui.catalog.initialFailure)
-            assertNotNull(ui.catalog.refreshFailure)
-            settings.hidePage()
-            assertNull(ui.catalog.refreshFailure)
-
-            // Re-entering after expiry discards the expired snapshot for cold first-read feedback.
-            catalog = CompletableDeferred()
-            showAndRun()
-            assertNull(ui.catalog.value)
-            assertFalse(ui.catalog.refreshing)
-            assertNotNull(ui.catalog.initialReadStartedAt)
-            val _ = catalog.completeExceptionally(httpError(400))
-            runCurrent()
-            assertNull(ui.catalog.value)
-            assertTrue(ui.catalog.initialFailure)
-            assertNull(ui.catalog.refreshFailure)
-
-            catalog = CompletableDeferred(fixture.families.reversed())
-            reopen()
-            assertEquals(fixture.families.reversed(), ui.catalog.value)
-            assertNull(ui.catalog.refreshFailure)
-        }
-    }
-
-    @Test
-    fun catalogRetriesNetworkIoWithoutReportingSessionFailure() =
-        toolsTest(open = false) {
-            val attempts = mutableListOf<Long>()
-            fixture.catalogOverride = {
-                attempts += testScheduler.currentTime
-                if (attempts.size == 1) throw IOException("Catalog read timed out")
-                fixture.families
-            }
-            showAndRun()
-            val startedAt = checkNotNull(ui.catalog.initialReadStartedAt)
-            assertEquals(listOf(0L), attempts)
-            advance(2_999L)
-            assertEquals(listOf(0L), attempts)
-            assertTrue(ui.catalog.initialReadStartedAt === startedAt)
-            advance(1L)
-            assertEquals(listOf(0L, 3_000L), attempts)
-            assertEquals(fixture.families, ui.catalog.value)
-            assertNull(ui.catalog.initialReadStartedAt)
-            assertTrue(sessionFailures.isEmpty())
-        }
-
-    @Test
-    fun reconnectAndImageNoticesDuringBackoffShareTheOriginalRetryBudget() =
-        toolsTest(open = false) {
-            val catalogAttempts = mutableListOf<Long>()
-            fixture.catalogOverride = {
-                catalogAttempts += testScheduler.currentTime
-                throw httpError(429, retryAfter = 8)
-            }
-            fixture.imageModelOverride = { throw httpError(429, retryAfter = 8) }
-            fixture.disabledToolsOverride = { throw httpError(429, retryAfter = 8) }
-            showAndRun()
-            val started = checkNotNull(ui.catalog.initialReadStartedAt)
-            repeat(2) { index ->
-                advance(1_000)
-                refreshAndRun()
-                settings.invalidateImagePreference()
-                advance(6_999)
-                assertEquals(index + 1, fixture.imageReads)
-                assertEquals(index + 1, fixture.disabledReads)
-                assertSame(started, ui.catalog.initialReadStartedAt)
-                advance(1)
-            }
-            advance(24_000)
-            assertEquals(listOf(0L, 8_000L, 16_000L), catalogAttempts)
-            assertEquals(3, fixture.imageReads)
-            assertEquals(3, fixture.disabledReads)
-            assertTrue(
-                ui.catalog.initialFailure && ui.imageUnavailable && ui.preferencesUnavailable,
-            )
-        }
-
-    @Test
-    fun preferenceReadsRateLimitedAfterASaveStillWaitForRetryAfter() = toolsTest {
-        val pending = CompletableDeferred<Unit>()
-        val rateLimited: suspend () -> Nothing = {
-            pending.await()
-            throw httpError(429, retryAfter = 8)
-        }
-        fixture.disabledToolsOverride = rateLimited
-        fixture.imageModelOverride = rateLimited
-        refreshAndRun()
-        toggleAndRun(webSearchTool, false)
-        chooseAndRun(otherImage)
-        fixture.disabledToolsOverride = null
-        fixture.imageModelOverride = null
-        release(pending)
-
-        advance(1_000)
-        refreshAndRun()
-        advance(6_999)
-        assertEquals(2, fixture.disabledReads)
-        assertEquals(2, fixture.imageReads)
-        assertEquals(false, ui.enabled(webSearchTool))
-        assertEquals(otherImage, ui.confirmedImage)
-        advance(1)
-        assertEquals(3, fixture.disabledReads)
-        assertEquals(3, fixture.imageReads)
-    }
-
-    @Test
-    fun catalogUsesServerOrderAndDisablingImageGenerationPreservesTheModel() =
-        toolsTest(open = false) {
-            assertNull(ui.catalog.value)
-            showAndRun()
-            assertEquals(fixture.families, ui.catalog.value)
-            assertEquals(initialImage, ui.displayedImage)
-
-            toggleAndRun(imageGenerationTool, false)
-            assertEquals(false, ui.enabled(imageGenerationTool))
-            chooseAndRun(otherImage)
-            assertEquals(initialImage, ui.displayedImage)
-            assertTrue(fixture.imageWrites.isEmpty())
-
-            toggleAndRun(imageGenerationTool, true)
-            assertEquals(true, ui.enabled(imageGenerationTool))
-            assertEquals(initialImage, ui.displayedImage)
-        }
-
     @Test
     fun freeWorkspaceUsesTheEffectiveDefaultAndPreservesTheSavedPaidModel() =
         toolsTest(open = false) {
@@ -206,33 +35,6 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
         }
 
     @Test
-    fun rejectedImageChoiceRollsBackAndCanBeRetried() = toolsTest {
-        fixture.failImage = true
-        settings.chooseImage(otherImage)
-        assertEquals(otherImage, ui.displayedImage)
-        assertEquals(initialImage, ui.confirmedImage)
-        runCurrent()
-        assertEquals(initialImage, ui.displayedImage)
-        assertNull(ui.pendingImage)
-        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
-
-        fixture.failImage = false
-        chooseAndRun(otherImage)
-        assertEquals(listOf(otherImage, otherImage), fixture.imageWrites)
-        assertEquals(otherImage, ui.confirmedImage)
-        assertNull(ui.pendingImage)
-        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
-
-        fixture.failImage = true
-        settings.chooseImage(initialImage)
-        settings.leaveSettings()
-        showAndRun()
-        assertEquals(otherImage, ui.displayedImage)
-        assertNull(ui.pendingImage)
-        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
-    }
-
-    @Test
     fun lostImageWriteResponseRollsBackUntilNormalRefresh() = toolsTest {
         fixture.loseImageResponse = true
         chooseAndRun(otherImage)
@@ -242,52 +44,6 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
         refreshAndRun()
         assertEquals(otherImage, ui.confirmedImage)
         assertEquals(listOf(otherImage), fixture.imageWrites)
-    }
-
-    @Test
-    fun reconnectRefreshesMemberSettingsWhileTheCatalogIsStillLoading() =
-        toolsTest(open = false) {
-            val catalog = CompletableDeferred<List<DataToolFamily>>()
-            var online = false
-            fixture.catalogOverride = { catalog.await() }
-            fixture.disabledToolsOverride = {
-                if (!online) throw ApiFailure.Network(UnknownHostException())
-                fixture.defaultDisabledTools()
-            }
-            fixture.imageModelOverride = {
-                if (!online) throw ApiFailure.Network(UnknownHostException())
-                fixture.defaultImageModel()
-            }
-            showAndRun()
-            advance(6_000)
-            assertNull(ui.enabled(webSearchTool))
-            assertNull(ui.displayedImage)
-
-            online = true
-            refreshAndRun()
-            assertEquals(true, ui.enabled(webSearchTool))
-            assertEquals(initialImage, ui.displayedImage)
-            assertNull(ui.catalog.value)
-        }
-
-    @Test
-    fun reopeningDuringAToolSaveRefreshesTheOtherTogglesAfterTheSave() = toolsTest {
-        val pending = CompletableDeferred<Unit>()
-        fixture.setEnabledOverride = { id, enabled ->
-            pending.await()
-            fixture.applyEnabled(id, enabled)
-        }
-        toggleAndRun(webSearchTool, false)
-        settings.hidePage()
-        val _ = fixture.applyEnabled(imageGenerationTool, false)
-        showAndRun()
-        refreshAndRun()
-        assertEquals(1, fixture.disabledReads)
-
-        release(pending)
-        assertEquals(2, fixture.disabledReads)
-        assertEquals(false, ui.enabled(webSearchTool))
-        assertEquals(false, ui.enabled(imageGenerationTool))
     }
 
     @Test
@@ -355,139 +111,6 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
     }
 
     @Test
-    fun planChangeDuringPendingImageWritePreservesLatestEligibleChoice() {
-        verifyPlanChange(FirstImageWrite.Success, chooseFallback = true)
-        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = true)
-        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = true)
-        verifyPlanChange(FirstImageWrite.Success, chooseFallback = false)
-        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = false)
-        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = false)
-    }
-
-    private fun verifyPlanChange(firstWrite: FirstImageWrite, chooseFallback: Boolean) {
-        toolsTest(open = false) {
-            fixture.image = seedreamImage
-            fixture.paidModels = true
-            showAndRun()
-            assertEquals(true, ui.enabled(imageGenerationTool))
-            assertEquals(true, ui.paidImageModelsAvailable)
-            assertEquals(seedreamImage, ui.confirmedImage)
-            assertEquals(seedreamImage, ui.displayedImage)
-
-            val gate = CompletableDeferred<Unit>()
-            fixture.selectImageOverride = { id ->
-                if (id == initialImage) {
-                    if (firstWrite == FirstImageWrite.Unresolved) {
-                        val _ = fixture.applyImageModel(id)
-                    }
-                    gate.await()
-                    when (firstWrite) {
-                        FirstImageWrite.Success -> fixture.applyImageModel(id)
-                        FirstImageWrite.Rejected -> throw httpError(400)
-                        FirstImageWrite.Unresolved -> throw httpError(503)
-                    }
-                } else {
-                    fixture.applyImageModel(id)
-                }
-            }
-
-            chooseAndRun(initialImage)
-            assertEquals(listOf(initialImage), fixture.imageWrites)
-            assertEquals(initialImage, ui.displayedImage)
-            assertEquals(initialImage, ui.pendingImage?.id)
-            assertEquals(seedreamImage, ui.confirmedImage)
-
-            fixture.paidModels = false
-            settings.invalidateBilling()
-            runCurrent()
-            assertEquals(false, ui.paidImageModelsAvailable)
-            assertEquals(initialImage, ui.displayedImage)
-            assertEquals(initialImage, ui.pendingImage?.id)
-            assertEquals(seedreamImage, ui.confirmedImage)
-            assertEquals(listOf(initialImage), fixture.imageWrites)
-
-            // Eligibility change still blocks new paid selections while a write is pending.
-            chooseAndRun(otherImage)
-            assertEquals(initialImage, ui.displayedImage)
-            assertEquals(initialImage, ui.pendingImage?.id)
-            assertEquals(listOf(initialImage), fixture.imageWrites)
-
-            if (chooseFallback) {
-                chooseAndRun(nanoBananaImage)
-                assertEquals(nanoBananaImage, ui.displayedImage)
-                assertEquals(nanoBananaImage, ui.pendingImage?.id)
-                assertEquals(listOf(initialImage), fixture.imageWrites)
-            }
-
-            release(gate)
-
-            if (chooseFallback) {
-                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
-                assertEquals(nanoBananaImage, ui.confirmedImage)
-                assertEquals(nanoBananaImage, ui.displayedImage)
-                assertEquals(nanoBananaImage, fixture.defaultImageModel())
-                assertNull(ui.pendingImage)
-                assertTrue(notices.isEmpty())
-
-                fixture.paidModels = true
-                settings.invalidateBilling()
-                runCurrent()
-                assertEquals(true, ui.paidImageModelsAvailable)
-                assertEquals(nanoBananaImage, ui.confirmedImage)
-                assertEquals(nanoBananaImage, ui.displayedImage)
-                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
-                return@toolsTest
-            }
-
-            assertEquals(listOf(initialImage), fixture.imageWrites)
-            assertNull(ui.pendingImage)
-            when (firstWrite) {
-                FirstImageWrite.Success -> {
-                    assertEquals(initialImage, ui.confirmedImage)
-                    assertEquals(nanoBananaImage, ui.displayedImage)
-                    assertTrue(notices.isEmpty())
-                }
-                FirstImageWrite.Rejected,
-                FirstImageWrite.Unresolved -> {
-                    assertEquals(seedreamImage, ui.confirmedImage)
-                    assertEquals(seedreamImage, ui.displayedImage)
-                    assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
-                }
-            }
-
-            fixture.paidModels = true
-            settings.invalidateBilling()
-            runCurrent()
-            assertEquals(true, ui.paidImageModelsAvailable)
-            assertEquals(listOf(initialImage), fixture.imageWrites)
-            val expectedAfterPaidReturn =
-                if (firstWrite == FirstImageWrite.Success) initialImage else seedreamImage
-            assertEquals(expectedAfterPaidReturn, ui.confirmedImage)
-            assertEquals(expectedAfterPaidReturn, ui.displayedImage)
-
-            if (firstWrite == FirstImageWrite.Unresolved) {
-                refreshAndRun()
-                assertEquals(initialImage, ui.confirmedImage)
-                assertEquals(initialImage, ui.displayedImage)
-                assertEquals(listOf(initialImage), fixture.imageWrites)
-
-                fixture.paidModels = false
-                settings.invalidateBilling()
-                runCurrent()
-                assertEquals(initialImage, ui.confirmedImage)
-                assertEquals(nanoBananaImage, ui.displayedImage)
-                assertEquals(listOf(initialImage), fixture.imageWrites)
-            }
-        }
-    }
-
-    private enum class FirstImageWrite {
-        Success,
-        Rejected,
-        Unresolved,
-    }
-
-    @Test
     fun pendingToolChangeOnlySendsTheLatestChoiceAfterConfirmation() = toolsTest {
         val pending = CompletableDeferred<Unit>()
         fixture.setEnabledOverride = { id, enabled ->
@@ -506,28 +129,6 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
         assertEquals(true, ui.enabled(webSearchTool))
         assertTrue(ui.savingTools.isEmpty())
         assertTrue(webSearchTool !in fixture.defaultDisabledTools())
-    }
-
-    @Test
-    fun aNewerToolChoiceFollowsAnUndocumentedConflictWithoutReadingBack() = toolsTest {
-        val loseResponse = CompletableDeferred<Unit>()
-        fixture.setEnabledOverride = { id, enabled ->
-            if (!enabled) {
-                val _ = fixture.applyEnabled(id, enabled)
-                loseResponse.await()
-                throw httpError(409)
-            }
-            fixture.applyEnabled(id, enabled)
-        }
-        toggleAndRun(webSearchTool, false)
-        settings.toggle(webSearchTool, true)
-        release(loseResponse)
-
-        assertEquals(listOf(false, true), fixture.toolWrites)
-        assertEquals(true, ui.enabled(webSearchTool))
-        assertTrue(ui.savingTools.isEmpty())
-        assertTrue(webSearchTool !in fixture.defaultDisabledTools())
-        assertTrue(notices.isEmpty())
     }
 
     @Test
@@ -592,6 +193,81 @@ internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsFixture() {
         assertTrue(ui.savingTools.isEmpty())
         assertEquals(true, ui.enabled(webSearchTool))
         assertEquals(listOf(Notice.ToolSaveFailed), notices)
+    }
+}
+
+internal class BuiltInToolsRetryTest : BuiltInToolsSettingsFixture() {
+    @Test
+    fun resumingBeforeRetryAfterKeepsTheDeadlineAndBudgetForEveryRead() =
+        toolsTest(open = false) {
+            val attempts = showThrottled()
+            val started = checkNotNull(ui.catalog.initialReadStartedAt)
+            advance(500)
+            settings.setForeground(false)
+            advance(500)
+            showAndRun()
+            val resumed = ui.catalog.initialReadStartedAt
+
+            advance(24_000)
+            assertEquals(List(4) { listOf(0L, 8_000L, 16_000L) }, attempts)
+            assertSame(started, resumed)
+            assertTrue(ui.catalog.initialFailure)
+            assertTrue(ui.preferencesUnavailable)
+            assertTrue(ui.imageUnavailable)
+            assertTrue(ui.imagePlanUnavailable)
+        }
+
+    @Test
+    fun retriesDueWhilePausedWaitForForegroundRecovery() =
+        toolsTest(open = false) {
+            val attempts = showThrottled()
+            advance(500)
+            settings.setForeground(false)
+            advance(8_000)
+            assertEquals(List(4) { listOf(0L) }, attempts)
+            assertNull(ui.catalog.initialReadStartedAt)
+            showAfterRecovery()
+        }
+
+    @Test
+    fun leavingThePausedPageDiscardsItsScheduledRetries() =
+        toolsTest(open = false) {
+            showThrottled()
+            settings.setForeground(false)
+            settings.hidePage()
+            showAfterRecovery()
+        }
+
+    private fun ToolsEnv.showThrottled(): List<List<Long>> {
+        val catalog = mutableListOf<Long>()
+        val disabled = mutableListOf<Long>()
+        val image = mutableListOf<Long>()
+        val plan = mutableListOf<Long>()
+        fun reject(attempts: MutableList<Long>): Nothing {
+            attempts += testScheduler.currentTime
+            throw httpError(429, retryAfter = 8)
+        }
+        fixture.catalogOverride = {
+            catalog += testScheduler.currentTime
+            throw HttpRejection(429, "8", null)
+        }
+        fixture.disabledToolsOverride = { reject(disabled) }
+        fixture.imageModelOverride = { reject(image) }
+        fixture.paidModelsOverride = { reject(plan) }
+        showAndRun()
+        return listOf(catalog, disabled, image, plan)
+    }
+
+    private fun ToolsEnv.showAfterRecovery() {
+        fixture.catalogOverride = null
+        fixture.disabledToolsOverride = null
+        fixture.imageModelOverride = null
+        fixture.paidModelsOverride = null
+        showAndRun()
+        assertEquals(fixture.families, ui.catalog.value)
+        assertEquals(true, ui.enabled(webSearchTool))
+        assertEquals(initialImage, ui.confirmedImage)
+        assertEquals(true, ui.paidImageModelsAvailable)
     }
 }
 

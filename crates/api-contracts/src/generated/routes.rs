@@ -67,19 +67,6 @@ pub mod runners {
         };
     }
 
-    /// Generated route bindings under `runners::realtime`.
-    pub mod realtime {
-        /// Generated route bindings under `runners::realtime::token`.
-        pub mod token {
-            /// Get Ably token for runner group control notifications.
-            /// Route contract: `POST /api/runners/realtime/token`.
-            pub const CREATE: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/runners/realtime/token",
-            };
-        }
-    }
-
     /// Generated route bindings under `runners::runs`.
     pub mod runs {
         /// Generated route bindings under `runners::runs::by_run_id`.
@@ -387,6 +374,13 @@ pub mod runs {
             pub const CONNECTORS: crate::Route = crate::Route {
                 method: crate::Method::Post,
                 path: "/api/runs/current/inner-voice/connectors",
+            };
+
+            /// Return a wrap-up reminder from the Run's cached subscription usage.
+            /// Route contract: `POST /api/runs/current/inner-voice/subscription-usage`.
+            pub const SUBSCRIPTION_USAGE: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/inner-voice/subscription-usage",
             };
 
             /// Return an Inner Voice reminder about For You suggestions linked to this thread.

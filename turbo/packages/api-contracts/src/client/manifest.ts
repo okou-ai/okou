@@ -63,6 +63,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactReferencesContract"],
   },
   {
+    module: "artifact-sync",
+    contracts: ["artifactSyncContract"],
+  },
+  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
   },
@@ -118,6 +122,10 @@ export const clientDescriptorManifest = [
   {
     module: "builtin-templates",
     contracts: ["builtinTemplatesContract"],
+  },
+  {
+    module: "chat-actions",
+    contracts: ["chatActionsContract"],
   },
   {
     module: "chat-connector-access",
@@ -236,6 +244,10 @@ export const clientDescriptorManifest = [
     contracts: ["connectorPermissionsContract"],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+  },
+  {
     module: "connectors-slug-callback",
     contracts: ["builtinConnectorsSlugCallbackContract"],
   },
@@ -262,6 +274,7 @@ export const clientDescriptorManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronChatActionReceiptsContract",
       "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
@@ -647,11 +660,15 @@ export const clientDescriptorManifest = [
   },
   {
     module: "realtime",
-    contracts: ["platformRealtimeTokenContract", "runnerRealtimeTokenContract"],
+    contracts: ["platformRealtimeTokenContract"],
   },
   {
     module: "registry-resources",
     contracts: ["registryResourceDownloadContract"],
+  },
+  {
+    module: "remote-device-sync",
+    contracts: ["remoteDeviceSyncContract"],
   },
   {
     module: "remote-devices",

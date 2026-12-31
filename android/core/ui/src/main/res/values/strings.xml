@@ -45,22 +45,10 @@
     <string name="conversation_table_copy_failed">Couldn’t copy table.</string>
     <string name="history_missing">This conversation was deleted or is unavailable.</string>
     <string name="mail_app_unavailable">Couldn’t open an email app.</string>
-    <string name="conversation_action_followup_sent">Follow-up sent</string>
-    <string name="chat_followup_rejected">Follow-up rejected</string>
-    <string name="chat_followup_revoked">Follow-up revoked</string>
-    <string name="conversation_action_unavailable_title">Action unavailable</string>
-    <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
-    <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
-    <string name="conversation_action_checking">Checking request…</string>
-    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
-    <string name="conversation_action_cancelled">Request canceled</string>
-    <string name="conversation_action_check_failed">Couldn’t check this request.</string>
-    <string name="conversation_action_continue">Continue</string>
     <string name="composer_sending">Sending…</string>
     <string name="access_duration">Access duration</string>
     <string name="okou_retry">Try again</string>
     <string name="composer_send">Send</string>
-    <string name="conversation_action_check_status">Check status</string>
     <string name="chat_project_checking">Checking…</string>
     <string name="settings_account_reconnect">Reconnect required</string>
     <string name="settings_timezone">Time zone</string>
@@ -74,7 +62,6 @@
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Password</string>
     <string name="okou_action_open">Open</string>
-    <string name="chat_connector_followup_failed">Couldn’t send the follow-up.</string>
     <string name="settings_account">Account</string>
     <string name="okou_field_required">This field is required.</string>
     <string name="okou_action_submitting">Submitting…</string>
@@ -139,11 +126,6 @@
     <string name="updates_required_description">This version is no longer supported. Update to keep working.</string>
     <string name="settings_support">Support</string>
     <string name="okou_action_select">Select</string>
-    <string name="conversation_action_done">Done</string>
-    <string name="conversation_approval_waiting">Waiting for your confirmation</string>
-    <string name="conversation_approval_loading">Loading request…</string>
-    <string name="conversation_approval_continues">The chat will continue after confirmation.</string>
-    <string name="conversation_action_cancel_request">Cancel request</string>
     <string name="for_you">For you</string>
     <string name="recovery_retry">Retry</string>
     <string name="chat_attachment_done">Done</string>
@@ -163,7 +145,6 @@
     <string name="updates_open_settings">Open Settings</string>
     <string name="voice_clip">Clip %1$d of %2$d</string>
     <string name="voice_message">Voice message</string>
-    <string name="approval_service">Service</string>
     <string name="browser_input_clear">Clear</string>
     <string name="browser_input_choose_date">Choose date</string>
     <string name="browser_input_choose_time">Choose time</string>
@@ -183,4 +164,5 @@
     <string name="chat_manage">Manage chat</string>
     <string name="chat_sync_failed">Unable to update chats</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>

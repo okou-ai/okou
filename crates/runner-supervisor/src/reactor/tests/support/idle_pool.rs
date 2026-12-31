@@ -108,6 +108,32 @@ pub(in super::super) async fn seed_idle_pool_with_overrides(
     .await
 }
 
+pub(in super::super) async fn seed_idle_pool_with_overrides_and_source(
+    pool: &SharedIdlePool,
+    budget: &Arc<ResourceBudget>,
+    overrides: &Arc<sandbox_mock::MockSandboxOverrides>,
+    reuse_key: &str,
+    profile_name: &str,
+    (vcpu, memory_mb): (u32, u32),
+    source_run_id: RunId,
+) -> SandboxId {
+    seed_idle_pool_with_overrides_and_generation(
+        pool,
+        budget,
+        overrides,
+        IdlePoolSeedSpec {
+            reuse_key,
+            profile_name,
+            vcpu,
+            memory_mb,
+            source_run_id: Some(source_run_id),
+            guest_timezone_intent: GuestTimezoneIntent::Unknown,
+            timing: None,
+        },
+    )
+    .await
+}
+
 async fn seed_idle_pool_with_overrides_and_generation(
     pool: &SharedIdlePool,
     budget: &Arc<ResourceBudget>,
@@ -192,7 +218,18 @@ pub(in super::super) async fn seed_idle_pool_with_home_promotion(
     paths: &RunnerPaths,
     spec: HomePromotionSeedSpec<'_>,
 ) -> SandboxId {
-    let run_id = RunId::new_v4();
+    seed_idle_pool_with_home_promotion_for_run(pool, budget, cache, paths, RunId::new_v4(), spec)
+        .await
+}
+
+pub(in super::super) async fn seed_idle_pool_with_home_promotion_for_run(
+    pool: &SharedIdlePool,
+    budget: &Arc<ResourceBudget>,
+    cache: &HomeImageCache,
+    paths: &RunnerPaths,
+    run_id: RunId,
+    spec: HomePromotionSeedSpec<'_>,
+) -> SandboxId {
     let sandbox_id = SandboxId::new_v4();
     let lease = cache
         .prepare(HomeImagePrepareRequest {
@@ -232,6 +269,7 @@ pub(in super::super) async fn seed_idle_pool_with_home_promotion(
         .with_sandbox_id(sandbox_id)
         .with_profile_name(spec.profile_name)
         .with_rootfs_hash(super::env::TEST_ROOTFS_HASH)
+        .with_source_run_id(run_id)
         .with_home_promotion(promotion)
         .with_last_completed_at(TEST_LAST_COMPLETED_AT)
         .build();

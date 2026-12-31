@@ -131,16 +131,21 @@ The workflow uses three fresh user/organization identities:
   settlement processes pending events across an organization, so other cases
   must not share this identity.
 
-Platform identities use `runner-auto-bootstrap.bash`, verify the read-only
+Platform identities use `runner-bootstrap.ts`, verify the read-only
 `/api/run-models` response (Auto is the first entry, with `model: "auto"`) and
 select Auto by saving a `null` model preference. Their real/mock runtime flags
-remain isolated. The mock identity verifies these fresh defaults before
-installing personal subscriptions. It also hosts a personal Codex
-subscription: shell-driven BATS select it with
-`runner_e2e_use_mock_codex_profile`, while personal Claude coverage uses that
-identity's Claude subscription. Mock-only helpers reject a missing profile
+remain isolated. On a fresh run, the mock identity verifies these fresh defaults
+before installing personal subscriptions; on a failed-job rerun against retained
+accounts, it inspects existing personal providers so it skips already-provisioned
+mock subscriptions without duplicating providers or weakening fresh-account
+checks. It also hosts a personal Codex subscription: shell-driven BATS select it
+with `runner_e2e_use_mock_codex_profile`, while personal Claude coverage uses
+that identity's Claude subscription. Mock-only helpers reject a missing profile
 rather than silently selecting a real model. Synthetic subscription credentials
 are provisioned only after the preview runtime has been pinned to mock mode.
+Mock Codex skips the Runner's model catalog prefetch and Guest Agent's
+subscription usage checks so shared synthetic credentials never reach the real
+provider through these paths. Control and typing heartbeats stay active.
 The Auto smoke, steering, billing and continuation cases exercise the fixed
 OpenRouter preset; personal native-harness cases keep their subscription choices.
 The shared mock-runner identity starts with `UTC` as its timezone.

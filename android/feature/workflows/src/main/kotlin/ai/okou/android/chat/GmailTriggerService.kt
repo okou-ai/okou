@@ -6,6 +6,9 @@ import ai.okou.android.api.generated.workflows.GmailTriggerConfirmation
 import ai.okou.android.api.generated.workflows.GmailTriggerReview
 import ai.okou.android.api.generated.workflows.GmailTriggerReviewMailboxesItemAction as Action
 import ai.okou.android.api.generated.workflows.WorkflowsApi
+import ai.okou.android.chat.GmailTriggerState.Created
+import ai.okou.android.chat.GmailTriggerState.Review
+import ai.okou.android.chat.GmailTriggerState.Unavailable
 
 class GmailTriggerProposal internal constructor(internal val review: GmailTriggerReview) {
     val created
@@ -58,9 +61,18 @@ class GmailTriggerService(private val transport: ApiTransport) {
 
     suspend fun confirm(
         card: GmailTriggerRequest,
-        source: GmailTriggerMailbox?,
-        connectionId: String,
-    ) {
+        review: Review,
+        authorizedConnectionId: String?,
+    ): GmailTriggerState {
+        val source = review.selected
+        val connectionId = if (review.needsConnection) authorizedConnectionId else source?.id
+        if (
+            connectionId == null ||
+                !isStrictUuid(connectionId) ||
+                (source?.reconnectId != null && !connectionId.equals(source.reconnectId, true))
+        )
+            return Unavailable.WrongMailbox
+
         val receipt =
             transport.write(api, success = 201) {
                 confirmGmailTrigger(
@@ -71,5 +83,6 @@ class GmailTriggerService(private val transport: ApiTransport) {
                 )
             }
         if (receipt.id != card.id) throw ApiFailure.IncompatibleResponse()
+        return Created(review.proposal, FollowupState.Idle)
     }
 }

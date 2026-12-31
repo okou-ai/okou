@@ -6,6 +6,11 @@ import coil3.disk.DiskCache
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardOpenOption.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,22 +42,41 @@ typealias ArtifactPdfFile = PinnedDiskFile
 
 typealias ArtifactZipFile = PinnedDiskFile
 
+/** Keep caller-owned upload bytes independent of future changes to the source. */
 fun retainDiskCacheFile(cache: DiskCache, key: String, file: File): DiskCache.Snapshot? =
     try {
         val editor = cache.openEditor(key)
         if (editor == null) cache.openSnapshot(key)
-        else {
-            try {
-                file.copyTo(editor.data.toFile(), overwrite = true)
-            } catch (error: Throwable) {
-                editor.abort()
-                throw error
+        else
+            editor.writeAndCommit {
+                editor.data.toFile().outputStream().use { Files.copy(file.toPath(), it) }
             }
-            editor.commitAndOpenSnapshot()
-        }
     } catch (_: IOException) {
-        null // Cache writes are optional; the working file still serves the viewer.
+        null
     }
+
+private inline fun DiskCache.Editor.writeAndCommit(write: () -> Unit): DiskCache.Snapshot? {
+    try {
+        write()
+    } catch (error: Throwable) {
+        abortQuietly()
+        throw error
+    }
+    return try {
+        commitAndOpenSnapshot()
+    } catch (_: IOException) {
+        abortQuietly()
+        null
+    }
+}
+
+private fun DiskCache.Editor.abortQuietly() {
+    try {
+        abort()
+    } catch (_: IOException) {
+        // Cleanup must not hide a transfer failure or block a working-file read.
+    }
+}
 
 /** Session-owned transfers and pins; the underlying application disk cache outlives this owner. */
 class PinnedDiskFiles(
@@ -160,14 +184,9 @@ class PinnedDiskFiles(
             read.ready.complete(null)
             return
         }
-        // A working file remains available even if disk pressure evicts the cache editor.
         val file = createReadFile()
         try {
-            file.outputStream().use { output ->
-                transfers.download(url, maxFileBytes) { input -> input.copyTo(output) }
-            }
-            currentCoroutineContext().ensureActive()
-            retainDiskCacheFile(cache, key, file)?.use {
+            download(cache, key, url, file)?.use {
                 file.delete()
                 hold(read, key, it.data.toFile(), fallbackCacheKey = null)
             }
@@ -175,6 +194,51 @@ class PinnedDiskFiles(
         } finally {
             file.delete()
         }
+    }
+
+    private suspend fun download(
+        cache: DiskCache,
+        key: String,
+        url: HttpUrl,
+        working: File,
+    ): DiskCache.Snapshot? {
+        val editor =
+            try {
+                cache.openEditor(key)
+            } catch (_: IOException) {
+                null
+            }
+        val channel =
+            try {
+                editor?.let {
+                    FileChannel.open(it.data.toNioPath(), READ, WRITE, CREATE, TRUNCATE_EXISTING)
+                }
+            } catch (_: IOException) {
+                editor?.abortQuietly()
+                null
+            }
+        if (editor == null || channel == null) {
+            working.outputStream().use { downloadTo(url, it) }
+            return openSnapshotOrNull(cache, key)
+        }
+        // Keep the file open through commit. Eviction can unlink it before we get a snapshot.
+        channel.use {
+            val snapshot = editor.writeAndCommit {
+                downloadTo(url, Channels.newOutputStream(channel))
+            }
+            if (snapshot == null) {
+                channel.position(0)
+                working.outputStream().use { output ->
+                    Channels.newInputStream(channel).copyTo(output)
+                }
+            }
+            return snapshot
+        }
+    }
+
+    private suspend fun downloadTo(url: HttpUrl, output: OutputStream) {
+        transfers.download(url, maxFileBytes) { input -> input.copyTo(output) }
+        currentCoroutineContext().ensureActive()
     }
 
     private fun openValidSnapshot(cache: DiskCache, key: String): DiskCache.Snapshot? {

@@ -1,9 +1,14 @@
+import {
+  stubChatActions,
+  issuedActions,
+  actionPath,
+} from "../../../test/fixtures/chat-actions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
-
 import { server } from "../../../mocks/server";
 import { subscriptionCommand } from "../index";
+stubChatActions();
 
 const A = "10000000-0000-4000-8000-000000000001";
 const B = "10000000-0000-4000-8000-000000000002";
@@ -187,8 +192,11 @@ describe("okou subscription", () => {
     const result = JSON.parse(output());
     const url = new URL(result.url);
     expect(url.origin).toBe("http://localhost:3000");
-    expect(url.pathname).toBe(`/subscriptions/${A}/reset`);
-    expect(url.searchParams.get("idempotencyKey")).toMatch(/^[0-9a-f-]{36}$/);
+    expect(url.pathname + url.search).toBe(actionPath);
+    expect(issuedActions[0]?.request).toEqual({
+      actionType: "subscription.reset",
+      arguments: { accountId: A },
+    });
     expect(result.requiresUserConfirmation).toBe(true);
     expect(resetRequests).toBe(0);
 

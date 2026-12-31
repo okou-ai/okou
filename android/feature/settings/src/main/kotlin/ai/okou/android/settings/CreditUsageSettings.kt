@@ -413,7 +413,7 @@ class CreditUsageSettings(
     }
 
     private fun stopForegroundReads() {
-        cancelReads()
+        cancelReads(keepScheduledRetry = visible)
         mutable.update {
             it.copy(
                 myData = it.myData.copy(refreshFailure = null),
@@ -495,13 +495,13 @@ class CreditUsageSettings(
             loadMoreFailed = false,
         )
 
-    private fun cancelReads() {
-        cancelMyRead()
-        teamRead.cancel()
+    private fun cancelReads(keepScheduledRetry: Boolean = false) {
+        cancelMyRead(keepScheduledRetry)
+        teamRead.cancel(keepScheduledRetry)
     }
 
-    private fun cancelMyRead() {
-        myRead.cancel()
+    private fun cancelMyRead(keepScheduledRetry: Boolean = false) {
+        myRead.cancel(keepScheduledRetry)
         pageRead.cancel()
     }
 

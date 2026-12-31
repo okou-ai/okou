@@ -25,7 +25,8 @@ internal class ComposerSkillCatalog(
     clock: TimeSource = MemorySnapshotClock,
 ) {
     private inner class Entry(project: SkillProject) {
-        val state = MutableStateFlow(initial(project))
+        val state = MutableStateFlow<ComposerSkills?>(null)
+        var visits = 0
         var readers = 0
         val request: CoalescedRead<ComposerSkills.Loaded> =
             CoalescedRead(
@@ -71,30 +72,48 @@ internal class ComposerSkillCatalog(
 
     fun initial(project: SkillProject): ComposerSkills? {
         if (!authorized()) return null
-        active[project]?.let {
-            return it.state.value
-        }
+        val entry = active[project]
+        if (entry != null && entry.readers > 0) return entry.state.value
         return cache.getFresh(project)
             ?: if (project.connectionId != null && project.path != null) ComposerSkills.Loading
             else ComposerSkills.Checking
     }
 
-    fun observe(project: SkillProject): Flow<ComposerSkills?> = flow {
-        if (!authorized()) return@flow
-        val entry = active.getOrPut(project) { Entry(project) }
-        try {
-            if (entry.readers++ == 0) entry.request.join()
-            emitAll(entry.state)
-        } finally {
-            if (--entry.readers == 0) {
+    // A slash token outlives its foreground collector. Several tokens can share one project.
+    inner class Visit(private val project: SkillProject) {
+        private var entry: Entry? = null
+
+        val results: Flow<ComposerSkills?> = flow {
+            if (!authorized()) return@flow
+            val current = active.getOrPut(project) { Entry(project) }
+            if (entry == null) {
+                entry = current
+                current.visits++
+            }
+            if (current.readers == 0) current.state.value = initial(project)
+            try {
+                if (current.readers++ == 0) current.request.join()
+                emitAll(current.state)
+            } finally {
+                if (--current.readers == 0) {
+                    current.request.cancel(keepScheduledRetry = authorized())
+                }
+            }
+        }
+
+        fun close() {
+            val current = entry ?: return
+            entry = null
+            if (--current.visits == 0) {
                 active.remove(project)
-                entry.request.cancel()
+                current.request.cancel()
             }
         }
     }
 
     fun contains(project: SkillProject, target: ComposerMentionTarget.WorkspaceSkill): Boolean {
-        val latest = active[project]?.state?.value as? ComposerSkills.Loaded ?: return false
+        val entry = active[project]?.takeIf { it.readers > 0 } ?: return false
+        val latest = entry.state.value as? ComposerSkills.Loaded ?: return false
         return authorized() && latest.skills.any { it.target == target }
     }
 }

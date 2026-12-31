@@ -43,22 +43,10 @@
     <string name="conversation_table_copy_failed">Tabel tidak dapat disalin</string>
     <string name="history_missing">Percakapan ini telah dihapus atau tidak tersedia.</string>
     <string name="mail_app_unavailable">Aplikasi email tidak dapat dibuka</string>
-    <string name="conversation_action_followup_sent">Pesan tindak lanjut terkirim</string>
-    <string name="chat_followup_rejected">Pesan tindak lanjut ditolak</string>
-    <string name="chat_followup_revoked">Pesan tindak lanjut ditarik</string>
-    <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
-    <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
-    <string name="chat_remote_authorization_unavailable">Tautan akses jarak jauh ini sudah tidak berlaku. Minta Okou untuk mengajukan permintaan akses ke perangkat jarak jauh.</string>
-    <string name="conversation_action_checking">Memeriksa permintaan…</string>
-    <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
-    <string name="conversation_action_cancelled">Permintaan dibatalkan</string>
-    <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>
-    <string name="conversation_action_continue">Lanjutkan</string>
     <string name="composer_sending">Mengirim…</string>
     <string name="access_duration">Durasi akses</string>
     <string name="okou_retry">Coba lagi</string>
     <string name="composer_send">Kirim</string>
-    <string name="conversation_action_check_status">Periksa status</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
     <string name="settings_account_reconnect">Perlu dihubungkan kembali</string>
     <string name="settings_timezone">Zona waktu</string>
@@ -72,7 +60,6 @@
     <string name="okou_action_edit">Edit</string>
     <string name="okou_label_password">Kata sandi</string>
     <string name="okou_action_open">Buka</string>
-    <string name="chat_connector_followup_failed">Pesan lanjutan tidak dapat dikirim.</string>
     <string name="settings_account">Akun</string>
     <string name="okou_field_required">Kolom ini wajib diisi.</string>
     <string name="okou_action_submitting">Mengirim…</string>
@@ -136,11 +123,6 @@
     <string name="updates_required_description">Versi ini sudah tidak didukung. Perbarui aplikasi untuk melanjutkan pekerjaan.</string>
     <string name="settings_support">Dukungan</string>
     <string name="okou_action_select">Pilih</string>
-    <string name="conversation_action_done">Selesai</string>
-    <string name="conversation_approval_waiting">Menunggu konfirmasi Anda</string>
-    <string name="conversation_approval_loading">Memuat permintaan…</string>
-    <string name="conversation_approval_continues">Chat akan dilanjutkan setelah konfirmasi.</string>
-    <string name="conversation_action_cancel_request">Batalkan permintaan</string>
     <string name="for_you">Untuk Anda</string>
     <string name="recovery_retry">Coba lagi</string>
     <string name="chat_attachment_done">Selesai</string>
@@ -160,7 +142,6 @@
     <string name="updates_open_settings">Buka Setelan</string>
     <string name="voice_clip">Klip %1$d dari %2$d</string>
     <string name="voice_message">Pesan suara</string>
-    <string name="approval_service">Layanan</string>
     <string name="browser_input_clear">Hapus</string>
     <string name="browser_input_choose_date">Pilih tanggal</string>
     <string name="browser_input_choose_time">Pilih waktu</string>
@@ -178,4 +159,5 @@
     <string name="chat_manage">Kelola chat</string>
     <string name="chat_sync_failed">Tidak dapat memperbarui chat</string>
     <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
+    <string name="chat_search_skill_match">Skill</string>
 </resources>

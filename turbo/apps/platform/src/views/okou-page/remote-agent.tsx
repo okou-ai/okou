@@ -1,8 +1,10 @@
+import { agentNames as providers } from "../../signals/agent-catalog.ts";
 import { RemoteViewport } from "./remote-viewport.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { localAgent, type AgentCatalog } from "@okouai/core/node-tunnel/agent";
 import {
   Button,
+  Card,
   cn,
   Dialog,
   DialogBody,
@@ -13,27 +15,25 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
   Input,
+  PanelBody,
+  ScrollArea,
+  ScrollBar,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  TabsTrigger,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
   Bot,
-  Check,
-  ChevronDown,
+  ChevronRight,
+  Download,
   FolderOpen,
   History,
   Plus,
@@ -42,33 +42,43 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
+import {
+  remoteDeviceDirectory$,
+  terminalDevice,
+} from "../../signals/remote-device-directory.ts";
 import { standaloneAgent } from "../../signals/remote-agent.ts";
 import { nodePanel } from "../../signals/remote-node.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { DesktopFolderPicker } from "../components/desktop-folder-picker.tsx";
 import { closeRemotePanel$ } from "../../signals/remote-desktop.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
+import { TerminalLink } from "./terminal-link.tsx";
 
 type AgentSignals = typeof standaloneAgent;
 
-const providers = Object.freeze({
-  codex: "Codex",
-  claude: "Claude Code",
-  antigravity: "Antigravity",
-});
 type Session = AgentCatalog["sessions"][number];
 
-function AgentIcon({ agent }: { readonly agent: Session["agent"] }) {
+export function AgentIcon({
+  agent,
+  size = 16,
+}: {
+  readonly agent: Session["agent"];
+  readonly size?: number;
+}) {
   const type =
     agent === "codex"
       ? "codex-oauth-token"
       : agent === "claude"
         ? "claude-code-oauth-token"
         : "antigravity";
-  return <ProviderIcon type={type} size={16} />;
+  return <ProviderIcon type={type} size={size} />;
 }
 
-function Status({ session }: { readonly session: Session }) {
+export function Status({
+  session,
+}: {
+  readonly session: Pick<Session, "state">;
+}) {
   const { t } = useTranslation();
   const state = session.state;
   const label =
@@ -110,87 +120,108 @@ function Status({ session }: { readonly session: Session }) {
   );
 }
 
-export function AgentTab({ active }: { readonly active: boolean }) {
+export function AgentList({ full = false }: { readonly full?: boolean }) {
   const { t } = useTranslation();
-  const view = useGet(nodePanel.agent.view$);
+  const { sessions, agents, phase } = useGet(nodePanel.agent.view$);
+  const select = useSet(nodePanel.select$);
   const send = useSet(nodePanel.agent.action$);
-  const name = t(($) => {
-    return $.localAgent.title;
+  const live = sessions
+    .filter((s) => {
+      return s.state !== "ended";
+    })
+    .sort((a, b) => {
+      return Number(b.state === "blocked") - Number(a.state === "blocked");
+    });
+  const ended = sessions.filter((s) => {
+    return s.state === "ended";
   });
-  const label = (
-    <>
-      <Bot size={15} />
-      <span>{name}</span>
-    </>
-  );
-  if (!active) {
-    return <TabsTrigger value="agent">{label}</TabsTrigger>;
-  }
-  const live = view.sessions.filter((s) => {
-    return s.state !== "ended";
-  });
-  const pending = live.some((s) => {
-    return s.name !== view.name && s.state === "blocked";
-  });
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <TabsTrigger
-            value="agent"
-            className="min-w-20 shrink data-active:hover:bg-state-hover"
-          />
-        }
-        disabled={
-          view.phase !== "ready" &&
-          view.phase !== "empty" &&
-          view.phase !== "unavailable"
-        }
+  function row(s: (typeof sessions)[number]) {
+    const past = s.state === "ended";
+    return (
+      <button
+        key={s.name}
+        type="button"
+        disabled={past && (!s.resumable || !agents.includes(s.agent))}
+        className="flex h-14 w-full items-center gap-3 rounded-lg text-start hover:bg-muted disabled:opacity-50"
+        onClick={() => {
+          if (past) {
+            send({ type: "resume", name: s.name });
+          } else {
+            select("agent", s.name);
+          }
+        }}
       >
-        {label}
-        {view.name && (
-          <span className="hidden max-w-36 truncate font-normal text-muted-foreground @2xl:inline">
-            {" "}
-            · {view.name}
+        <AgentIcon agent={s.agent} size={20} />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-sm font-medium" dir="auto">
+            {s.name}
           </span>
-        )}
-        {pending && (
-          <span
-            aria-label={t(($) => {
-              return $.localAgent.blocked;
+          <span className="truncate text-xs text-muted-foreground" dir="auto">
+            {providers[s.agent]} · {s.cwd}
+          </span>
+        </span>
+        <Status session={s} />
+        <ChevronRight
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+      </button>
+    );
+  }
+  return (
+    <section className="min-w-0">
+      {!full && (
+        <div className="flex h-8 items-center gap-2">
+          <h2 className="text-sm font-semibold">
+            {t(($) => {
+              return $.remoteDevices.localAgents;
             })}
-            className="size-1.5 rounded-full bg-amber-500"
-          />
-        )}
-        <ChevronDown size={14} />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" localPortal className="w-72">
-        {live.map((s) => {
-          return (
-            <DropdownMenuItem
-              key={s.name}
-              title={providers[s.agent] + " · " + s.cwd}
-              onClick={() => {
-                if (s.name !== view.name) {
-                  send({ type: "attach", name: s.name });
-                }
-              }}
-            >
-              <AgentIcon agent={s.agent} />
-              <span className="flex-1 truncate">{s.name}</span>
-              <Status session={s} />
-              {s.name === view.name ? <Check /> : <span className="size-4" />}
-            </DropdownMenuItem>
-          );
-        })}
-        {live.length > 0 && <DropdownMenuSeparator />}
-        <AgentActions panel={nodePanel.agent} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+          </h2>
+          <span className="text-xs text-muted-foreground">{live.length}</span>
+          <Button
+            size="xs"
+            variant="quiet"
+            className="ms-auto"
+            onClick={() => {
+              return select("agent");
+            }}
+          >
+            {t(($) => {
+              return $.localAgent.home.all;
+            })}
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
+      {live.map(row)}
+      {!live.length && (
+        <p className="py-3 text-sm text-muted-foreground">
+          {t(($) => {
+            return phase === "denied"
+              ? $.webTerminal.denied
+              : phase === "disconnected"
+                ? $.localAgent.home.failed
+                : $.remoteDevices.noAgents;
+          })}
+        </p>
+      )}
+      {!!ended.length && (
+        <details className="group">
+          <summary className="flex h-8 cursor-default list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
+            <ChevronRight className="size-3.5 group-open:rotate-90" />
+            {t(($) => {
+              return $.localAgent.history;
+            })}{" "}
+            ({ended.length})
+          </summary>
+          {ended.map(row)}
+        </details>
+      )}
+    </section>
   );
 }
 
-function AgentActions({ panel }: { readonly panel: AgentSignals }) {
+export function AgentActions({ panel }: { readonly panel: AgentSignals }) {
   const { t } = useTranslation();
   const view = useGet(panel.view$);
   const show = useSet(panel.showDialog$);
@@ -357,16 +388,24 @@ function WorkingFolder({ panel, connectionId }: AgentPanelProps) {
   );
 }
 
+function useComputerName(connectionId: string) {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  return terminalDevice(devices, connectionId).device?.displayName;
+}
+
 function NewSessionFields({
   agents,
+  selected,
   panel,
   connectionId,
   defaultName,
 }: AgentPanelProps & {
   readonly agents: AgentCatalog["agents"];
+  readonly selected: Session["agent"] | null;
   readonly defaultName: string;
 }) {
   const { t } = useTranslation();
+  const choose = useSet(panel.chooseAgent$);
   const options = agents.map((agent) => {
     return {
       value: agent,
@@ -379,7 +418,17 @@ function NewSessionFields({
         {t(($) => {
           return $.localAgent.title;
         })}
-        <Select name="agent" items={options} defaultValue={agents[0]} required>
+        <Select
+          name="agent"
+          items={options}
+          value={selected}
+          required
+          onValueChange={(value) => {
+            if (value) {
+              choose(value);
+            }
+          }}
+        >
           <SelectTrigger
             aria-label={t(($) => {
               return $.localAgent.title;
@@ -430,6 +479,8 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
   const { agents, name } = useGet(panel.view$);
   const send = useSet(panel.action$);
   const show = useSet(panel.showDialog$);
+  const selected =
+    dialog?.agent && agents.includes(dialog.agent) ? dialog.agent : null;
   const ending = dialog?.kind === "end";
   const title = ending
     ? t(($) => {
@@ -471,11 +522,13 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
               }
               return;
             }
+            if (!selected) {
+              return;
+            }
             const fields = new FormData(event.currentTarget);
-            const agent = localAgent.parse(fields.get("agent"));
             send({
               type: "start",
-              agent,
+              agent: selected,
               name: String(fields.get("name")) || defaultName,
               cwd: String(fields.get("cwd")),
             });
@@ -484,6 +537,7 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
           {!ending && (
             <NewSessionFields
               agents={agents}
+              selected={selected}
               panel={panel}
               connectionId={connectionId}
               defaultName={defaultName}
@@ -495,7 +549,11 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
                 return $.remoteDevices.cancel;
               })}
             </DialogClose>
-            <Button type="submit" variant={ending ? "destructive" : "default"}>
+            <Button
+              type="submit"
+              disabled={!ending && !selected}
+              variant={ending ? "destructive" : "default"}
+            >
               {ending
                 ? title
                 : t(($) => {
@@ -509,9 +567,156 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
   );
 }
 
+const vendors = Object.freeze({
+  codex: "OpenAI",
+  claude: "Anthropic",
+  antigravity: "Google",
+});
+
+function CheckAgents({ panel }: Pick<AgentPanelProps, "panel">) {
+  const { t } = useTranslation();
+  const { checking, installation, canInstall } = useGet(panel.view$);
+  const check = useSet(panel.checkAgents$);
+  return (
+    <Button
+      variant={canInstall ? "quiet" : "outline"}
+      size="sm"
+      pending={checking}
+      disabled={installation?.status === "pending"}
+      onClick={() => {
+        check();
+      }}
+    >
+      <RotateCw />
+      {t(($) => {
+        return $.localAgent.check;
+      })}
+    </Button>
+  );
+}
+
+function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
+  const { t } = useTranslation();
+  const { agents, installation, checking } = useGet(panel.view$);
+  const send = useSet(panel.requestInstall$);
+  const show = useSet(panel.showDialog$);
+  const computer = useComputerName(connectionId);
+  const busy = installation?.status === "pending";
+  const hasMissingAgent = localAgent.options.some((agent) => {
+    return !agents.includes(agent);
+  });
+  return (
+    <div className="m-auto w-full max-w-sm text-center">
+      <h2 className="text-xl font-semibold tracking-tight">
+        {t(($) => {
+          return $.localAgent.setup;
+        })}
+      </h2>
+      <p className="mt-1.5 wrap-anywhere text-muted-foreground">
+        {t(
+          ($) => {
+            return $.localAgent.choose;
+          },
+          { computer },
+        )}
+      </p>
+      <Card className="mt-6 divide-y divide-divider px-4 text-left">
+        {localAgent.options.map((agent) => {
+          const installed = agents.includes(agent);
+          const install =
+            installation?.agent === agent ? installation.status : undefined;
+          return (
+            <div key={agent} className="flex items-center gap-3 py-4">
+              <AgentIcon agent={agent} size={24} />
+              <div className="min-w-0 flex-1">
+                <div className="font-medium wrap-anywhere">
+                  {providers[agent]}
+                </div>
+                <div
+                  role="status"
+                  className={cn(
+                    "text-xs text-muted-foreground",
+                    install === "failed" && "text-destructive",
+                  )}
+                >
+                  {installed
+                    ? t(($) => {
+                        return $.localAgent.installed;
+                      })
+                    : install === "pending"
+                      ? t(($) => {
+                          return $.localAgent.installing;
+                        })
+                      : install === "failed"
+                        ? t(($) => {
+                            return $.localAgent.installFailed;
+                          })
+                        : vendors[agent]}
+                </div>
+              </div>
+              {installed ? (
+                <Button
+                  variant="neutral"
+                  size="sm"
+                  onClick={() => {
+                    show("new", agent);
+                  }}
+                >
+                  <Plus />
+                  {t(($) => {
+                    return $.localAgent.create;
+                  })}
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={
+                    install === "failed"
+                      ? undefined
+                      : t(
+                          ($) => {
+                            return $.localAgent.installAgent;
+                          },
+                          { agent: providers[agent] },
+                        )
+                  }
+                  disabled={busy || checking}
+                  pending={install === "pending"}
+                  onClick={() => {
+                    send(agent);
+                  }}
+                >
+                  {install === "failed" ? <RotateCw /> : <Download />}
+                  {install === "failed"
+                    ? t(($) => {
+                        return $.remoteDevices.retry;
+                      })
+                    : t(($) => {
+                        return $.localAgent.installButton;
+                      })}
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </Card>
+      {hasMissingAgent && (
+        <div className="mt-4 flex flex-wrap items-center justify-center text-muted-foreground">
+          {agents.length === 0 &&
+            t(($) => {
+              return $.localAgent.alreadyInstalled;
+            })}
+          <CheckAgents panel={panel} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const { phase, agents } = useGet(panel.view$);
+  const { phase, agents, canInstall, sessions } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
   const signal = useViewSignal();
   const show = useSet(panel.showDialog$);
@@ -543,6 +748,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
             });
   return (
     <section className="flex min-h-0 flex-1 flex-col h-full">
+      {phase === "ready" && <TerminalLink signals={panel} />}
       <div
         ref={mount}
         className={cn(
@@ -550,37 +756,54 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
           phase !== "ready" && "hidden",
         )}
       />
-      {phase !== "ready" && (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
-          <p role="status" className="text-muted-foreground">
-            {info}
-          </p>
-          {!connecting &&
-            (empty && agents.length ? (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  show("new");
-                }}
-              >
-                <Plus />
-                {t(($) => {
-                  return $.localAgent.create;
-                })}
-              </Button>
-            ) : (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  reconnect(connectionId, signal);
-                }}
-              >
-                {t(($) => {
-                  return $.webTerminal.retry;
-                })}
-              </Button>
-            ))}
-        </div>
+      {panel === nodePanel.agent && empty && sessions.length ? (
+        <PanelBody contentClassName="p-4">
+          <AgentList full />
+        </PanelBody>
+      ) : empty && canInstall ? (
+        <ScrollArea.Root className="min-h-0 min-w-0 flex-1">
+          <ScrollArea.Viewport focusable={false} className="size-full">
+            <ScrollArea.Content className="flex min-h-full flex-col p-4 text-sm">
+              <AgentSetupPanel panel={panel} connectionId={connectionId} />
+            </ScrollArea.Content>
+          </ScrollArea.Viewport>
+          <ScrollBar />
+        </ScrollArea.Root>
+      ) : (
+        phase !== "ready" && (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-sm">
+            <p role="status" className="text-muted-foreground">
+              {info}
+            </p>
+            {!connecting &&
+              (empty && agents.length ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    show("new");
+                  }}
+                >
+                  <Plus />
+                  {t(($) => {
+                    return $.localAgent.create;
+                  })}
+                </Button>
+              ) : empty ? (
+                <CheckAgents panel={panel} />
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    reconnect(connectionId, signal);
+                  }}
+                >
+                  {t(($) => {
+                    return $.webTerminal.retry;
+                  })}
+                </Button>
+              ))}
+          </div>
+        )
       )}
       <SessionDialog panel={panel} connectionId={connectionId} />
     </section>

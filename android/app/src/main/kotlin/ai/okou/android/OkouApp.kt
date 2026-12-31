@@ -16,17 +16,11 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.ConversationVisualizationFormatter
-import ai.okou.android.chat.LocalComposerVoiceOnly
-import ai.okou.android.chat.LocalComposerVoicePlayback
 import ai.okou.android.chat.LocalConversationFinancialAdvice
 import ai.okou.android.chat.LocalConversationVisualizationSummary
-import ai.okou.android.chat.LocalConversationVoicePlayback
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.UnboundComposerVoicePlayback
-import ai.okou.android.chat.UnboundConversationVoicePlayback
-import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.financialActions
@@ -34,6 +28,7 @@ import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.summary
+import ai.okou.android.chat.workspaceVoicePlayback
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.entry.WorkspaceAppEntry
 import ai.okou.android.entry.targetsNewChat
@@ -96,7 +91,13 @@ internal data class OkouAppModels(
     val memberPreferences: MemberPreferencesModel? = null,
     val forYou: ForYouModel? = null,
     val namePresentation: WorkspaceNamePresentation? = null,
-)
+) {
+    val listOwner: ChatListModel?
+        get() = chats ?: cachedStartupChats
+
+    val workflowDrafts
+        get() = entries?.workflowDrafts
+}
 
 @Stable
 internal data class OkouAppConfig(
@@ -107,13 +108,11 @@ internal data class OkouAppConfig(
     val feedbackInOverlay: Boolean = false,
     val debugRunLinksEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
-    val composerVoiceOnly: Boolean = false,
     val mediaGalleryEnabled: Boolean = false,
     val showReplyAvatars: Boolean = true,
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
-    val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
     val updateAvailable: Boolean = false,
     val incomingShare: IncomingShare? = null,
@@ -126,7 +125,6 @@ internal data class OkouAppConfig(
 internal data class OkouAppHost(
     val settingsContent: SettingsPageContent,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
-    val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
     val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
@@ -135,6 +133,7 @@ internal data class OkouAppHost(
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
+    val retryStartup: () -> Unit = {},
 )
 
 @Composable
@@ -145,13 +144,10 @@ internal fun OkouApp(
     dismissHostOverlays: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val startupPhase =
-        if (host.startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
-    val listOwner = models.chats ?: models.cachedStartupChats
     val listState =
-        listOwner?.uiState?.collectAsStateWithLifecycle()
+        models.listOwner?.uiState?.collectAsStateWithLifecycle()
             ?: rememberUpdatedState(
-                remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
+                remember { ChatListUiState(listPhase = ChatReadPhase.Loading) },
             )
     val threadsState =
         remember(listState) {
@@ -198,10 +194,9 @@ internal fun OkouApp(
     val workflowTimezone =
         config.workflowTimezone
             ?: remember(timeFormatRevision.intValue) { TimeZone.getDefault().id }
-    val workspaceModels =
-        WorkspaceModels(
-            dependencies = models,
-            listOwner = listOwner,
+    val inputs =
+        WorkspaceInputs(
+            models = models,
             listState = listState,
             threadsState = threadsState,
             projectsState = projectsState,
@@ -217,14 +212,14 @@ internal fun OkouApp(
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
-            computerLimit = config.computerLimit,
             isWorkspaceAdmin = config.isWorkspaceAdmin,
             renderContext = renderContext,
             mermaidRenderer = mermaidRenderer,
+            retryStartup = host.retryStartup,
         )
     val state =
         rememberWorkspaceState(
-            models = workspaceModels,
+            inputs = inputs,
             attachmentPicker = attachmentPicker,
             updateAvailable = config.updateAvailable,
             initialTarget =
@@ -247,7 +242,7 @@ internal fun OkouApp(
         remember(models.composer, workspaceReady) {
             if (workspaceReady)
                 models.composer?.voiceService?.let {
-                    VoicePlayback(
+                    workspaceVoicePlayback(
                         it,
                         models.composer.workspaceStorageKey,
                         authorized = models.composer::isVoiceAuthorized,
@@ -259,9 +254,6 @@ internal fun OkouApp(
         }
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
-        LocalComposerVoiceOnly provides config.composerVoiceOnly,
-        LocalComposerVoicePlayback provides (voicePlayback ?: UnboundComposerVoicePlayback),
-        LocalConversationVoicePlayback provides (voicePlayback ?: UnboundConversationVoicePlayback),
         LocalConversationVisualizationSummary provides AppConversationVisualizationFormatter,
         LocalConversationFinancialAdvice provides (financialActions != null),
         LocalSystemTimeFormatRevision provides timeFormatRevision,
@@ -302,8 +294,14 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    // The first queued reply can appear before the new chat has a confirmed thread ID.
-    host.conversationDebugVisibility(session.modelVisible)
+    // Search and deep links can show workflow labels before the first chat is opened.
+    // Keep the shared switch read alive when a directory covers the conversation.
+    val workflowLabelsVisible =
+        state.hub.searchActive ||
+            state.hub.showingDirectWorkflow ||
+            state.showingDirectConnector ||
+            state.resourcesId != null
+    host.conversationDebugVisibility(session.targets.modelVisible || workflowLabelsVisible)
 
     WorkspaceHubVisibilityEffects(state)
     WorkspaceNavigationEffects(
@@ -321,13 +319,13 @@ private fun WorkspaceContentHost(
     val backNavigation = rememberWorkspaceBackNavigation(state, session)
     LocalWorkspaceFeedbackRequest.current?.Present(
         conversation = session.conversationSnackbar,
-        workspace = state.models.snackbar,
+        workspace = state.inputs.snackbar,
     ) { snackbar ->
         // Both shared hosts can outlive their originating page.
         when (snackbar) {
             session.conversationSnackbar ->
-                session.firstSendFeedbackTarget ?: session.visibleConversationId
-            state.models.snackbar ->
+                session.targets.firstSendFeedbackTarget ?: session.targets.visibleConversationId
+            state.inputs.snackbar ->
                 if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
             else -> snackbar
         }
@@ -360,14 +358,11 @@ private fun WorkspaceContentHost(
                     state = state,
                     frame = retainedFrame,
                     workspaceAvatar = host.workspaceAvatar,
-                    startupRecovery = host.startupRecovery,
                     fullCodeReader = fullCodeReader,
                 )
             }
-            is WorkspaceScreen.DirectConnector ->
-                WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
-            is WorkspaceScreen.DirectWorkflow ->
-                WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
+            is WorkspaceScreen.DirectConnector -> WorkspaceDirectConnectorHost(page, state)
+            is WorkspaceScreen.DirectWorkflow -> WorkspaceDirectWorkflowHost(page.route, state)
             is WorkspaceScreen.Settings -> {
                 DisposableEffect(Unit) {
                     mountedSettingsScenes++

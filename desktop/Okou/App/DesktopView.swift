@@ -1,4 +1,6 @@
 import AppKit
+import ClerkKit
+import ClerkKitUI
 import OkouCore
 import SwiftUI
 
@@ -23,13 +25,23 @@ struct DesktopView: View {
   @State private var logsDetailDragStartHeight: CGFloat?
   @State private var logsDetailDragHeight: CGFloat?
   @State private var isHoveringLogsDetailDivider = false
-  @State private var importAttempt = 0
-  private var pendingProject: DesktopOnboarding? {
-    guard let setup = model.onboarding, !setup.finished, setup.folder != nil else { return nil }
-    return setup
-  }
 
   var body: some View {
+    Group {
+      if model.showsWelcome {
+        WelcomeView(model: model)
+      } else {
+        desktop
+      }
+    }
+    .sheet(isPresented: $model.showSignInSheet, onDismiss: model.dismissSignInSheet) {
+      AuthView().environment(Clerk.shared)
+    }
+    .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
+    .sheet(isPresented: $model.showDiagnostics) { diagnostics }
+  }
+
+  private var desktop: some View {
     VStack(spacing: 0) {
       Color(nsColor: .windowBackgroundColor).frame(height: Self.titlebarExtension)
         .overlay(alignment: .bottom) {
@@ -38,17 +50,6 @@ struct DesktopView: View {
       Group {
         if model.compatibility.required {
           requiredUpgrade
-        } else if model.preparing {
-          VStack(spacing: 18) {
-            BrandImage(name: "symbol").frame(width: 92, height: 92)
-            ProgressView().controlSize(.small)
-            if let notice = model.connectionNotice {
-              Text(notice).multilineTextAlignment(.center).frame(maxWidth: 320)
-              Button("Details") { model.showDiagnostics = true }
-            } else {
-              Text("Connecting to Okou…").font(.system(size: 18, weight: .semibold))
-            }
-          }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.windowMode == .computers && model.canShow(.computers) {
           ComputersView(model: model, directory: model.computers)
         } else if model.canShow(.logs) && model.windowMode == .logs {
@@ -64,21 +65,12 @@ struct DesktopView: View {
         } else {
           GeometryReader { geometry in
             ScrollView {
-              VStack(spacing: model.onboarding == nil ? 16 : 12) {
+              VStack(spacing: 16) {
                 if model.ready {
                   hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
-                  if model.signedIn && model.organization != nil {
-                    if let setup = model.onboarding, !setup.finished,
-                      !model.preferences.bool("connectionGuideShown")
-                    {
-                      DesktopOnboardingView(setup: setup)
-                        .id(ObjectIdentifier(setup))
-                        .disabled(model.busy)
-                    }
-                    permissionCard
-                  }
+                  if model.destination == .status { permissionCard }
                 }
                 if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
@@ -101,13 +93,11 @@ struct DesktopView: View {
         }
       }
     }
-    .sheet(isPresented: $model.showWorkspaces) { WorkspacePicker(model: model) }
-    .sheet(isPresented: $model.showDiagnostics) { diagnostics }
   }
   @ViewBuilder private var chatPane: some View {
     switch model.chatPane {
     case .opening:
-      ProgressView("Opening Okou…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      EmptyView()
     case .failure:
       ContentUnavailableView {
         Label("Couldn’t open the Okou chat window.", systemImage: "exclamationmark.circle")
@@ -115,6 +105,7 @@ struct DesktopView: View {
         Button("Try again") { model.showChat?() }.buttonStyle(.borderedProminent)
         Button("Settings…") { model.setWindowMode(.settings) }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .permissions:
       VStack(alignment: .leading, spacing: 16) {
         permissionCard
@@ -186,7 +177,7 @@ struct DesktopView: View {
           Button("Switch workspace") { model.switchWorkspace() }.disabled(model.busy)
           Button("Sign out") { model.signOut() }.disabled(model.busy)
         }
-      } else if model.signedIn {
+      } else {
         Text("Select a workspace").font(.system(size: 24, weight: .semibold))
         Text("Where would you like this Mac to appear?")
           .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
@@ -206,21 +197,6 @@ struct DesktopView: View {
           Button("Sign out") { model.signOut() }
             .disabled(model.busy)
         }
-      } else {
-        Text(
-          model.signingIn
-            ? String(localized: "Finish signing in") : String(localized: "Connect your Mac to Okou")
-        )
-          .font(.system(size: 24, weight: .semibold))
-        Text(model.signingIn
-          ? String(localized: "Complete sign-in in the window that opened. We’ll continue automatically.")
-          : String(localized: "Sign in to use this Mac from your phone or another computer."))
-          .foregroundStyle(.secondary).font(.system(size: 14)).lineSpacing(3)
-        Button {
-          model.signIn()
-        } label: {
-          Label("Sign in", systemImage: "arrow.up.right.square")
-        }.buttonStyle(.borderedProminent).disabled(model.busy)
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
@@ -283,7 +259,7 @@ struct DesktopView: View {
             }
             .opacity(0.62).padding(.bottom, 24)
         }
-        Text(model.online ? model.deviceName : String(localized: "Offline"))
+        Text(model.online ? model.deviceName : model.statusLabel)
           .font(.system(size: 17, weight: .semibold))
           .padding(.top, model.online ? 24 : 0)
           .foregroundStyle(model.online ? Color.primary : Color.secondary)
@@ -297,67 +273,34 @@ struct DesktopView: View {
           .padding(.top, 6)
           if model.runtime.status == "online" {
             openOkouButton.padding(.top, 24)
-              .disabled(pendingProject.map { !$0.imported } ?? false)
-            if let setup = pendingProject, let folder = setup.folder {
-              projectStatus(setup, folder: folder)
-                .id(model.runtime.hostId)
-                .id(ObjectIdentifier(setup))
-            } else if showConnectionGuide {
+            if showConnectionGuide {
               Text("In a chat, type @ and select \(model.deviceName) to use this Mac.")
                 .font(.system(size: 13)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
             }
           }
-        } else {
+        } else if model.canReconnect {
           Button {
-            model.goOnline()
+            model.reconnect()
           } label: {
-            Label("Go online", systemImage: "play.fill")
+            Label("Reconnect", systemImage: "arrow.clockwise")
           }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
           .padding(.top, 22)
-          .disabled(model.busy || model.runtime.status == "disabled")
+          .disabled(model.busy)
         }
       }.frame(maxWidth: .infinity, minHeight: height - 52)
       footerBar
     }
     .onChange(of: model.runtime.status, initial: true) { _, status in
-      guard pendingProject == nil else {
-        showConnectionGuide = false
-        return
-      }
       do { showConnectionGuide = try model.preferences.takeConnectionGuide(status: status) }
       catch { model.error = error.localizedDescription }
     }
   }
-  private func projectStatus(_ setup: DesktopOnboarding, folder: URL) -> some View {
-    VStack(spacing: 10) {
-      if let error = setup.projectError {
-        Text(error).foregroundStyle(.red)
-        HStack {
-          Button("Cancel import") { setup.selectFolder(nil) }
-          if !setup.imported {
-            Button("Try again") { importAttempt += 1 }
-          }
-        }
-      } else if setup.imported {
-        Text("Imported “\(folder.lastPathComponent)”. Open Okou to start a project chat.")
-      } else {
-        HStack {
-          ProgressView().controlSize(.small)
-          Text("Importing “\(folder.lastPathComponent)”…")
-        }
-      }
-    }
-    .font(.system(size: 13)).foregroundStyle(.secondary)
-    .multilineTextAlignment(.center).frame(maxWidth: 360).padding(.top, 12)
-    .task(id: importAttempt) { await setup.importProject() }
-  }
-
   private var openOkouButton: some View {
     Button {
-      model.openOkou(project: pendingProject) { showConnectionGuide = false }
+      model.openOkou { showConnectionGuide = false }
     } label: {
       HStack(spacing: 8) {
         Text("Open Okou")
@@ -1275,11 +1218,8 @@ struct DesktopView: View {
           isOn: Binding(get: { model.keepAwake }, set: { model.setKeepAwake($0) })
         ).toggleStyle(.switch)
         LabeledContent(model.statusLabel) {
-          if model.online {
-            Button("Go offline") { model.goOffline() }.disabled(model.busy)
-          } else {
-            Button("Go online") { model.goOnline() }
-              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
+          if model.canReconnect {
+            Button("Reconnect") { model.reconnect() }.disabled(model.busy)
           }
         }
       }
@@ -1300,38 +1240,6 @@ struct DesktopView: View {
       }
       if model.chromeAvailable && model.chatIdentity == nil {
         ChromeSettingsSection(model: model)
-      }
-      if model.antigravityAvailable {
-        Section {
-          LabeledContent("Antigravity") {
-            HStack(spacing: 8) {
-              if model.subscriptionSyncing {
-                ProgressView().controlSize(.small)
-              }
-              Button(model.subscriptionSyncing ? "Syncing..." : "Sync Subscription") {
-                model.syncAntigravitySubscription()
-              }
-              .disabled(model.subscriptionSyncing || model.busy)
-            }
-          }
-          if let message = model.subscriptionSyncMessage {
-            Label {
-              Text(message)
-            } icon: {
-              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            }
-            .font(.caption)
-          }
-          if let error = model.subscriptionSyncError {
-            Text(error)
-              .font(.caption)
-              .foregroundStyle(.red)
-          }
-        } header: {
-          Text("Subscriptions")
-        } footer: {
-          settingsFootnote("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
-        }
       }
       Section("Account") {
         LabeledContent("Email", value: model.email)
@@ -1394,7 +1302,7 @@ struct DesktopView: View {
         VStack(alignment: .leading, spacing: 14) {
           Text("Local Computer Use runtime diagnostics").foregroundStyle(.secondary)
           Text(
-            "Status: \(model.statusLabel)\nHost ID: \(model.runtime.hostId ?? "Not registered")"
+            "Status: \(model.statusLabel)\nConnection ID: \(model.runtime.connectionId ?? "Not registered")"
           )
           Text("Latest error").fontWeight(.semibold)
           Text(model.error ?? model.runtime.lastError ?? "No errors captured.")
@@ -1449,7 +1357,7 @@ private struct ChromeSettingsSection: View {
           VStack(alignment: .leading, spacing: 2) {
             Text("Okou extension")
             if !canConnect {
-              Text(model.online ? model.statusLabel : "Go online to connect Chrome.")
+              Text(model.statusLabel)
                 .font(.caption).foregroundStyle(.secondary)
             }
           }
@@ -1458,9 +1366,8 @@ private struct ChromeSettingsSection: View {
             Button("Install…", action: openGuide)
           } else if !model.permissionsReady {
             Button("Set up computer use") { model.chatPane = .permissions }
-          } else if !model.online {
-            Button("Go online") { model.goOnline() }
-              .disabled(!model.permissionsReady || model.busy || model.runtime.status == "disabled")
+          } else if model.canReconnect {
+            Button("Reconnect") { model.reconnect() }.disabled(model.busy)
           }
         }
       }
@@ -1558,6 +1465,108 @@ private struct ChromeProfileRow: View {
       Text("\(profile.id.prefix(6)) · v\(profile.version)")
         .foregroundStyle(.secondary).font(.caption)
     }
+  }
+}
+
+private struct WelcomeView: View {
+  @ObservedObject var model: DesktopModel
+  @Environment(\.colorScheme) private var scheme
+  @State private var hovering = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      BrandImage(name: "symbol").frame(width: 78, height: 78)
+      if model.destination == .signIn {
+        signIn
+      } else if model.destination == .retry || model.connectionNotice != nil {
+        retry
+      } else {
+        ProgressView("Connecting to Okou…")
+          .controlSize(.small).padding(.top, 24)
+      }
+    }
+    .multilineTextAlignment(.center)
+    .padding(.horizontal, 44)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background { backdrop }
+    .ignoresSafeArea()
+  }
+
+  private var backdrop: some View {
+    let amber = Color(red: 1, green: 0.647, blue: 0)
+    return ZStack {
+      Color(nsColor: .textBackgroundColor)
+      RadialGradient(
+        colors: [amber.opacity(0.15), .clear], center: UnitPoint(x: 0.5, y: 0.09),
+        startRadius: 0, endRadius: 265)
+      ForEach(0..<5, id: \.self) { index in
+        Ellipse()
+          .stroke(amber.opacity(scheme == .dark ? 0.16 : 0.19), lineWidth: 0.85)
+          .frame(width: CGFloat(205 + index * 90), height: CGFloat(215 + index * 69))
+          .rotationEffect(.degrees(-27))
+          .offset(y: -148)
+      }
+      .mask(LinearGradient(
+        colors: [.white, .white, .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.5)))
+    }.accessibilityHidden(true)
+  }
+
+  @ViewBuilder private var signIn: some View {
+    Text("Welcome to Okou")
+      .font(.system(size: 29, weight: .semibold)).tracking(-0.65).padding(.top, 20)
+    if model.signingIn {
+      Text("Continue in the window that opened. You’ll return here automatically.")
+        .foregroundStyle(.secondary).padding(.top, 12)
+      ProgressView().controlSize(.small).padding(.top, 24)
+    } else {
+      Text("Use an existing account or create a new one.")
+        .font(.system(size: 15)).foregroundStyle(.secondary).padding(.top, 9)
+      Button {
+        model.signIn()
+      } label: {
+        Text("Sign in or sign up")
+          .font(.system(size: 15, weight: .medium))
+          .foregroundStyle(Color(nsColor: .textBackgroundColor))
+          .frame(width: 270, height: 44)
+          .background(
+            Color(nsColor: .labelColor).opacity(hovering ? 0.8 : 0.95),
+            in: RoundedRectangle(cornerRadius: 12))
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain).keyboardShortcut(.defaultAction)
+      .onHover { hovering = $0 }.disabled(model.busy).padding(.top, 36)
+      if let apple = Clerk.shared.environment?.userSettings.social[OAuthProvider.apple.strategy],
+        apple.enabled, apple.authenticatable, !apple.notSelectable
+      {
+        Button("Sign in with Apple in your browser") { model.signIn(appleInBrowser: true) }
+          .buttonStyle(.link).font(.system(size: 12)).disabled(model.busy).padding(.top, 15)
+      }
+      if let error = model.error {
+        HStack {
+          Text(error).lineLimit(2)
+          Button("Details") { model.showDiagnostics = true }
+        }.padding(.top, 15)
+      }
+    }
+  }
+
+  private var retry: some View {
+    VStack(spacing: 16) {
+      Text("Couldn’t open your workspace").font(.system(size: 23, weight: .semibold))
+      Text(model.connectionNotice ?? String(localized: "We couldn’t load your workspace settings."))
+        .foregroundStyle(.secondary)
+      HStack {
+        Button("Try again", action: model.retryConnection)
+          .keyboardShortcut(.defaultAction).disabled(model.busy)
+        Button("Details") { model.showDiagnostics = true }
+      }
+      if model.signedIn {
+        HStack {
+          Button("Switch workspace", action: model.switchWorkspace)
+          Button("Sign out", action: model.signOut)
+        }.disabled(model.busy)
+      }
+    }.padding(.top, 20)
   }
 }
 
@@ -1692,16 +1701,13 @@ private struct WorkspacePicker: View {
   }
 }
 
-struct BrandImage: View {
+private struct BrandImage: View {
   let name: String
-  var template = false
   var body: some View {
     if let url = Bundle.main.url(forResource: name, withExtension: "png"),
       let image = NSImage(contentsOf: url)
     {
-      Image(nsImage: image)
-        .renderingMode(template ? .template : .original)
-        .resizable().scaledToFit().accessibilityHidden(true)
+      Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
     }
   }
 }

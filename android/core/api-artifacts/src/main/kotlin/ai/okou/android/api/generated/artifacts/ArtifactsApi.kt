@@ -18,26 +18,12 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface ArtifactsApi {
-    @GET("/api/artifacts/catalog")
-    suspend fun `artifactCatalogWire`(
+    @GET("/api/artifacts/sync")
+    suspend fun `syncArtifacts`(
         @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ArtifactCatalog>
-
-    @GET("/api/artifact-mention-candidates")
-    suspend fun `searchArtifactMentions`(
-        @Header("Authorization") token: String,
-        @Query("keyword") `queryKeyword`: String? = null,
-    ): Response<ArtifactMentionResults>
-
-    @GET("/api/chat-threads/{id}/artifact-mention-candidates")
-    suspend fun `artifactMentionCandidates`(
-        @Header("Authorization") token: String,
-        @Path("id") `pathId`: String,
-        @Query("keyword") `queryKeyword`: String? = null,
-        @Query("cursor") `queryCursor`: String? = null,
-        @Query("limit") `queryLimit`: Long,
-    ): Response<ArtifactMentionCandidates>
+        @Query("since") `querySince`: Long? = null,
+        @Query("favoritesSince") `queryFavoritesSince`: Long? = null,
+    ): Response<ArtifactSyncPage>
 
     @GET("/api/artifacts/catalog/{artifactId}")
     suspend fun `artifactDetailWire`(
@@ -131,109 +117,6 @@ interface ArtifactsApi {
     ): Response<ArtifactSiteUrl>
 }
 
-suspend fun ArtifactsApi.`artifactCatalog`(
-    token: String,
-    query: ArtifactCatalogQuery,
-): Response<ArtifactCatalog> = `artifactCatalogWire`(token, query.toQueryParameters())
-
-fun ArtifactCatalogQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(ArtifactCatalogQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all {
-                    it in
-                        setOf(
-                            "limit",
-                            "cursor",
-                            "kind",
-                            "category",
-                            "projectId",
-                            "chatThreadId",
-                            "keyword",
-                            "direction",
-                        )
-                } &&
-                    (!value.containsKey("limit") ||
-                        value["limit"].let { field ->
-                            (field is JsonPrimitive &&
-                                !field.isString &&
-                                field.doubleOrNull?.let {
-                                    it.isFinite() && it % 1.0 == 0.0 && it <= 200.0 && it > 0.0
-                                } == true)
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive && field.isString)
-                        }) &&
-                    (!value.containsKey("kind") ||
-                        value["kind"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in
-                                    setOf(
-                                        "file",
-                                        "hosted-site",
-                                        "image",
-                                        "avatar",
-                                        "presentation",
-                                        "shared-thread",
-                                        "video",
-                                    ))
-                        }) &&
-                    (!value.containsKey("category") ||
-                        value["category"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in
-                                    setOf(
-                                        "document",
-                                        "presentation",
-                                        "website",
-                                        "spreadsheet",
-                                        "image",
-                                        "video",
-                                        "audio",
-                                        "other",
-                                    ))
-                        }) &&
-                    (!value.containsKey("projectId") ||
-                        value["projectId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
-                        }) &&
-                    (!value.containsKey("chatThreadId") ||
-                        value["chatThreadId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
-                        }) &&
-                    (!value.containsKey("keyword") ||
-                        value["keyword"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.codePointCount(0, field.content.length) in 1..256)
-                        }) &&
-                    (!value.containsKey("direction") ||
-                        value["direction"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in setOf("asc", "desc"))
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ArtifactCatalogQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
 suspend fun ArtifactsApi.`artifactDetail`(
     token: String,
     `pathArtifactId`: String,
@@ -282,9 +165,7 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(ArtifactFavoritesQuery.serializer(), this) as JsonObject
     require(
         listOf(
-                (value.keys.all {
-                    it in setOf("limit", "cursor", "category", "projectId", "keyword")
-                } &&
+                (value.keys.all { it in setOf("limit", "cursor", "category", "keyword") } &&
                     (!value.containsKey("limit") ||
                         value["limit"].let { field ->
                             (field is JsonPrimitive &&
@@ -314,15 +195,6 @@ fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
                                         "audio",
                                         "other",
                                     ))
-                        }) &&
-                    (!value.containsKey("projectId") ||
-                        value["projectId"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                Regex(
-                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
-                                    )
-                                    .containsMatchIn(field.content))
                         }) &&
                     (!value.containsKey("keyword") ||
                         value["keyword"].let { field ->

@@ -41,6 +41,7 @@ Building something:
 | Building a button or a select                             | [Neutral button and select variants](#neutral-button-and-select-variants)                                                                                                       |
 | Making something clickable, or choosing its cursor        | [Cursor](#cursor), [Semantic elements and Base UI composition](#semantic-elements-and-base-ui-composition)                                                                      |
 | Building a dialog, sheet or scrolling body                | [Icon controls and dialog bodies](#icon-controls-and-dialog-bodies), [Dialog viewport ownership](#dialog-viewport-ownership)                                                    |
+| Adding a workspace sidebar row or action                  | [Workspace sidebar](#workspace-sidebar)                                                                                                                                         |
 | Building a card inside the chat transcript                | [Chat transcript cards](#chat-transcript-cards)                                                                                                                                 |
 | Adding an overlay, fullscreen panel or action bar         | [Floating layers and portal ownership](#floating-layers-and-portal-ownership)                                                                                                   |
 | Building the composer, or a surface that stands in for it | [The composer card surface](#the-composer-card-surface)                                                                                                                         |
@@ -493,11 +494,12 @@ box that cannot hold it, and controls that belong to the same row stop
 expanding at different widths. Controls size against one rule,
 `composer-wide` — `@container composer (width >= 600px)`.
 
-The variant is mobile-first. Below it the task chip shares the action row
-with Send. The task controls use the space left by the other actions as a
-nested query container (`@container/task`). Shorten parameter labels there
-when needed, keeping full labels accessible and in the menus. A selected
-project or local folder can occupy a separate row.
+Keep the active task on the same row as Send. The space between the project
+and trailing actions is a nested query container (`@container/task`). Image and
+Presentation show inline options when both `composer-wide` and `task-wide`
+apply. In tighter spaces, one task button opens the options, task switcher
+and removal action. The menu uses a drawer on phones and a popover in narrow
+desktop panels.
 
 `@container/composer` sits on the group around the card, not on the card, so
 the surfaces rendered beside it at the same width — the model-scope notice, the
@@ -731,6 +733,20 @@ imports, class factories and returned style helpers at their consumers. It also
 checks state and viewport variants. Media backgrounds, artwork and translucent
 overlays are separate surfaces and do not authorize a black action button.
 
+### Round buttons
+
+Buttons keep the shared 8px radius. Use `Button shape="round"` in two cases:
+
+- **In the corner of a large-radius surface.** The button's radius plus its gap
+  to the edge should equal the surface's radius. The composer card is 24px, so a
+  32px round button sits 8px from it. Keep the same gap on every side; to align
+  text with a borderless icon, move the text rather than the button, whose hover
+  fill shows any uneven gap.
+- **Floating over content,** such as carousel and image arrows.
+
+New round buttons use `shape`, not `rounded-full` through `className`. Do not use a
+round button in page, dialog, form or list actions.
+
 ### Neutral button and select variants
 
 Use `Button variant="neutral"` for neutral actions and
@@ -767,6 +783,12 @@ official workflow Configure button, for example, retains its existing
 Keep keyboard navigation, selection, focus and dismissal with the owning
 control. Use form submission for forms and Tiptap or ProseMirror hooks for
 editor input. Scope shortcuts to their intended context.
+
+Register app-wide commands by action in `setupGlobalShortcut`. Declare editable
+defaults in `installedShortcutDefaults` and include them in Keyboard settings.
+Use `fixedShortcuts` or `numberedShortcutModifiers` for reserved actions and
+keep the preferences validator aware of their bindings. Resolve help and hints
+from the same definitions. Keep control-local keys with the control.
 
 Preserve modifier-key navigation and native link behavior. Cancel an event
 only where the action is owned. Explain changes to `preventDefault`,
@@ -922,6 +944,95 @@ its overflow. Inside a `pre`, which admits phrasing content only, its
 `phrasing` option renders every part, the bar and its thumb as block-level
 `span`s. Its root clips to the caller's radius, because the bar is placed
 against the root's box rather than inside the rounded viewport.
+
+### Action icons
+
+Choose the target with `size` and the glyph with `iconSize` on a quiet
+`Button`. A child SVG's numeric size can lose to the button's CSS. Check the
+rendered box, including the clickable area, in a browser.
+
+| Use                                  | Glyph | Desktop target           | Shared control                                           |
+| ------------------------------------ | ----- | ------------------------ | -------------------------------------------------------- |
+| Composer dropdown indicator          | 12px  | Part of the 32px trigger | `DropdownChevron` or `<SelectTrigger compactIcon />`     |
+| Clear search, reply actions          | 16px  | 28 × 28px                | `SearchField` or `size="icon-xs"`                        |
+| Computer row, panel actions          | 16px  | 32 × 32px                | `PanelAction` or `size="icon-sm"`                        |
+| Chat and file headers, sidebar menus | 18px  | 32 × 32px                | `ChatHeaderIconButton` or `size="icon-sm" iconSize="md"` |
+| Existing large standalone actions    | 20px  | 36 × 36px                | `size="icon" iconSize="lg"`                              |
+
+```tsx
+<Button variant="quiet" size="icon-sm" iconSize="md" aria-label={downloadLabel}>
+  <Download />
+</Button>
+```
+
+- Keep leading glyphs and regular form select arrows at 16px. Allow 6px
+  between a compact trigger's parts. Use the shared 36px search input and
+  return focus to it when clearing.
+- Center glyphs, use the default 8px radius and leave 4px between independent
+  actions. Keep compact navigation spacing. Reserve 44 × 44px per independent
+  touch action, allowing the row to grow or wrap without overlapping targets.
+- Inherit `currentColor` and the shared 1.5 stroke. Quiet controls move from
+  muted to foreground on hover. Keep the focus ring, pressed background,
+  open or selected state and 50% disabled opacity on the whole button.
+  Preserve meaningful status colors, rating fills, destructive actions,
+  progress graphics and brand marks.
+- `ccstate/icon-button-style` checks direct Lucide icons in standard quiet
+  buttons, including Base UI triggers, panel actions and chat headers.
+  Remove local glyph sizing, stroke, ink and opacity overrides. For a new
+  size, update the shared control and this table together.
+
+### Workspace sidebar
+
+Use the [sidebar surface](../../turbo/apps/platform/src/views/okou-page/sidebar-surface.ts)
+for horizontal alignment, just as the transcript shares its response column.
+Measure from the sidebar's inside edge. The dimensions below assume a 16px root.
+
+- On desktop the sidebar and the conversation are two sheets on
+  `bg-workspace-ground`. One 8px step separates each sheet from the window, the
+  sheets from each other, the list from the account footer and the list's edge
+  from its rows. Change `--sidebar-inset` in `WORKSPACE_SIDEBAR_CLASS` with the
+  outer margins, never one side alone. Draw the list's outline on a
+  pseudo-element so its hairline adds nothing to that step. The Mac app clips its
+  own window, so there the conversation stays edge to edge and only the list is a
+  sheet.
+- The section owns the inset on each side: 8px in the sheet, 12px elsewhere.
+  Align row fills, the search field and the outside edges of the toolbar
+  controls to it.
+- A row with a leading icon reserves 32px. Center the glyph 16px into the row
+  and start the label at 32px. Give a 24px avatar or thumbnail 4px on each side
+  in the same space. Plain thread titles keep their text inset when no icon is
+  present.
+- Use [SidebarList and SidebarSection](../../turbo/apps/platform/src/views/okou-page/sidebar-list.tsx)
+  for chat navigation. Leave 4px between adjacent rows, including between an
+  expanded heading and its first row. Use SidebarRow for links. The virtual
+  list already reserves 36px per 32px row, so keep the gap out of its contents.
+- Share the search icon slot, text inset and shortcut alignment between the
+  dialog trigger and the directory input. A focus ring must leave the text in place.
+- Align the collapse control and first switch on the icon column where the
+  window controls allow. Keep the last action against the right inset.
+- The selected switch is a folder tab cut from the sheet it opens: same fill,
+  same outline, no line between them. Slide that one tab as the labels expand
+  and collapse, on the capability tray's curve. Over the first switch it
+  continues the sheet's left edge, so the sheet drops that corner. Skills has no
+  switch, so no tab is drawn.
+  Keep the selected button's 32px icon slot even when the label needs an
+  ellipsis. End the label 8px plus the switch's own lead from the tab's edge, so
+  it clears that edge by as much as the icon clears the other. Derive it from
+  the lead rather than a fixed padding, because the lead halves below `@3xs`.
+  Use the quiet button's hover and press states for the other switches.
+- After a switch the new list fades in from the side the tab moved to. The
+  search row stays in place. A link, a reopened sidebar and reduced motion show
+  the list without movement.
+- On desktop, use the toolbar **content** width. Below `@3xs` halve the gaps
+  between the switches, keep the filter visible and use the header creation menu
+  for devices and connectors. Mobile directories keep separate 44px actions next
+  to the search input.
+- Anchor the account footer to the bottom of the sidebar during loading,
+  empty and error states as well as when the list fills its scroll area.
+
+Verify all four sections at the minimum sidebar width and on either side of
+each container breakpoint. Compare icon centers, text starts and shortcut
+positions, including when the search control changes roles.
 
 ### Icon controls and dialog bodies
 
@@ -1437,11 +1548,30 @@ Independent pages that already own their structure, such as `ExportPage`, keep
 their native root element. A page does not restate the shell it renders inside.
 
 For workspace side panels, `SplitPane` owns the width, resize handle, and
-divider. Use `panelSurfaceClassName` from `@okouai/ui` on the panel root to fill
-the slot and allow the body to shrink. `FullscreenPanel` applies it when docked.
-Use `ThreadPanelHeader` for titles, counts, and actions, or `panelHeaderClassName` for
-a custom toolbar. Keep filters and scrollable content below the header. Live
-browser tabs and chat retain their own controls.
+divider. Compose [Panel](../../turbo/packages/ui/src/components/ui/panel.tsx)
+from `@okouai/ui` inside that slot. Use `FullscreenPanel` when the same content
+can expand in place. It already renders `Panel` and preserves the mounted view.
+
+- `--panel-header-height` in the shared stylesheet is the one height for
+  headers that sit side by side: 56px, or 48px where the workspace sheet lines
+  up with the Mac title bar. `PanelHeader` and the chat header read it. Change
+  it on the sheet rather than setting a height on one pane, and derive a
+  toolbar's side inset from it when its buttons need equal space on each side.
+- Use `ThreadPanelHeader` for a standard title, count, and controls. Compose
+  `PanelHeader` for other views. Put optional `PanelBack` or `PanelBackLink`
+  first, then `PanelTitle`. Group a title and `PanelSubtitle` in `PanelHeading`.
+  Use `render` to preserve a native landmark, heading level, or router link.
+- Put content actions in `PanelActions`. Use `PanelAction` for an icon command
+  and `PanelSeparator` between content and window actions. `PanelControls`
+  orders the available split, fullscreen, open-window, and close controls.
+  Pass destinations to `PanelOpenWindow` as links and native commands as
+  callbacks. The owner decides what closing a panel does to a live session.
+- Keep filters below the header and fixed actions in `PanelFooter`.
+  `PanelBody` uses the shared `ScrollArea` for lists. Refs, scroll handlers and
+  `className` target the viewport. Use `contentClassName` for inner layout and
+  `focusable="native"` for non-interactive content that can overflow. Set
+  `scrollable={false}` for static content or a child-owned viewport. Browser
+  tabs and chat keep their specialized controls.
 
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve
@@ -1615,6 +1745,10 @@ midpoint of the canvas fill and the ground, declared once at `:root` so it
 follows both through every variant. The ground spends the one clearly visible
 step between the rail and the sheet; the recessed canvas is deliberately half
 of it, so the list separates from the content without joining the rail.
+
+The workspace sidebar is not such a surface. Its list is a second sheet on the
+ground and takes the canvas fill itself, as
+[Workspace sidebar](#workspace-sidebar) describes.
 
 Consumers spell `before:bg-[length:100%_100%]` beside the two background
 utilities. `background-size: 100% 100%` and the initial `auto auto` size a

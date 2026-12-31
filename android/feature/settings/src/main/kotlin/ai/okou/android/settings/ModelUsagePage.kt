@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonGroup
 import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
@@ -47,12 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +59,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 
 @get:StringRes
 val ModelUsageRange.labelRes: Int
@@ -76,13 +74,15 @@ val ModelUsageRange.labelRes: Int
 @Composable
 fun ColumnScope.ModelUsagePage(
     workspaceName: String,
-    model: ModelUsageSettings,
+    model: ModelUsageSettings?,
     timezone: String,
     startupReadFailed: Boolean = false,
+    state: ModelUsageState =
+        model?.state?.collectAsStateWithLifecycle()?.value ?: remember { ModelUsageState() },
 ) {
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
-    if (activated) {
+    if (activated && model != null) {
         DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
             if (active) {
@@ -94,12 +94,12 @@ fun ColumnScope.ModelUsagePage(
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
     }
-    val state by model.state.collectAsStateWithLifecycle()
     ModelUsageContent(
         workspaceName = workspaceName,
         state = state,
+        waitingForAccess = model == null,
         startupReadFailed = startupReadFailed,
-        onSelectRange = model::selectRange,
+        onSelectRange = { model?.selectRange(it) },
     )
 }
 
@@ -107,6 +107,7 @@ fun ColumnScope.ModelUsagePage(
 internal fun ColumnScope.ModelUsageContent(
     workspaceName: String,
     state: ModelUsageState,
+    waitingForAccess: Boolean = false,
     startupReadFailed: Boolean = false,
     onSelectRange: (ModelUsageRange) -> Unit,
 ) {
@@ -117,6 +118,7 @@ internal fun ColumnScope.ModelUsageContent(
         role = Role.RadioButton,
         label = { stringResource(it.labelRes) },
         modifier = Modifier.fillMaxWidth(),
+        enabled = !waitingForAccess,
         ground = LocalOkouColors.current.groupedBackground,
         onSelect = onSelectRange,
     )
@@ -125,11 +127,21 @@ internal fun ColumnScope.ModelUsageContent(
     when {
         usage == null && (startupReadFailed || state.data.unavailable) -> SettingsReadError()
         usage == null -> {
-            val showSkeleton = rememberContentPresentationSkeleton(state.data.initialReadStartedAt)
-            ModelUsageSkeleton(visible = showSkeleton)
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    state.data.initialReadStartedAt,
+                    preparing = waitingForAccess,
+                )
+            OkouSkeletonGroup(
+                visible = showSkeleton,
+                loadingLabel = stringResource(R.string.settings_refreshing_model_usage),
+            ) { modifier ->
+                ModelUsageSkeleton(modifier)
+            }
         }
         else -> {
             val locale = LocalLocale.current.platformLocale
+            val formats = remember(locale) { ModelUsageNumberFormats(locale) }
             val dark = LocalOkouDarkMode.current
             val series = remember(usage.models, dark) { buildModelSeries(usage.models, dark) }
             var selectedBucketKey by
@@ -152,7 +164,7 @@ internal fun ColumnScope.ModelUsageContent(
                     series.isNotEmpty()
 
             SettingsGroup {
-                ModelUsageSummaryHeader(totals = usage.totals, locale = locale)
+                ModelUsageSummaryHeader(totals = usage.totals, formats = formats)
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 Box(Modifier.fillMaxWidth().padding(16.dp)) {
                     when {
@@ -176,7 +188,7 @@ internal fun ColumnScope.ModelUsageContent(
                                 totalTokens = usage.totals.totalTokens,
                                 buckets = usage.buckets,
                                 series = series,
-                                locale = locale,
+                                formats = formats,
                                 selectedBucketIndex = selectedBucketIndex,
                                 highlightedModelKey = activeHighlightedModelKey,
                                 onSelectBucket = { idx ->
@@ -205,7 +217,7 @@ internal fun ColumnScope.ModelUsageContent(
                                     item = entry.model,
                                     dotColor = entry.color,
                                     highlighted = isHighlighted,
-                                    locale = locale,
+                                    formats = formats,
                                     onClick = {
                                         highlightedModelKey =
                                             if (isHighlighted) null else entry.model.modelKey
@@ -221,24 +233,24 @@ internal fun ColumnScope.ModelUsageContent(
 }
 
 @Composable
-private fun ModelUsageSummaryHeader(totals: ModelUsageTotals, locale: Locale) {
+private fun ModelUsageSummaryHeader(totals: ModelUsageTotals, formats: ModelUsageNumberFormats) {
     val stacked = settingsDetailsStacked()
-    val totalValue = formatTokenCount(totals.totalTokens, locale)
+    val totalValue = formats.tokenCount(totals.totalTokens)
     val breakdown =
         stringResource(
             R.string.settings_model_usage_breakdown,
-            formatTokenCount(totals.inputTokens, locale),
-            formatTokenCount(totals.outputTokens, locale),
-            formatTokenCount(totals.cacheTokens(), locale),
+            formats.tokenCount(totals.inputTokens),
+            formats.tokenCount(totals.outputTokens),
+            formats.tokenCount(totals.cacheTokens()),
         )
     val cacheRate = totals.cacheHitRate()
-    val cacheRateValue = formatCacheHitRate(cacheRate, locale)
+    val cacheRateValue = formats.cacheHitRate(cacheRate)
     val cacheSummary =
         if (cacheRate != null) {
             stringResource(
                 R.string.settings_model_usage_cache_summary,
-                formatTokenCount(totals.cacheReadTokens, locale),
-                formatTokenCount(totals.totalInputTokens(), locale),
+                formats.tokenCount(totals.cacheReadTokens),
+                formats.tokenCount(totals.totalInputTokens()),
             )
         } else null
 
@@ -330,24 +342,24 @@ private fun ModelUsageModelRow(
     item: ModelUsageModelSummary,
     dotColor: Color,
     highlighted: Boolean,
-    locale: Locale,
+    formats: ModelUsageNumberFormats,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val stacked = settingsDetailsStacked()
     val shape = RoundedCornerShape(12.dp)
-    val totalText = formatTokenCount(item.totalTokens, locale)
+    val totalText = formats.tokenCount(item.totalTokens)
     val breakdownText =
         stringResource(
             R.string.settings_model_usage_breakdown,
-            formatTokenCount(item.inputTokens, locale),
-            formatTokenCount(item.outputTokens, locale),
-            formatTokenCount(item.cacheTokens(), locale),
+            formats.tokenCount(item.inputTokens),
+            formats.tokenCount(item.outputTokens),
+            formats.tokenCount(item.cacheTokens()),
         )
     val cacheShortText =
         stringResource(
             R.string.settings_model_usage_cache_short,
-            formatCacheHitRate(item.cacheHitRate(), locale),
+            formats.cacheHitRate(item.cacheHitRate()),
         )
     val rowModifier =
         Modifier.fillMaxWidth()
@@ -452,15 +464,9 @@ private fun ModelUsageModelRow(
 }
 
 @Composable
-private fun ModelUsageSkeleton(visible: Boolean) {
+private fun ModelUsageSkeleton(modifier: Modifier) {
     val stacked = settingsDetailsStacked()
-    val loadingLabel = stringResource(R.string.settings_refreshing_model_usage)
-    val semantics =
-        if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
-    Column(
-        Modifier.alpha(if (visible) 1f else 0f).then(semantics),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         SettingsGroup {
             if (stacked) {
                 Column(

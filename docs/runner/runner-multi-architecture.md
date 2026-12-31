@@ -108,7 +108,19 @@ index, not a second source of provenance validation for R2 objects. Cached
 binaries are not re-uploaded as a combined GitHub artifact.
 
 The binary input key hashes the committed source/build inventory, target and
-embedded CLI content, not the source commit identity. The CLI contribution is
+embedded CLI content, not the source commit identity. To prevent release-please
+version and changelog bumps from invalidating CI Runner, Guest, CLI, rootfs,
+snapshot, and compiler caches, `runner-binary-build/` normalizes local Cargo
+workspace package versions in `crates/*/Cargo.toml` and `crates/Cargo.lock` to
+the constant high CI version `999.0.0` (both when hashing `normalized-inventory`
+and when materializing the workspace before `validate-workspace` and
+compilation), and excludes non-compiled `crates/**/CHANGELOG.md` and
+`crates/**/README.md`. `Runner Image` opts into the same `999.0.0` CI version
+for its embedded CLI and `@okouai/pi-agent-runtime` via `build-runner-cli`'s
+`ci-stable-version: "true"` input (which defaults to `"false"`). Production
+releases (`release-please.yml`), host CLI E2E (`turbo.yml`), canonical Desktop
+builds (`desktop.yml`), and committed WASM reproducibility checks
+(`check-tunnel-wasm`) retain real committed versions. The CLI contribution is
 its actual package SHA-256 plus a canonical projection of the validated
 manifest fields consumed by `crates/runner/build.rs`: CLI/Pi versions.
 Fixed manifest schema/path and package SHA/size
@@ -118,10 +130,11 @@ reuse. Manifest validation preserves JSON
 integer types and rejects duplicate compilation fields using Python 3, which is
 available in the pinned Rust toolchain. Invalid CLI inputs fail before cache
 lookup; private CLI artifact source and producer provenance remain verified.
-Input schema 6 intentionally starts a new key space, so the first
+Input schema 7 intentionally starts a new key space, so the first
 build of each input combination misses once without migrating old references.
-The digest helper is itself part of the committed build inventory; changing its
-hash recipe also rotates keys without changing the cache artifact schema.
+The digest and version-stabilizer helpers are themselves part of the committed
+build inventory; changing their recipes also rotates keys without changing the
+cache artifact schema.
 
 ### Package-bound CLI identity and local rootfs keys
 
@@ -132,7 +145,7 @@ name. Both architecture jobs consume its exact immutable artifact ID.
 Turbo independently builds its host E2E CLI with the same build, integrity and
 smoke action. Its serial E2E consumes that workflow's immutable artifact ID and
 verifies the package against the captured event source before installation. Host
-E2E selection is independent of metal hosts and image reuse. If a private CLI
+E2E selection is independent of metal hosts and runner image selection. If a private CLI
 input expires, rerun its producer in the owning workflow before its consumers.
 
 Production prepares CLI only for a Runner release, using the same build,
@@ -229,7 +242,9 @@ and writes as well. Release builds do not consume this cache.
 
 The digest binds the package, binary, target, toolchain, build scripts,
 workspace manifest, Cargo configuration and flags to the committed inputs of
-the package's transitive dependencies. The lock graph conservatively includes
+the package's transitive dependencies, using the same `999.0.0`-normalized
+workspace `Cargo.toml` and `Cargo.lock` entries as `digest.sh` so version-only
+bumps do not invalidate cached Guests. The lock graph conservatively includes
 optional, development and other-platform dependencies. Local packages live in
 `crates/<package>/`. Account for inputs outside those directories explicitly,
 such as the versions read from `runner/scripts/build-template.sh` by

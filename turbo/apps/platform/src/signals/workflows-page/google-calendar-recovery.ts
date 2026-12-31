@@ -1,10 +1,8 @@
 import { command, computed, state } from "ccstate";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import {
-  builtinAccountConnectDialog$,
   closeBuiltinAccountConnectDialog$,
   closeBuiltinAccountManager$,
-  finishConnectorAccountConnection$,
   openBuiltinAccountManager$,
 } from "../okou-page/settings/connector-account-dialogs.ts";
 import {
@@ -23,7 +21,10 @@ export const googleCalendarRecoveryTarget$ = computed((get) => {
   return get(internalRecoveryTarget$);
 });
 
-export const cancelGoogleCalendarRecovery$ = command(({ set }) => {
+export const cancelGoogleCalendarRecovery$ = command(({ get, set }) => {
+  if (!get(internalRecoveryTarget$)) {
+    return;
+  }
   set(internalRecoveryTarget$, null);
   set(closeBuiltinAccountManager$);
   set(closeBuiltinAccountConnectDialog$);
@@ -55,39 +56,5 @@ export const closeGoogleCalendarReconnect$ = command(
     if (get(internalRecoveryTarget$) === target) {
       set(cancelGoogleCalendarRecovery$);
     }
-  },
-);
-
-export const finishGoogleCalendarReconnect$ = command(
-  async (
-    { get, set },
-    target: CalendarRecoveryTarget,
-    connectionId: string | undefined,
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-    if (get(internalRecoveryTarget$) !== target) {
-      return;
-    }
-    const dialog = get(builtinAccountConnectDialog$);
-    if (
-      !dialog ||
-      dialog.mode.kind !== "reconnect" ||
-      connectionId === undefined
-    ) {
-      return;
-    }
-    await set(
-      finishConnectorAccountConnection$,
-      {
-        target: { kind: "builtin", connectorSlug: dialog.connector.slug },
-        connectionId,
-        connectorLabel: dialog.connector.label,
-        mode: dialog.mode,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    set(cancelGoogleCalendarRecovery$);
   },
 );

@@ -10,31 +10,13 @@ import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { Button } from "@okouai/ui";
 import { ArrowUpRight } from "lucide-react";
 import type { ComposerWebsitePreview } from "../../signals/okou-page/chat-composer.ts";
-import { websitePreview } from "./composer-template-catalog.ts";
+import {
+  WEBSITE_PREVIEW_PLACEHOLDER_SIZE,
+  websitePreview,
+} from "./composer-template-catalog.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-
-function websitePreviewConfirmation(item: ComposerWebsitePreview) {
-  if ("referencePrompt" in item) {
-    return {
-      kind: "example" as const,
-      selection: null,
-      prompt: item.referencePrompt,
-      fromPage: item.fromPage === true,
-    };
-  }
-  const selection = websitePreview(item);
-  if (item.examplePrompt === undefined) {
-    return { kind: "template" as const, selection };
-  }
-  return {
-    kind: "example" as const,
-    selection,
-    prompt: item.examplePrompt,
-    fromPage: item.fromPage === true,
-  };
-}
 
 function WebsiteTemplatePreviewDialog({
   item,
@@ -61,10 +43,10 @@ function WebsiteTemplatePreviewDialog({
   const lifetime = useViewSignal();
   const isReference = "referencePrompt" in item;
   const { examplePrompt } = item;
-  const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
-    width: 480,
-    height: 270,
-  });
+  const placeholderUrl = r2ImageTransformUrl(
+    item.previewImageUrl,
+    WEBSITE_PREVIEW_PLACEHOLDER_SIZE,
+  );
 
   return (
     <Dialog
@@ -127,37 +109,31 @@ function WebsiteTemplatePreviewDialog({
             />
           </div>
         </div>
-        {(item.fromPage || examplePrompt !== undefined) && (
-          <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
-            {examplePrompt !== undefined && (
-              <p className="mr-auto min-w-0 text-sm text-muted-foreground">
-                {examplePrompt}
-              </p>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              className="shrink-0"
-              onClick={() => {
-                detach(
-                  confirmPreview(websitePreviewConfirmation(item), lifetime),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              {examplePrompt === undefined
-                ? t(($) => {
-                    return $.artifacts.templates.useThisTemplate;
-                  })
-                : t(($) => {
-                    return $.chat.websiteExamples.use;
-                  })}
-              {examplePrompt !== undefined && (
-                <ArrowUpRight size={14} aria-hidden />
-              )}
-            </Button>
-          </div>
-        )}
+        <div className="flex shrink-0 items-center justify-end gap-3 px-6 pb-4">
+          <p className="mr-auto min-w-0 text-sm text-muted-foreground">
+            {examplePrompt}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
+            onClick={() => {
+              detach(
+                confirmPreview(
+                  isReference ? null : websitePreview(item),
+                  isReference ? item.referencePrompt : examplePrompt,
+                  lifetime,
+                ),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {t(($) => {
+              return $.chat.websiteExamples.use;
+            })}
+            <ArrowUpRight size={14} aria-hidden />
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

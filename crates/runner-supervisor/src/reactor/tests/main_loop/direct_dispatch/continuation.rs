@@ -213,7 +213,7 @@ async fn assert_finalizing_home(successor: Successor) {
     }
 
     if matches!(successor, Successor::Cancel) {
-        env.cancel_tokens
+        env.run_registry
             .handle(run_id)
             .await
             .unwrap()
@@ -222,7 +222,7 @@ async fn assert_finalizing_home(successor: Successor) {
         let cancelled = env.handle.wait_completion(run_id, WAIT).await.unwrap();
         assert_ne!(cancelled.exit_code, 0);
         assert_eq!(cancelled.sandbox_id, None);
-        wait_cancel_token_removed(&env.cancel_tokens, run_id, WAIT).await;
+        wait_cancel_token_removed(&env.run_registry, run_id, WAIT).await;
         parking.release_one();
     } else {
         assert_eq!(
@@ -260,6 +260,6 @@ async fn assert_finalizing_home(successor: Successor) {
     );
     peer.shutdown().await;
     shutdown(&env, runner).await;
-    wait_cancel_token_removed(&env.cancel_tokens, run_id, WAIT).await;
+    wait_cancel_token_removed(&env.run_registry, run_id, WAIT).await;
     wait_budget_count(&budget, 0, WAIT).await;
 }

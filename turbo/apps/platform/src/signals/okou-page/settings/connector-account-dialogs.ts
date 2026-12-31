@@ -21,12 +21,7 @@ import {
   settingsConnectorAccounts,
   createConnectorAccountAccessSettingsSignals,
 } from "./connector-accounts.ts";
-import {
-  builtinConnectorScopeReviewSelection$,
-  resetBuiltinManualGrantForm$,
-  setBuiltinConnectorScopeReviewSelection$,
-  type BuiltinConnectorScopeReviewSelection,
-} from "./connectors.ts";
+import { resetBuiltinManualGrantForm$ } from "./connectors.ts";
 import { resetCustomConnectorConnectInput$ } from "./custom-connectors.ts";
 
 export type ConnectorAccountConnectMode =
@@ -49,7 +44,11 @@ export interface DefaultConnectorAccountMutationOptions {
 }
 
 export type CustomConnectorAccountMutationIntent =
-  PlatformConnectorAccountMutationIntent | { readonly intent: "default" };
+  | PlatformConnectorAccountMutationIntent
+  | {
+      readonly intent: "default";
+      readonly expected?: PlatformConnectorAccountMutationIntent;
+    };
 
 export interface CustomConnectorAccountMutationOptions {
   readonly account: CustomConnectorAccountMutationIntent;
@@ -78,15 +77,22 @@ export function defaultBuiltinConnectorAccountOptions(
 
 export function defaultCustomConnectorAccountOptions(
   connector: CustomConnectorResponse | undefined,
+  selected?: ConnectorAccountConnection | null,
 ): CustomConnectorAccountMutationOptions | null {
   if (!connector) {
     return null;
   }
   if (!isIntegrationManagedCustomConnector(connector)) {
-    // Resolve the current default once per submission, before any account
-    // mutation or provider authorization. Readiness does not identify it.
     return {
-      account: { intent: "default" },
+      account: {
+        intent: "default",
+        expected:
+          selected === undefined
+            ? undefined
+            : selected
+              ? { intent: "reconnect", connectionId: selected.id }
+              : { intent: "add" },
+      },
     };
   }
   if (!connector.connected) {
@@ -201,7 +207,6 @@ const openAccountConnectDialog$ = command(
   ({ set }, dialog: AccountConnectDialogState) => {
     set(closeAccountManager$);
     if (dialog.kind === "builtin") {
-      set(setBuiltinConnectorScopeReviewSelection$, null);
       set(resetBuiltinManualGrantForm$, dialog.connector.slug);
     } else {
       set(resetCustomConnectorConnectInput$);
@@ -237,13 +242,6 @@ export const openBuiltinAccountConnectDialog$ = command(
 );
 
 export const closeBuiltinAccountConnectDialog$ = closeAccountConnectDialog$;
-
-export const openBuiltinConnectorScopeReview$ = command(
-  ({ set }, selection: BuiltinConnectorScopeReviewSelection) => {
-    set(closeAccountManager$);
-    set(setBuiltinConnectorScopeReviewSelection$, selection);
-  },
-);
 
 export const openCustomAccountManager$ = command(
   ({ set }, connector: CustomConnectorResponse, signal: AbortSignal) => {
@@ -291,7 +289,6 @@ export const connectorAccountDialogsOpen$ = computed((get) => {
   return Boolean(
     get(internalAccountManager$) ||
     get(internalAccountConnectDialog$) ||
-    get(builtinConnectorScopeReviewSelection$) ||
     get(internalConnectorAccountNamePrompt$),
   );
 });
@@ -605,7 +602,6 @@ export const resetConnectorAccountDialogs$ = command(({ get, set }) => {
   }
   set(closeAccountManager$);
   set(closeAccountConnectDialog$);
-  set(setBuiltinConnectorScopeReviewSelection$, null);
   set(closeConnectorAccountNamePrompt$);
   set(resetConnectorAccountManagerDrafts$);
 });

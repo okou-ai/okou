@@ -36,7 +36,7 @@
                 if preview.mediaGallery {
                   Toggle(isOn: $loadPreviews) { Text(verbatim: "Load previews") }
                     .accessibilityIdentifier("gallery-load-previews")
-                } else if !preview.gmailDrafts {
+                } else if !preview.gmailDrafts && !preview.oauthActions {
                   StoreProvider(preview.workspace.graph) {
                     ChatCardSearchPreview(workspace: preview.workspace)
                   }
@@ -128,6 +128,7 @@
     let markdown: MessageMarkdownCache
     let tailMessages: [String]
     let cardsMessage: String
+    let oauthActions = ProcessInfo.processInfo.arguments.contains("--oauth-actions")
     let gmailDrafts = ProcessInfo.processInfo.arguments.contains("--gmail-drafts")
     let mediaGallery: Bool
     private let remoteDevices: RemoteDeviceResources
@@ -187,7 +188,18 @@
       artifacts = MessageArtifactStore(
         service: commands.artifacts, webURL: origin, markdown: markdown, graph: graph,
         didFail: { _ in })
-      if gmailDrafts {
+      if oauthActions {
+        tailMessages = []
+        let base = origin.absoluteString + "/actions/75000000-0000-4000-8000-00000000000"
+        cardsMessage = [
+          "[Use the **second** GitHub account](\(base)1)",
+          "Custom connector", "\(base)2",
+          "[Missing logo](\(base)3)",
+          "[Expired request](\(base)4)",
+          "[Success receipt](\(base)5)",
+          "[Untrusted source](https://other.example.invalid/actions/75000000-0000-4000-8000-000000000006)"
+        ].joined(separator: "\n\n")
+      } else if gmailDrafts {
         tailMessages = []
         cardsMessage = ChatCardsPreviewTransport.gmailDraftIDs.map {
           "\(origin.absoluteString)/mail/drafts/\($0)"

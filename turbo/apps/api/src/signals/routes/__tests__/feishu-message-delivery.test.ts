@@ -31,6 +31,7 @@ import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuEventsRoutes } from "../feishu-events";
 import { feishuOauthRoutes } from "../feishu-oauth";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 const memberships = setupMembershipStore();
@@ -262,7 +263,7 @@ async function configuredBot(platform: Platform) {
     }),
     [200],
   );
-  context.mocks.s3.send.mockResolvedValue({ ETag: "fixture-etag" });
+  installWorkflowStorageHttp(context);
   mockEnv("FEISHU_CALLBACK_BASE_URL", "https://tunnel-feishu.okou.test");
   const tenantKey = `tenant_${randomUUID()}`;
   const provider = mockFeishuPlatform(platform, tenantKey);

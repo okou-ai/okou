@@ -1,24 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.chat.BrowserActionProblem as Problem
-import ai.okou.android.chat.BrowserUserActionModel as UserActionModel
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConnectorConversationRequest as CardRequest
 import ai.okou.android.chat.ConversationActionCards as Cards
-import ai.okou.android.chat.ConversationCardOverlay as Overlay
 import ai.okou.android.chat.ConversationConnectorAuthorization as Authorization
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.connectors.*
-import ai.okou.android.remotedevices.RemoteDeviceDuration as DurationChoice
-import ai.okou.android.settings.CodexResetModel
-import ai.okou.android.settings.CodexResetRequest
-import ai.okou.android.settings.CodexResetService
-import ai.okou.android.settings.SubscriptionResetResult
-import ai.okou.android.settings.resettableCodexSubscription
 import androidx.lifecycle.*
 import java.io.Closeable
 import java.util.concurrent.CountDownLatch
@@ -27,7 +17,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -35,9 +24,6 @@ import org.junit.Test
 class ConversationActionCardsTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    private val deviceId = "11111111-1111-4111-8111-111111111111"
-    private val actionId = "22222222-2222-4222-8222-222222222222"
-    private val browserId = "33333333-3333-4333-8333-333333333333"
 
     private fun gmailRequest(prompt: String?) =
         CardRequest(threadId, prompt, CardAction.Authorize("gmail", null))
@@ -51,492 +37,6 @@ class ConversationActionCardsTest {
     }
 
     @Test
-    fun chatChangesRoutesTargetedFlagsToMatchingVisibleStoresOnly() = runCardsTest { harness ->
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
-        val switches = harness.switches()
-        var remoteReads = 0
-        var codexReads = 0
-        var browserAuthReads = 0
-        var handoffReads = 0
-        var mailReads = 0
-
-        val remoteService =
-            testRemoteDeviceService({
-                remoteReads++
-                val devices = listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", false))
-                RemoteDeviceDirectorySnapshot(devices)
-            })
-        val codexService = codexResetService { codexReads++ }
-        val browserAuthService =
-            object : BrowserAuthorizationService {
-                override suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot {
-                    browserAuthReads++
-                    return BrowserAuthorizationSnapshot(
-                        id = browserId,
-                        chatThreadId = threadId,
-                        expiresAt = "2026-12-08T01:00:00Z",
-                        completedAt = null,
-                        cloudBrowserEnabled = false,
-                    )
-                }
-
-                override suspend fun allowBrowser(token: String) = error("Unexpected allow")
-            }
-        val mailService =
-            testMailDraftService({
-                mailReads++
-                mailDraft()
-            })
-        val cards =
-            harness.cards(changes) { scope ->
-                ConversationActionCardStores(
-                    remoteDeviceActions =
-                        RemoteDeviceActionModel(
-                            remoteService,
-                            ChatActionContinuation(TestChatComposerService()),
-                            scope,
-                            onContinuationAccepted = {},
-                            onSessionFailure = { throw it },
-                        ),
-                    codexResets = CodexResetModel(codexService, { throw it }, scope = scope),
-                    browserAuthorizations =
-                        BrowserAuthorizationModel(
-                            browserAuthService,
-                            ChatActionContinuation(TestChatComposerService()),
-                            {},
-                            { throw it },
-                            scope = scope,
-                        ),
-                    financialCards =
-                        ApkFinancialCards(
-                            conversationHandoffs =
-                                ConversationHandoffModel(
-                                    read = {
-                                        handoffReads++
-                                        HandoffResult(HandoffStatus.Open)
-                                    },
-                                    composer = TestChatComposerService(),
-                                    onAccepted = {},
-                                    onFailure = { throw it },
-                                    scope = scope,
-                                ),
-                        ),
-                    mailDrafts = mailDraftModel(mailService, switches, scope),
-                )
-            }
-
-        checkNotNull(cards.remoteDeviceActions)
-            .activate(RemoteDeviceRequest(threadId, deviceId, actionId, "Check build", null))
-        checkNotNull(cards.codexResets).activate(CodexResetRequest("account-1", "op-1"))
-        checkNotNull(cards.browserAuthorizations)
-            .activate(BrowserAuthorizationTarget("browser-token", threadId, null))
-        checkNotNull(cards.apkFinancialCards?.conversationHandoffs)
-            .activate(
-                ConversationHandoff.Spend(
-                    "https://app.link.com/activity/approve/example?signature=a%2Bb_",
-                    threadId,
-                ),
-            )
-        val mail = checkNotNull(cards.mailDrafts)
-        runStep { mail.activate(listOf(firstMailId)) }
-
-        fun readCounts() =
-            listOf(remoteReads, codexReads, browserAuthReads, handoffReads, mailReads)
-        suspend fun expectChange(change: ChatChanges, vararg expected: Int) {
-            runStep { changes.emit(change) }
-            assertEquals(expected.toList(), readCounts())
-        }
-
-        assertEquals(listOf(1, 1, 1, 1, 1), readCounts())
-        // Targeted invalidations refresh only matching visible stores.
-        expectChange(ChatChanges(remoteDevices = true), 2, 1, 1, 1, 1)
-        expectChange(ChatChanges(runModels = true), 2, 2, 1, 1, 1)
-        expectChange(ChatChanges(wallet = true), 2, 2, 1, 2, 1)
-        expectChange(ChatChanges(mailDraftIds = setOf(firstMailId)), 2, 2, 1, 2, 2)
-        // Resync fans out to all visible card stores, including browser authorizations.
-        expectChange(ChatChanges(resync = true), 3, 3, 2, 3, 3)
-    }
-
-    @Test
-    fun oneEditorRemainsOpenUntilTheConversationChangesOrNavigationDismissesIt() =
-        runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
-            withBrowserAndElicitation(api, harness) { cards, browserModel, elicitationModel ->
-                browserModel.activate(browserInputRequest)
-                val _ =
-                    browserModel.observe(browserInputRequest).first {
-                        it != null && it.operation == null && it.action != null
-                    }
-                cards.onConversationChanged(browserInputRequest.threadId)
-                val browser = Overlay.Browser(browserInputRequest)
-                assertTrue(cards.showOverlay(browser))
-                assertFalse(cards.showOverlay(Overlay.Browser(browserInputRequest)))
-                val _ = browserModel.observe(browserInputRequest).first { it?.editor?.form != null }
-
-                val jsonText = """"name":{"type":"string","title":"Display name"}"""
-                val form = elicitationFixtureRequest(jsonText, """"name"""")
-                runStep { elicitationModel.activate(form) }
-                val review = ConversationFormOverlay(form, elicitationModel)
-                assertFalse(cards.showOverlay(review))
-                assertNull(elicitationModel.currentCard(form).editor)
-                cards.onConversationChanged(browserInputRequest.threadId)
-                assertNotNull(browserModel.currentEntry(browserInputRequest)?.editor)
-                cards.onConversationChanged("another-thread")
-                assertNull(browserModel.currentEntry(browserInputRequest)?.editor)
-                assertTrue(cards.showOverlay(review))
-                assertFalse(cards.closeOverlay(browser))
-                assertNotNull(elicitationModel.observe(form).first().editor)
-
-                cards.dismissOverlays()
-                assertNull(browserModel.observe(browserInputRequest).first()?.editor)
-                assertNull(elicitationModel.observe(form).first().editor)
-            }
-        }
-
-    @Test
-    fun remoteBatchOverlayEnforcesExclusivityAndClearsChosenDurationOnClose() =
-        runCardsTest(timeout = 5.seconds) { harness ->
-            val deviceId = "22222222-2222-4222-8222-222222222222"
-            val item =
-                RemoteBatchItem(
-                    deviceId = deviceId,
-                    service = RemoteDeviceService.CONTROL,
-                    reason = "Build project",
-                    operations = listOf(RemoteDeviceService.EXEC),
-                )
-            val batchRequest =
-                RemoteDeviceRequest(
-                    threadId = threadId,
-                    deviceId = deviceId,
-                    actionId = "batch-1",
-                    reason = item.reason,
-                    callbackPrompt = "Continue",
-                    service = item.service,
-                    batch = RemoteBatch("[]", listOf(item)),
-                )
-            val service =
-                testRemoteDeviceService({
-                    RemoteDeviceDirectorySnapshot(
-                        listOf(
-                            RemoteDeviceDirectoryEntry(
-                                id = deviceId,
-                                displayName = "Build Mac",
-                                accessAllowed = false,
-                                batchAccess = true,
-                                services =
-                                    listOf(
-                                        RemoteDeviceServicePolicy(
-                                            RemoteDevicePolicyService.EXEC,
-                                            RemoteDevicePolicyAction.ASK,
-                                        ),
-                                    ),
-                            ),
-                        ),
-                    )
-                })
-            val overlays = ConversationCardOverlaySlot()
-            val cards =
-                harness.cards(overlays = overlays) { scope ->
-                    val continuation = ChatActionContinuation(TestChatComposerService())
-                    val remoteDeviceActionModel =
-                        RemoteDeviceActionModel(service, continuation, scope, {}, { throw it })
-                    ConversationActionCardStores(remoteDeviceActions = remoteDeviceActionModel)
-                }
-            val remote = checkNotNull(cards.remoteDeviceActions)
-            runStep { remote.activate(batchRequest) }
-
-            val target = Overlay.RemoteBatch(batchRequest)
-            assertTrue(cards.showOverlay(target))
-            assertFalse(cards.showOverlay(Overlay.RemoteBatch(batchRequest)))
-            val mailReview = Overlay.MailReview(MailReviewLink.Single(firstMailId))
-            assertFalse(
-                cards.showMailReview(mailReview),
-            )
-
-            remote.selectDuration(batchRequest, DurationChoice.HOURS_24)
-            val actualSelectedDuration = remote.currentState(batchRequest).selectedDuration
-            assertEquals(DurationChoice.HOURS_24, actualSelectedDuration)
-
-            assertTrue(cards.closeOverlay(target))
-            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).selectedDuration)
-
-            assertTrue(cards.showOverlay(target))
-            remote.selectDuration(batchRequest, DurationChoice.DAYS_7)
-            cards.dismissOverlays()
-            assertNull(cards.activeOverlay)
-            assertEquals(DurationChoice.HOUR_1, remote.currentState(batchRequest).selectedDuration)
-        }
-
-    @Test
-    fun dismissOverlaysHidesConnectorAuthorizationAndMailReconnect() =
-        runCardsWithFixture(::ConnectorApiFixture) { connectorApi, harness ->
-            val connectorModel = harness.connectorModel("connectors", connectorApi)
-            val overlays = ConversationCardOverlaySlot()
-            val overlay = Authorization(connectorModel, overlays)
-            val switches = harness.switches()
-            val draft = mailDraft()
-            val cards =
-                harness.cards(overlays = overlays) { scope ->
-                    ConversationActionCardStores(
-                        connectors =
-                            ConnectorCardStores(
-                                connectorApi.service,
-                                ChatActionContinuation(TestChatComposerService()),
-                                overlay,
-                                {},
-                                { throw it },
-                                scope = scope,
-                            ),
-                        mailDrafts =
-                            mailDraftModel(
-                                testMailDraftService(get = { draft }),
-                                switches,
-                                scope,
-                                overlay,
-                            ),
-                    )
-                }
-
-            val connectorCards = checkNotNull(cards.connectors?.authorization)
-            val authId = "auth-card"
-            connectorCards.activate(authId, gmailRequest(null))
-            val ready = connectorCards.entries.first { it[authId]?.phase == Phase.Ready }
-            val items = listOf(Permission("github", "repo:read"))
-            val permissions =
-                CardAction.Permissions(
-                    items,
-                    allow = true,
-                    duration = PermissionDuration.Day,
-                    batch = false,
-                )
-            val cardRequest = CardRequest(threadId, null, permissions)
-            val permissionReview = Overlay.Permissions("permission-card", cardRequest)
-            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
-            assertTrue(cards.showOverlay(permissionReview))
-            assertFalse(interaction.canAct())
-            assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"))
-            assertTrue(cards.closeOverlay(permissionReview))
-            assertTrue(interaction.canAct())
-            connectorCards.openAuthorization(authId, ready.getValue(authId))
-            val _ = connectorCards.authorizing.first { it?.entryId == authId }
-            assertFalse(cards.showOverlay(permissionReview))
-            assertFalse(interaction.canAct())
-
-            cards.dismissOverlays()
-            assertNull(connectorCards.authorizing.value)
-            assertTrue(interaction.canAct())
-
-            val mailDrafts = checkNotNull(cards.mailDrafts)
-            mailDrafts.activate(listOf(firstMailId))
-            val _ = mailDrafts.state.first { it[firstMailId]?.draft == draft }
-            mailDrafts.openReconnect(firstMailId, draft)
-            assertNotNull(mailDrafts.reconnect.value)
-            assertFalse(cards.showOverlay(permissionReview))
-            assertFalse(interaction.canAct())
-
-            cards.dismissOverlays()
-            assertNull(mailDrafts.reconnect.value)
-            assertTrue(interaction.canAct())
-        }
-
-    @Test
-    fun clearingViewModelStoreCancelsSharedScopeAndClearsStatefulStores() =
-        runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
-            val composer = RecordingChatComposerService(send = { awaitCancellation() })
-            withBrowserAndElicitation(api, harness, composer) {
-                cards,
-                browserModel,
-                elicitationModel ->
-                val ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
-
-                browserModel.activate(browserInputRequest)
-                val _ = browserModel.observe(browserInputRequest).first { it?.action != null }
-
-                val request = elicitationFixtureRequest()
-                runStep { elicitationModel.activate(request) }
-                runStep { elicitationModel.submit(request) }
-                assertEquals(FollowupState.Sending, elicitationModel.observe(request).first().entry)
-
-                runStep { harness.store.clear() }
-                joinFixtureJobs(listOf(ownerJob))
-
-                assertTrue(ownerJob.isCancelled)
-                assertEquals(FollowupState.Idle, elicitationModel.observe(request).first().entry)
-                assertNull(elicitationModel.observe(request).first().editor)
-                assertNull(browserModel.observe(browserInputRequest).first())
-            }
-        }
-
-    @Test
-    fun mailReviewBlocksOtherOverlaysAllowsMailDraftStackingAndRestoresOnClose() =
-        runCardsTest { harness ->
-            val overlays = ConversationCardOverlaySlot()
-            val cards = harness.cards(ConversationActionCardStores(), overlays = overlays)
-
-            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
-            assertTrue(overlays.show(Overlay.GmailAuthorization))
-            assertTrue(interaction.canAct())
-            assertTrue(overlays.close(Overlay.GmailAuthorization))
-
-            val mailReview = Overlay.MailReview(MailReviewLink.Single(firstMailId))
-            assertTrue(cards.showMailReview(mailReview))
-            assertFalse(interaction.canAct())
-            assertTrue(cards.isMailReviewActive(mailReview))
-            assertFalse(cards.showOverlay(Overlay.RecoveryReset("reset-1")))
-
-            // MailDraft reconnect may stack over MailReview and restores it when closed.
-            assertTrue(overlays.show(Overlay.MailAuthorization))
-            assertTrue(cards.activeOverlay === Overlay.MailAuthorization)
-            assertTrue(cards.isMailReviewActive(mailReview))
-            assertFalse(interaction.canAct())
-            assertTrue(overlays.close(Overlay.MailAuthorization, returnFocus = true))
-            assertTrue(cards.activeOverlay === mailReview)
-            assertTrue(
-                cards.overlayState.value.focusReturnTarget === Overlay.MailAuthorization,
-            )
-
-            assertTrue(cards.closeMailReview(mailReview))
-            assertNull(cards.activeOverlay)
-            assertFalse(cards.isMailReviewActive(mailReview))
-            assertTrue(interaction.canAct())
-
-            // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
-            assertTrue(cards.showMailReview(mailReview))
-            assertTrue(overlays.show(Overlay.MailAuthorization))
-            cards.dismissOverlays()
-            assertAllNull(cards.activeOverlay, cards.overlayState.value.suspendedMailReview)
-            assertNull(cards.overlayState.value.focusReturnTarget)
-            assertFalse(cards.isMailReviewActive(mailReview))
-
-            val recoveryReset = Overlay.RecoveryReset("reset-1")
-            assertTrue(cards.showOverlay(recoveryReset))
-            assertFalse(cards.showMailReview(mailReview))
-            assertTrue(cards.closeOverlay(recoveryReset))
-            assertNull(cards.activeOverlay)
-            assertTrue(cards.overlayState.value.focusReturnTarget === recoveryReset)
-        }
-
-    @Test
-    fun mailReviewOverlayClearsBatchReviewOnClose() = runCardsTest { harness ->
-        val overlays = ConversationCardOverlaySlot()
-        val switches = harness.switches()
-        val drafts = mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
-        val mailService =
-            testMailDraftService(
-                get = drafts::getValue,
-                getBatch = { mailBatch(drafts) },
-                reviewBatch = {
-                    flow {
-                        for ((id, draft) in drafts) emit(MailReviewItem(id, draft.toReviewDraft()))
-                    }
-                },
-            )
-        val cards =
-            harness.cards(overlays = overlays) { scope ->
-                ConversationActionCardStores(
-                    mailDrafts = mailDraftModel(mailService, switches, scope),
-                )
-            }
-
-        val mailDrafts = checkNotNull(cards.mailDrafts)
-        val batchReview = Overlay.MailReview(MailReviewLink.Batch(mailBatchId))
-        assertTrue(cards.showMailReview(batchReview))
-        assertTrue(cards.overlayState.value.activeMailReview === batchReview)
-
-        runStep { mailDrafts.activateBatch(mailBatchId, reviewing = true) }
-        mailDrafts.setBatchFilter(mailBatchId, MailBatchFilter.Drafts)
-        mailDrafts.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
-        assertEquals(setOf(firstMailId), mailDrafts.batchReviews.value[mailBatchId]?.selectedIds)
-
-        assertTrue(cards.closeMailReview(batchReview))
-        assertNull(cards.overlayState.value.activeMailReview)
-        assertNull(mailDrafts.batchReviews.value[mailBatchId])
-    }
-
-    @Test
-    fun hiddenNonDismissibleConnectorAuthBlocksMailReconnectUntilReleased() =
-        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
-            val sharedConnector = harness.connectorModel("shared", fixture)
-            val directory = harness.connectorModel("directory", fixture)
-            val overlay = harness.connectorAuthorization(sharedConnector)
-            val connectorModel = harness.connectorAuthStore(fixture, overlay)
-            val draft = reconnectDraft()
-            val mailModel = harness.mailModel(draft, overlay)
-
-            directory.setOpen(true)
-            directory.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-            directory.uiState.first { it.slug == CONNECTOR_CALENDAR }
-
-            val cardId = "30000000-0000-4000-8000-000000000021"
-            val request = gmailRequest(null)
-            connectorModel.activate(cardId, request)
-            val ready =
-                connectorModel.observe(cardId, request).first { it.entry?.phase == Phase.Ready }
-            mailModel.activate(listOf("draft-1"))
-            mailModel.state.first { it["draft-1"]?.draft == draft }
-
-            connectorModel.openAuthorization(cardId, ready.entry)
-            connectorModel.authorizing.first { it?.presented == true }
-            sharedConnector.startAndHoldGmailVerification(fixture) {
-                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
-                connectorModel.hideAuthorizationForNavigation()
-                assertEquals(false, connectorModel.authorizing.value?.presented)
-                assertEquals(ConversationAuthorizationOwner.ConnectorCard, overlay.owner.value)
-                assertTrue(mailModel.isOverlayOccupiedByOtherOwner())
-
-                mailModel.openReconnect("draft-1", draft)
-                assertNull(mailModel.reconnect.value)
-                assertEquals("gmail", sharedConnector.uiState.value.slug)
-            }
-
-            connectorModel.entries.first { it[cardId]?.phase == Phase.Applied }
-            assertAllNull(connectorModel.authorizing.value, overlay.owner.value)
-            assertAllNull(sharedConnector.uiState.value.slug, sharedConnector.uiState.value.action)
-            assertFalse(mailModel.isOverlayOccupiedByOtherOwner())
-            assertEquals(CONNECTOR_CALENDAR, directory.uiState.value.slug)
-
-            mailModel.openReconnect("draft-1", draft)
-            assertNotNull(mailModel.reconnect.value)
-            assertEquals(ConversationAuthorizationOwner.MailDraft, overlay.owner.value)
-            assertEquals("gmail", sharedConnector.uiState.value.slug)
-        }
-
-    @Test
-    fun returningToConnectedCardReopensPendingVerificationBeforeSending() =
-        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
-            val connector = harness.connectorModel("shared", fixture)
-            val overlay = harness.connectorAuthorization(connector)
-            val composer =
-                RecordingChatComposerService({ throw ApiFailure.Http(503, null, null, null) })
-            val model = harness.connectorAuthStore(fixture, overlay, composer = composer)
-            val id = "30000000-0000-4000-8000-000000000031"
-            val request = model.openGmail(id)
-            connector.startGmailAuthorization()
-            fixture.authorizeGmail()
-            fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
-            val gate = CountDownLatch(1)
-            fixture.oauthCompletionReplyGate = gate
-            releaseLatches(gate) {
-                connector.checkAuthorization()
-                connector.uiState.first { it.action?.busy == true }
-                model.hideAuthorizationForNavigation()
-                assertEquals(false, model.authorizing.value?.presented)
-                model.deactivate(id)
-                model.activate(id, request)
-                val refreshed = model.entries.awaitConnectorPhase(id, Phase.Ready)
-                assertTrue(refreshed.account?.connected == true)
-                assertFalse(model.currentCard(id).reuseAccount)
-                assertTrue(model.openAuthorization(id, refreshed))
-                assertTrue(model.authorizing.value?.presented == true)
-                runCurrent()
-                assertTrue(composer.writes.isEmpty())
-            }
-            model.authorizing.first { it == null }
-            runStep { model.entries.awaitConnectorFollowup(id, FollowupState.Failed) }
-            assertEquals(listOf(id), composer.writes.map { it.clientEventId })
-            assertNull(overlay.owner.value)
-        }
-
-    @Test
     fun verifiedAuthorizationSendsOneFollowupDuringACardRefresh() =
         verifyWhileRefreshing(CONNECTOR_GMAIL_ACCOUNT)
 
@@ -544,7 +44,7 @@ class ConversationActionCardsTest {
     fun verificationFinishingBeforeRefreshCannotApproveAnotherDefault() =
         verifyWhileRefreshing("10000000-0000-4000-8000-000000000099")
 
-    @Test fun verifiedAccountWithoutADefaultRequiresConnection() = verifyWhileRefreshing(null)
+    @Test fun verificationWithoutADefaultStopsBeforeContinuation() = verifyWhileRefreshing(null)
 
     private fun verifyWhileRefreshing(defaultId: String?) =
         runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
@@ -574,10 +74,14 @@ class ConversationActionCardsTest {
                 model.entries.awaitConnectorFollowup(id, FollowupState.Sent)
                 runStep { model.retryFollowup(id) }
                 assertEquals(id, composer.writes.single().clientEventId)
+            } else if (defaultId == null) {
+                model.entries.awaitConnectorPhase(id, Phase.ReadFailed)
+                assertFalse(model.currentCard(id).reuseAccount)
+                assertTrue(composer.writes.isEmpty())
             } else {
                 val current = model.entries.awaitConnectorPhase(id, Phase.Ready)
                 assertEquals(defaultId, current.account?.id)
-                assertEquals(defaultId != null, model.currentCard(id).reuseAccount)
+                assertTrue(model.currentCard(id).reuseAccount)
                 assertTrue(composer.writes.isEmpty())
             }
             assertNull(overlay.owner.value)
@@ -690,205 +194,6 @@ class ConversationActionCardsTest {
             assertAllNull(model.authorizing.value, overlay.owner.value)
         }
 
-    @Test
-    fun hiddenNonDismissibleMailReconnectBlocksConnectorCardUntilReleased() =
-        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
-            val sharedConnector = harness.connectorModel("shared", fixture)
-            val overlay = harness.connectorAuthorization(sharedConnector)
-            val connectorModel = harness.connectorAuthStore(fixture, overlay)
-            val draft = reconnectDraft()
-            val mailModel = harness.mailModel(draft, overlay)
-            val cardId = "30000000-0000-4000-8000-000000000022"
-            val authorize = CardAction.Authorize(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
-            val request = CardRequest(threadId, null, authorize)
-            connectorModel.activate(cardId, request)
-            val ready =
-                connectorModel.observe(cardId, request).first { it.entry?.phase == Phase.Ready }
-            mailModel.activate(listOf("draft-1"))
-            mailModel.state.first { it["draft-1"]?.draft == draft }
-
-            mailModel.openReconnect("draft-1", draft)
-            sharedConnector.startAndHoldGmailVerification(fixture) {
-                mailModel.hideReconnect("draft-1")
-                assertEquals(false, mailModel.reconnect.value?.presented)
-                assertEquals(ConversationAuthorizationOwner.MailDraft, overlay.owner.value)
-                assertFalse(connectorModel.currentCard(cardId).canOpenAuthorization)
-
-                connectorModel.openAuthorization(cardId, ready.entry)
-                assertNull(connectorModel.authorizing.value)
-                assertEquals("gmail", sharedConnector.uiState.value.slug)
-            }
-
-            mailModel.reconnect.first { it == null }
-            assertAllNull(overlay.owner.value, sharedConnector.uiState.value.slug)
-            connectorModel.observe(cardId, request).first { it.canOpenAuthorization }
-            connectorModel.openAuthorization(cardId, ready.entry)
-            connectorModel.authorizing.first { it?.presented == true }
-            assertEquals(CONNECTOR_CALENDAR, sharedConnector.uiState.value.slug)
-        }
-
-    @Test
-    fun connectorObserveReconcilesHistoryInModelAndIgnoresUnrelatedEntries() =
-        runCardsWithFixture(::ConnectorApiFixture) { fixture, harness ->
-            val auth = harness.connectorModel("auth", fixture)
-            val history = MutableStateFlow(ConversationUiState())
-            val overlay = harness.connectorAuthorization(auth)
-            val model = harness.connectorAuthStore(fixture, overlay, history = history)
-            val cardA = "30000000-0000-4000-8000-000000000031"
-            val cardB = "30000000-0000-4000-8000-000000000032"
-            val requestA = gmailRequest("Continue A")
-            val requestB =
-                CardRequest(threadId, "Continue B", CardAction.Authorize(CONNECTOR_CALENDAR, null))
-            model.activate(cardA, requestA)
-            model.observe(cardA, requestA).first { it.entry?.phase == Phase.Ready }
-
-            val emissions = mutableListOf<ConnectorAuthorizationCardStore.CardState>()
-            val collector = launch { model.observe(cardA, requestA).collect { emissions += it } }
-            runCurrent()
-            val beforeUnrelated = emissions.size
-
-            model.activate(cardB, requestB)
-            model.observe(cardB, requestB).first { it.entry?.phase == Phase.Ready }
-            runCurrent()
-            assertEquals(beforeUnrelated, emissions.size)
-
-            runStep { history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked) }
-            assertEquals(beforeUnrelated, emissions.size)
-            assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
-
-            history.value = historyWithInput(threadId, cardA, Delivery.Revoked)
-            val settled =
-                model.observe(cardA, requestA).first { it.entry?.followup == FollowupState.Revoked }
-            assertEquals(Phase.Applied, settled.entry?.phase)
-            assertEquals(FollowupState.Revoked, model.currentCard(cardA).entry?.followup)
-            collector.cancel()
-        }
-
-    @Test
-    fun bankingObserveReconcilesHistoryInModelAndIgnoresUnrelatedContinuations() =
-        runCardsWithFixture(::BankingApiFixture) { api, harness ->
-            api.status = bankingStatusFixture(granted = true)
-            val history = MutableStateFlow(ConversationUiState())
-            val modelOrNull =
-                harness
-                    .cards(key = "banking") { scope ->
-                        ConversationActionCardStores(
-                            financialCards =
-                                ApkFinancialCards(
-                                    bankingActions = api.actionModel(scope, history),
-                                ),
-                        )
-                    }
-                    .apkFinancialCards
-                    ?.bankingActions
-            val model = checkNotNull(modelOrNull)
-            val keyA = BankingCardKey.forCard(bankingRequest, "msg-a", bankingBlock.originalUrl)
-            val keyB = BankingCardKey.forCard(bankingRequest, "msg-b", bankingBlock.originalUrl)
-            val keyC = BankingCardKey.forCard(bankingRequest, "msg-c", bankingBlock.originalUrl)
-            model.activate(keyA)
-            model.activate(keyB)
-            model.observe(keyA, bankingRequest).first { !it.workspace.reading }
-
-            val emissions = mutableListOf<BankingCardState>()
-            val collector = launch {
-                model.observe(keyA, bankingRequest).collect { emissions += it }
-            }
-            runCurrent()
-            val baseline = emissions.size
-
-            history.value = historyWithInput(otherThreadId, keyA.clientEventId, Delivery.Rejected)
-            runCurrent()
-            assertEquals(baseline, emissions.size)
-            assertEquals(FollowupState.Idle, model.currentCard(keyA, bankingRequest).followup)
-
-            history.value = historyWithInput(bankingRequest.threadId, keyC.clientEventId)
-            runCurrent()
-            assertEquals(baseline, emissions.size)
-
-            model.continueRequest(keyB, bankingRequest)
-            model.observe(keyB, bankingRequest).first { it.followup == FollowupState.Sent }
-            runCurrent()
-            // Only workspace busy transitions reach card A; card B continuation updates do not.
-            assertEquals(listOf(true, false), emissions.drop(baseline).map { it.workspace.busy })
-            val stayedIdle = emissions.all {
-                it.followup == FollowupState.Idle && it.workspace.continuations.isEmpty()
-            }
-            assertTrue(stayedIdle)
-
-            history.value =
-                historyWithInput(bankingRequest.threadId, keyA.clientEventId, Delivery.Rejected)
-            val reconciled =
-                model.observe(keyA, bankingRequest).first { it.followup == FollowupState.Rejected }
-            assertEquals(FollowupState.Rejected, reconciled.followup)
-            runStep { model.continueRequest(keyA, bankingRequest) }
-            assertEquals(1, api.composer.requests.count { it.method == "POST" })
-            collector.cancel()
-        }
-
-    @Test
-    fun browserObserveReconcilesHistoryClearsReadFailedAndIgnoresUnrelatedEntries() =
-        runCardsWithFixture(::BrowserUserActionFixture) { api, harness ->
-            api.response = browserInputResponse(succeeded = true)
-            val history = MutableStateFlow(ConversationUiState())
-            val model =
-                checkNotNull(
-                    harness
-                        .cards(key = "browser") { scope ->
-                            val userActionModel =
-                                UserActionModel(
-                                    api.service,
-                                    ChatActionContinuation(api.composer.service, history),
-                                    {},
-                                    { throw it },
-                                    scope,
-                                )
-                            ConversationActionCardStores(browserUserActions = userActionModel)
-                        }
-                        .browserUserActions,
-                )
-            val requestA = browserInputRequest
-            val requestB = browserInputRequest.copy(token = "other-token")
-            model.activate(requestA)
-            model.observe(requestA).first {
-                it != null && it.operation == null && it.action != null
-            }
-
-            api.readFailure = MockResponse().setResponseCode(422)
-            model.onChatChanges(ChatChanges(resync = true))
-            val failed =
-                model.observe(requestA).first {
-                    it != null && it.operation == null && it.problem == Problem.ReadFailed
-                }
-            assertNotNull(failed)
-            api.readFailure = null
-
-            val emissions = mutableListOf<BrowserActionEntry?>()
-            val collector = launch { model.observe(requestA).collect { emissions += it } }
-            runCurrent()
-            val baseline = emissions.size
-
-            model.activate(requestB)
-            model.observe(requestB).first { it != null && it.operation == null }
-            runCurrent()
-            assertEquals(baseline, emissions.size)
-
-            history.value = historyWithInput(otherThreadId, BROWSER_SUCCESS_EVENT, Delivery.Revoked)
-            runCurrent()
-            assertEquals(baseline, emissions.size)
-            assertEquals(failed?.followup, model.currentEntry(requestA)?.followup)
-            assertEquals(Problem.ReadFailed, model.currentEntry(requestA)?.problem)
-
-            history.value =
-                historyWithInput(requestA.threadId, BROWSER_SUCCESS_EVENT, Delivery.Revoked)
-            val reconciled = model.observe(requestA).first { it?.followup == FollowupState.Revoked }
-            assertNull(reconciled?.problem)
-            assertEquals(FollowupState.Revoked, model.currentEntry(requestA)?.followup)
-            assertNull(model.currentEntry(requestA)?.problem)
-            runStep { model.continueRequest(requestA) }
-            assertTrue(api.composer.requests.none { it.method == "POST" })
-            collector.cancel()
-        }
-
     private suspend fun ConnectorModel.startGmailAuthorization() {
         uiState.first { it.slug == "gmail" && it.detail.data != null && it.accounts.data != null }
         startAuthorization(null, "oauth", emptyMap())
@@ -909,31 +214,6 @@ class ConversationActionCardsTest {
             uiState.first { it.action?.busy == true }
             duringVerification()
         }
-    }
-
-    private suspend fun withBrowserAndElicitation(
-        browserApi: BrowserUserActionFixture,
-        harness: CardsHarness,
-        composer: RecordingChatComposerService = RecordingChatComposerService(),
-        block: suspend (Cards, UserActionModel, ElicitationActionModel) -> Unit,
-    ) {
-        browserApi.response = browserInputResponse(password = true)
-        val history = MutableStateFlow(ConversationUiState())
-        val cards = harness.cards { scope ->
-            ConversationActionCardStores(
-                browserUserActions =
-                    UserActionModel(
-                        browserApi.service,
-                        ChatActionContinuation(browserApi.composer.service),
-                        {},
-                        { throw it },
-                        scope = scope,
-                    ),
-                elicitationActions =
-                    ElicitationActionModel(composer, history, {}, { throw it }, scope = scope),
-            )
-        }
-        block(cards, checkNotNull(cards.browserUserActions), checkNotNull(cards.elicitationActions))
     }
 
     private fun mailDraftModel(
@@ -961,15 +241,6 @@ class ConversationActionCardsTest {
                 harness.close()
             }
         }
-
-    private fun runCardsTest(
-        timeout: Duration? = null,
-        block: suspend TestScope.(CardsHarness) -> Unit,
-    ) {
-        val body: suspend TestScope.() -> Unit = { withCardsHarness(block) }
-        if (timeout != null) runTest(timeout = timeout, testBody = body)
-        else runTest(testBody = body)
-    }
 
     private fun <F : Closeable> runCardsWithFixture(
         createFixture: () -> F,
@@ -1071,15 +342,4 @@ class ConversationActionCardsTest {
             }
         }
     }
-
-    private fun codexResetService(onRead: () -> Unit): CodexResetService =
-        object : CodexResetService {
-            override suspend fun subscription(accountId: String) =
-                resettableCodexSubscription(accountId).also { onRead() }
-
-            override suspend fun resetSubscription(
-                accountId: String,
-                idempotencyKey: String,
-            ): SubscriptionResetResult = error("Unexpected reset")
-        }
 }

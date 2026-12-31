@@ -11,6 +11,7 @@ import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
+import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.stringField
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.foryou.R
@@ -63,6 +64,7 @@ internal constructor(
     val unreadCount: Long = 0,
     internal val cards: List<ForYouCard>? = null,
     val selectedId: String? = null,
+    internal val reflection: String? = null,
     internal val readFailed: Boolean = false,
     internal val initialReadStartedAt: TimeMark? = null,
     private val pendingAction: ForYouAction? = null,
@@ -70,6 +72,9 @@ internal constructor(
     internal val feedbackOpen: Boolean = false,
     internal val unavailableSources: Set<String> = emptySet(),
     internal val sourceTitles: Map<String, String> = emptyMap(),
+    // A pause event can leave the ranked page while its dismissal is still unresolved.
+    internal val confirmedEnableEventIds: Set<String> = emptySet(),
+    internal val confirmationRevision: Long = 0,
     internal val notice: FeedbackReceipt<ForYouNotice>? = null,
     internal val refreshFailure: FeedbackReceipt<Int>? = null,
     val openChat: String? = null,
@@ -85,6 +90,9 @@ internal constructor(
 
     internal fun isPending(cardId: String, action: ForYouAction) =
         selectedId == cardId && pendingAction == action
+
+    internal fun isEnableConfirmed(card: ForYouCard?) =
+        card is ForYouCard.Automation && card.id in confirmedEnableEventIds
 
     internal fun displayedSource(card: ForYouCard): String? =
         (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in unavailableSources }
@@ -173,7 +181,13 @@ class ForYouModel(
             load()
         } else {
             mutable.update {
-                it.copy(feedbackOpen = false, notice = null, refreshFailure = null, openChat = null)
+                it.copy(
+                    feedbackOpen = false,
+                    notice = null,
+                    refreshFailure = null,
+                    openChat = null,
+                    reflection = null,
+                )
             }
         }
     }
@@ -181,6 +195,31 @@ class ForYouModel(
     fun refresh() {
         refreshSummary()
         if (visible) load()
+    }
+
+    private suspend fun <T : Any> readRefresh(
+        canRead: () -> Boolean,
+        clearPending: () -> Unit,
+        read: suspend () -> T,
+    ): T {
+        var result: T? = null
+        val failure =
+            retryBoundedReadWithRemaining(canRead) { remaining ->
+                clearPending()
+                try {
+                    result = read()
+                    null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    // Only an early failure can hand off to a refresh queued during this attempt.
+                    if (remaining == 0) clearPending()
+                    error
+                }
+            }
+        if (failure != null) throw failure
+        return result ?: throw CancellationException("For you read retired")
     }
 
     private fun refreshSummary() {
@@ -198,10 +237,11 @@ class ForYouModel(
                         try {
                             responsesReady.await()
                             val unread =
-                                readWithBoundedRetry({ foreground && authorized() }) {
-                                    summaryDirty = false
-                                    service.unreadCount()
-                                }
+                                readRefresh(
+                                    canRead = { foreground && authorized() },
+                                    clearPending = { summaryDirty = false },
+                                    read = service::unreadCount,
+                                )
                             requireCurrent()
                             mutable.update { it.copy(unreadCount = unread) }
                         } catch (cancelled: CancellationException) {
@@ -275,14 +315,16 @@ class ForYouModel(
     private fun canReadDeck(): Boolean = foreground && visible && authorized()
 
     private suspend fun readDeck() {
-        // Cached inboxes can open this screen before the verified composer is available.
-        val responses = responsesReady.await()
+        val responses: ForYouResponses
         try {
+            // Cached inboxes can open this screen before the verified composer is available.
+            responses = responsesReady.await()
             val page =
-                readWithBoundedRetry(::canReadDeck) {
-                    deckDirty = false
-                    service.cards()
-                }
+                readRefresh(
+                    canRead = ::canReadDeck,
+                    clearPending = { deckDirty = false },
+                    read = service::cards,
+                )
             requireCurrent()
             // A lagging feed read can still offer an input we already confirmed.
             val cards =
@@ -371,6 +413,29 @@ class ForYouModel(
             unavailableSources = state.unavailableSources.intersect(sources),
             sourceTitles = state.sourceTitles.filterKeys { it in sources },
         )
+    }
+
+    // The completed screen owns this read. Leaving it cancels the request without delaying cards.
+    internal suspend fun loadReflection() {
+        requireCurrent()
+        if (mutable.value.cards?.isEmpty() != true) return
+        val text =
+            try {
+                service.reflection()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                requireCurrent()
+                if (error.isAuthorizationLostFailure()) {
+                    evictAuthorizationLost(error, currentCoroutineContext()[Job])
+                    return
+                }
+                null
+            }
+        requireCurrent()
+        mutable.update { state ->
+            if (state.cards?.isEmpty() == true) state.copy(reflection = text) else state
+        }
     }
 
     internal fun shown(id: String) {
@@ -485,6 +550,10 @@ class ForYouModel(
                 is ForYouAction.Respond -> state.feedbackOpen
                 is ForYouAction.Source ->
                     cardActionsVisible && state.displayedSource(card) == action.id
+                ForYouAction.EnableAutomation ->
+                    cardActionsVisible &&
+                        card is ForYouCard.Automation &&
+                        !state.isEnableConfirmed(card)
                 else -> cardActionsVisible
             }
         if (!actionVisible) return
@@ -572,20 +641,11 @@ class ForYouModel(
                             }
                             remove(card)
                         }
-                        ForYouAction.EnableAutomation,
+                        ForYouAction.EnableAutomation ->
+                            enableAutomation(card as ForYouCard.Automation)
                         ForYouAction.DismissEvent -> {
-                            if (action == ForYouAction.EnableAutomation) {
-                                service.enableAutomation(
-                                    (card as ForYouCard.Automation).content.automationId,
-                                )
-                            }
                             settleIfGone { service.dismissEvent(card.id) }
-                            remove(
-                                card,
-                                R.string.for_you_automation_enabled.takeIf {
-                                    action == ForYouAction.EnableAutomation
-                                },
-                            )
+                            remove(card)
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -796,6 +856,26 @@ class ForYouModel(
         if (visible) mutable.update { it.copy(openChat = source.id) }
     }
 
+    private suspend fun enableAutomation(card: ForYouCard.Automation) {
+        service.enableAutomation(card.content.automationId)
+        requireCurrent()
+        val message = R.string.for_you_automation_enabled
+        try {
+            settleIfGone { service.dismissEvent(card.id) }
+        } catch (error: Exception) {
+            if (error is CancellationException || error.isWorkspaceSessionFailure()) throw error
+            requireCurrent()
+            val state = mutable.value
+            confirm(
+                state.copy(confirmedEnableEventIds = state.confirmedEnableEventIds + card.id),
+                card.id,
+                message,
+            )
+            return
+        }
+        remove(card, message)
+    }
+
     private suspend fun remove(
         card: ForYouCard,
         message: Int? = null,
@@ -803,14 +883,26 @@ class ForYouModel(
     ) {
         requireCurrent()
         responsesReady.await().finish(card.id, retainReceipt)
-        mutable.value =
-            pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
-                .copy(
-                    notice = message?.takeIf { visible }?.let { FeedbackReceipt(ForYouNotice(it)) },
-                )
+        val next = pruneForDeck(mutable.value.cards.orEmpty().filterNot { it.id == card.id })
+        val settled =
+            if (next.isEnableConfirmed(card))
+                next.copy(confirmedEnableEventIds = next.confirmedEnableEventIds - card.id)
+            else next
+        confirm(settled, card.id, message)
         refreshSummary()
         currentCoroutineContext().ensureActive()
         deckDirty = true
+    }
+
+    private fun confirm(next: ForYouState, cardId: String, message: Int?) {
+        mutable.value =
+            next.copy(
+                confirmationRevision = next.confirmationRevision + 1,
+                notice =
+                    message
+                        ?.takeIf { visible }
+                        ?.let { FeedbackReceipt(ForYouNotice(it, cardId = cardId)) },
+            )
     }
 
     private fun announce(message: Int, cardId: String? = null) {
@@ -852,9 +944,11 @@ class ForYouModel(
             pruneForDeck(emptyList())
                 .copy(
                     cards = null,
+                    reflection = null,
                     readFailed = true,
                     unreadCount = 0,
                     pendingAction = null,
+                    confirmedEnableEventIds = emptySet(),
                     notice = null,
                     refreshFailure = null,
                     openChat = null,
@@ -885,11 +979,15 @@ internal fun ForYouState.withCards(next: List<ForYouCard>): ForYouState {
             ?: next.getOrNull(position.coerceIn(0, (next.size - 1).coerceAtLeast(0)))?.id
     return copy(
         cards = next,
+        reflection = reflection?.takeIf { next.isEmpty() },
         selectedId = nextId,
         readFailed = false,
         initialReadStartedAt = null,
         direction = direction?.takeIf { it.cardId == nextId },
         feedbackOpen = feedbackOpen && nextId != null && nextId == selectedId,
-        notice = notice?.takeIf { it.value.cardId == null || it.value.cardId == nextId },
+        notice =
+            notice?.takeIf {
+                !it.value.isFailure || it.value.cardId == null || it.value.cardId == nextId
+            },
     )
 }

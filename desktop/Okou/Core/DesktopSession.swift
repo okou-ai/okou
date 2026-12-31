@@ -21,17 +21,18 @@ public struct DesktopSessionSnapshot: Sendable, Equatable {
 
   public init(
     loaded: Bool, active: Bool, identity: DesktopSessionIdentity?,
-    email: String? = nil, organizationName: String? = nil
+    email: String? = nil, organizationName: String? = nil, expiresAt: Date? = nil
   ) {
     self.loaded = loaded
-    self.active = active
+    // The cached SDK status can still be active after the absolute session deadline.
+    self.active = active && (expiresAt ?? .distantFuture) > Date()
     self.identity = identity
     self.email = email
     self.organizationName = organizationName
   }
 }
 
-/// Clerk stays in the App target; Core consumes values and the authentication boundary.
+/// OkouNative owns Clerk. Core consumes session values through this boundary.
 @MainActor
 public protocol DesktopSessionSource: Sendable {
   var snapshot: DesktopSessionSnapshot { get }
@@ -48,17 +49,27 @@ public struct DesktopSessionState: Sendable {
   public var canAuthenticateHost = false
   public var email = ""
   public var organizationName: String?
-  fileprivate var enabledFeatures: Set<String> = []
+  // A missing response grants no capabilities, but only a successful
+  // response can select a workspace's main window.
+  fileprivate var workspaceFeatures: Set<String>?
+  private var enabledFeatures: Set<String> { workspaceFeatures ?? [] }
   public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
-  public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
-  public var webChatIdentity: DesktopSessionIdentity? {
-    guard enabledFeatures.contains("desktopWebChat"), canAuthenticateHost,
-      let identity, identity.organizationId != nil else { return nil }
-    return identity
-  }
-  public var onboardingAvailable: Bool { enabledFeatures.contains("desktopOnboarding") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
+
+  public enum Destination: Equatable, Sendable {
+    case connecting, signIn, workspace, retry, status, chat
+  }
+
+  public var destination: Destination {
+    if preparing { return .connecting }
+    guard let identity else { return .signIn }
+    guard canAuthenticateHost, identity.organizationId != nil else { return .workspace }
+    guard let workspaceFeatures else { return error == nil ? .connecting : .retry }
+    return workspaceFeatures.contains("desktopWebChat") ? .chat : .status
+  }
+
+  public var webChatIdentity: DesktopSessionIdentity? { destination == .chat ? identity : nil }
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -69,7 +80,7 @@ public struct DesktopSessionState: Sendable {
 @MainActor
 public final class DesktopSessionCoordinator {
   public private(set) var state = DesktopSessionState()
-  public private(set) var wantsOnline = true
+  public private(set) var requiresReconnect = false
   private let source: any DesktopSessionSource
   private let api: APIClient
   private let stopHost: @MainActor @Sendable () async -> Void
@@ -116,6 +127,31 @@ public final class DesktopSessionCoordinator {
     receiveSnapshot()
     requestRefresh(refreshSource: refreshSource)
     while let task = refreshTask { await task.value }
+  }
+
+  /// A helper event can arrive before Clerk's observation callback.
+  public func validateChatSession(_ owner: DesktopSessionIdentity) -> Bool {
+    guard !paused, !stopped, state.webChatIdentity == owner else { return false }
+    let snapshot = source.snapshot
+    guard snapshot.active, snapshot.identity == owner else {
+      receiveSnapshot()
+      return false
+    }
+    return true
+  }
+
+  public enum ChatRecovery: Equatable {
+    case ignore, reopen, showFailure
+  }
+
+  public func recoverChatSession(
+    for owner: DesktopSessionIdentity, allowRetry: Bool
+  ) async -> ChatRecovery {
+    guard validateChatSession(owner) else { return .ignore }
+    // The Web session has its own lifetime. Only Native can authorize a fresh transfer.
+    await synchronize(refreshSource: true)
+    guard !Task.isCancelled, validateChatSession(owner) else { return .ignore }
+    return allowRetry && !state.retryingConnection ? .reopen : .showFailure
   }
 
   private func receiveSnapshot() {
@@ -235,7 +271,7 @@ public final class DesktopSessionCoordinator {
           ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
         if switches.status == 403 {
           try checkIdentity(identity, generation: current)
-          state.enabledFeatures = []
+          state.workspaceFeatures = nil
           state.error = "Desktop feature switches are unavailable."
           publish()
           return
@@ -248,7 +284,7 @@ public final class DesktopSessionCoordinator {
         enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
       }
       try checkIdentity(identity, generation: current)
-      state.enabledFeatures = enabled
+      state.workspaceFeatures = enabled
       state.error = nil
       recoveryAttempt = 0
       publish()
@@ -263,7 +299,13 @@ public final class DesktopSessionCoordinator {
       state.retryingConnection = code == "network_error" || error is URLError
       state.preparing = state.retryingConnection && !state.signedIn
       state.error = error.localizedDescription
-      state.enabledFeatures = []
+      if state.retryingConnection {
+        // Keep only the last verified window choice during an outage. A new
+        // session or workspace starts with fresh state and no window choice.
+        state.workspaceFeatures?.formIntersection(["desktopWebChat"])
+      } else {
+        state.workspaceFeatures = nil
+      }
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -300,7 +342,7 @@ public final class DesktopSessionCoordinator {
     let snapshot = source.snapshot
     guard snapshot.active, snapshot.identity == identity else {
       receiveSnapshot()
-      throw DesktopFailure("unauthenticated", "Desktop account changed. Go offline and reconnect.")
+      throw DesktopFailure("unauthenticated", "Desktop account changed. Reconnect to continue.")
     }
     return try await readToken(
       identity: identity, generation: generation, forceRefresh: forceRefresh)
@@ -326,8 +368,9 @@ public final class DesktopSessionCoordinator {
     guard !stopped else { throw CancellationError() }
     do {
       try await action()
+      requiresReconnect = false
     } catch {
-      setOnlineIntent(false)
+      requiresReconnect = true
       await resumeAfterTransition()
       throw error
     }
@@ -347,18 +390,18 @@ public final class DesktopSessionCoordinator {
 
   public func authorityRejected(_ failure: HostAuthorityFailure) {
     guard !paused, !stopped else { return }
-    setOnlineIntent(false)
+    requiresReconnect = true
     if failure == .permissionDenied {
-      state.enabledFeatures = []
+      state.workspaceFeatures = nil
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)
   }
 
-  public func setOnlineIntent(_ online: Bool) {
-    guard !stopped, wantsOnline != online else { return }
-    wantsOnline = online
-    publish()
+  public func prepareForReconnect() async {
+    guard !paused, !stopped, state.canAuthenticateHost else { return }
+    requiresReconnect = false
+    await stopHost()
   }
 
   private func reject(
@@ -368,7 +411,7 @@ public final class DesktopSessionCoordinator {
       source.snapshot.active, source.snapshot.identity == identity
     else { return true }
     guard [401, 403, 426].contains(response.status) else { return false }
-    setOnlineIntent(false)
+    requiresReconnect = true
     if response.status == 403 {
       verifiedIdentity = nil
       state = DesktopSessionState()
@@ -412,7 +455,10 @@ public final class DesktopSessionCoordinator {
   private func checkIdentity(_ identity: DesktopSessionIdentity, generation current: Int) throws {
     try checkLifetime(current)
     let snapshot = source.snapshot
-    guard snapshot.active, snapshot.identity == identity else { throw CancellationError() }
+    guard snapshot.active, snapshot.identity == identity else {
+      receiveSnapshot()
+      throw CancellationError()
+    }
   }
 
   private func boundedSourceRefresh() async throws {
@@ -443,7 +489,6 @@ public final class DesktopSessionCoordinator {
 
   public func stop() async {
     stopped = true
-    wantsOnline = false
     generation += 1
     pendingRefresh = false
     updatesTask?.cancel()

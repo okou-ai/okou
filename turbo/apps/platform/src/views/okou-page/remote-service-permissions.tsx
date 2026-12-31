@@ -63,14 +63,6 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
   }
 }
 
-export function serviceGroupLabel(service: "control" | "forward") {
-  return i18n.t(($) => {
-    return service === "forward"
-      ? $.remoteDevices.usage.network
-      : $.remoteDevices.serviceControl;
-  });
-}
-
 export function serviceSummary(services: RemoteServicePolicy[], time: number) {
   const policy = controlPolicy(services, time);
   if (!policy) {
@@ -273,10 +265,7 @@ export function ServicePermissionButton({
                   )}
                   aria-description={summary}
                 >
-                  <SlidersHorizontal
-                    size={size === "icon-sm" ? 16 : 15}
-                    aria-hidden
-                  />
+                  <SlidersHorizontal aria-hidden />
                 </Button>
               }
             />

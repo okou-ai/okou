@@ -1,8 +1,9 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
+import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -193,7 +194,17 @@ test("chat-navigation-artifact-sidebar-011 fullscreen and list navigation keep t
   const link = await findAction("link", "Open in a new window", reopened);
   expect(link).toHaveAttribute("href", launchUrl);
   expect(link).toHaveAttribute("target", "_blank");
-  click(await findAction("button", "Enter fullscreen", reopened));
+  const expand = await findAction("button", "Enter fullscreen", reopened);
+  const close = await findAction("button", "Close artifact", reopened);
+  for (const [before, after] of [
+    [expand, link],
+    [link, close],
+  ] as const) {
+    expect(
+      before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  click(expand);
   await preview();
   expect(location.href).toBe(original);
   await userEvent.keyboard("{Escape}");
@@ -238,13 +249,17 @@ test("chat-navigation-artifact-sidebar-014 the resources dialog lists the releas
     "Earlier project notes",
   );
   mockArtifactConversation(context, { catalog: [] });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts:
-        query.chatThreadId === NAVIGATION_ARTIFACT_THREAD_ID ? [item] : [other],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    [
+      item,
+      {
+        ...other,
+        sourceChatThread: { id: crypto.randomUUID(), title: "Elsewhere" },
+      },
+    ],
+    NAVIGATION_ARTIFACT_THREAD_ID,
+  );
   await setupPage({ context, path: "/chats/" + NAVIGATION_ARTIFACT_THREAD_ID });
   click(await findAction("button", "Artifacts and chats"));
   const list = await screen.findByRole("dialog", {
@@ -372,7 +387,8 @@ test("Explain unavailable email cards in a conversation", async () => {
     }
     return respond(200, {
       mailDraftId: params.mailDraftId,
-      mailDraftUrl: `https://app.okou.ai/mail/drafts/${params.mailDraftId}`,
+      mailDraftUrl:
+        "https://app.okou.ai/actions/" + params.mailDraftId.toLowerCase(),
       mailDraft: draft,
     });
   });
@@ -381,9 +397,9 @@ test("Explain unavailable email cards in a conversation", async () => {
       [
         "Both emails from earlier:",
         "",
-        `https://app.okou.ai/mail/drafts/${DELETED_ID}`,
+        mailUrl(context, DELETED_ID),
         "",
-        `https://app.okou.ai/mail/drafts/${RECONNECT_ID}`,
+        mailUrl(context, RECONNECT_ID),
       ].join("\n"),
     ),
   });

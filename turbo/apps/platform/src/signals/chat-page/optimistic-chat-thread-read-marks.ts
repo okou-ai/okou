@@ -21,19 +21,20 @@ export const optimisticReadMarks$ = computed((get) => {
 });
 
 export const recordOptimisticReadMark$ = command(
-  ({ get, set }, threadId: string, cursor?: number) => {
+  (
+    { get, set },
+    threadId: string,
+    mark: ReadMark = { at: now(), confirmed: false },
+  ) => {
     const existing = get(internalOptimisticReadMarks$);
     const previous = existing.get(threadId);
-    const markedAt = cursor ?? now();
     if (
       previous &&
-      (previous.at > markedAt ||
-        (previous.at === markedAt && previous.confirmed))
+      (previous.at > mark.at || (previous.at === mark.at && previous.confirmed))
     ) {
       return;
     }
     const next = new Map(existing);
-    const mark = { at: markedAt, confirmed: cursor !== undefined };
     next.delete(threadId);
     next.set(threadId, mark);
     if (next.size > MAX_READ_MARKS) {

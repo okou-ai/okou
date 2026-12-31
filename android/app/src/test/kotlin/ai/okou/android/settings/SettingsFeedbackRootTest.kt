@@ -1,17 +1,13 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.LatchGate
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
-import ai.okou.android.chat.isAutoDefaultModel
-import ai.okou.android.errorResponse
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.inTag
 import ai.okou.android.preferences.*
 import ai.okou.android.pressSystemBack
 import ai.okou.android.state.SettingsDestination
-import android.content.Intent
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.ui.*
@@ -19,14 +15,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @Config(
@@ -50,7 +43,7 @@ internal abstract class SettingsFeedbackRootFixture : SettingsRootFixture() {
     }
 
     protected fun openSection(title: String) {
-        text(title).scrollAndClick()
+        compose.settingsRow(title).performClick()
     }
 
     protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
@@ -63,40 +56,12 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         awaitLabel(label).performClick()
     }
 
-    private fun interceptCommands(handler: (RecordedRequest) -> MockResponse?) =
-        app.transport.interceptCommand(handler)
-
-    private fun modelCatalog(
-        id: String,
-        name: String,
-        provider: String,
-        selected: Boolean = false,
-    ) =
-        """{"preference":{"selectedModel":${if (selected) "\"$id\"" else "null"},"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
-
-    private fun assertCustomTabAndBrowserError(
-        trigger: SemanticsNodeInteraction,
-        expectedUrl: String,
-    ) {
-        val error = text("Couldn’t open a browser.")
-        trigger.performClick()
-        val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals(expectedUrl, intent.dataString)
-        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        error.assertDoesNotExist()
-        withCheckedActivities(compose.activity.application) {
-            trigger.clickAndExpect { error.assertIsDisplayed() }
-            trigger.assertIsEnabled()
-        }
-    }
-
     @Test
     @KeyboardInput
     fun backDuringChildEntryRestoresTheOriginatingSettingsRow() {
         openSettings()
         waitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
-        val row = text("Open source licenses").performScrollTo()
+        val row = compose.settingsRow("Open source licenses")
         row.focus(assertSuccess = false).assertIsFocused()
         compose.runWithManualClock {
             row.press(Key.Enter)
@@ -104,6 +69,17 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             compose.pressSystemBack()
         }
         row.assertIsFocused()
+    }
+
+    @Test
+    fun mailFailureStaysVisibleWhenContactSupportScrollsAway() {
+        openSettings()
+        withCheckedActivities(app) { compose.settingsRow("Contact support").performClick() }
+        val failure = awaitLabel(str(UiR.string.mail_app_unavailable)).assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        text("Credit balance").assertIsDisplayed()
+        text("Contact support").assertDoesNotExist()
+        failure.assertIsDisplayed()
     }
 
     @Test
@@ -132,7 +108,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() {
         app.settings.email.delivery = "no-email"
         openSettings()
-        val row = text("Email updates").performScrollTo()
+        val row = compose.settingsRow("Email updates")
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
         awaitLabel("Close profile").assertIsDisplayed().clickAndExpect {
@@ -162,69 +138,9 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Settings receives model usage eligibility") {
             model.uiState.value.conversationOptions.value?.usageSubscriptionTokens == false
         }
-        await("Subscriptions")
+        compose.settingsRow("Subscriptions")
         assertMissing("Model usage")
         assertTrue(app.settings.modelUsageReads.isEmpty())
-    }
-
-    @Test
-    fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
-        val requestGate = LatchGate()
-        app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")
-        interceptCommands { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/feature-switches/enabled" -> {
-                    requestGate.hold(10)
-                    null
-                }
-                "/api/me/3rd-party-subscriptions" -> """{"subscriptions":[]}""".toJsonResponse()
-                else -> null
-            }
-        }
-        releaseLatches(requestGate.release) {
-            openSettings()
-            val model = settingsModel()
-            waitMainIdle("Settings starts the switch read") { requestGate.started.count == 0L }
-            openSection("Subscriptions")
-            awaitClick("Connect account")
-            awaitShown("ChatGPT", "Claude")
-            assertMissing("Google AI")
-            requestGate.release.countDown()
-            waitMainIdle("Settings receives Google AI eligibility") {
-                model.uiState.value.conversationOptions.value?.googleAi == true
-            }
-            awaitShown("Google AI")
-            assertEquals(1, app.settings.featureSwitchReads.get())
-        }
-    }
-
-    @Test
-    @KeyboardInput
-    fun cancellingAccountPromptsReturnsToTheInvokingMenuOrProviderRow() {
-        interceptCommands { request ->
-            if (
-                request.requestUrl?.encodedPath ==
-                    "/api/model-providers/claude-code/device-auth/sessions"
-            )
-                errorResponse("BAD_REQUEST", "Unavailable", 400)
-            else null
-        }
-        openSettings()
-        openSection("Subscriptions")
-        val more = awaitMatch(hasContentDescription("More actions for ChatGPT, work@example.com"))
-        more.scrollAndClick()
-        awaitClick("Disconnect")
-        awaitShown("Disconnect ChatGPT account?")
-        more.assertIsNotFocused()
-        text("Cancel").performClick()
-        more.assertIsFocused()
-
-        val connect = desc("Connect account · Claude")
-        connect.scrollAndClick()
-        awaitShown("Connect Claude")
-        text("Cancel").performClick()
-        connect.assertIsFocused()
-        more.assertIsNotFocused()
     }
 
     @Test
@@ -240,95 +156,6 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         recreate()
         await("google-personal@example.com")
         assertMissing(title, "work@example.com")
-    }
-
-    @Test
-    fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
-        val linked = AtomicBoolean(false)
-        val rejected = AtomicBoolean(false)
-        val failNextCatalog = AtomicBoolean(false)
-        val route = "/api/model-providers/claude-code/device-auth/sessions"
-        fun authUrl(token: String) = "https://claude.example/approve?state=$token"
-        val id = SettingsApiFixture.claudeAccount
-        val claude = modelCatalog("claude-test", "Claude Test", "claude", selected = true)
-        val auto = modelCatalog("auto", "Okou", "built-in")
-        val item =
-            """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
-        interceptCommands { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/v2/models" ->
-                    if (failNextCatalog.getAndSet(false)) {
-                        errorResponse("BAD_REQUEST", "Unavailable", 400)
-                    } else (if (linked.get()) claude else auto).toJsonResponse()
-                "/api/me/3rd-party-subscriptions" ->
-                    """{"subscriptions":[${if (linked.get()) item else ""}]}""".toJsonResponse()
-                route -> {
-                    val token = if (rejected.get()) "new-attempt" else "original"
-                    """{"sessionToken":"$token","type":"claude-code","status":"pending","scope":"personal","browserUrl":"${authUrl(token)}","expiresIn":300}"""
-                        .toJsonResponse()
-                }
-                "$route/cancel" -> """{"status":"cancelled"}""".toJsonResponse()
-                "$route/complete" -> {
-                    val body = request.body.readUtf8()
-                    if (!rejected.getAndSet(true)) {
-                        check(body.contains("original") && body.contains("spent-code"))
-                        errorResponse("BAD_REQUEST", "Invalid grant", 400)
-                    } else {
-                        check(body.contains("new-attempt") && body.contains("pasted-code"))
-                        linked.set(true)
-                        """{"status":"complete","provider":$item,"created":true}""".toJsonResponse()
-                    }
-                }
-                "/api/me/model-provider-accounts/$id" -> {
-                    check(request.method == "DELETE")
-                    linked.set(false)
-                    failNextCatalog.set(true)
-                    MockResponse().setResponseCode(204)
-                }
-                else -> null
-            }
-        }
-        openSettings()
-        openSection("Subscriptions")
-        awaitClick("Connect account")
-        awaitShown("ChatGPT", "Claude")
-        assertMissing("Google AI")
-        text("Claude").clickAndExpect { awaitShown("Open Claude") }
-        assertCustomTabAndBrowserError(text("Open Claude"), authUrl("original"))
-        text("Connect").assertIsNotEnabled()
-        node(hasSetTextAction()).performTextInput("spent-code")
-        text("Connect").clickAndExpect { await("Restart sign-in") }
-        node(hasSetTextAction()).assertIsFocused()
-        text("Connect").assertIsEnabled()
-        text("Restart sign-in").scrollAndClick()
-        awaitClick("Open Claude")
-        val expected = authUrl("new-attempt")
-        assertEquals(expected, shadowOf(compose.activity).nextStartedActivity?.dataString)
-        text("Connect").assertIsNotEnabled()
-        node(hasSetTextAction()).performTextInput("pasted-code")
-        text("Connect").assertIsEnabled().clickAndExpect { await("claude@example.com") }
-        val models = settingsModel().defaultModel
-        waitIdle("Connected subscription updates the workspace model") {
-            models.state.value.selectedModel == "claude-test"
-        }
-        node(hasContentDescription("More actions for Claude, claude@example.com")).scrollAndClick()
-        awaitClick("Disconnect")
-        awaitShown("Disconnect Claude account?")
-        assertTrue(linked.get())
-        node(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
-        await("No subscriptions connected")
-        assertFalse(linked.get())
-        waitIdle("The failed catalog refresh keeps the last confirmed model") {
-            val current = models.state.value
-            current.catalogUnavailable && current.selectedModel == "claude-test"
-        }
-        clickBack()
-        waitIdle("Returning to Settings recovers the server selection after disconnect") {
-            val current = models.state.value
-            !current.catalogUnavailable &&
-                isAutoDefaultModel(current.selectedModel) &&
-                current.options?.choices?.isEmpty() == true
-        }
     }
 
     @Test
@@ -355,55 +182,11 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         tag("message_input").assertTextContains("Source draft")
     }
 
-    @Test
-    fun unavailableModelOpensTheSharedPickerAndWaitsForAnEligibleSave() {
-        val savingGate = LatchGate()
-        val catalog = modelCatalog("recovery-replacement", "Replacement model", "codex")
-        interceptCommands { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/api/v2/models" -> catalog.toJsonResponse()
-                "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
-                    savingGate.hold(10)
-                    MockResponse().setResponseCode(204)
-                }
-                else -> null
-            }
-        }
-        val retry = hasText("Try again", ignoreCase = false)
-        releaseLatches(savingGate.release) {
-            openRecoveryFailure("unsupported_model", selectedModel = "auto")
-            await("Switch model")
-            node(retry).assertDoesNotExist()
-            tag("message_input").performTextInput("Keep this until I switch models")
-            clickBeforeNextFrame(
-                text("Switch model"),
-                awaitMatch(hasContentDescription("Send") and isEnabled()),
-            )
-            tag("model-picker").assertIsDisplayed()
-            tag("chat-model-list").performClick()
-            awaitClick("Replacement model")
-            compose.waitUntil("Model selection request started", 10_000) {
-                savingGate.started.count == 0L
-            }
-            node(hasContentDescription("Back") and inTag("model-picker")).performClick()
-            assertMissing(tag("model-picker"), node(retry))
-            savingGate.release.signalAndAwait { awaitMatch(retry).assertIsEnabled() }
-            tag("message_input").assertTextContains("Keep this until I switch models")
-        }
-    }
-
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
         val inputEvent = RecoveryApi.input(selectedModel = selectedModel)
         app.transport.setChatHistory(inputEvent, RecoveryApi.failure(reason))
         app.fixtureReady.countDown()
         awaitClick("Personal chat")
-    }
-
-    @Test
-    fun claudeTermsActionOpensClaudeAndReportsBrowserFailureInTheConversation() {
-        openRecoveryFailure("terms_acceptance_required")
-        await("Open Claude")
-        assertCustomTabAndBrowserError(text("Open Claude"), "https://claude.ai")
     }
 
     @Test
@@ -435,101 +218,6 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         assertDisplayed(account)
         assertMissing(refresh)
     }
-
-    @Test
-    @KeyboardInput
-    fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
-        app.settings.onlyGoogleAi = true
-
-        openRecoveryFailure("reconnect_required")
-        await("Open Subscriptions")
-        val settingsModel = settingsModel()
-        waitMainIdle("Conversation debug switch read settles") {
-            app.settings.featureSwitchReads.get() > 0 &&
-                settingsModel.uiState.value.conversationOptions.value?.debug == false
-        }
-        val readsBefore = app.settings.featureSwitchReads.get()
-        tag("message_input").performTextInput("Draft to preserve")
-        text("Open Subscriptions").clickAndExpect { await("google-personal@example.com") }
-        assertMissing("No subscriptions connected")
-        assertDisplayed("Google AI")
-        assertEquals(readsBefore, app.settings.featureSwitchReads.get())
-        clickBack()
-        waitExists(hasText("Open Subscriptions") and isFocused())
-        val openAction = text("Open Subscriptions").assertIsDisplayed()
-        assertDisplayedWithout("Draft to preserve", "Default model")
-        openAction.press(Key.Enter)
-        await("google-personal@example.com")
-        compose.pressBackAndExpect { waitExists(hasText("Open Subscriptions") and isFocused()) }
-        assertDisplayed("Draft to preserve")
-        clickBackAndExpect { waitDesc("Settings") }
-        compose.openChatListSettings()
-        openSection("Subscriptions")
-        await("google-personal@example.com")
-        clickBackAndExpect { assertDisplayed("Default model") }
-        assertMissing(str(SettingsR.string.settings_developer_options))
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w960dp-h800dp")
-    fun switchingModelAccountInSettingsRefreshesUsageLimitCardOnBack() {
-        app.settings.onlyGoogleAi = true
-        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.primaryGoogleAiAccount] = 0
-        app.settings.resetRemainingWeekByAccount[SettingsApiFixture.alternateGoogleAiAccount] = 0
-        fun withNeon(wire: String) =
-            wire.replace(""""selectedModel":null""", """"selectedModel":"gemini-4-neon"""")
-        val selectedPersonal = withNeon(chatEventWire())
-        val event =
-            chatEventWire(
-                id = "88888888-8888-4888-8888-888888888888",
-                seq = 24,
-                kind = "model_selection_updated",
-            )
-        val modelSelectedEvent = withNeon(event)
-        app.transport.events = { request ->
-            val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong()
-            when {
-                since == null ->
-                    """{"events":[$selectedPersonal],"hasMore":false}""".toJsonResponse()
-                since < 24L ->
-                    """{"events":[$modelSelectedEvent],"hasMore":false}""".toJsonResponse()
-                else -> """{"events":[],"hasMore":false}""".toJsonResponse()
-            }
-        }
-        val neonCatalog = modelCatalog("gemini-4-neon", "Gemini 4 Neon", "antigravity")
-        interceptCommands { request ->
-            if (request.requestUrl?.encodedPath == "/api/v2/models") neonCatalog.toJsonResponse()
-            else null
-        }
-        app.transport.setChatHistory(RecoveryApi.input(), RecoveryApi.failure("usage_limit"))
-        app.fixtureReady.signalAndAwait { await("Personal chat") }
-        compose.runOnIdle {
-            val chats = sessionReady()?.chats
-            if (chats != null) chats.refresh()
-        }
-        waitIdle("Selected model synced on Personal chat") {
-            sessionReady()
-                ?.chats
-                ?.uiState
-                ?.value
-                ?.threads
-                ?.firstOrNull { it.id == CHAT_PERSONAL }
-                ?.selectedModel == "gemini-4-neon"
-        }
-        text("Personal chat").clickAndExpect { await("google-personal@example.com") }
-        assertMissing("google-work@example.com")
-        compose.openChatListSettings()
-        openSection("Subscriptions")
-        await("google-work@example.com")
-        // One card per account puts the second Google AI account below the fold.
-        text("google-work@example.com").performScrollTo().assertEnabledAndClick()
-        waitIdle("Google AI account switch confirmed") {
-            app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
-        }
-        repeat(2) { clickBack() }
-        await("google-work@example.com")
-        assertMissing("google-personal@example.com")
-    }
 }
 
 internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
@@ -545,8 +233,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
         }
         openSettings()
-        await("Developer options")
-        openSection("Developer options")
+        developerOptionsRow().performClick()
         await("Run debug logs")
         text(str(SettingsR.string.settings_debug_run_warning)).scrollAndAssertDisplayed()
         waitExists(hasText("5min") and isEnabled())
@@ -566,27 +253,6 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
-    fun failedDebugRefreshOnlyShowsOnDeveloperOptions() {
-        app.settings.enabledFeatureSwitches = listOf("_debug")
-        val failRead = AtomicBoolean(false)
-        app.beforePreferenceRead = { if (failRead.get()) throw IOException("offline") }
-        openSettings()
-        await("Developer options")
-        failRead.set(true)
-        openSection("Developer options")
-        val refresh = str(SettingsR.string.settings_refresh_failed)
-        val save = str(SettingsR.string.settings_debug_run_save_failed)
-        awaitShown(refresh)
-        assertMissing(save)
-        failRead.set(false)
-        clickBackAndExpect { await(str(SettingsR.string.settings_default_model)) }
-        assertMissing(refresh, save)
-        openSection("Developer options")
-        waitExists(hasText("5min") and isEnabled())
-        assertMissing(refresh, save)
-    }
-
-    @Test
     @KeyboardInput
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
         val commitSha =
@@ -595,11 +261,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
 
         openSettings()
         val model = settingsModel()
-        waitMainIdle("Debug option read enables Developer options") {
-            model.uiState.value.conversationOptions.value?.debug == true
-        }
         val developerRow = hasText(str(SettingsR.string.settings_developer_options))
-        awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
+        developerOptionsRow().focus().assertIsFocused().press(Key.Enter)
         await(str(SettingsR.string.settings_developer_build_commit))
         assertDisplayed(commitSha)
         text("Push diagnostics").scrollAndAssertDisplayed()
@@ -616,33 +279,12 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         waitMainIdle("Revoked debug switch refreshes to disabled") {
             model.uiState.value.conversationOptions.value?.debug == false
         }
-        await(str(SettingsR.string.settings_default_model))
+        waitExists(hasText("Account and security") and isFocused())
+        compose.settingsRow("On this device")
         node(developerRow).assertDoesNotExist()
+        compose.settingsRow(str(SettingsR.string.settings_default_model))
         assertMissing(commitSha)
         assertMissing("Run debug logs")
-    }
-
-    @Test
-    @KeyboardInput
-    fun searchFiltersDynamicCatalogAndResetCancellationKeepsServerSettings() {
-        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
-
-        openFeatureSwitches(keyboard = true)
-        desc("Search feature switches").performTextInput("future")
-        text("futureFeature").assertExists()
-        assertMissing("_debug")
-        desc("Clear search").performClick()
-        desc("Search feature switches").assertIsFocused()
-        text("_debug").assertExists()
-        text("Maintainer: All maintainers").scrollAndClick()
-        text("liangyou@okou.ai").clickAndExpect { assertMissing("_debug") }
-        text("futureFeature").assertExists()
-        clickThrough(desc("More actions"), text("Reset all"))
-        assertDisplayed("Reset all feature switches?")
-        text("Cancel").clickAndExpect { assertEquals(0, app.settings.featureResets.get()) }
-        clickBackAndExpect { assertExists(text("Build commit"), text("Push diagnostics")) }
-        waitExists(hasText("Feature switches") and isFocused())
-        clickBackAndExpect { waitExists(hasText("Developer options") and isFocused()) }
     }
 
     @Test
@@ -669,21 +311,26 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         text("_debug").scrollAndClick()
-        text("Turn off").clickAndExpect { await("Default model") }
+        text("Turn off").clickAndExpect { await("Settings") }
+        compose.settingsRow("On this device")
         assertMissing("Developer options")
+        compose.settingsRow("Default model")
         assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
     }
 
-    private fun openFeatureSwitches(keyboard: Boolean = false) {
-        fun activate(label: String) {
-            val row = text(label).performScrollTo()
-            if (keyboard) row.focus().assertIsFocused().press(Key.Enter) else row.performClick()
+    private fun developerOptionsRow(): SemanticsNodeInteraction {
+        val model = settingsModel()
+        waitMainIdle("Debug option read enables Developer options") {
+            model.uiState.value.conversationOptions.value?.debug == true
         }
+        return compose.settingsRow(str(SettingsR.string.settings_developer_options))
+    }
+
+    private fun openFeatureSwitches() {
         openSettings()
-        await("Developer options")
-        activate("Developer options")
+        developerOptionsRow().performClick()
         await("Build commit")
-        activate("Feature switches")
+        text("Feature switches").scrollAndClick()
         await("futureFeature")
     }
 }

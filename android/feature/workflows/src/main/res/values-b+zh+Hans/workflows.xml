@@ -133,4 +133,15 @@
     <string name="workflow_subject_required">输入要匹配的邮件主题文本。</string>
     <string name="workflow_calendar_id_required">输入日历 ID。</string>
     <string name="workspace_workflows">工作流</string>
+    <string name="skill_catalog_refresh_failed">暂时无法更新技能目录，显示已加载内容</string>
+    <string name="skill_empty">还没有技能</string>
+    <string name="skill_empty_scope">此范围暂无技能</string>
+    <string name="skill_instructions_heading">技能说明</string>
+    <string name="skill_no_matches">没有匹配的技能</string>
+    <string name="skill_scope_filter">按技能范围筛选</string>
+    <string name="skill_select">选择技能查看详情</string>
+    <string name="skill_shadowed">此命令对应你的私有技能。</string>
+    <string name="skill_unavailable">技能不可用</string>
+    <string name="skill_write_conflict">保存时此技能已更新。你的修改已保留。</string>
+    <string name="workspace_skills">技能</string>
 </resources>

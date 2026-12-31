@@ -25,7 +25,7 @@ async fn fresh_claim_does_not_wait_for_a_second_pool_lock_after_reservation() {
     let run_id = RunId::new_v4();
     handle.block_claim(run_id);
     let (_mode_tx, mode_rx) = watch::channel(RunnerMode::Running);
-    let cancel_tokens = RunCancellationRegistry::new();
+    let run_registry = RunControlRegistry::new();
     let notify = Arc::new(Notify::new());
     let tracker = IdleDestroyTracker::new(Arc::clone(&notify));
     let diagnostics =
@@ -37,7 +37,7 @@ async fn fresh_claim_does_not_wait_for_a_second_pool_lock_after_reservation() {
         idle_pool: &pool,
         status: &status,
         mode_rx: &mode_rx,
-        cancel_tokens: &cancel_tokens,
+        run_registry: &run_registry,
         provider: provider.as_ref(),
         budget: &budget,
         idle_destroy_tracker: &tracker,
@@ -67,7 +67,7 @@ async fn fresh_claim_does_not_wait_for_a_second_pool_lock_after_reservation() {
     assert!(futures_util::poll!(acceptance.as_mut()).is_pending());
     assert_eq!(budget.allocated(), (0, 0, 0));
     assert!(handle.claim_candidates().is_empty());
-    assert!(cancel_tokens.handle(run_id).await.is_none());
+    assert!(run_registry.handle(run_id).await.is_none());
 
     // Queue after initial selection, ahead of any optional second lookup.
     let next_holder = pool.lock();
@@ -87,7 +87,7 @@ async fn fresh_claim_does_not_wait_for_a_second_pool_lock_after_reservation() {
         "owned fresh capacity must reach claim without another pool acquisition"
     );
     acceptance_ready.try_recv().unwrap();
-    assert!(cancel_tokens.handle(run_id).await.is_some());
+    assert!(run_registry.handle(run_id).await.is_some());
 
     handle.unblock_claim(run_id);
     let outcome = tokio::time::timeout(Duration::from_secs(2), acceptance)
@@ -95,7 +95,7 @@ async fn fresh_claim_does_not_wait_for_a_second_pool_lock_after_reservation() {
         .expect("fresh rejection must release its lease while the pool remains locked");
     assert!(matches!(outcome, LocalAcceptanceOutcome::Deferred));
     assert_eq!(budget.allocated(), (0, 0, 0));
-    assert!(cancel_tokens.handle(run_id).await.is_none());
+    assert!(run_registry.handle(run_id).await.is_none());
     assert!(handle.completions.lock().unwrap().is_empty());
     assert!(next_holder.is_empty());
     drop(next_holder);

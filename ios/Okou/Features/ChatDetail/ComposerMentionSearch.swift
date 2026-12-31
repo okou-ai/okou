@@ -1,5 +1,6 @@
 import CCState
 import ChatData
+import ChatDomain
 import Foundation
 
 @MainActor
@@ -11,13 +12,18 @@ final class ComposerMentionSearch {
     let values: [ComposerMentionSuggestion]
   }
 
+  struct ArtifactRequest: Equatable, Sendable {
+    let keyword: String
+    let source: ComposerMentionSource
+    let directory: WorkspaceArtifactDirectory
+  }
+
   struct ArtifactMatches: Sendable {
-    let keyword: String?
+    let request: ArtifactRequest?
     let values: [ComposerMentionSuggestion]
   }
 
-  private let keyword = CCState.State<String?>(nil)
-  private let catalog: ChatArtifacts
+  private let artifactInput = CCState.State<ArtifactRequest?>(nil)
   private var artifactTask: Task<ArtifactMatches, Error>?
   private let store: CCState.Store
   private let input = CCState.State<Request?>(nil)
@@ -28,32 +34,33 @@ final class ComposerMentionSearch {
   init(store: CCState.Store, commands: ChatCommands) {
     self.store = store
     devices = commands.remoteDevices
-    catalog = commands.artifacts
   }
 
   lazy var artifacts = Computed<Task<ArtifactMatches, Error>> { [weak self] get, options in
     guard let self, !closed else { throw CancellationError() }
-    let query = try get(keyword)
+    let request = try get(artifactInput)
+    let directory = try request.map { try get($0.directory.value) }
     let signal = options.signal
-    let task = Task<ArtifactMatches, Error> { @MainActor [catalog] in
-      guard let query else { return ArtifactMatches(keyword: nil, values: []) }
-      let values = try await Self.searchArtifacts(query, catalog: catalog)
+    let task = Task<ArtifactMatches, Error> { @MainActor in
+      guard let request, let directory else { return ArtifactMatches(request: nil, values: []) }
+      let local = try await directory.value
       try Task.checkCancellation()
+      let values = Self.searchArtifacts(request, local: local)
       try signal.checkCancellation()
-      return ArtifactMatches(keyword: query, values: values)
+      return ArtifactMatches(request: request, values: values)
     }
     artifactTask = task
     signal.onCancel { task.cancel() }
     return task
   }
 
-  private static func searchArtifacts(_ query: String, catalog: ChatArtifacts) async throws
-    -> [ComposerMentionSuggestion]
-  {
-    try await Task.sleep(for: .milliseconds(180))
-    try Task.checkCancellation()
-    let results = try await catalog.mentions(keyword: query)
-    try Task.checkCancellation()
+  private static func searchArtifacts(
+    _ request: ArtifactRequest, local: ArtifactIndex
+  ) -> [ComposerMentionSuggestion] {
+    let source = request.source
+    let results = local.mentions(
+      keyword: request.keyword, threads: source.threads, ranked: source.rankArtifacts,
+      threadID: source.threadID, projectID: source.projectID)
     return results.map {
       ComposerMentionSuggestion(
         referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)
@@ -92,12 +99,12 @@ final class ComposerMentionSearch {
     }
   }
 
-  func updateArtifacts(_ query: String?) {
+  func updateArtifacts(_ request: ArtifactRequest?) {
     guard !closed else { return }
     do {
-      guard try store.get(keyword) != query else { return }
+      guard try store.get(artifactInput) != request else { return }
       artifactTask?.cancel()
-      try store.set(keyword, query)
+      try store.set(artifactInput, request)
     } catch {
       preconditionFailure("Cannot update the artifact keyword: \(error)")
     }

@@ -1,11 +1,20 @@
 import { observeSubscriptionUsage$ } from "../../external/user-models.ts";
-import { scheduleUsageResets$ } from "./personal-model-providers.ts";
+import {
+  scheduleUsageResets$,
+  watchCodexResets$,
+} from "./personal-model-providers.ts";
 import { setupMyInstructions$ } from "../../my-okou.ts";
 import {
   clearAuditParams,
   refreshAuditHistory$,
 } from "../../audit-page/audit-page-signals.ts";
 import { reloadQueueData$ } from "../../queue-page/queue-signals.ts";
+import { reloadWorkflowData$ } from "../../workflows-page/workflow-reload.ts";
+import {
+  refreshChannels$,
+  watchChannels$,
+} from "../../works-page/channel-connections.ts";
+import { resetSettingsSkillsQuery$ } from "./settings-skills-query.ts";
 import {
   clearBillingEntry$,
   recordBillingEntry$,
@@ -20,6 +29,7 @@ import {
   refreshWalletConnection$,
 } from "./wallet.ts";
 import { command, computed, state } from "ccstate";
+import { thisMac$ } from "../../desktop-computer.ts";
 import { isOrgAdmin$ } from "../../org.ts";
 import { MORNING_BRIEF_PREFERENCES_FOCUS } from "@okouai/api-contracts/validators/morning-brief-preference";
 import {
@@ -28,7 +38,9 @@ import {
   replaceSearchParams$,
   searchParams$,
   updateSearchParams$,
+  pageRouter,
 } from "../../route.ts";
+import { resetShortcutEditor$ } from "./shortcut-editor.ts";
 import { reloadIndexedDbDiagnostics$ } from "../../chat-database/signals.ts";
 import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
@@ -64,7 +76,11 @@ export const SETTINGS_SECTIONS = [
   "preference",
   "my-okou",
   "chat",
+  "shortcuts",
   "this-mac",
+  "app-general",
+  "computer-use",
+  "chrome-extension",
   "tools",
   "model",
   "debug",
@@ -77,6 +93,8 @@ export const SETTINGS_SECTIONS = [
   "invoices",
   "wallet",
   "access-history",
+  "skills",
+  "channels",
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
@@ -147,10 +165,18 @@ const enterSection$ = command(({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const sectionSignal = set(resetSection$, signal);
   const section = get(internalActiveSection$);
-  if (section === "access-history") {
+  if (section === "shortcuts") {
+    set(resetShortcutEditor$);
+  } else if (section === "access-history") {
     set(refreshAuditHistory$);
   } else if (section === "model") {
     set(observeSubscriptionUsage$, scheduleUsageResets$, sectionSignal);
+    set(watchCodexResets$, sectionSignal);
+  } else if (section === "skills") {
+    set(reloadWorkflowData$);
+  } else if (section === "channels") {
+    set(refreshChannels$);
+    return set(watchChannels$, sectionSignal);
   } else if (section === "my-okou" && get(myOkouTab$) === "instructions") {
     return set(setupMyInstructions$, sectionSignal);
   }
@@ -277,6 +303,8 @@ export const openSettingsUsagePackUpgrade$ = command(
 );
 
 const releaseSettingsDialogSession$ = command(({ set }) => {
+  set(resetShortcutEditor$);
+  set(resetSettingsSkillsQuery$);
   set(resetSection$);
   set(finishBillingUpgrade$, false);
   set(internalSettingsDialogSignal$, null);
@@ -338,12 +366,15 @@ export const dismissBillingPlans$ = command(({ get, set }) => {
 });
 
 export const setSettingsDialogOpen$ = command(
-  async ({ get, set }, open: boolean, pageSignal: AbortSignal) => {
+  async ({ get, set }, open: boolean, source: AbortSignal) => {
     if (!open) {
       set(closeSettingsModal$);
       return;
     }
 
+    // Settings navigates the page even when opened from a persistent sidebar.
+    source.throwIfAborted();
+    const pageSignal = set(pageRouter.readSignal$) ?? source;
     set(invalidateEmailSubscription$);
     set(refreshWalletConnection$);
     if (!get(internalSettingsDialogOpen$)) {
@@ -419,6 +450,26 @@ export const openSettingsDialogAt$ = command(
     set(internalActiveSection$, section);
     set(clearBillingScrollTarget$);
     await set(setSettingsDialogOpen$, true, signal);
+  },
+);
+
+// In the Mac window, the app menu and the account menu resume the same
+// settings session. Explicit section links still pick their own destination.
+export const openDefaultSettings$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    if (get(settingsDialogOpen$)) {
+      return;
+    }
+    const mac = get(thisMac$);
+    const previous = get(internalActiveSection$);
+    const section = mac?.settings
+      ? get(settingsVisit$) === 0 ||
+        previous === "this-mac" ||
+        (previous === "chrome-extension" && !mac.chromeAvailable)
+        ? "app-general"
+        : previous
+      : "preference";
+    await set(openSettingsDialogAt$, section, signal);
   },
 );
 

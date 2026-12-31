@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { frameJson } from "../../__tests__/test-node";
+import { NodeTunnelError } from "../../session";
 import { connectNodeTunnelV3 } from "../client";
 import { LocalBridgeResponseError, probeLoopback } from "../loopback";
 
@@ -10,7 +12,6 @@ const uploadLimit = 1024 * 1024;
 
 function installBridge() {
   const key = crypto.randomUUID();
-  const id = crypto.randomUUID();
   const nonce = crypto.randomUUID();
   const commands: unknown[] = [];
   const proof = {
@@ -23,15 +24,19 @@ function installBridge() {
 
   class Socket {
     static OPEN = 1;
+    static CLOSING = 2;
     static control: Socket;
     static data: Socket;
     static onStream?: () => void;
+    static replies: ArrayBuffer[] = [];
+    id = crypto.randomUUID();
     replyToDial = true;
     tickets: unknown[] = [];
     readyState = 1;
     bufferedAmount = 0;
     frames: Uint8Array[] = [];
     onopen?: () => void;
+    onclose?: (event: Pick<CloseEvent, "wasClean" | "code" | "reason">) => void;
     onmessage?: (event: MessageEvent) => void;
     onerror?: () => void;
     onFull?: () => void;
@@ -47,11 +52,17 @@ function installBridge() {
       this.onmessage?.(new MessageEvent("message", { data }));
     }
 
+    peerClose(code = 1000, reason = "") {
+      this.onclose?.({ wasClean: true, code, reason });
+    }
+
     send(value: string | Uint8Array) {
       if (typeof value !== "string") {
         this.frames.push(value);
         this.bufferedAmount += value.byteLength;
         if (this.bufferedAmount >= uploadLimit) this.onFull?.();
+        const reply = Socket.replies.shift();
+        if (reply) this.receive(reply);
         return;
       }
       const message: unknown = JSON.parse(value);
@@ -68,7 +79,7 @@ function installBridge() {
         if ("session" in message && message.session === ready.session) {
           Socket.data = this;
           if (Socket.onStream) Socket.onStream();
-          else this.receive(JSON.stringify({ key, id }));
+          else this.receive(JSON.stringify({ key, id: this.id }));
         }
       }
     }
@@ -90,7 +101,21 @@ function installBridge() {
       relayUrls: [],
     },
   };
-  return { Socket, grant, id, commands };
+  function connect(
+    loopback: Awaited<ReturnType<typeof probeBridge>>,
+    signal: AbortSignal,
+  ) {
+    return connectNodeTunnelV3({
+      connect: grant,
+      client: { kind: "web", version: "test" },
+      signal,
+      loopback,
+      pureBrowserDialer() {
+        throw new Error("Unexpected browser dial");
+      },
+    });
+  }
+  return { Socket, grant, commands, connect };
 }
 
 async function probeBridge(signal = new AbortController().signal) {
@@ -100,11 +125,12 @@ async function probeBridge(signal = new AbortController().signal) {
 }
 
 async function openStream() {
-  const { Socket, grant, id, commands } = installBridge();
+  const { Socket, grant, commands } = installBridge();
   using probe = await probeBridge();
   const link = await probe.dial(grant);
   const stream = (await link.open()).body();
-  return { stream, link, data: Socket.data, id, commands };
+  const { data, control } = Socket;
+  return { stream, link, data, control, id: data.id, commands };
 }
 
 it.each([
@@ -129,6 +155,63 @@ it.each([
     expect(Socket.control.tickets).toEqual(["fresh"]);
     expect(broken.tickets).toEqual(["test"]);
     link.close("done");
+  },
+);
+
+it.each([
+  "ticket_invalid",
+  "handshake_failed",
+  "connection_failed",
+  "dial_timeout",
+])(
+  "surfaces the local dial failure %s through the control acquisition",
+  async (reason) => {
+    const { Socket, connect } = installBridge();
+    const signal = new AbortController().signal;
+    using probe = await probeBridge(signal);
+    Socket.control.replyToDial = false;
+    const pending = connect(probe, signal);
+    Socket.control.peerClose(4000, reason);
+    await expect(pending).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    await expect(pending).rejects.toMatchObject({
+      code: reason,
+      message: `Local bridge dial failed (${reason})`,
+    });
+  },
+);
+
+it.each(["closing", "closed"])(
+  "keeps the authorization timeout when the socket is %s as the API grant arrives",
+  async (state) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    const control = Socket.control;
+    control.readyState = Socket.CLOSING;
+    if (state === "closed") control.peerClose(4000, "authorization_timeout");
+    const pending = probe.dial(grant);
+    if (state === "closing") control.peerClose(4000, "authorization_timeout");
+    await expect(pending).rejects.toMatchObject({
+      code: "authorization_timeout",
+    });
+    expect(control.tickets).toEqual([]);
+  },
+);
+
+it.each([
+  [4000, "private peer text"],
+  [1000, "ticket_invalid"],
+] as const)(
+  "keeps an unrecognized close generic (%i)",
+  async (code, reason) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    Socket.control.replyToDial = false;
+    const pending = probe.dial(grant);
+    Socket.control.peerClose(code, reason);
+    await expect(pending).rejects.toMatchObject({
+      code: "internal",
+      message: "Local bridge closed before replying",
+    });
   },
 );
 
@@ -157,21 +240,13 @@ it.each(["bridge", "caller"])(
 it.each(["bridge", "caller"])(
   "reports who interrupted session startup before the control stream acknowledgement (%s)",
   async (source) => {
-    const { Socket, grant } = installBridge();
+    const { Socket, connect } = installBridge();
     const owner = new AbortController();
     using loopback = await probeBridge(owner.signal);
     const requested = new Promise<void>((resolve) => {
       Socket.onStream = resolve;
     });
-    const connecting = connectNodeTunnelV3({
-      connect: grant,
-      client: { kind: "web", version: "test" },
-      signal: owner.signal,
-      loopback,
-      pureBrowserDialer() {
-        throw new Error("Unexpected browser dial");
-      },
-    });
+    const connecting = connect(loopback, owner.signal);
 
     await requested;
     if (source === "bridge") {
@@ -185,6 +260,56 @@ it.each(["bridge", "caller"])(
     expect(Socket.data.readyState).toBe(3);
   },
 );
+
+async function openSessionStream() {
+  const { Socket, grant, connect } = installBridge();
+  const signal = new AbortController().signal;
+  using loopback = await probeBridge(signal);
+  Socket.replies.push(
+    frameJson({
+      type: "welcome",
+      version: 3,
+      nodeId: grant.target.nodeId,
+      endpointId: grant.target.endpointId,
+      kind: "standalone",
+      nodeVersion: "1.27.0",
+      services: ["svc:control"],
+      limits: { maxStreams: 8 },
+      sessionId: crypto.randomUUID(),
+      ticketExp: grant.ticketExp,
+    }).buffer,
+    frameJson({ type: "opened" }).buffer,
+  );
+  const { session } = await connect(loopback, signal);
+  const controlStream = Socket.data;
+  const stream = await session.openStream("svc:resources");
+  return {
+    session,
+    controlStream,
+    reading: stream.readable.getReader().read(),
+  };
+}
+
+it.each(["disconnect", "FIN"])(
+  "reports an interrupted service download when the session control stream ends (%s)",
+  async (cause) => {
+    const { controlStream, reading } = await openSessionStream();
+    if (cause === "FIN") controlStream.receive(new ArrayBuffer(0));
+    else controlStream.onerror?.();
+    await expect(reading).rejects.toMatchObject({
+      name: "NodeTunnelError",
+      code: "internal",
+    });
+  },
+);
+
+it("cancels a service read when the caller closes during renewal", async () => {
+  const { session, reading } = await openSessionStream();
+  const renewal = session.reauth("next");
+  session.close();
+  await expect(renewal).rejects.toBeInstanceOf(NodeTunnelError);
+  await expect(reading).rejects.toMatchObject({ name: "AbortError" });
+});
 
 it("distinguishes the handshake deadline from caller cancellation", async () => {
   const { Socket, grant } = installBridge();
@@ -243,6 +368,7 @@ it("returns download credit while reading the response after an upload FIN", asy
     if (i === 7) expect(commands).toEqual([`ack:${id}`]);
   }
   data.receive(new ArrayBuffer(0));
+  data.peerClose();
   expect((await reader.read()).done).toBe(true);
   expect(commands).toEqual([`ack:${id}`, `ack:${id}`]);
 });
@@ -259,27 +385,59 @@ async function blockedUpload() {
   return { ...context, writing };
 }
 
-it("cancels a backpressured upload exactly once", async () => {
+it("cancels both directions with one reset during a backpressured upload", async () => {
   const { stream, data, id, commands, writing } = await blockedUpload();
+  const reading = stream.readable.getReader().read();
   stream.reset("cancelled", "closed");
   stream.reset("cancelled", "aborted");
-  await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+  await Promise.all([
+    expect(reading).rejects.toMatchObject({ name: "AbortError" }),
+    expect(writing).rejects.toMatchObject({ name: "AbortError" }),
+  ]);
   expect(data.bufferedAmount).toBe(uploadLimit);
   expect(commands).toEqual([id]);
 });
 
-it("rejects an interrupted download without a FIN", async () => {
-  const { stream, data, commands, id } = await openStream();
+it("preserves a socket failure before FIN across caller cleanup", async () => {
+  const { stream, link, data, commands, id } = await openStream();
   const reading = stream.readable.getReader().read();
   data.onerror?.();
-  await expect(reading).rejects.toThrow("Missing local stream FIN");
+  stream.reset("cancelled", "cleanup");
+  link.close("done");
+  await expect(reading).rejects.toBeInstanceOf(NodeTunnelError);
+  await expect(reading).rejects.toMatchObject({ code: "internal" });
+  expect(commands).toEqual([id]);
+});
+
+it.each(["control", "data"] as const)(
+  "rejects a clean %s socket close before FIN",
+  async (socket) => {
+    const connection = await openStream();
+    const reading = connection.stream.readable.getReader().read();
+    connection[socket].peerClose();
+    await expect(reading).rejects.toMatchObject({
+      name: "NodeTunnelError",
+      code: "internal",
+    });
+  },
+);
+
+it("resets a stream that receives text in place of binary data", async () => {
+  const { stream, data, commands, id } = await openStream();
+  const reading = stream.readable.getReader().read();
+  data.receive("unexpected");
+  await expect(reading).rejects.toMatchObject({ code: "protocol_error" });
   expect(commands).toEqual([id]);
 });
 
 it("releases a blocked stream when the session closes", async () => {
-  const { link, data, writing } = await blockedUpload();
+  const { stream, link, data, writing } = await blockedUpload();
+  const reading = stream.readable.getReader().read();
   link.close("done");
-  await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+  await Promise.all([
+    expect(reading).rejects.toMatchObject({ name: "AbortError" }),
+    expect(writing).rejects.toMatchObject({ name: "AbortError" }),
+  ]);
   expect(data.readyState).toBe(3);
   expect(link.streamCount).toBe(0);
 });

@@ -1,11 +1,6 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  composerVoiceOnly$,
-  featureSwitches$,
-  presentationColorThemes$,
-} from "../../signals/external/feature-switch.ts";
+import { composerRoundControls$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
@@ -59,7 +54,7 @@ import {
   ScrollArea,
   ScrollBar,
 } from "@okouai/ui";
-import { Button } from "@okouai/ui/components/ui/button";
+import { Button, type ButtonProps } from "@okouai/ui/components/ui/button";
 import { Card, CardContent } from "@okouai/ui/components/ui/card";
 import {
   Dialog,
@@ -86,7 +81,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import {
   AlertTriangle,
   ArrowUp,
-  AudioLines,
   Bolt,
   ChevronDown,
   ListClock,
@@ -108,6 +102,8 @@ import type {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
+import { ApiError } from "../../lib/api-error.ts";
+import { StorageUploadError } from "../../lib/storage-upload-error.ts";
 import {
   COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS,
   COMPOSER_VOICE_INPUT_SHORTCUT,
@@ -144,7 +140,7 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { Reason, detach } from "../../signals/utils.ts";
-import { audioInputAvailable$ } from "../../signals/voice-io/voice-io-stt.ts";
+import { audioInputAvailable$ } from "../../signals/voice-io/microphone.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   SubscriptionLinkingComposerMenu,
@@ -1855,7 +1851,7 @@ export function ComposerPresentationRecommendations({
   signals,
   page,
 }: {
-  readonly page?: TemplatePage;
+  readonly page: TemplatePage;
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
@@ -1875,21 +1871,24 @@ export function ComposerPresentationRecommendations({
     }) ?? panels[0]!;
   const all = activePanel.value === "all";
   const items = activePanel.items.filter((item) => {
-    return matchesTemplateQuery(query, item.title, [item.slug]);
+    return matchesTemplateQuery(
+      query,
+      [item.title, item.englishTitle],
+      [item.slug],
+    );
   });
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
   return (
     <div
-      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
+      className={TEMPLATE_PAGE_FILL}
       role="group"
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
       <BuiltinTemplateError />
       <TemplateCategoryFilter
-        page={page}
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
@@ -1900,18 +1899,17 @@ export function ComposerPresentationRecommendations({
         <TabsContent
           value={activePanel.value}
           className={cn(
-            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-            page && TEMPLATE_PAGE_FILL,
+            "@max-sm:[&_[data-rail-track]]:grid-cols-2",
+            TEMPLATE_PAGE_FILL,
           )}
         >
-          <TemplateCategoryBody page={page}>
+          <TemplateCategoryBody>
             <TemplateSearchResults
               page={page}
               catalogReady={catalogReady}
               count={items.length + (all ? custom.length : 0)}
             >
               <PresentationRail
-                page={!!page}
                 signals={signals}
                 items={items}
                 custom={custom}
@@ -1954,13 +1952,11 @@ function PresentationColorSwatches({
 
 function ThemedPresentationTemplateCard({
   item,
-  page,
   signals,
   onPreview,
   onSelect,
 }: {
   readonly item: PresentationTemplateItem;
-  readonly page: boolean;
   readonly signals: ComposerSignals;
   readonly onPreview: () => void;
   readonly onSelect: (value: GenerationTemplateRequest) => void;
@@ -1980,7 +1976,6 @@ function ThemedPresentationTemplateCard({
   return (
     <TemplateSuggestionCard
       title={item.title}
-      page={page}
       captionAction={
         <PresentationColorSwatches
           item={item}
@@ -2013,7 +2008,6 @@ function PresentationRail({
   custom,
   all,
   isLoading,
-  page,
   searching,
 }: {
   readonly signals: ComposerSignals;
@@ -2021,13 +2015,11 @@ function PresentationRail({
   readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
   readonly all: boolean;
   readonly isLoading: boolean;
-  readonly page: boolean;
   readonly searching: boolean;
 }) {
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const colorThemesEnabled = useGet(presentationColorThemes$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -2040,7 +2032,6 @@ function PresentationRail({
             <TemplateSuggestionCard
               key={template.id}
               title={template.title}
-              page={page}
               onPreview={() => {
                 previewRecommendation({
                   type: "custom",
@@ -2092,12 +2083,11 @@ function PresentationRail({
               },
             });
           };
-          if (colorThemesEnabled && hasPresentationTemplateThemes(item)) {
+          if (hasPresentationTemplateThemes(item)) {
             return (
               <ThemedPresentationTemplateCard
                 key={item.slug}
                 item={item}
-                page={page}
                 signals={signals}
                 onPreview={onPreview}
                 onSelect={selection.onChange}
@@ -2109,7 +2099,6 @@ function PresentationRail({
             <TemplateSuggestionCard
               key={item.slug}
               title={item.title}
-              page={page}
               previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
@@ -2137,7 +2126,7 @@ function PresentationRail({
   ];
   return (
     <ComposerRail
-      page={page}
+      page
       rail="templates:presentation"
       itemWidth={200}
       items={cards}
@@ -2447,24 +2436,26 @@ function micButtonTooltip(starting: boolean): string {
   });
 }
 
-function MicButton({ signals }: { signals: ComposerSignals }) {
+function MicButton({
+  signals,
+  shape,
+  starting,
+  onStart,
+}: {
+  signals: ComposerSignals;
+  shape: ButtonProps["shape"];
+  starting: boolean;
+  onStart: () => void;
+}) {
   const available = useGet(audioInputAvailable$);
   // The last resolved status keeps this control stable while a composer
   // target reads its stored draft; run$ awaits that read before acting.
   const voiceDraftStatus = useLastResolved(signals.voice.state$)?.status;
-  const [operation, runVoice] = useLoadableSet(signals.voice.run$);
-  const starting = operation.state === "loading";
-
-  const signal = useViewSignal();
   const draftLoading = voiceDraftStatus === undefined;
 
   if (!available) {
     return null;
   }
-
-  const handleClick = () => {
-    detach(runVoice("toggle", signal), Reason.DomCallback);
-  };
 
   return (
     <TooltipHint
@@ -2478,20 +2469,21 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
           variant="quiet"
           size="icon-sm"
           iconSize="md"
-          className={cn("relative shrink-0", {
+          shape={shape}
+          className={cn("relative shrink-0 @max-[20rem]/composer:w-7", {
             // Background draft checks should not dim the mic on thread
             // switches. A start dims it until the recording tray takes
             // over, which happens once the microphone begins opening.
             "disabled:opacity-100": draftLoading && !starting,
           })}
           data-composer-voice-toggle
-          onClick={handleClick}
+          onClick={onStart}
           disabled={starting || draftLoading}
           aria-label={micButtonAriaLabel(starting)}
           aria-busy={starting}
           aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
         >
-          <Mic size={18} />
+          <Mic />
         </Button>
       }
     >
@@ -2542,54 +2534,20 @@ function formatVoiceMessageClock(elapsedTime: number): ReactNode {
 
 const VOICE_DRAFT_TRAY_CLASS = "min-h-12 rounded-xl bg-state-hover";
 
-function VoiceDraftActionButtons({
+function VoiceDraftSendButton({
   voiceDisabled,
-  textDisabled,
   onVoice,
-  onText,
 }: {
   voiceDisabled: boolean;
-  textDisabled: boolean;
   onVoice: () => void;
-  onText: () => void;
 }) {
   const { t } = useTranslation();
-  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLabel = t(($) => {
-    return voiceOnly ? $.chat.voice.sendRecording : $.chat.voice.voiceOption;
+    return $.chat.voice.sendRecording;
   });
   return (
     <TooltipProvider delay={300}>
       <div className="flex shrink-0 items-center gap-1.5">
-        {!voiceOnly && (
-          <TooltipHint
-            role="tooltip"
-            side="top"
-            render={
-              // A compact composer cannot hold both labelled actions beside the
-              // clock, so Attach audio keeps its glyph and the label returns
-              // once the composer is wide.
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-8 shrink-0 gap-1.5 bg-background px-0 composer-wide:w-auto composer-wide:px-3"
-                aria-label={voiceLabel}
-                disabled={voiceDisabled}
-                onClick={onVoice}
-              >
-                <AudioLines size={14} aria-hidden="true" />
-                <span className="hidden composer-wide:inline">
-                  {voiceLabel}
-                </span>
-              </Button>
-            }
-          >
-            {t(($) => {
-              return $.chat.voice.insertVoiceRecording;
-            })}
-          </TooltipHint>
-        )}
         <TooltipHint
           role="tooltip"
           side="top"
@@ -2598,32 +2556,20 @@ function VoiceDraftActionButtons({
             <Button
               type="button"
               variant="default"
-              size={voiceOnly ? "icon-sm" : "sm"}
-              iconSize={voiceOnly ? "md" : undefined}
+              size="icon-sm"
+              iconSize="md"
               className="shrink-0"
-              aria-label={voiceOnly ? voiceLabel : undefined}
+              aria-label={voiceLabel}
               data-composer-voice-toggle
               aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={voiceOnly ? voiceDisabled : textDisabled}
-              onClick={voiceOnly ? onVoice : onText}
+              disabled={voiceDisabled}
+              onClick={onVoice}
             >
-              {voiceOnly ? (
-                <ArrowUp aria-hidden="true" />
-              ) : (
-                t(($) => {
-                  return $.chat.voice.textOption;
-                })
-              )}
+              <ArrowUp aria-hidden="true" />
             </Button>
           }
         >
-          <span>
-            {voiceOnly
-              ? voiceLabel
-              : t(($) => {
-                  return $.chat.voice.transcribeToText;
-                })}
-          </span>
+          <span>{voiceLabel}</span>
           <kbd className="whitespace-nowrap font-sans text-xs opacity-70">
             {getShortcutLabel(COMPOSER_VOICE_INPUT_SHORTCUT)}
           </kbd>
@@ -2636,21 +2582,17 @@ function VoiceDraftActionButtons({
 function VoiceDraftRecordedTray({
   recordingAvailable,
   voiceMessage,
-  textActionFailed,
+  failure,
   onDiscard,
   onFinishVoice,
-  onFinishText,
 }: {
   recordingAvailable: boolean;
   voiceMessage: string | undefined;
-  textActionFailed: boolean;
+  failure: string | undefined;
   onDiscard: () => void;
   onFinishVoice: () => void;
-  onFinishText: () => void;
 }) {
   const { t } = useTranslation();
-  const textDisabled =
-    !recordingAvailable || textActionFailed || voiceMessage !== undefined;
   return (
     <div
       className={cn(
@@ -2664,6 +2606,7 @@ function VoiceDraftRecordedTray({
         className="min-w-0 flex-1 text-sm text-muted-foreground"
       >
         {voiceMessage ??
+          failure ??
           (recordingAvailable
             ? t(($) => {
                 return $.chat.voice.recordingSaved;
@@ -2682,26 +2625,18 @@ function VoiceDraftRecordedTray({
           })}
           onClick={onDiscard}
         >
-          <Trash2 size={16} />
+          <Trash2 />
         </Button>
       )}
-      <VoiceDraftActionButtons
+      <VoiceDraftSendButton
         voiceDisabled={!recordingAvailable}
-        textDisabled={textDisabled}
         onVoice={onFinishVoice}
-        onText={onFinishText}
       />
     </div>
   );
 }
 
-type VoiceDraftLivePhase =
-  | "starting"
-  | "recording"
-  | "transcribing"
-  | "uploading"
-  | "sending"
-  | "discarding";
+type VoiceDraftLivePhase = "starting" | "recording" | "sending" | "discarding";
 
 function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
   switch (phase) {
@@ -2710,19 +2645,9 @@ function voiceDraftLiveStatus(phase: VoiceDraftLivePhase): string {
         return $.chat.voice.openingMicrophone;
       });
     }
-    case "transcribing": {
-      return i18n.t(($) => {
-        return $.chat.voice.transcribing;
-      });
-    }
     case "sending": {
       return i18n.t(($) => {
         return $.chat.voice.sendingRecording;
-      });
-    }
-    case "uploading": {
-      return i18n.t(($) => {
-        return $.chat.voice.uploadingRecording;
       });
     }
     case "discarding": {
@@ -2748,7 +2673,6 @@ function VoiceDraftLiveTray({
   samples,
   onDiscard,
   onFinishVoice,
-  onFinishText,
 }: {
   phase: VoiceDraftLivePhase;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2758,7 +2682,6 @@ function VoiceDraftLiveTray({
   samples: readonly VoiceLevelSample[];
   onDiscard: () => void;
   onFinishVoice: () => void;
-  onFinishText: () => void;
 }) {
   const { t } = useTranslation();
   const recording = phase === "recording";
@@ -2799,7 +2722,7 @@ function VoiceDraftLiveTray({
               disabled={!recording}
               onClick={onDiscard}
             >
-              <X size={16} />
+              <X />
             </Button>
           }
         >
@@ -2844,11 +2767,9 @@ function VoiceDraftLiveTray({
           )}
           inert={handling}
         >
-          <VoiceDraftActionButtons
+          <VoiceDraftSendButton
             voiceDisabled={!recording}
-            textDisabled={!recording}
             onVoice={onFinishVoice}
-            onText={onFinishText}
           />
         </div>
         <div
@@ -2869,18 +2790,30 @@ function VoiceDraftLiveTray({
   );
 }
 
-function voiceDraftLivePhase(
-  status: ComposerVoiceInputStatus,
-  capturing: boolean,
-  pendingAction: ComposerVoicePendingAction | null,
-): VoiceDraftLivePhase {
-  if (status === "recording") {
-    return capturing ? "recording" : "starting";
+function voiceActionFailureMessage(
+  action: ComposerVoicePendingAction | undefined,
+  error: unknown,
+): string | undefined {
+  // API and storage uploads already present their own errors.
+  if (
+    !action ||
+    error instanceof ApiError ||
+    error instanceof StorageUploadError
+  ) {
+    return undefined;
   }
-  if (status === "discarding" || pendingAction === "discarding") {
-    return "discarding";
+  if (action === "starting") {
+    return i18n.t(($) => {
+      return $.chat.voice.startRecordingFailed;
+    });
   }
-  return pendingAction === "uploading" ? "uploading" : "transcribing";
+  return action === "discarding"
+    ? i18n.t(($) => {
+        return $.chat.voice.discardRecordingFailed;
+      })
+    : i18n.t(($) => {
+        return $.chat.voice.finishRecordingFailed;
+      });
 }
 
 function VoiceDraftFooter({
@@ -2896,7 +2829,7 @@ function VoiceDraftFooter({
   recordingAvailable: boolean;
   recordedDurationMs: number;
   voiceMessage: string | undefined;
-  children: ReactNode;
+  children: (onStart: () => void, starting: boolean) => ReactNode;
 }) {
   const capture = useGet(signals.voice.capture$);
   const invocation = useGet(signals.voice.invocation$);
@@ -2904,58 +2837,62 @@ function VoiceDraftFooter({
   const [sendOperation, sendRecording] = useLoadableSet(
     signals.submission.sendRecording$,
   );
+  const action = invocation?.action;
+  const current = action === "uploading" ? sendOperation : operation;
+  const failure =
+    current.state === "hasData" && current.data?.status === "permission-denied"
+      ? i18n.t(($) => {
+          return $.chat.voice.microphoneAccessDenied;
+        })
+      : current.state === "hasError"
+        ? voiceActionFailureMessage(action, current.error)
+        : undefined;
+  const starting = operation.state === "loading" && action === "starting";
   const status =
     sendOperation.state === "loading"
       ? "sending"
-      : operation.state === "loading"
-        ? "transcribing"
+      : operation.state === "loading" && !starting
+        ? "discarding"
         : draftStatus;
-  const voiceOnly = useGet(composerVoiceOnly$);
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
   const signal = useViewSignal();
   const rootSignal = useGet(rootSignal$);
   const finishVoice = () => {
-    if (voiceOnly) {
-      detach(sendRecording(signal, rootSignal), Reason.DomCallback);
-    } else {
-      detach(runVoice("finish-voice", signal), Reason.DomCallback);
-    }
+    detach(sendRecording(signal, rootSignal), Reason.DomCallback);
   };
 
   if (status === undefined || status === "idle") {
-    return children;
+    const onStart = () => {
+      detach(runVoice("toggle", signal), Reason.DomCallback);
+    };
+    return (
+      <>
+        {failure && (
+          <span role="alert" className="w-full text-xs text-destructive">
+            {failure}
+          </span>
+        )}
+        {children(onStart, starting)}
+      </>
+    );
   }
   if (status === "recorded" || status === "failed") {
     return (
       <VoiceDraftRecordedTray
         recordingAvailable={recordingAvailable}
         voiceMessage={voiceMessage}
-        textActionFailed={
-          operation.state === "hasError" &&
-          invocation?.action === "transcribing"
-        }
+        failure={failure}
         onDiscard={() => {
           detach(runVoice("discard", signal), Reason.DomCallback);
         }}
         onFinishVoice={finishVoice}
-        onFinishText={() => {
-          detach(runVoice("finish-text", signal), Reason.DomCallback);
-        }}
       />
     );
   }
 
   return (
     <VoiceDraftLiveTray
-      phase={
-        status === "sending"
-          ? "sending"
-          : voiceDraftLivePhase(
-              status,
-              capture !== null,
-              invocation?.active ? invocation.action : null,
-            )
-      }
+      phase={status === "recording" && !capture ? "starting" : status}
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
@@ -2963,9 +2900,6 @@ function VoiceDraftFooter({
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
       onFinishVoice={finishVoice}
-      onFinishText={() => {
-        detach(runVoice("finish-text", signal), Reason.DomCallback);
-      }}
     />
   );
 }
@@ -3023,7 +2957,13 @@ function useComposerAddMenuGroups(signals: ComposerSignals) {
   return { groups, error: drivePicker.error };
 }
 
-function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
+function ComposerAddMenuSlot({
+  signals,
+  shape,
+}: {
+  signals: ComposerSignals;
+  shape: ButtonProps["shape"];
+}) {
   const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
   const viewSignal = useViewSignal();
@@ -3032,6 +2972,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
       <ComposerAddMenu
         signals={signals.addMenu}
         groups={groups}
+        shape={shape}
         onOpen={() => {
           // Load Drive accounts and Google SDKs once the menu can show them,
           // so the item click can still open authorization.
@@ -3096,6 +3037,7 @@ export function composerMessage(payload: ChatClipboardPayload) {
       part.type === "text" ||
       part.type === "chat_thread" ||
       part.type === "artifact" ||
+      part.type === "local_agent" ||
       part.type === "remote_device" ||
       part.type === "workspace_file" ||
       part.type === "workspace_skill" ||
@@ -3269,9 +3211,11 @@ function ComposerInputSlot({
 // Stop while an empty composer is mid-run; otherwise Send.
 function ComposerSendButton({
   action,
+  shape,
   onActivate,
 }: {
   action: ComposerPrimaryAction;
+  shape: ButtonProps["shape"];
   onActivate: () => void;
 }) {
   const { t } = useTranslation();
@@ -3283,6 +3227,7 @@ function ComposerSendButton({
       <Button
         showTooltip
         size="icon-sm"
+        shape={shape}
         variant="interrupt"
         className="shrink-0"
         onClick={onActivate}
@@ -3300,6 +3245,7 @@ function ComposerSendButton({
   const button = (
     <Button
       size="icon-sm"
+      shape={shape}
       className="shrink-0"
       onClick={onActivate}
       disabled={action === "disabled"}
@@ -3327,9 +3273,11 @@ function ComposerSendButton({
 function ComposerSendControl({
   signals,
   actions,
+  shape,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
 }) {
   const action = useComposerPrimaryAction(signals, actions);
   const activatePrimaryAction = actions.submit;
@@ -3339,7 +3287,9 @@ function ComposerSendControl({
       detach(activatePrimaryAction(action, rootSignal), Reason.DomCallback);
     }
   };
-  return <ComposerSendButton action={action} onActivate={activate} />;
+  return (
+    <ComposerSendButton action={action} shape={shape} onActivate={activate} />
+  );
 }
 
 function ModelConfigurationWarning({
@@ -3357,10 +3307,10 @@ function ModelConfigurationWarning({
           type="button"
           onClick={blocker.onAction}
           aria-label={`${blocker.actionLabel}: ${blocker.message}`}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 @max-[20rem]/composer:w-6 @max-[20rem]/composer:px-1 text-xs font-medium text-amber-600 transition-colors hover:bg-amber-500/10 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
         >
           <AlertTriangle size={15} />
-          <span className="hidden composer-wide:inline">
+          <span className="hidden @min-[48rem]/composer:inline">
             {blocker.actionLabel}
           </span>
         </button>
@@ -3405,13 +3355,17 @@ function ComposerModelConfigurationWarning({
 
 // One quiet trigger for the model. It carries no fill of its own -- the
 // composer's control row is a row of quiet controls.
-function composerModelPickerTriggerClassName(iconOnly: boolean): string {
+function composerModelPickerTriggerClassName(
+  iconOnly: boolean,
+  shape: ButtonProps["shape"],
+): string {
   return cn(
-    "h-8 w-8 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
+    "h-8 w-8 @max-[20rem]/composer:w-7 max-w-none justify-center gap-0 overflow-hidden border-transparent bg-transparent px-0 text-sm text-muted-foreground transition-colors",
     "[&>[data-slot=select-value]]:flex [&>[data-slot=select-value]]:items-center [&>[data-slot=select-value]]:justify-center",
     "[&>[data-slot=select-icon]]:hidden",
     !iconOnly &&
-      "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
+      "composer-wide:w-auto composer-wide:max-w-[14rem] composer-wide:justify-start composer-wide:gap-1.5 composer-wide:px-2 composer-wide:[&>[data-slot=select-value]]:justify-start composer-wide:[&>[data-slot=select-icon]]:block",
+    !iconOnly && shape === "round" && "composer-wide:px-2.5",
     "hover:bg-state-hover hover:text-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground",
     COMPOSER_CONTROL_FOCUS_CLASS,
   );
@@ -3419,6 +3373,7 @@ function composerModelPickerTriggerClassName(iconOnly: boolean): string {
 
 interface ComposerModelPickerControlsProps {
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   value: ModelProviderSelection;
   iconOnly: boolean;
   onChange: (selection: ModelProviderSelection | null) => void;
@@ -3431,6 +3386,7 @@ interface ComposerModelPickerControlsProps {
  */
 function ComposerModelPickerControls({
   signals,
+  shape,
   value,
   iconOnly,
   onChange,
@@ -3447,7 +3403,8 @@ function ComposerModelPickerControls({
         placeholder={t(($) => {
           return $.chat.composer.selectModel;
         })}
-        triggerClassName={composerModelPickerTriggerClassName(iconOnly)}
+        triggerClassName={composerModelPickerTriggerClassName(iconOnly, shape)}
+        triggerShape={shape}
         iconOnly={iconOnly}
         open={open}
         onOpenChange={setOpen}
@@ -3458,18 +3415,24 @@ function ComposerModelPickerControls({
 }
 
 function ComposerModelSlotDivider() {
-  return <div className="mx-0 h-5 w-px bg-divider/60 composer-wide:mx-0.5" />;
+  return (
+    <div className="hidden h-5 w-px bg-divider/60 @min-[24rem]/composer:block composer-wide:mx-0.5" />
+  );
 }
 
 /** The model slot of a member who can only run Auto; see the menu's note. */
-function ComposerSubscriptionLinkingSlot() {
+function ComposerSubscriptionLinkingSlot({
+  shape,
+}: {
+  shape: ButtonProps["shape"];
+}) {
   const available = useSubscriptionLinkingAvailable();
   if (!available) {
     return null;
   }
   return (
     <>
-      <SubscriptionLinkingComposerMenu />
+      <SubscriptionLinkingComposerMenu shape={shape} />
       <ComposerModelSlotDivider />
     </>
   );
@@ -3477,9 +3440,11 @@ function ComposerSubscriptionLinkingSlot() {
 
 function ComposerModelPickerSlot({
   signals,
+  shape,
   iconOnly,
 }: {
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   iconOnly: boolean;
 }) {
   const modelSelection = useLastLoadable(signals.model.modelSelection$);
@@ -3504,7 +3469,7 @@ function ComposerModelPickerSlot({
       return isAutoSelectedModel(runModel.id);
     });
   if (models !== undefined && autoOnly) {
-    return <ComposerSubscriptionLinkingSlot />;
+    return <ComposerSubscriptionLinkingSlot shape={shape} />;
   }
   if (modelPickerLoading || value === null || autoOnly) {
     return null;
@@ -3519,6 +3484,7 @@ function ComposerModelPickerSlot({
       />
       <ComposerModelPickerControls
         signals={signals}
+        shape={shape}
         value={value}
         iconOnly={iconOnly}
         onChange={onModelPickerChange}
@@ -3784,7 +3750,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
     >
       <div className="min-h-0 overflow-hidden">
         {/* 16px on top as well as at the start, matching the card corner. */}
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+        <div className="flex flex-wrap items-center gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem)">
           <div className="relative inline-flex items-center">
             <VoiceMessagePlayer
               key={voiceClipIds.join(",")}
@@ -3821,7 +3787,7 @@ function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
   return (
     <div
       data-composer-quoted-media=""
-      className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden"
+      className="flex flex-wrap gap-2 px-(--composer-content-inset,1rem) pt-(--composer-content-inset,1rem) empty:hidden"
     >
       {quotedMedia.map((item) => {
         const thumb = mediaQuoteThumbnailUrl(item);
@@ -3914,74 +3880,92 @@ function ComposerIdleControls({
   signals,
   actions,
   task,
+  shape,
+  microphone,
 }: {
+  microphone: ReactNode;
   signals: ComposerSignals;
+  shape: ButtonProps["shape"];
   actions: ComposerActions;
   task: ComposerTask | HomeExploreKind | null;
 }) {
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
-  const switches = useLastResolved(featureSwitches$);
-  const imageOptions =
-    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
+    <div
+      className={cn(
+        "min-w-0 flex-1 items-center text-muted-foreground composer-wide:flex composer-wide:gap-1.5",
+        task ? "flex @min-[24rem]/composer:gap-1" : "contents",
+      )}
+    >
+      <ComposerAddMenuSlot signals={signals} shape={shape} />
+      <ComposerTemplatePreviewSlot signals={signals} />
+      <ComposerComputerDialog signals={signals} />
+      <ComposerProjectRow
+        project={active}
+        signals={signals}
+        compact={task !== null}
+        shape={shape}
+      />
+      {task && (
+        <ComposerTaskControls
+          task={task}
+          signals={signals}
+          imageOptions={imageMode}
+        >
+          <ComposerTools signals={signals} />
+        </ComposerTaskControls>
+      )}
       <div
         className={cn(
-          "text-muted-foreground",
-          task
-            ? "flex min-w-0 items-center composer-wide:contents"
-            : "contents",
+          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+          task && "@max-[24rem]/composer:gap-0",
         )}
       >
-        <ComposerAddMenuSlot signals={signals} />
-        <ComposerTemplatePreviewSlot signals={signals} />
-        <ComposerComputerDialog signals={signals} />
-        <ComposerProjectRow
-          project={active}
+        <ComposerModelPickerSlot
           signals={signals}
-          compact={task !== null}
+          shape={shape}
+          iconOnly={imageMode}
         />
-      </div>
-      {/* Wrap Add and Project together before the model picker can crowd the
-          task controls. Keep the tag and Send in one flex item on phones. */}
-      <div
-        className={
-          task
-            ? "flex flex-auto items-center composer-wide:contents"
-            : "contents"
-        }
-      >
-        {task && (
-          <ComposerTaskControls
-            task={task}
-            signals={signals}
-            imageOptions={imageOptions}
-          >
-            <ComposerTools signals={signals} />
-          </ComposerTaskControls>
-        )}
-        <div
-          className={cn(
-            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-            task && "@max-[22rem]/composer:gap-0",
-          )}
-        >
-          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-          <MicButton signals={signals} />
-          <ComposerSendControl signals={signals} actions={actions} />
-        </div>
+        {microphone}
+        <ComposerSendControl
+          signals={signals}
+          actions={actions}
+          shape={shape}
+        />
       </div>
     </div>
   );
 }
 
+function composerFooterInsetClassName(
+  voiceTray: boolean,
+  task: boolean,
+  shape: ButtonProps["shape"],
+): string {
+  if (voiceTray) {
+    // The tray sits 12px from the card on three sides: the card's 24px
+    // radius minus the tray's 12px keeps both corners concentric.
+    return "p-3";
+  }
+  if (shape === "round") {
+    // The same rule for a round 32px button: its 16px radius plus an 8px gap
+    // is the card's radius.
+    return "px-2 pb-2 pt-1";
+  }
+  return task
+    ? "px-2 pb-4 pt-1 @max-[20rem]/composer:px-1 composer-wide:px-4"
+    : "px-4 pb-4 pt-1";
+}
+
 function ComposerFooter({
   signals,
   actions,
+  shape,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
+  shape: ButtonProps["shape"];
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
@@ -4012,13 +3996,11 @@ function ComposerFooter({
     <div
       className={cn(
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
-        // The tray sits 12px from the card on three sides: the card's 24px
-        // radius minus the tray's 12px keeps both corners concentric.
-        activeVoiceDraftStatus
-          ? "p-3"
-          : task
-            ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
-            : "px-4 pb-4 pt-1",
+        composerFooterInsetClassName(
+          activeVoiceDraftStatus !== null,
+          task !== null,
+          shape,
+        ),
       )}
     >
       <VoiceDraftFooter
@@ -4035,10 +4017,27 @@ function ComposerFooter({
             ? t(($) => {
                 return $.chat.voice.storageFailed;
               })
-            : voiceDraft?.message
+            : undefined
         }
       >
-        <ComposerIdleControls signals={signals} actions={actions} task={task} />
+        {(onStart, starting) => {
+          return (
+            <ComposerIdleControls
+              signals={signals}
+              actions={actions}
+              task={task}
+              shape={shape}
+              microphone={
+                <MicButton
+                  signals={signals}
+                  shape={shape}
+                  starting={starting}
+                  onStart={onStart}
+                />
+              }
+            />
+          );
+        }}
       </VoiceDraftFooter>
     </div>
   );
@@ -4103,6 +4102,8 @@ function ComposerCard({
     hasTemplateAttachment,
     layout,
   );
+  // An in-card composer has a 12px radius, too tight for a round button.
+  const round = useGet(composerRoundControls$) && layout !== "card";
 
   return (
     <Card
@@ -4114,6 +4115,9 @@ function ComposerCard({
         // In a card the composer is an in-card surface and takes its radius.
         layout === "card" &&
           "rounded-surface-compact [&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
+        // The Add icon is drawn 10px inside its button, which sits 8px from
+        // the card. The message and its attachments start on the same line.
+        round && "[--composer-content-inset:--spacing(4.5)]",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
       onDrop={(event) => {
@@ -4160,11 +4164,22 @@ function ComposerCard({
             key={signals.voice.key}
             signals={signals}
             actions={actions}
+            shape={round ? "round" : "default"}
           />
         </div>
       </CardContent>
     </Card>
   );
+}
+
+function ComposerNotices({ signals }: { signals: ComposerSignals }) {
+  const paidNotice = useComposerPaidToolNotice(signals);
+  if (paidNotice) {
+    return paidNotice;
+  }
+  return signals.model.temporaryModelNoticeEnabled ? (
+    <ComposerTemporaryModelNotice signals={signals} inline={false} />
+  ) : null;
 }
 
 export function ChatComposer({
@@ -4174,11 +4189,6 @@ export function ChatComposer({
   discovery,
 }: ChatComposerProps) {
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
-  const paidNotice = useComposerPaidToolNotice(signals);
-  const modelNotice =
-    !paidNotice && signals.model.temporaryModelNoticeEnabled ? (
-      <ComposerTemporaryModelNotice signals={signals} inline={false} />
-    ) : null;
   return (
     <>
       {/* The composer group's width, named once. The card is not the container
@@ -4189,8 +4199,7 @@ export function ChatComposer({
         ref={setLifecycleRef}
         className="@container/composer relative flex w-full min-w-0 flex-col"
       >
-        {paidNotice}
-        {modelNotice}
+        <ComposerNotices signals={signals} />
         {discovery}
         {showPendingItems && <PendingItemsStrip signals={signals} />}
 

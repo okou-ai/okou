@@ -15,23 +15,24 @@ import type { CustomConnectorSlug } from "@okouai/api-contracts/contracts/custom
 import { uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { pathParams$, pathname$, searchParams$ } from "../route.ts";
+import { pathname$ } from "../route.ts";
 import {
   createCustomReconnectConnectorSignals,
   customReconnectConnectorId,
 } from "../chat-page/connector-action-block.ts";
 import {
   resetBuiltinManualGrantForm$,
-  connectBuiltinConnectorOAuthAuthCode$,
-  connectBuiltinConnectorNoAuth$,
+  connectBuiltinDirectly$,
   getBuiltinConnectorStatusDirectConnectMethod,
 } from "../okou-page/settings/connectors.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
-import type { ConnectorAccountMutationOptions } from "../okou-page/settings/connector-account-dialogs.ts";
-import { completeDirectedConnectorAction$ } from "./directed-connector-callback.ts";
-import { routeChatActionCallback$ } from "../chat-page/action-callback.ts";
+import {
+  defaultBuiltinConnectorAccountOptions,
+  type ConnectorAccountMutationOptions,
+} from "../okou-page/settings/connector-account-dialogs.ts";
 import {
   connectorCatalogItemForSlug,
+  withMemberAccount,
   builtinConnectorsReloadVersion$,
 } from "../external/connectors.ts";
 import {
@@ -39,13 +40,12 @@ import {
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
 import { createConnectorAccountListSignals } from "../okou-page/connector-accounts.ts";
-import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
 
 const directedConnectAccounts = createConnectorAccountListSignals({
   includeBuiltinScopeMismatch: true,
   refreshVersion$: builtinConnectorsReloadVersion$,
 });
-export const directedConnectAccounts$ = directedConnectAccounts.accounts$;
+const directedConnectAccounts$ = directedConnectAccounts.accounts$;
 export const reloadDirectedConnectAccounts$ = directedConnectAccounts.reload$;
 
 /** The standalone connect route owns only the account target it displays. */
@@ -90,6 +90,23 @@ export const initializeDirectedConnectAccounts$ = command(
   },
 );
 
+type DirectedAction = { connectorSlug: string; connectionId?: string };
+const action$ = state<DirectedAction | null>(null);
+export const bindDirectedAction$ = command(
+  ({ set }, action: DirectedAction, signal: AbortSignal) => {
+    set(action$, action);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(action$, null);
+      },
+      { once: true },
+    );
+  },
+);
+export const directedParams$ = computed((get) => {
+  return get(action$);
+});
 function parseDirectedSlug<T>(
   params: Partial<Record<string, string | string[]>> | null | undefined,
   schema: {
@@ -109,35 +126,47 @@ function parseDirectedSlug<T>(
  * Connector slug extracted from `/connectors/:connectorSlug/connect` route params.
  */
 export const directedConnectSlug$ = computed((get): ConnectorSlug | null => {
-  return parseDirectedSlug(get(pathParams$), connectorSlugSchema);
+  return parseDirectedSlug(get(directedParams$), connectorSlugSchema);
 });
 
 /** The catalog entry of the connector the page is directed at. */
-export const directedConnectCatalogItem$ =
+const directedConnectCatalogItem$ =
   connectorCatalogItemForSlug(directedConnectSlug$);
 
 export const directedConnectCustomSlug$ = computed(
   (get): CustomConnectorSlug | null => {
-    return parseDirectedSlug(get(pathParams$), customConnectorSlugSchema);
+    return parseDirectedSlug(get(directedParams$), customConnectorSlugSchema);
   },
 );
 
-export const directedConnectCustomConnected$ = computed(async (get) => {
+export const directedCustomConnector$ = computed(async (get) => {
   const slug = get(directedConnectCustomSlug$);
-  if (!slug) {
-    return false;
-  }
   const connector = (await get(customConnectors$)).find((candidate) => {
     return candidate.slug === slug;
   });
   if (!connector) {
-    return false;
+    return null;
   }
   if (isIntegrationManagedCustomConnector(connector)) {
-    return customConnectorManagedStatusSchema.parse(connector).connected;
+    return {
+      connector,
+      account: null,
+      connected: customConnectorManagedStatusSchema.parse(connector).connected,
+    };
   }
-  const account = (await get(directedConnectAccounts$)).defaultConnection;
-  return account?.connectionStatus === "connected";
+  const page = await get(directedConnectAccounts$);
+  if (
+    !page.available ||
+    (!page.defaultConnection && page.connections.length > 0)
+  ) {
+    return null;
+  }
+  const account = page.defaultConnection;
+  return {
+    connector,
+    account,
+    connected: account?.connectionStatus === "connected",
+  };
 });
 
 type DirectedConnectAccountTarget =
@@ -147,7 +176,7 @@ type DirectedConnectAccountTarget =
 
 export const directedConnectAccountTarget$ = computed(
   (get): DirectedConnectAccountTarget => {
-    const connectionId = get(pathParams$)?.connectionId;
+    const connectionId = get(directedParams$)?.connectionId;
     if (connectionId === undefined) {
       return { kind: "default" };
     }
@@ -159,7 +188,7 @@ export const directedConnectAccountTarget$ = computed(
 );
 
 export const directedCustomReconnect$ = computed((get) => {
-  const selector = get(pathParams$)?.connectorSlug;
+  const selector = get(directedParams$)?.connectorSlug;
   const customConnectorId = customReconnectConnectorId(
     typeof selector === "string" ? selector : undefined,
   );
@@ -173,15 +202,16 @@ export const directedCustomReconnect$ = computed((get) => {
       kind: "custom-reconnect",
       customConnectorId,
       connectionId: target.connectionId.toLowerCase(),
-      originalUrl: `${get(pathname$)}?${get(searchParams$)}`,
-      ...get(routeChatActionCallback$),
+      originalUrl: get(pathname$),
+      threadId: null,
+      callbackPrompt: null,
     },
     shared,
   );
   return { ...signals, subscribe$: shared.subscribe$ };
 });
 
-export const directedConnectExactAccount$ = computed(
+const directedConnectExactAccount$ = computed(
   async (get): Promise<ConnectorAccountConnection | null> => {
     const target = get(directedConnectAccountTarget$);
     const connectorSlug = get(directedConnectSlug$);
@@ -196,33 +226,48 @@ export const directedConnectExactAccount$ = computed(
       }),
       [200, 404],
     );
-    return result.status === 200 ? result.body : null;
+    return result.status === 200 &&
+      result.body.id === target.connectionId.toLowerCase() &&
+      result.body.target.kind === "builtin" &&
+      result.body.target.connectorSlug === connectorSlug
+      ? result.body
+      : null;
   },
 );
 
-/** The agent of the chat that requested the connection. */
-export const continueConnectedConnector$ = command(
-  async ({ get, set }, slug: ConnectorSlug, signal: AbortSignal) => {
-    const callback = get(routeChatActionCallback$);
-    const accounts = await readConnectorAccountPage(
-      get(apiClient$),
-      { kind: "builtin", connectorSlug: slug },
-      signal,
-      { includeBuiltinScopeMismatch: true },
-    );
-    if (accounts.defaultConnection?.connectionStatus !== "connected") {
-      throw new Error("The default account still needs attention.");
-    }
-    await set(completeDirectedConnectorAction$, callback, signal);
-  },
-);
+/** Keep the projected account and its lazy scope review bound to this link. */
+export const directedConnector$ = computed(async (get) => {
+  const target = get(directedConnectAccountTarget$);
+  const [item, account, page] = await Promise.all([
+    get(directedConnectCatalogItem$),
+    get(directedConnectExactAccount$),
+    target.kind === "default" ? get(directedConnectAccounts$) : null,
+  ]);
+  if (
+    !item ||
+    target.kind === "invalid" ||
+    (target.kind === "exact" && !account) ||
+    (page &&
+      (!page.available ||
+        (!page.defaultConnection && page.connections.length > 0)))
+  ) {
+    return null;
+  }
+  const connector = withMemberAccount(item, account ?? page?.defaultConnection);
+  const options = account
+    ? { account: { intent: "reconnect" as const, connectionId: account.id } }
+    : defaultBuiltinConnectorAccountOptions(connector);
+  return options ? { item: connector, accountOptions: options } : null;
+});
 
 interface DirectedConnectTarget {
   readonly connectorSlug: ConnectorSlug;
+  readonly connectionId?: string;
 }
 
 interface DirectedConnectCustomTarget {
   readonly connectorSlug: CustomConnectorSlug;
+  readonly connectionId?: string;
 }
 
 type DirectedConnectModalKey = DirectedConnectTarget & {
@@ -264,50 +309,34 @@ export const setDirectedConnectCustomDialogKey$ = command(
   },
 );
 
-/** Launch the selected account's connection and await its chat continuation. */
+/** Launch the selected connection. The provider receipt owns continuation. */
 export const connectDirectedConnector$ = command(
   async (
-    { get, set },
+    { set },
     item: PlatformConnectorCatalogStatusItem,
     accountOptions: ConnectorAccountMutationOptions,
     signal: AbortSignal,
   ): Promise<void> => {
-    const callback = get(routeChatActionCallback$);
     const direct = getBuiltinConnectorStatusDirectConnectMethod(item);
     if (!direct) {
-      set(setDirectedConnectModalKey$, { connectorSlug: item.slug }, signal);
+      set(
+        setDirectedConnectModalKey$,
+        { connectorSlug: item.slug, connectionId: item.connection?.id },
+        signal,
+      );
       return;
     }
-    const options = {
-      connectorLabel: item.label,
-      ...accountOptions,
-    };
-    const result =
-      direct.kind === "browser-auth"
-        ? await set(
-            connectBuiltinConnectorOAuthAuthCode$,
-            {
-              connectorSlug: item.slug,
-              method: direct.authMethod,
-              options: { ...options, connectorIcon: item.icon },
-            },
-            signal,
-          )
-        : await set(
-            connectBuiltinConnectorNoAuth$,
-            {
-              connectorSlug: item.slug,
-              authMethod: direct.authMethod,
-              options,
-            },
-            signal,
-          );
+    const result = await set(
+      connectBuiltinDirectly$,
+      item,
+      direct,
+      accountOptions,
+      signal,
+    );
     if (result) {
       const { attemptSignal } = result;
       attemptSignal.throwIfAborted();
-      await set(completeDirectedConnectorAction$, callback, attemptSignal);
       signal.throwIfAborted();
-      attemptSignal.throwIfAborted();
     }
   },
 );

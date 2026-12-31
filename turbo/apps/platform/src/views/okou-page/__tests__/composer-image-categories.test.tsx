@@ -1,3 +1,8 @@
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+} from "@okouai/core/illustration-template-items";
+import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import userEvent from "@testing-library/user-event";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -33,29 +38,6 @@ function previewCards(container: HTMLElement) {
     return button.getAttribute("aria-haspopup") === "dialog";
   });
 }
-
-test("Image offers plain styles when image categories are off", async () => {
-  await setupImagePage(false);
-  const picker = within(await openCreateTab("Image"));
-  const style = await picker.findByLabelText("Use template Emboss & Deboss");
-  expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
-  expect(picker.queryByLabelText("Filter by category")).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Bauhaus"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Flow Visualization"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Precision Minimalism"),
-  ).not.toBeInTheDocument();
-  expect(
-    picker.queryByLabelText("Use template Solar Veil"),
-  ).not.toBeInTheDocument();
-  expect(picker.queryByText("Brand guides")).not.toBeInTheDocument();
-  click(style);
-  await expectInlineTemplate("Emboss & Deboss");
-});
 
 test("Use on an image card applies the style without opening its preview", async () => {
   await setupImagePage();
@@ -222,8 +204,15 @@ test("Image filters the posters and sends the selected style with the original b
     "Screen Print",
   ]);
   const bauhaus = posters.getByLabelText("Bauhaus");
-  expect(bauhaus.querySelector("img")?.src).toContain(
-    "template-card-illustration-bauhaus-poster-512.jpg",
+  const bauhausItem = POSTER_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "bauhaus-poster";
+  })!;
+  expect(bauhaus.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(bauhausItem.previewImage, {
+      width: 600,
+      height: 800,
+      fit: "cover",
+    }),
   );
   await useImage(bauhaus);
   await expectInlineTemplate("Bauhaus");
@@ -356,7 +345,7 @@ async function openImageDirectly(brief = "") {
 
 test("a size applies to one image without a template and the next starts on Auto", async () => {
   mockSmallTemplateCatalog(context);
-  const chat = await setupImagePage(true, `/chats/${THREAD_ID}`);
+  const chat = await setupImagePage(`/chats/${THREAD_ID}`);
   const brief = "Introduce the new collection.";
   await openImageDirectly(brief);
   await chooseHeader();
@@ -454,24 +443,29 @@ test("Escape cancels browsing and Auto clears the chosen size", async () => {
   });
 });
 
-test("on mobile the model and size open independently and show the selected ratio", async () => {
+test("mobile Image settings group the model and size and reset size on removal", async () => {
   mockSmallTemplateCatalog(context);
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });
-  await setupImagePage(true, "/?compose=1");
+  await setupImagePage("/?compose=1");
   await openCreateTab("Image");
-  const model = await findAction("button", "Image generation");
+  expect(screen.queryByLabelText("Image size · Auto size")).toBeNull();
+  click(await findAction("button", "Image settings"));
+  const settings = await screen.findByRole("dialog", {
+    name: "Image settings",
+  });
+  const model = await findAction("button", "Image model", settings);
   await waitFor(() => {
     expect(model).toBeEnabled();
   });
   click(model);
   const drawer = within(
-    await screen.findByRole("dialog", { name: "Image generation" }),
+    await screen.findByRole("dialog", { name: "Image model" }),
   );
-  click(drawer.getByText("Qwen Image 3"));
+  click(drawer.getByText("Qwen Image 3.5"));
   await waitFor(() => {
-    expect(model).toHaveTextContent("Qwen Image 3");
+    expect(model).toHaveTextContent("Qwen Image 3.5");
   });
   click(await findAction("button", "Image size · Auto size"));
   const size = within(
@@ -482,10 +476,11 @@ test("on mobile the model and size open independently and show the selected rati
     "button",
     "Image size · Instagram · 1080 × 1350",
   );
-  expect(selected).toHaveTextContent("4:5");
-  expect(model).toHaveTextContent("Qwen Image 3");
+  expect(selected).toHaveTextContent("1080 × 1350");
+  expect(model).toHaveTextContent("Qwen Image 3.5");
   click(await findAction("button", "Remove Image"));
   await openCreateTab("Image");
+  click(await findAction("button", "Image settings"));
   await findAction("button", "Image size · Auto size");
 });
 
@@ -521,4 +516,42 @@ test("switching Image categories resets scroll position and returning to Image s
     "true",
   );
   await within(reopened).findByRole("tabpanel", { name: "All" });
+});
+
+test("Illustration cards and preview dialogs use full-resolution primary reference transforms", async () => {
+  const crowdInk = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "crowd-ink";
+  })!;
+  const looseContour = ILLUSTRATION_TEMPLATE_ITEMS.find((item) => {
+    return item.slug === "loose-contour";
+  })!;
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const picker = within(panel);
+  click(await findAction("tab", "Illustration", panel));
+  const illustrations = within(
+    await picker.findByRole("tabpanel", { name: "Illustration" }),
+  );
+  const card = await illustrations.findByLabelText("Crowd Ink");
+  expect(card.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(crowdInk.previewImages[0], {
+      width: 600,
+      height: 750,
+      fit: "cover",
+    }),
+  );
+  const looseContourCard = await illustrations.findByLabelText("Loose Contour");
+  expect(looseContourCard.querySelector("img")?.src).toBe(
+    r2ImageTransformUrl(looseContour.previewImages[0], {
+      width: 600,
+      height: 750,
+      fit: "cover",
+    }),
+  );
+  await userEvent.click(card);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByAltText("Crowd Ink")).toHaveAttribute(
+    "src",
+    r2ImageTransformUrl(crowdInk.previewImages[0], { width: 1600 }),
+  );
 });

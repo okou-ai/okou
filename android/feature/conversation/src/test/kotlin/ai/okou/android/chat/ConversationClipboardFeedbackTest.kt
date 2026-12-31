@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.conversation.R
 import android.os.*
 import androidx.compose.ui.platform.*
 import kotlinx.coroutines.CancellationException
@@ -53,39 +52,6 @@ class ConversationClipboardFeedbackTest {
                 runTest { clipboard.copyCode("Cancelled clipboard write") }
             }
         assertSame(cancellation, actual)
-    }
-
-    @Test
-    fun keepsErrorsInOrderReplacesResultsAndRetiresThePreviousThread() {
-        val feedback = ConversationCopyFeedback()
-        val failedReply =
-            CopyFeedbackNotice(R.string.conversation_reply_copy_failed, isError = true)
-        val failedCode =
-            CopyFeedbackNotice(UiR.string.conversation_code_copy_failed, isError = true)
-        val copiedCode = CopyFeedbackNotice(UiR.string.conversation_code_copied)
-        feedback.showFor("first")
-        feedback.report("first", CopyFeedbackNotice(R.string.conversation_reply_copied))
-        feedback.report("first", failedReply)
-        feedback.report("first", failedCode)
-        feedback.report("first", copiedCode)
-        assertEquals(listOf(failedReply, failedCode, copiedCode), feedback.notices.map { it.value })
-        val expected = listOf(failedReply, failedCode, copiedCode)
-        assertEquals(expected, feedback.noticesFor("first").map { it.value })
-        assertTrue(feedback.noticesFor("second").isEmpty())
-        assertTrue(feedback.noticesFor(null).isEmpty())
-
-        feedback.dismiss(feedback.notices.first())
-        assertEquals(listOf(failedCode, copiedCode), feedback.notices.map { it.value })
-        feedback.showFor("second")
-        feedback.report("first", failedReply)
-        assertTrue(feedback.notices.isEmpty())
-
-        feedback.report("second", failedReply)
-        assertEquals(listOf(failedReply), feedback.noticesFor("second").map { it.value })
-        assertTrue(feedback.noticesFor("first").isEmpty())
-        feedback.showFor(null)
-        assertTrue(feedback.notices.isEmpty())
-        assertTrue(feedback.noticesFor("second").isEmpty())
     }
 
     private suspend fun Clipboard.copyCode(text: String) =

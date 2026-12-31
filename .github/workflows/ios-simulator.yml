@@ -16,6 +16,10 @@ on:
         description: Exact merge-group commit
         type: string
         required: true
+      queue:
+        description: Verified PR revisions and path digests for a native build
+        type: string
+        default: ''
 
 permissions:
   contents: read

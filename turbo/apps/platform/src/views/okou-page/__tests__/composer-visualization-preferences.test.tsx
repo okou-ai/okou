@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { within, screen, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, setupPage, fill } from "../../../__tests__/page-helper.ts";
@@ -108,10 +107,6 @@ test("side chat chart choices and searches stay separate when switching tasks", 
     context,
     ...workspace.pageOptions,
     path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
-    featureSwitches: {
-      [FeatureSwitchKey.PresentationTemplatePage]: true,
-      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
-    },
   });
   const left = holder(
     await screen.findByText(first),

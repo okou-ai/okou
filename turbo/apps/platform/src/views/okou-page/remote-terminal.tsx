@@ -15,6 +15,7 @@ import {
   type TerminalSignals,
 } from "../../signals/remote-terminal.ts";
 import { StandaloneSessionHeader } from "./standalone-session-header.tsx";
+import { TerminalLink } from "./terminal-link.tsx";
 
 interface TerminalProps {
   readonly connectionId: string;
@@ -142,6 +143,7 @@ export function RemoteTerminal(props: TerminalProps) {
       })}
     >
       {!props.embedded && <TerminalHeader {...props} />}
+      {id && <TerminalLink signals={signals} />}
       {phase !== "ready" && (
         <div role="status" className="flex items-center gap-2 p-3 text-sm">
           {phase === "connecting" &&
@@ -176,7 +178,7 @@ export function RemoteTerminal(props: TerminalProps) {
       )}
       <div
         className={cn(
-          "min-h-0 flex-1 overflow-auto bg-[#000000]",
+          "min-h-0 flex-1 overflow-auto",
           // The old grid can overflow while the controller measures the new
           // one. A temporary scrollbar would cost a row or column until the
           // next input. Viewers still need scrollbars for the host's grid.
@@ -187,7 +189,7 @@ export function RemoteTerminal(props: TerminalProps) {
           ref={mount}
           data-embedded={props.embedded || undefined}
           className={cn(
-            "relative h-full w-full caret-transparent outline-none",
+            "relative h-full w-full caret-transparent outline-none mac-window:select-text",
             !id && "invisible",
           )}
         />

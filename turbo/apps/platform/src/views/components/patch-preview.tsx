@@ -19,7 +19,7 @@ export function PatchPreview({
       <div
         ref={containerRef}
         data-patch-view
-        className="[--diffs-font-size:0.75rem] [--diffs-line-height:1.25rem] [--diffs-overflow-override:auto]"
+        className="[--diffs-font-size:0.75rem] [--diffs-line-height:1.25rem] [--diffs-overflow-override:auto] mac-window:select-text"
       />
       {!signals.panel && <CodeBlockCopyButton code={signals.patch} />}
     </div>

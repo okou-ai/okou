@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { pinGmailAutomations$ } from "./gmail-automation-account.service";
 import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
@@ -330,6 +331,10 @@ function builtinConnection(
 }
 
 interface ConnectorAccountProjectionOptions {
+  readonly scopeCheckFor?: Computed<{
+    readonly orgId: string;
+    readonly userId: string;
+  }>;
   readonly includeIntegrationManaged?: boolean;
 }
 
@@ -725,19 +730,29 @@ export function connectorAccount(
   >,
   options?: ConnectorAccountProjectionOptions,
 ): Computed<Promise<ConnectorAccountConnection | null>> {
+  const filters$ =
+    options?.scopeCheckFor && gmailFilterScopeEnabled(options.scopeCheckFor);
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
   return computed(async (get) => {
     const [row] = await get(rows$);
-    return row
-      ? projectConnection(
-          row,
-          await get(authLookup$),
-          nowDate(),
-          undefined,
-          options,
-        )
-      : null;
+    if (!row) {
+      return null;
+    }
+    const scopeCheck =
+      filters$ && row.connectorSlug
+        ? {
+            gmailFilters:
+              isGmailConnector(row.connectorSlug) && (await get(filters$)),
+          }
+        : undefined;
+    return projectConnection(
+      row,
+      await get(authLookup$),
+      nowDate(),
+      scopeCheck,
+      options,
+    );
   });
 }
 
@@ -745,6 +760,7 @@ function projectAccounts(
   rows: readonly ConnectorAccountRow[],
   snapshot: ConnectorRuntimeAuthLookup | null,
   options?: ConnectorAccountProjectionOptions,
+  scopeCheck?: { readonly gmailFilters: boolean },
 ) {
   const now = nowDate();
   return rows.flatMap((row) => {
@@ -752,7 +768,7 @@ function projectAccounts(
       row,
       snapshot,
       now,
-      undefined,
+      scopeCheck,
       options,
     );
     return connection ? [connection] : [];
@@ -768,8 +784,22 @@ export function connectorAccountsByIds(
 ): Computed<Promise<readonly ConnectorAccountConnection[]>> {
   const rows$ = connectorAccountBatchRows(scope$);
   const authLookup$ = connectorAccountAuthLookup(rows$);
+  const filters$ =
+    options?.scopeCheckFor && gmailFilterScopeEnabled(options.scopeCheckFor);
   return computed(async (get) => {
-    return projectAccounts(await get(rows$), await get(authLookup$), options);
+    const rows = await get(rows$);
+    const scopeCheck = filters$
+      ? {
+          gmailFilters:
+            rows.some((row) => {
+              return (
+                row.connectorSlug !== null &&
+                isGmailConnector(row.connectorSlug)
+              );
+            }) && (await get(filters$)),
+        }
+      : undefined;
+    return projectAccounts(rows, await get(authLookup$), options, scopeCheck);
   });
 }
 
@@ -835,6 +865,7 @@ export const renameConnectorAccount$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         updatedAt: connectors.updatedAt,
         auditEventId:
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
@@ -1079,7 +1110,10 @@ const publishConnectorDefault$ = command(
         .update(connectors)
         .set({ isDefault: false, updatedAt: sql`clock_timestamp()` })
         .where(clearOtherDefaultsSql(owner, args.connectionId))
-        .returning({ id: connectors.id }),
+        .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
+          id: connectors.id,
+        }),
     );
     const chosen = db.$with("chosen_connector_default").as(
       db
@@ -1093,6 +1127,7 @@ const publishConnectorDefault$ = command(
           ),
         )
         .returning({
+          streamSeq: connectorMutation().as("stream_seq"),
           id: connectors.id,
           updatedAt: connectors.updatedAt,
           // A retry still refreshes projections but does not change the default.

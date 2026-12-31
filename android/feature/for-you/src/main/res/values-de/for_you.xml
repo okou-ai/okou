@@ -8,6 +8,7 @@
     <string name="for_you_automation_paused">Automatisierung pausiert</string>
     <string name="for_you_automation_recovery">Ein automatischer Wiederherstellungsversuch ist geplant.</string>
     <string name="for_you_enable">Aktivieren</string>
+    <string name="for_you_reflection">So sieht dich Okou</string>
     <string name="for_you_empty">Alles erledigt</string>
     <string name="for_you_read_failed">Für dich konnte nicht geladen werden</string>
     <string name="for_you_refresh_failed">„Für dich“ konnte nicht aktualisiert werden. Die zuletzt geladenen Karten werden angezeigt.</string>
@@ -15,6 +16,7 @@
     <string name="for_you_action_failed">Die Aktion konnte nicht abgeschlossen werden</string>
     <string name="for_you_pending_action">Wiederhole die letzte Aktion, um das Ergebnis zu bestätigen</string>
     <string name="for_you_automation_enabled">Automatisierung aktiviert</string>
+    <string name="for_you_automation_dismiss_failed">Die Erinnerung konnte nicht ausgeblendet werden. Versuche es erneut.</string>
     <string name="for_you_empty_detail">Okou bringt dir den nächsten Vorschlag hierher, sobald etwas deine Zeit wert ist.</string>
     <string name="for_you_source">Quelle ansehen</string>
     <string name="for_you_source_named">Quelle ansehen · %1$s</string>

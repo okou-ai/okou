@@ -14,6 +14,8 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   CalendarCheck,
+  Presentation,
+  Globe,
   Check,
   ChevronRight,
   Coins,
@@ -73,7 +75,7 @@ import {
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const ENTRY_CLASS_NAME =
-  "h-8 gap-2 rounded-surface-compact border border-surface-border bg-card px-[11px] text-foreground shadow-surface data-popup-open:bg-state-hover";
+  "h-8 min-w-0 gap-2 rounded-surface-compact border border-surface-border bg-card px-[11px] text-foreground shadow-surface data-popup-open:bg-state-hover";
 
 function QuestRing({ completed, total }: { completed: number; total: number }) {
   const fraction = completed / total;
@@ -108,6 +110,8 @@ function QuestRing({ completed, total }: { completed: number; total: number }) {
 // the rounded tile; the title already names the app. The colour marks stay on
 // the surfaces that connect the app: the phone card, its connect page, Works.
 const QUEST_ICONS = Object.freeze<Record<GetStartedQuestKey, ReactNode>>({
+  presentation: <Presentation className="text-muted-foreground" />,
+  website: <Globe className="text-muted-foreground" />,
   connector: <Link2 className="text-muted-foreground" />,
   slack: <Hash className="text-muted-foreground" />,
   imessage: <MessageCircle className="text-muted-foreground" />,
@@ -118,17 +122,37 @@ const QUEST_ICONS = Object.freeze<Record<GetStartedQuestKey, ReactNode>>({
 
 interface QuestCopy {
   readonly name: string;
-  readonly description: string;
+  readonly description?: string;
   /** The trailing unit on a reward that is paid more than once, if any. */
   readonly unit: string | null;
   /** The verb on the row's affordance, or null when the quest opens nothing. */
   readonly action: string | null;
 }
 
-function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
+function useQuestCopy(
+  offersSlackAlternative: boolean,
+): Record<GetStartedQuestKey, QuestCopy> {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
   return {
+    presentation: {
+      name: t(($) => {
+        return $.chat.homePage.getStarted.presentation.name;
+      }),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.presentation.action;
+      }),
+      unit: null,
+    },
+    website: {
+      name: t(($) => {
+        return $.chat.homePage.getStarted.website.name;
+      }),
+      action: t(($) => {
+        return $.chat.homePage.getStarted.website.action;
+      }),
+      unit: null,
+    },
     connector: {
       name: t(($) => {
         return $.chat.homePage.getStarted.connector.name;
@@ -159,9 +183,13 @@ function useQuestCopy(): Record<GetStartedQuestKey, QuestCopy> {
       }),
     },
     imessage: {
-      name: t(($) => {
-        return $.chat.homePage.getStarted.imessage.name;
-      }),
+      name: offersSlackAlternative
+        ? t(($) => {
+            return $.chat.homePage.getStarted.messaging.name;
+          })
+        : t(($) => {
+            return $.chat.homePage.getStarted.imessage.name;
+          }),
       description: t(
         ($) => {
           return $.chat.homePage.getStarted.imessage.description;
@@ -487,12 +515,23 @@ function QuestRow({
  * Quest actions that perform work or open another dialog. Static browse
  * destinations belong to the links in the intro dialog.
  */
+type CreationActions = {
+  onCreate: (kind: "presentation" | "website") => void;
+};
+
 function useQuestHandoffs(
+  onCreate: CreationActions["onCreate"],
   connectPhone: () => void,
-): Record<"imessage" | "invite", () => void> {
+): Record<"imessage" | "invite" | "presentation" | "website", () => void> {
   const pageSignal = useGet(pageSignal$);
   const invite = useSet(inviteFromQuest$);
   return {
+    presentation: () => {
+      onCreate("presentation");
+    },
+    website: () => {
+      onCreate("website");
+    },
     imessage: connectPhone,
     invite: () => {
       detach(invite(pageSignal), Reason.DomCallback);
@@ -509,12 +548,18 @@ function useQuestHandoffs(
  */
 function useQuestActions(
   handoffs: ReturnType<typeof useQuestHandoffs>,
+  offersSlackAlternative: boolean,
   checkIn: () => void,
 ): Record<GetStartedQuestKey, () => void> {
   const pageSignal = useGet(pageSignal$);
   const openQuestIntro = useSet(openQuestIntro$);
   return {
     ...handoffs,
+    imessage: offersSlackAlternative
+      ? () => {
+          openQuestIntro("imessage", pageSignal);
+        }
+      : handoffs.imessage,
     checkin: checkIn,
     connector: () => {
       openQuestIntro("connector", pageSignal);
@@ -638,15 +683,18 @@ function GetStartedPanel({
   handoffs: ReturnType<typeof useQuestHandoffs>;
   onOpenFriendReferral: () => void;
 }) {
-  const { quests, summary, hasCampaign, retry } = useQuestPanel();
+  const { quests, checkinStreak, hasCampaign, retry } = useQuestPanel();
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  const copy = useQuestCopy();
+  const offersSlackAlternative = quests.some((quest) => {
+    return quest.offersSlackAlternative;
+  });
+  const copy = useQuestCopy(offersSlackAlternative);
   const pageSignal = useGet(pageSignal$);
   const checkinLoadable = useLoadable(checkinRequest$);
   const checkIn = useSet(checkInGetStarted$);
-  const actions = useQuestActions(handoffs, () => {
+  const actions = useQuestActions(handoffs, offersSlackAlternative, () => {
     detach(checkIn(pageSignal), Reason.DomCallback);
   });
   if (quests.length === 0) {
@@ -669,13 +717,19 @@ function GetStartedPanel({
     );
   }
   const opensModal = (quest: GetStartedQuest): boolean => {
-    return quest.key === "imessage" || questHasIntro(quest.key);
+    return questHasIntro(quest.key);
   };
+  // A newer API can add quests while this App is open. Filter before summing
+  // and rendering until the API only sends keys supported by each client.
+  const orderedQuests = quests.filter((quest) => {
+    return Object.hasOwn(copy, quest.key);
+  });
+  const summary = summarizeGetStarted(orderedQuests, checkinStreak);
   // The check-in leads whatever its state, because it is asked again tomorrow:
   // a daily row that changes place with the day would have to be found again
   // every morning. Behind it, finished work sinks to the bottom, so what is
   // still claimable leads the rest of the list.
-  const orderedQuests = [...quests].sort((left, right) => {
+  orderedQuests.sort((left, right) => {
     const rank = (quest: GetStartedQuest): number => {
       if (quest.key === "checkin") {
         return 0;
@@ -740,10 +794,10 @@ function GetStartedPanel({
  * 12px radius, hairline and card shadow — so the two read as one row rather
  * than as a control and a banner. The ring is the only mark the corner gains.
  */
-export function GetStartedEntry() {
+export function GetStartedEntry({ onCreate }: CreationActions) {
   return (
     <>
-      <GetStartedMenu />
+      <GetStartedMenu onCreate={onCreate} />
       <GetStartedCheckinDialog />
     </>
   );
@@ -761,7 +815,7 @@ function GetStartedEntrySkeleton() {
       )}
     >
       <QuestRing completed={0} total={1} />
-      <span className="text-[13px] font-medium">
+      <span className="truncate text-[13px] font-medium">
         {t(($) => {
           return $.chat.homePage.getStarted.title;
         })}
@@ -791,17 +845,13 @@ function useQuestPanel() {
   const quests = receipt ? withDailyCheckin(otherQuests, receipt) : otherQuests;
   const campaignStreak =
     streakLoadable.state === "hasData" ? streakLoadable.data : 0;
-  const summary = summarizeGetStarted(
-    quests,
-    receipt?.streak ?? campaignStreak,
-  );
   const failed =
     questsLoadable.state === "hasError" || streakLoadable.state === "hasError";
   const loading =
     questsLoadable.state === "loading" || streakLoadable.state === "loading";
   return {
     quests,
-    summary,
+    checkinStreak: receipt?.streak ?? campaignStreak,
     hasCampaign: otherQuests.length > 0,
     retry:
       failed ||
@@ -810,7 +860,7 @@ function useQuestPanel() {
   };
 }
 
-function GetStartedMenu() {
+function GetStartedMenu({ onCreate }: CreationActions) {
   const entry = useLastLoadable(getStartedProgress$);
   if (entry.state === "hasError") {
     return null;
@@ -818,7 +868,7 @@ function GetStartedMenu() {
   if (entry.state === "loading") {
     return <GetStartedEntrySkeleton />;
   }
-  return <QuestMenu counter={entry.data} />;
+  return <QuestMenu counter={entry.data} onCreate={onCreate} />;
 }
 
 function QuestCounter({ progress }: { progress: GetStartedProgress }) {
@@ -841,7 +891,7 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
     return (
       <>
         <Gift className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="text-[13px] font-medium">
+        <span className="truncate text-[13px] font-medium">
           {t(($) => {
             return $.chat.homePage.getStarted.title;
           })}
@@ -852,7 +902,7 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
   return (
     <>
       <QuestRing completed={counter.completed} total={counter.total} />
-      <span className="text-[13px] font-medium">
+      <span className="truncate text-[13px] font-medium">
         {t(($) => {
           return $.chat.homePage.getStarted.title;
         })}
@@ -870,7 +920,10 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
   );
 }
 
-function QuestMenu({ counter }: { counter: GetStartedProgress }) {
+function QuestMenu({
+  counter,
+  onCreate,
+}: CreationActions & { counter: GetStartedProgress }) {
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
   // The phone dialog outlives the dropdown that opened it, so its connection
@@ -886,7 +939,7 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   const openFriendReferral = () => {
     detach(openReferral(pageSignal), Reason.DomCallback);
   };
-  const handoffs = useQuestHandoffs(requestConnectionCode);
+  const handoffs = useQuestHandoffs(onCreate, requestConnectionCode);
 
   return (
     <>
@@ -915,7 +968,10 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
           />
         </DropdownMenuContent>
       </DropdownMenu>
-      <GetStartedQuestIntroDialog onInvite={handoffs.invite} />
+      <GetStartedQuestIntroDialog
+        onImessage={handoffs.imessage}
+        onInvite={handoffs.invite}
+      />
       <AgentPhoneConnectDialog
         connectionCode={
           connectionCodeLoadable.state === "hasData"

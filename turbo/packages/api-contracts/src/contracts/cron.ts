@@ -740,7 +740,7 @@ export {
   cronPruneStoragePresignedUrlsResponseSchema,
 };
 
-/** Durable jobs are claimed with short leases; every invocation has a fixed work budget. */
+/** Each invocation has a fixed budget. The handlers own their claim and retry policies. */
 export const cronProcessBackgroundJobsContract = c.router({
   process: {
     method: "GET",
@@ -749,6 +749,7 @@ export const cronProcessBackgroundJobsContract = c.router({
     query: object({}).strict(),
     responses: {
       200: object({
+        /** Jobs taken for processing by this invocation, regardless of delivery outcome. */
         processed: number(),
         cleaned: number(),
       }),
@@ -756,7 +757,7 @@ export const cronProcessBackgroundJobsContract = c.router({
       503: apiErrorSchema,
     },
     summary:
-      "Process minute-level background jobs (link approvals and hosted domain checks)",
+      "Recover link approvals, check hosted domains and process pending chat completion pushes",
   },
 });
 
@@ -862,5 +863,20 @@ export const cronProcessGmailSendQueueContract = c.router({
     },
     summary:
       "Send a paced batch of queued Gmail drafts per account (fire-and-forget)",
+  },
+});
+
+export const cronChatActionReceiptsContract = c.router({
+  reconcile: {
+    method: "GET",
+    path: "/api/cron/chat-action-receipts",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ completed: number() }),
+      401: apiErrorSchema,
+      500: object({ error: string() }),
+    },
+    summary:
+      "Reconcile explicitly opened channel connections against durable member links",
   },
 });
