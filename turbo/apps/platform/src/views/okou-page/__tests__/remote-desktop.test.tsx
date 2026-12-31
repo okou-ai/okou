@@ -127,8 +127,10 @@ vi.mock("ghostty-web", () => {
         this.canvas.textContent = "";
         this.url = undefined;
       }
-      resize(cols: number) {
+      resize(cols: number, rows: number) {
         this.cols = cols;
+        this.canvas.style.width = `${cols * 9}px`;
+        this.canvas.style.height = `${rows * 16}px`;
       }
       clear() {}
       dispose() {}
@@ -2056,7 +2058,7 @@ test("Mac Desktop only connects again on request when access returns", async () 
   arrangeDesktop();
   await setupPage({ context, path: "/computers" });
   click(await findFastControl("link", /Build Mac/));
-  await chooseDeviceTool("Dashboard", "New desktop");
+  click(await findFastControl("button", "New desktop"));
   await screen.findByLabelText("Remote input");
   expect(open).not.toHaveBeenCalled();
   update({ computersAvailable: false });
@@ -4077,6 +4079,12 @@ test("returning to a retained shell fits the space that changed while its tab wa
   await waitFor(() => {
     expect(keyboard.closest("[inert]")).not.toBeNull();
   });
+  // The preview clips the original 168 x 55 grid at its native cell size.
+  expect(viewport).toHaveStyle({ overflow: "clip" });
+  expect(viewport.querySelector("canvas")).toHaveStyle({
+    width: "1512px",
+    height: "880px",
+  });
   fit.mockReturnValue(undefined);
   fireEvent.resize(window);
   fit.mockReturnValue(small);
@@ -4148,6 +4156,8 @@ test("A cold Dashboard waits for the shell snapshot and refreshes without replac
   fireEvent.input(input, { target: { value: "no input in preview" } });
   fireEvent.resize(window);
   await publish({ type: "list", ids: [shell], titles: { [shell]: "Updated" } });
+  const preview = await findFastControl("button", "Terminal", panel);
+  await within(preview).findByText("Updated");
   click(title);
   await findFastControl("menuitem", "Updated");
   expect(within(panel).getByLabelText("Terminal input")).toBe(input);
@@ -4186,9 +4196,10 @@ test("An empty dashboard creates exactly one shell when requested", async () => 
     path: "/computers?pnl_type=node&pnl_deviceId=" + id,
   });
   await findFastControl("button", "Dashboard");
-  expect(queryFastControl("button", "Terminal")).toBeNull();
+  const create = await findFastControl("button", "New terminal");
+  expect(create).toHaveTextContent("Terminal");
   expect(requests).toStrictEqual([]);
-  await chooseDeviceTool("Dashboard", "New terminal");
+  click(create);
   await findFastControl("button", "Stop control");
   const keyboard = await screen.findByLabelText("Terminal input");
   fireEvent.input(keyboard, { target: { value: "a" } });
@@ -4245,7 +4256,9 @@ test("The dashboard previews shells read-only and remembers the selected shell",
   expect(new URLSearchParams(location.search).get("pnl_connectionId")).toBe(
     connectionId,
   );
-  click(await findFastControl("button", "Terminal"));
+  const preview = await findFastControl("button", "Terminal");
+  expect(preview).toHaveTextContent("Logs");
+  click(preview);
   await findFastControl("button", "Logs");
   expect(screen.getByLabelText("Terminal input")).toBe(keyboard);
   click(await findFastControl("button", "Logs"));
@@ -4291,6 +4304,7 @@ test.each([true, false])(
       ]);
     });
     await findFastControl("button", "Dashboard");
+    await findFastControl("button", "New terminal");
     expect(new URLSearchParams(location.search).has("pnl_tool")).toBeFalsy();
     expect(listRequests).toBe(listBeforeDetach ? 1 : 3);
     expect(

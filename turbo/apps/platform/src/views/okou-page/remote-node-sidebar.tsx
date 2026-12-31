@@ -27,7 +27,6 @@ import {
   DashboardSkeleton,
   SessionSurface,
   SystemUsage,
-  previewHeight,
 } from "./device-dashboard.tsx";
 import { MacViewerPrompt } from "./mac-viewer-prompt.tsx";
 import { AgentList, AgentPanel } from "./remote-agent.tsx";
@@ -131,50 +130,56 @@ function SessionViews({
   const home = tool === "dashboard";
   const phase = useGet(nodePanel.desktop.phase$);
   const shell = useGet(nodePanel.terminal.terminalView$);
-  const previewTerminal = !!shell.id && terminal;
   const previewDesktop =
-    desktopOpen && desktop && (phase === "watching" || phase === "controlling");
+    desktopOpen && (phase === "watching" || phase === "controlling");
   return (
     <div
       hidden={
-        home
-          ? !previewTerminal && !previewDesktop
-          : tool !== "terminal" && tool !== "desktop"
+        home ? !terminal && !desktop : tool !== "terminal" && tool !== "desktop"
       }
       className={cn(
-        "flex min-h-0",
-        home ? cn("shrink-0 gap-3 [&>div]:flex-1", previewHeight) : "flex-1",
+        "min-h-0",
+        home
+          ? cn("grid shrink-0 gap-3", terminal && desktop && "@lg:grid-cols-2")
+          : "flex flex-1",
       )}
     >
-      {terminal && terminalOpen && (
+      {terminal && (
         <SessionSurface
           kind="terminal"
-          visible={home ? !!previewTerminal : tool === "terminal"}
+          visible={home || tool === "terminal"}
           preview={home}
+          live={!!shell.id}
         >
           {tool === "terminal" && <EmptyTerminal />}
-          <RemoteTerminal
-            embedded
-            signals={nodePanel.terminal}
-            connectionId={id}
-            onClose={onClose}
-          />
+          {terminalOpen && (
+            <RemoteTerminal
+              embedded
+              preview={home}
+              signals={nodePanel.terminal}
+              connectionId={id}
+              onClose={onClose}
+            />
+          )}
         </SessionSurface>
       )}
-      {desktop && desktopOpen && (
+      {desktop && (
         <SessionSurface
           kind="desktop"
-          visible={home ? !!previewDesktop : tool === "desktop"}
+          visible={home || tool === "desktop"}
           preview={home}
+          live={previewDesktop}
         >
-          <RemoteDesktop
-            embedded
-            preview={home}
-            signals={nodePanel.desktop}
-            connectionId={id}
-            name={device.displayName}
-            onClose={disconnect}
-          />
+          {desktopOpen && (
+            <RemoteDesktop
+              embedded
+              preview={home}
+              signals={nodePanel.desktop}
+              connectionId={id}
+              name={device.displayName}
+              onClose={disconnect}
+            />
+          )}
         </SessionSurface>
       )}
     </div>

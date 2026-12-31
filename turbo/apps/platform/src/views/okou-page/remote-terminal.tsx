@@ -22,6 +22,7 @@ interface TerminalProps {
   readonly signals: TerminalSignals;
   readonly onClose: () => void;
   readonly embedded?: boolean;
+  readonly preview?: boolean;
 }
 
 export function StandaloneTerminal({
@@ -178,7 +179,10 @@ export function RemoteTerminal(props: TerminalProps) {
       )}
       <div
         className={cn(
-          "min-h-0 flex-1 overflow-auto",
+          "min-h-0 flex-1",
+          props.preview
+            ? "overflow-clip [container-type:size] [&_canvas]:m-0! [&_canvas]:[translate:var(--terminal-crop)]"
+            : "overflow-auto",
           // The old grid can overflow while the controller measures the new
           // one. A temporary scrollbar would cost a row or column until the
           // next input. Viewers still need scrollbars for the host's grid.
@@ -190,6 +194,7 @@ export function RemoteTerminal(props: TerminalProps) {
           data-embedded={props.embedded || undefined}
           className={cn(
             "relative h-full w-full caret-transparent outline-none mac-window:select-text",
+            props.preview && "[&>div]:py-0",
             !id && "invisible",
           )}
         />
