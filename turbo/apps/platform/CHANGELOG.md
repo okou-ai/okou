@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.11.0](https://github.com/okou-ai/okou/compare/app-v1.10.0...app-v1.11.0) (2026-12-31)
+
+
+### Features
+
+* **app:** add workspace tabs for home, projects and chats ([#61725](https://github.com/okou-ai/okou/issues/61725)) ([fa50ae6](https://github.com/okou-ai/okou/commit/fa50ae69a72ea7d41465f786b1446cf6783316b8))
+* **app:** unify device tools in one workspace panel ([#61715](https://github.com/okou-ai/okou/issues/61715)) ([7947dc8](https://github.com/okou-ai/okou/commit/7947dc88a045aa86c0a91d5d1b322aa9cd8b72ad))
+* sync artifact favorites per workspace member across clients ([#61671](https://github.com/okou-ai/okou/issues/61671)) ([45be131](https://github.com/okou-ai/okou/commit/45be1318d1806d53b12d9dc61618cd4080b5f9b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.136.0
+    * @okouai/core bumped to 8.1075.0
+    * @okouai/ui bumped to 1.40.12
+
 ## [1.10.0](https://github.com/okou-ai/okou/compare/app-v1.9.0...app-v1.10.0) (2026-12-31)
 
 

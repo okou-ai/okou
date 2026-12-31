@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.240.0](https://github.com/okou-ai/okou/compare/android-v0.239.0...android-v0.240.0) (2026-12-31)
+
+
+### Features
+
+* sync artifact favorites per workspace member across clients ([#61671](https://github.com/okou-ai/okou/issues/61671)) ([45be131](https://github.com/okou-ai/okou/commit/45be1318d1806d53b12d9dc61618cd4080b5f9b6))
+
 ## [0.239.0](https://github.com/okou-ai/okou/compare/android-v0.238.0...android-v0.239.0) (2026-12-31)
 
 
