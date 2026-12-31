@@ -87,14 +87,12 @@ export function createCodexRefreshFixture(context: TestContext) {
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly refresh?: boolean;
     },
   ) {
     mocks.clerk.session(args.userId, args.orgId, "org:member");
     const listed = await accept(
       app(personalModelProvidersMainContract).list({
         headers: { authorization: "Bearer clerk-session" },
-        query: args.refresh ? { refresh: "true" } : {},
       }),
       [200],
     );

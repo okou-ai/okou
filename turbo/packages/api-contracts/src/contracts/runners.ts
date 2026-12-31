@@ -52,11 +52,9 @@ export {
   CANONICAL_WORKING_DIR,
   OFFICIAL_RUNNER_TOKEN_PREFIX,
   RUNNER_HOSTNAME_MAX_LENGTH,
-  RUNNER_VERSION_MAX_LENGTH,
   runnerGroupSchema,
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
-  runnerVersionSchema,
   sandboxStartupPathSchema,
   type SandboxStartupPath,
 } from "./runner-primitives";

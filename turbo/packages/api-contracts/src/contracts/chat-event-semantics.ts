@@ -16,19 +16,19 @@ type ChatEvent = (
   readonly optimisticUserMessageAssociation?: "run" | "queue";
 };
 
-export function isRecallControlEvent(
+function isRecallControlEvent(
   event: ChatEvent,
 ): event is Extract<ChatEvent, { eventType: "control.revoke" }> {
   return event.eventType === "control.revoke";
 }
 
-export function isUsageEvent(
+function isUsageEvent(
   event: ChatEvent,
 ): event is Extract<ChatEvent, { eventType: "usage.recorded" }> {
   return event.eventType === "usage.recorded";
 }
 
-export function isInterruptControlEvent(
+function isInterruptControlEvent(
   event: ChatEvent,
 ): event is Extract<ChatEvent, { eventType: "control.interrupt" }> {
   return event.eventType === "control.interrupt";
@@ -49,7 +49,7 @@ function createInterruptedAssistantProjection(
   };
 }
 
-export function isInterruptedAssistantCancellation(
+function isInterruptedAssistantCancellation(
   event: ChatEvent,
   interruptedRunIds: ReadonlySet<string>,
 ): boolean {
@@ -210,7 +210,7 @@ function placeFinalReplyAfterSteers<T extends SemanticChatEventState>(
   }
 }
 
-export function orderSemanticEventsByRunTurn<T extends SemanticChatEventState>(
+function orderSemanticEventsByRunTurn<T extends SemanticChatEventState>(
   events: readonly T[],
 ): T[] {
   const turns: T[][] = [];

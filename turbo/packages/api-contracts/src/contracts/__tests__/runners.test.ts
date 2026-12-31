@@ -25,7 +25,6 @@ import {
 import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
-  runnerVersionSchema,
 } from "../runner-primitives";
 
 describe("agent execution timing contract", () => {
@@ -49,7 +48,6 @@ describe("runner readiness metadata", () => {
   it("rejects invalid runner readiness metadata", () => {
     expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
     expect(runnerHostnameSchema.safeParse("").success).toBe(false);
-    expect(runnerVersionSchema.safeParse("").success).toBe(false);
   });
 });
 
