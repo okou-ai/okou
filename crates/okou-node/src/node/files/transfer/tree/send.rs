@@ -854,10 +854,12 @@ impl PackedInput {
                 // Fill disjoint slices of the same prefetched batch. Join in file
                 // order so only reuse entries consume a digest and a signature.
                 let ranges = partition_by_weight(&batch, workers, |file| file.item.version.size);
+                let mut files = batch.as_slice();
                 let mut remaining = raw.as_mut_slice();
                 let mut shards = Vec::with_capacity(workers);
                 for range in ranges {
-                    let entries = &batch[range];
+                    let (entries, tail) = files.split_at(range.len());
+                    files = tail;
                     let len = entries.iter().map(|e| e.item.version.size as usize).sum();
                     let (buf, rest) = remaining.split_at_mut(len);
                     remaining = rest;
