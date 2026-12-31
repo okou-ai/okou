@@ -2033,7 +2033,7 @@
     },
     "forward": {
       "composerPlaceholder": "メッセージを追加",
-      "title": "転送先"
+      "title": "新しいチャット"
     },
     "gmailAttachment": {
       "approve": "今回のみ許可して続行",

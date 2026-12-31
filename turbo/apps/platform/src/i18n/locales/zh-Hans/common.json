@@ -2033,7 +2033,7 @@
     },
     "forward": {
       "composerPlaceholder": "添加留言",
-      "title": "转发到"
+      "title": "新建聊天"
     },
     "gmailAttachment": {
       "approve": "允许一次并继续",

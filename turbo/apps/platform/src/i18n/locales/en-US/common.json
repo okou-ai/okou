@@ -2035,7 +2035,7 @@
     },
     "forward": {
       "composerPlaceholder": "Add a message",
-      "title": "Forward to"
+      "title": "New Chat"
     },
     "gmailAttachment": {
       "approve": "Allow once and continue",

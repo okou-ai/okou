@@ -162,11 +162,7 @@ import type {
   UserMessageRenderDocument,
   UserMessageRenderPart,
 } from "./chat-event.ts";
-import type {
-  ChatForwardComposerState,
-  ChatForwardContext,
-  ChatForwardTarget,
-} from "./chat-forward.ts";
+import type { ChatForwardContext } from "./chat-forward.ts";
 import type {
   ChatPanelSignals,
   MessageListSignals,
@@ -2863,7 +2859,6 @@ function createThreadComposerSignalsWithContext(
  * Forks a passage into a new Chat with the default executor.
  */
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
-  target: ChatForwardTarget,
   forward: ChatForwardContext,
   onOptimisticSend: () => void,
   projectId?: string,
@@ -2873,16 +2868,14 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     onOptimisticSend,
     projectId,
   );
-  const prepare$ = command(
-    ({ set }, signal: AbortSignal): ChatForwardComposerState => {
-      signal.throwIfAborted();
-      set(composer.setup$, signal);
-      if ("quote" in forward) {
-        set(composer.feedback.add$, forward);
-      }
-      return { target, composer };
-    },
-  );
+  const prepare$ = command(({ set }, signal: AbortSignal): ComposerSignals => {
+    signal.throwIfAborted();
+    set(composer.setup$, signal);
+    if ("quote" in forward) {
+      set(composer.feedback.add$, forward);
+    }
+    return composer;
+  });
   return { prepare$ };
 };
 
