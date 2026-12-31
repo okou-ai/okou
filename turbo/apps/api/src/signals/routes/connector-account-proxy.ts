@@ -56,7 +56,7 @@ import { isGmailConnector } from "../services/connector-tool-policy";
 import { runnerCredentialsAllowed } from "../services/connector-tool-route";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
-  isLegacyFileConnector,
+  isLegacyWorkspaceConnector,
   workspaceMcpOnly,
 } from "../services/google-workspace-access";
 import {
@@ -204,7 +204,8 @@ function accountAllowsApi(
   }
   const { connectorSlug, snapshot } = account.selection;
   if (
-    (isGmailConnector(connectorSlug) || isLegacyFileConnector(connectorSlug)) &&
+    (isGmailConnector(connectorSlug) ||
+      isLegacyWorkspaceConnector(connectorSlug)) &&
     workspaceMcpOnly(features, connectorSlug)
   ) {
     return false;

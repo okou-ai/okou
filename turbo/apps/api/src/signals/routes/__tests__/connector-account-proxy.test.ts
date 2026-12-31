@@ -100,7 +100,13 @@ async function enable(owner: ReturnType<typeof actor>, enabled = true) {
 
 async function connect(
   owner: ApiTestUser,
-  slug: "github" | "slack" | "notion" | "google-drive",
+  slug:
+    | "github"
+    | "slack"
+    | "notion"
+    | "google-drive"
+    | "google-calendar"
+    | "google-contacts",
   userId = 42,
 ) {
   if (slug === "github") {
@@ -110,7 +116,10 @@ async function connect(
   } else if (slug === "notion") {
     mockNotionConnectorOAuth({ botId: randomUUID() });
   } else {
-    mockGoogleDriveConnectorOAuth();
+    const scope = slug.slice("google-".length);
+    mockGoogleDriveConnectorOAuth({
+      grantedScope: `https://www.googleapis.com/auth/${scope} https://www.googleapis.com/auth/userinfo.email`,
+    });
   }
   const started = await connectors.startOauth(owner, slug, "oauth", {
     intent: "add",
@@ -758,6 +767,52 @@ test("connector-account-proxy-012 denies before refresh and uses the refreshed t
   expect(provider.refreshBodies).toHaveLength(1);
   expect(calls).toStrictEqual(["Bearer refreshed-provider-token"]);
 });
+
+test.each([
+  [
+    "google-calendar",
+    "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+    FeatureSwitchKey.GoogleCalendarOAuthRemediation,
+  ],
+  [
+    "google-contacts",
+    "https://people.googleapis.com/v1/people:searchContacts",
+    FeatureSwitchKey.GoogleContactsOAuthRemediation,
+  ],
+] as const)(
+  "connector-account-proxy-041 applies the independent MCP switch for %s",
+  async (connectorSlug, url, rollout) => {
+    const owner = actor();
+    const { id } = await connect(owner, connectorSlug);
+    await enable(owner);
+    let calls = 0;
+    server.use(
+      http.get(url, () => {
+        calls++;
+        return HttpResponse.json({});
+      }),
+    );
+    function read() {
+      return accounts.proxyGet({
+        params: { connectionId: id },
+        query: { kind: "builtin", connectorSlug },
+        headers: { ...bdd.authenticate(owner), "x-okou-target-url": url },
+      });
+    }
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+      [rollout]: true,
+    });
+    await accept(read(), [403]);
+    expect(calls).toBe(0);
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      [rollout]: false,
+    });
+    await accept(read(), [200]);
+    expect(calls).toBe(1);
+  },
+);
 
 const searchBase = "https://search.example.test/search";
 const searchUrl = searchBase + "/find";
