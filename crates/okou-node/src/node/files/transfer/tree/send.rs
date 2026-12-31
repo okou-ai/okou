@@ -1,7 +1,7 @@
 use super::{
     Conflict, EntryRef, Error, FD_POOL, FileVersion, HeldFd, LeafArena, LeafRef, MAX_DEPTH,
-    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, Stats, TransferError,
-    VERIFY_DIRFD_THRESHOLD, block, check_name, cpu_workers, data_batches, delta, files, frame,
+    MAX_ENTRIES, MAX_HEADER_BYTES, ManifestEncoder, Offer, Requests, ReuseBudget, Stats, TransferError,
+    VERIFY_DIRFD_THRESHOLD, block, check_name, data_batches, delta, files, frame,
     more_frames, native, open_verify_dir, partition_by_weight, read_requests, stream,
 };
 use crate::node::files::transfer::{LocalFile, Plan, Stamp, verify_version};
@@ -803,6 +803,7 @@ struct ReuseWorkerScratch {
 
 #[derive(Default)]
 struct BlockScratch {
+    budget: ReuseBudget,
     raw: Vec<u8>,
     reuse_raw: Vec<u8>,
     compressed: Vec<u8>,
@@ -1038,7 +1039,8 @@ impl Block {
                     reuse,
                 });
             }
-            let workers = cpu_workers(paired.len(), size);
+            let (workers, lease) =
+                FD_POOL.reuse_workers(scratch.budget.cpu_workers(paired.len(), size));
             let items = if workers == 1 {
                 encode_shard(paired, &mut scratch.delta, &mut scratch.reuse_raw)?
             } else {
@@ -1098,6 +1100,7 @@ impl Block {
                 scratch.worker_scratches = worker_pool;
                 items
             };
+            drop(lease);
             let raw_len = scratch.reuse_raw.len();
             let wire = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {

@@ -1,7 +1,7 @@
 use super::{
     Conflict, Entry, Error, FD_POOL, HeldFd, LeafArena, LeafRef, MAX_DEPTH, ManifestDecoder,
-    Requests, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block, check_location,
-    check_name, cpu_workers, data_batches, delta, files, frame, native, open_verify_dir,
+    Requests, ReuseBudget, Stats, TransferError, VERIFY_DIRFD_THRESHOLD, WRITEBACK_GROUP, block, check_location,
+    check_name, data_batches, delta, files, frame, native, open_verify_dir,
     partition_by_weight, stream,
 };
 use crate::node::files::local::FileVersion;
@@ -1544,6 +1544,7 @@ struct SigShard {
 
 #[derive(Default)]
 struct ReceiveScratch {
+    budget: ReuseBudget,
     decoder: block::Decoder,
     sig_compressor: Option<zstd::bulk::Compressor<'static>>,
     basis_pool: Vec<Vec<u8>>,
@@ -1661,7 +1662,7 @@ fn prepare_sig_shard(
 
 async fn prepare_packed_reuse_sigs(
     basis_specs: Vec<(PathBuf, Stat, u64)>,
-    allow_parallel: bool,
+    budget: ReuseBudget,
     mut pool: Vec<Vec<u8>>,
 ) -> files::Result<PreparedReuseSigs> {
     native::run_change(move |cancelled| {
@@ -1670,11 +1671,13 @@ async fn prepare_packed_reuse_sigs(
             .iter()
             .map(|(_, old, _)| old.st_size as u64)
             .sum();
-        let workers = if allow_parallel {
-            cpu_workers(basis_specs.len(), total_basis)
-        } else {
-            1
-        };
+        let (workers, _lease) =
+            FD_POOL.reuse_workers(budget.cpu_workers(basis_specs.len(), total_basis));
+        // Discard spare or oversized buffers before any worker grows its
+        // cache. A preceding serial batch may have used the entire budget.
+        let shard_cap = cache_cap / workers;
+        pool.retain(|buf| buf.capacity() <= shard_cap);
+        pool.truncate(workers);
         if workers == 1 {
             let buf = pool.pop().unwrap_or_default();
             let shard = prepare_sig_shard(&basis_specs, 0, cache_cap, buf, cancelled)?;
@@ -1686,7 +1689,6 @@ async fn prepare_packed_reuse_sigs(
             });
         }
         let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| old.st_size as u64);
-        let shard_cap = cache_cap / ranges.len().max(1);
         let specs_slice = basis_specs.as_slice();
         let mut ranges_iter = ranges.into_iter().enumerate();
         let Some((first_idx, first_range)) = ranges_iter.next() else {
@@ -1767,7 +1769,7 @@ async fn apply_packed_reuse(
     raw_len: usize,
     wire_len: usize,
     decoder: &mut block::Decoder,
-    allow_parallel: bool,
+    budget: ReuseBudget,
 ) -> Result<(Vec<BufferedOp>, Vec<Vec<u8>>), TransferError> {
     let PreparedReuseSigs {
         sigs,
@@ -1968,11 +1970,8 @@ async fn apply_packed_reuse(
             return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
         }
 
-        let workers = if allow_parallel {
-            cpu_workers(parsed.len(), write_bytes)
-        } else {
-            1
-        };
+        let (workers, _lease) =
+            FD_POOL.reuse_workers(budget.cpu_workers(parsed.len(), write_bytes));
         let ops = if workers == 1 {
             apply_shard(parsed, &basis_caches, cancelled)?
         } else {
@@ -2194,10 +2193,12 @@ impl Prepared {
         scratch: &mut ReceiveScratch,
     ) -> Result<(), TransferError> {
         let ReceiveScratch {
+            budget,
             decoder,
             sig_compressor,
             basis_pool,
         } = scratch;
+        let budget = *budget;
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
         let open_dirs = ctx.open_dirs;
@@ -2333,7 +2334,7 @@ impl Prepared {
                         let basis_specs = collect_basis_specs(&batch)?;
                         let pool = std::mem::take(basis_pool);
                         let prepared = stream::scan_while_connected(io, async {
-                            prepare_packed_reuse_sigs(basis_specs, true, pool)
+                            prepare_packed_reuse_sigs(basis_specs, budget, pool)
                                 .await
                                 .map_err(TransferError::from)
                         })
@@ -2344,7 +2345,7 @@ impl Prepared {
                             delta::read_packed_reuse_wire(io, decoder).await?;
                         stats.payload_bytes += wire_len as u64;
                         let (ops, used_caches) =
-                            apply_packed_reuse(batch, prepared, raw_len, wire_len, decoder, true)
+                            apply_packed_reuse(batch, prepared, raw_len, wire_len, decoder, budget)
                                 .await?;
                         recycle_basis_caches(used_caches, basis_pool);
                         Pending::Buffered(ops)
@@ -2424,6 +2425,10 @@ impl Prepared {
                 let next_size: u64 = next_batch.iter().map(|file| file.size).sum();
                 let next_has_reuse = next_batch.iter().any(|file| file.reuse);
                 if next_has_reuse && next_size <= super::MAX_BYTES {
+                    // Publishing writes can compete with signature generation,
+                    // but may already be done by the time the delta arrives.
+                    let writing = AtomicBool::new(commit.pending.has_writes());
+                    let reuse_budget = || budget.during_publish(writing.load(Ordering::Relaxed));
                     let next_specs = collect_basis_specs(&next_batch);
                     let pool = std::mem::take(basis_pool);
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
@@ -2443,8 +2448,12 @@ impl Prepared {
                                     return Ok(ReuseCommit::SigFailed(err.into()));
                                 }
                             };
-                            let publish = commit.publish(caches, stats);
-                            let sig_gen = prepare_packed_reuse_sigs(specs, false, pool);
+                            let publish = async {
+                                let result = commit.publish(caches, stats).await;
+                                writing.store(false, Ordering::Relaxed);
+                                result
+                            };
+                            let sig_gen = prepare_packed_reuse_sigs(specs, reuse_budget(), pool);
                             tokio::pin!(publish);
                             tokio::pin!(sig_gen);
                             tokio::select! {
@@ -2503,7 +2512,12 @@ impl Prepared {
                                 let (raw_len, wire_len) =
                                     delta::read_packed_reuse_wire(&mut reader, decoder).await?;
                                 let (ops, used_caches) = apply_packed_reuse(
-                                    next_batch, prepared, raw_len, wire_len, decoder, false,
+                                    next_batch,
+                                    prepared,
+                                    raw_len,
+                                    wire_len,
+                                    decoder,
+                                    reuse_budget(),
                                 )
                                 .await?;
                                 Ok::<_, TransferError>((ops, wire_len as u64, used_caches))
@@ -2584,6 +2598,14 @@ enum Pending {
 }
 
 impl Pending {
+    fn has_writes(&self) -> bool {
+        match self {
+            Self::Single(..) => true,
+            Self::TouchSingle(..) => false,
+            Self::Buffered(ops) => ops.iter().any(|op| matches!(op, BufferedOp::Write(..))),
+        }
+    }
+
     fn is_empty(&self) -> bool {
         matches!(self, Self::Buffered(files) if files.is_empty())
     }
@@ -3217,6 +3239,33 @@ mod tests {
         assert!(weak_parent.upgrade().is_none());
         assert!(weak_empty.upgrade().is_none());
         assert!(weak_deep.upgrade().is_none());
+    }
+
+    #[tokio::test]
+    async fn parallel_signatures_split_the_cache_after_a_serial_batch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cap = block::MAX_BYTES as usize;
+        let mut specs = Vec::new();
+        for i in 0..2 {
+            let path = tmp.path().join(format!("f{i}"));
+            fs::write(&path, vec![i; cap / 2]).unwrap();
+            let stat = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+            specs.push((path, stat, block::MAX_BYTES / 2));
+        }
+        let pool = vec![Vec::with_capacity(cap)];
+        let prepared = prepare_packed_reuse_sigs(specs, ReuseBudget(2), pool)
+            .await
+            .unwrap();
+        assert_eq!(prepared.basis_ranges.len(), 2);
+        assert_eq!(
+            prepared
+                .basis_caches
+                .iter()
+                .map(Vec::capacity)
+                .sum::<usize>(),
+            cap
+        );
+        assert!(prepared.basis_ranges.iter().all(Option::is_some));
     }
 
     #[test]

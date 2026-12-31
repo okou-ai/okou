@@ -83,8 +83,8 @@ struct PoolState {
 // Process-wide descriptor budget shared across all concurrent `svc:fs` tree
 // transfers (both senders and receivers) for every `RLIMIT_NOFILE` tier.
 // Cross-RTT descriptors (root parents, open receiver directories, sender walk
-// cursors) are tracked with RAII `HeldFd` guards. Local bursts (`Tree::prepare`
-// and `Pending::publish`) acquire bounded leases that are never held across
+// cursors) are tracked with RAII `HeldFd` guards. Local bursts (scan, publish
+// and extra reuse workers) acquire bounded leases that are never held across
 // network I/O and never nest; when `active_leases == 0`, a minimal floor is
 // always granted immediately so a lone deep-tree or low-limit transfer cannot
 // deadlock on its own carried-over descriptors.
@@ -145,6 +145,29 @@ impl FdPool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.held_fds += 1;
         HeldFd { pool: self }
+    }
+
+    // The calling thread can already read one file. Only start helpers if
+    // there are spare descriptors, without waiting on an overlapping publish.
+    fn reuse_workers(&'static self, requested: usize) -> (usize, Option<PoolLease>) {
+        if requested == 1 {
+            return (1, None);
+        }
+        let cap = transfer_fd_cap();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let reserved = (requested - 1).min(cap.saturating_sub(state.held_fds + state.leased_fds));
+        if reserved == 0 {
+            return (1, None);
+        }
+        state.leased_fds += reserved;
+        state.active_leases += 1;
+        let lease = PoolLease {
+            pool: self,
+            reserved,
+            dir_limit: 0,
+            publications: 0,
+        };
+        (1 + reserved, Some(lease))
     }
 
     async fn acquire_prepare(
@@ -248,25 +271,37 @@ impl FdPool {
     }
 }
 
-fn online_cpus() -> usize {
-    // SAFETY: `sysconf(_SC_NPROCESSORS_ONLN)` is a thread-safe read-only query.
-    #[cfg(unix)]
-    let count = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
-    #[cfg(not(unix))]
-    let count = 1i64;
-    usize::try_from(count).unwrap_or(1).max(1)
+#[derive(Clone, Copy)]
+struct ReuseBudget(usize);
+
+impl Default for ReuseBudget {
+    fn default() -> Self {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        // A fractional Linux quota (e.g. 1.9 vCPU) rounds down to one.
+        // Keep the two-worker allowance unless affinity pins us to one CPU.
+        #[cfg(target_os = "linux")]
+        if cpus == 1 && rustix::thread::sched_getaffinity(None).is_ok_and(|set| set.count() >= 2) {
+            return Self(2);
+        }
+        Self(cpus)
+    }
 }
 
-fn cpu_workers(item_count: usize, total_bytes: u64) -> usize {
-    if item_count < 8 || total_bytes < 128 * 1024 {
-        return 1;
+impl ReuseBudget {
+    fn during_publish(self, writing: bool) -> Self {
+        Self(self.0.saturating_sub(usize::from(writing)).max(1))
     }
-    let avail = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(1);
-    // `available_parallelism()` floors fractional cgroup quotas (e.g. 1.9 vCPU -> 1);
-    // allow up to 2 workers whenever the host exposes at least 2 online CPUs.
-    avail.max(online_cpus().min(2)).clamp(1, 4).min(item_count)
+
+    fn cpu_workers(self, item_count: usize, total_bytes: u64) -> usize {
+        // MiB-sized files fill an 8 MiB batch before reaching eight items.
+        if item_count < 2
+            || total_bytes < 128 * 1024
+            || (item_count < 8 && total_bytes < 1024 * 1024)
+        {
+            return 1;
+        }
+        self.0.min(4).min(item_count)
+    }
 }
 
 /// Split `items` into up to `workers` non-empty contiguous ranges balanced by
@@ -293,7 +328,9 @@ fn partition_by_weight<T>(
         acc = acc.saturating_add(weight(item).saturating_add(FIXED_ITEM_WEIGHT));
         let remaining_workers = workers.saturating_sub(ranges.len() + 1);
         let remaining_items = items.len().saturating_sub(idx + 1);
-        if remaining_workers > 0 && remaining_items >= remaining_workers && acc >= target {
+        // Leave at least one item for each remaining worker even when a
+        // heavy tail puts the target out of reach for the current range.
+        if remaining_workers > 0 && (acc >= target || remaining_items == remaining_workers) {
             ranges.push(start..idx + 1);
             start = idx + 1;
             acc = 0;

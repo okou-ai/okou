@@ -1171,8 +1171,8 @@ For files larger than 8 MiB, the sender streams delta chunks framed as
 Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
 end-to-end SHA-256 digest of the complete target file. For packed batches up to
 8 MiB that include at least one reuse file, the receiver sends the concatenated
-signatures for all reuse files in batch order (opening at most one basis
-descriptor at a time), and the sender sends one packed frame
+signatures for all reuse files in batch order. Each of up to four workers
+opens at most one basis file at a time. The sender sends one packed frame
 `[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
 tagged result in traversal order. Tag 0 means a matching whole-file digest,
@@ -1361,8 +1361,7 @@ use raw bytes without a length prefix. A pure-`copy` file over 8 MiB follows
 the [large-file rules](#large-file-compression). Batches containing any `reuse`
 file exchange a signature frame first and follow the
 [adaptive block reuse](#adaptive-block-reuse) rules (streaming for a single
-file over 8 MiB, packed for batches up to 8 MiB), opening at most one basis
-file descriptor at a time.
+file over 8 MiB, packed for batches up to 8 MiB).
 
 Recheck source versions, then send `"commit"` to authorize publication.
 Wait for `"committed"` before sending the next commit. While waiting, the

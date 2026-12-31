@@ -882,6 +882,15 @@ async fn limited_process_budgets_directories_and_serves_concurrent_downloads() {
         setrlimit(Resource::RLIMIT_NOFILE, 128, 128).unwrap();
         let cap_128 = transfer_fd_cap_for_limit(Some(128));
         assert_eq!(cap_128, 80);
+        // Reuse takes only spare slots and never waits behind a full pool.
+        let held: Vec<_> = (0..cap_128 - 2).map(|_| FD_POOL.hold_fd()).collect();
+        let (workers, lease) = FD_POOL.reuse_workers(4);
+        assert_eq!(workers, 3);
+        assert_eq!(FD_POOL.reuse_workers(4).0, 1);
+        drop(lease);
+        drop(held);
+        assert_eq!(FD_POOL.snapshot(), (0, 0, 0));
+
         let first = FD_POOL
             .acquire_publish(1, 64, PER_TRANSFER_DIRECTORIES)
             .await;
@@ -1879,6 +1888,42 @@ async fn unchanged_large_files_share_a_window_across_frames() {
             (2, 1, 1)
         );
         assert_eq!((stats.skipped, stats.bytes), (2, 0));
+    }
+}
+
+#[test]
+fn packed_reuse_scales_with_bytes_and_available_cores() {
+    let mib = 1024 * 1024;
+    let budget = ReuseBudget(8);
+    for count in 2..=7 {
+        assert_eq!(budget.cpu_workers(count, mib - 1), 1);
+        assert_eq!(budget.cpu_workers(count, mib), count.min(4));
+        assert_eq!(ReuseBudget(2).cpu_workers(count, MAX_BYTES), 2);
+    }
+    assert_eq!(budget.cpu_workers(1, MAX_BYTES), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024 - 1), 1);
+    assert_eq!(budget.cpu_workers(8, 128 * 1024), 4);
+    assert_eq!(budget.cpu_workers(256, 0), 1);
+    for (cores, touch, write) in [(1, 1, 1), (2, 2, 1), (4, 4, 3), (8, 4, 4)] {
+        let budget = ReuseBudget(cores);
+        assert_eq!(
+            budget.during_publish(false).cpu_workers(6, MAX_BYTES),
+            touch
+        );
+        assert_eq!(budget.during_publish(true).cpu_workers(6, MAX_BYTES), write);
+    }
+}
+
+#[test]
+fn uneven_packed_files_keep_nonempty_ordered_shards() {
+    let files = [1, 2, 3, 4, 5, 6, 7_000_000];
+    for count in 2..=files.len() {
+        let tail = &files[files.len() - count..];
+        let workers = count.min(4);
+        let ranges = partition_by_weight(tail, workers, |size| *size);
+        assert_eq!(ranges.len(), workers);
+        assert!(ranges.iter().all(|range| !range.is_empty()));
+        assert!(ranges.into_iter().flatten().eq(0..count));
     }
 }
 
@@ -3400,19 +3445,19 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
     fs::create_dir(&src).unwrap();
     fs::create_dir(&dst).unwrap();
 
-    // 10 MiB across 10 x 1 MiB files forces two packed reuse batches (> 8 MiB MAX_BYTES),
-    // exercising BlockScratch, Decoder, and signature codec reuse across batches, with both
-    // compressible 0%-match overwrites and partial-match overwrites.
+    // Seven files fit in the first batch and three in the prefetched batch.
+    // Exercise both compressible 0%-match and partial-match overwrites.
+    const SIZE: usize = 1152 * 1024;
     let mut expected = Vec::new();
     for i in 0..10usize {
         let name = format!("f{i:02}.bin");
-        let basis = vec![b'A'.wrapping_add(i as u8); 1024 * 1024];
+        let basis = vec![b'A'.wrapping_add(i as u8); SIZE];
         fs::write(dst.join(&name), &basis).unwrap();
 
         let mut updated = if i % 2 == 0 {
             // 0% block matches (all literal ops), compressible.
-            let mut buf = Vec::with_capacity(1024 * 1024);
-            for j in 0..(1024 * 1024 / 16) {
+            let mut buf = Vec::with_capacity(SIZE);
+            for j in 0..(SIZE / 16) {
                 buf.extend_from_slice(&((i as u64) << 40 | j as u64).to_be_bytes());
                 buf.extend_from_slice(b"okou!!!!");
             }
@@ -3425,7 +3470,7 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         };
         if i == 9 {
             // Also exercise an incompressible tail file in batch 2.
-            updated = pseudo_random(1024 * 1024, 99);
+            updated = pseudo_random(SIZE, 99);
         }
         fs::write(src.join(&name), &updated).unwrap();
         // Ensure distinct mtime so receiver selects Plan::Reuse without compare.
@@ -3433,20 +3478,33 @@ async fn multi_batch_packed_reuse_overwrite_round_trips_with_reused_codecs() {
         expected.push((name, updated));
     }
 
-    let dest = Target::pin(dst.clone()).await.unwrap();
-    let (a, b) = duplex(128 * 1024);
-    let (send_res, recv_res) = tokio::join!(
-        send::tree(a, src.clone(), true),
-        receive::tree(b, dest, None, MAX_DIRECTORIES, true),
-    );
-    let send_stats = send_res.unwrap();
-    let recv_stats = recv_res.unwrap();
-    assert!(send_stats.batches >= 2);
-    assert_eq!(send_stats.files, 10);
-    assert_eq!(recv_stats.files, 10);
-
-    for (name, content) in expected {
-        assert_eq!(fs::read(dst.join(&name)).unwrap(), content, "{name}");
+    for touch_only in [false, true] {
+        if touch_only {
+            for (name, _) in &expected {
+                filetime_offset(&src.join(name), 10);
+            }
+        }
+        let dest = Target::pin(dst.clone()).await.unwrap();
+        let (a, b) = duplex(64 * 1024);
+        let (sent, received) = tokio::join!(
+            send::tree(a, src.clone(), true),
+            receive::tree(b, dest, None, MAX_DIRECTORIES, true),
+        );
+        let (sent, received) = (sent.unwrap(), received.unwrap());
+        assert_eq!((sent.batches, received.batches), (2, 2));
+        assert_eq!((sent.files, received.files), (10, 10));
+        assert_eq!((sent.skipped, received.skipped), (0, 0));
+        assert_eq!(sent.payload_bytes, received.payload_bytes);
+        if touch_only {
+            assert_eq!(sent.payload_bytes, 10);
+        }
+        for (name, content) in &expected {
+            assert_eq!(&fs::read(dst.join(name)).unwrap(), content, "{name}");
+            assert_eq!(
+                fs::metadata(dst.join(name)).unwrap().modified().unwrap(),
+                fs::metadata(src.join(name)).unwrap().modified().unwrap()
+            );
+        }
     }
 }
 
@@ -4444,6 +4502,73 @@ async fn packed_reuse_preserves_the_previous_outcome_in_both_reply_orders() {
             "{case:?} expected {expected}, got {sent:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn packed_reuse_rejection_interrupts_a_blocked_payload() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    // Two files in each batch, independent of directory order.
+    const SIZE: usize = 3 * 1024 * 1024;
+    for i in 0..4 {
+        fs::write(src.join(format!("f{i}.bin")), pseudo_random(SIZE, i)).unwrap();
+    }
+
+    let (mut peer, io) = duplex(64 * 1024);
+    let mock_receiver = async {
+        let entries = read_manifest(&mut peer).await.unwrap();
+        assert!(!entries.is_empty());
+        frame::write_json(
+            &mut peer,
+            &Requests {
+                copy: vec![0, 1],
+                compare: vec![],
+                reuse: vec![2, 3],
+            },
+        )
+        .await
+        .unwrap();
+        // Drain batch 0 and its commit.
+        let mut dec = block::Decoder::default();
+        let _ = dec.read(&mut peer, 2 * SIZE).await.unwrap();
+        assert_eq!(
+            frame::read_json::<String>(&mut peer).await.unwrap(),
+            stream::COMMIT
+        );
+        // Missing bases force literals for both files. Read only
+        // the header so the payload cannot finish before the rejection.
+        let mut raw_sig = Vec::new();
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        delta::Signature::missing().encode_into(&mut raw_sig);
+        let mut comp = None;
+        delta::write_signature_frame(&mut peer, &raw_sig, &mut comp)
+            .await
+            .unwrap();
+        assert_eq!(peer.read_u32().await.unwrap() as usize, 2 * (SIZE + 1));
+        assert!(peer.read_u32().await.unwrap() > 64 * 1024);
+        let err = Error::PreconditionFailed(Conflict::VersionMismatch);
+        frame::write_json(
+            &mut peer,
+            &stream::Receipt::Failure {
+                failed: err.details().1.into(),
+            },
+        )
+        .await
+        .unwrap();
+    };
+    let (sent, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(send::tree(io, src.clone(), true), mock_receiver)
+    })
+    .await
+    .expect("sender blocked after the previous commit was rejected");
+    assert!(
+        matches!(&sent, Err(TransferError::Rejected(msg)) if msg.contains("version_mismatch")),
+        "expected version_mismatch, got {sent:?}"
+    );
 }
 
 #[tokio::test]
