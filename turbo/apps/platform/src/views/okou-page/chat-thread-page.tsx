@@ -1,3 +1,12 @@
+import {
+  readDeviceReceipt,
+  type DeviceReceipt,
+} from "@okouai/api-contracts/validators/chat-action-input";
+import {
+  DeviceApprovalMessage,
+  type DeviceApprovalSummary,
+  useDeviceApprovalSummary,
+} from "./device-approval-message.tsx";
 import { ChatTitle } from "./chat-title.tsx";
 import { LocalAgentReference } from "./local-agent-reference.tsx";
 import { desktopMenu } from "./desktop-menu.ts";
@@ -5691,6 +5700,7 @@ function FoldableUserMessage({
 }
 
 function UserMessageContent({
+  receipt,
   threadId,
   eventId,
   folding,
@@ -5707,6 +5717,7 @@ function UserMessageContent({
     imagePreviewMode?: "sidebar",
   ) => void;
   document: UserMessageRenderDocument;
+  receipt?: DeviceApprovalSummary;
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
@@ -5714,6 +5725,9 @@ function UserMessageContent({
     useLastResolved(featureSwitches$)?.[
       FeatureSwitchKey.CollapseLongUserMessages
     ] === true;
+  if (receipt) {
+    return <DeviceApprovalMessage {...receipt} />;
+  }
   // The render document already contains a validated file part for every
   // attachment. Partition once, preserving order inside each row.
   const media: ReactNode[] = [];
@@ -5993,7 +6007,15 @@ function UserMessageDelivery({ eventId }: { eventId: string }) {
 
 function messagePayload(
   document: NonNullable<EnrichedChatEvent["userMessageRenderDocument"]>,
+  receipt?: DeviceApprovalSummary,
 ): ChatClipboardPayload {
+  if (receipt) {
+    const { label, duration } = receipt;
+    return {
+      text: duration ? label + " · " + duration : label,
+      attachments: [],
+    };
+  }
   const [answer] = document.parts;
   if (document.parts.length === 1 && answer?.type === "ai_question_answer") {
     return { text: answerText(answer), attachments: [] };
@@ -6009,6 +6031,7 @@ function messagePayload(
 function useUserMessageMenu(
   thread: ChatPanelSignals,
   renderDocument: EnrichedChatEvent["userMessageRenderDocument"],
+  receipt?: DeviceApprovalSummary,
 ) {
   const viewSignal = useViewSignal();
   const paste = useSet(thread.composer.draft.pasteMessage$);
@@ -6029,10 +6052,15 @@ function useUserMessageMenu(
       [
         {
           copyMessage: () => {
-            return copyEvent(messagePayload(renderDocument), viewSignal);
+            return copyEvent(
+              messagePayload(renderDocument, receipt),
+              viewSignal,
+            );
           },
           reuse: () => {
-            const content = composerMessage(messagePayload(renderDocument));
+            const content = composerMessage(
+              messagePayload(renderDocument, receipt),
+            );
             return paste({ ...content, append: true }, viewSignal);
           },
         },
@@ -6053,25 +6081,67 @@ function isAgentContextOnly(event: EnrichedChatEvent) {
   );
 }
 
-function PagedUserMessage(props: Parameters<typeof UserMessageRow>[0]) {
-  return isAgentContextOnly(props.event) ? null : <UserMessageRow {...props} />;
+interface UserMessageProps {
+  event: EnrichedChatEvent;
+  thread: ChatPanelSignals;
+  stackedOnPrevious?: boolean;
+}
+
+function PagedUserMessage(props: UserMessageProps) {
+  const { event } = props;
+  if (!isAgentContextOnly(event)) {
+    return <UserMessageRow {...props} />;
+  }
+  const context = event.userMessageRenderDocument?.document.parts.filter(
+    (part) => {
+      return part.type === "additional_info";
+    },
+  );
+  if (event.eventType !== "input.prompt" || context?.length !== 1) {
+    return null;
+  }
+  const receipt = readDeviceReceipt(
+    context[0]!.text,
+    chatEventRenderKey(event),
+  );
+  return receipt ? <DeviceApprovalRow {...props} result={receipt} /> : null;
+}
+
+function DeviceApprovalRow({
+  result,
+  ...props
+}: UserMessageProps & { result: DeviceReceipt }) {
+  const receipt = useDeviceApprovalSummary(result);
+  return <UserMessageRow {...props} receipt={receipt} />;
+}
+
+function canCopyMessage(
+  message: UserMessageRenderDocument["document"] | undefined,
+  receipt?: DeviceApprovalSummary,
+) {
+  // Voice and run context produce neither prompt text nor clipboard files.
+  return (
+    receipt !== undefined ||
+    message?.parts.some((part) => {
+      return (
+        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
+      );
+    }) === true
+  );
 }
 
 function UserMessageRow({
   event,
   thread,
   stackedOnPrevious = false,
-}: {
-  event: EnrichedChatEvent;
-  thread: ChatPanelSignals;
-  stackedOnPrevious?: boolean;
-}) {
+  receipt,
+}: UserMessageProps & { receipt?: DeviceApprovalSummary }) {
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
   const openPreview = useOpenAttachmentPreview();
-  const menu = useUserMessageMenu(thread, renderDocument);
+  const menu = useUserMessageMenu(thread, renderDocument, receipt);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const { avatarColumn } = useGet(chatReplyLayout$);
@@ -6083,13 +6153,7 @@ function UserMessageRow({
   }
 
   const message = renderDocument?.document;
-  // Voice and run context produce neither prompt text nor clipboard files.
-  const canCopy =
-    message?.parts.some((part) => {
-      return (
-        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
-      );
-    }) === true;
+  const canCopy = canCopyMessage(message, receipt);
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
   const annotationPart =
     nonContentRenderPart?.type === "source" ? nonContentRenderPart : undefined;
@@ -6127,6 +6191,7 @@ function UserMessageRow({
           {renderDocument ? (
             <>
               <UserMessageContent
+                receipt={receipt}
                 eventId={event.id}
                 folding={thread.userMessageFolding}
                 threadId={thread.threadId}
@@ -6162,7 +6227,7 @@ function UserMessageRow({
                   showCopy={showCopy}
                   onCopy={() => {
                     return copyEvent(
-                      messagePayload(renderDocument),
+                      messagePayload(renderDocument, receipt),
                       viewSignal,
                     );
                   }}

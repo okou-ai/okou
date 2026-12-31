@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.21.9](https://github.com/okou-ai/okou/compare/app-worker-v1.21.8...app-worker-v1.21.9) (2026-12-31)
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.0
+    * @okouai/core bumped to 8.1078.0
+
 ## [1.21.8](https://github.com/okou-ai/okou/compare/app-worker-v1.21.7...app-worker-v1.21.8) (2026-12-31)
 
 

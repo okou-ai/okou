@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.155.1](https://github.com/okou-ai/okou/compare/ios-v0.155.0...ios-v0.155.1) (2026-12-31)
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+
 ## [0.155.0](https://github.com/okou-ai/okou/compare/ios-v0.154.0...ios-v0.155.0) (2026-12-31)
 
 

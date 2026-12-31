@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.242.1](https://github.com/okou-ai/okou/compare/android-v0.242.0...android-v0.242.1) (2026-12-31)
+
+
+### Refactoring
+
+* retire legacy approval flows in favor of chat actions ([#61628](https://github.com/okou-ai/okou/issues/61628)) ([482cb96](https://github.com/okou-ai/okou/commit/482cb967bcc5e6df3d4bd22bfeffc509d0551153))
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.242.0](https://github.com/okou-ai/okou/compare/android-v0.241.0...android-v0.242.0) (2026-12-31)
 
 
