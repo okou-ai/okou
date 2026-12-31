@@ -95,7 +95,9 @@ emitting archive bytes.
 - Claude Code retains the latest compact boundary, the linked attachments and
   summary, and subsequent history. When the boundary references earlier
   messages, the cut starts at the first required record and keeps all bytes
-  through EOF. Claude relinks the ordered `preservedMessages.uuids` at the
+  through EOF. References must resolve after the preceding compact boundary.
+  Even a boundary without a UUID can reset the history Claude loads.
+  Claude relinks the ordered `preservedMessages.uuids` at the
   summary or boundary. Without that list, the exporter follows `parentUuid`
   from the `preservedSegment` tail back to its head, regardless of write order.
   Interleaved siblings stay in the file but are outside the preserved chain.

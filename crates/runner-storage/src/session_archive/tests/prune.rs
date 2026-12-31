@@ -175,6 +175,34 @@ fn claude_keeps_preserved_records_and_intervening_metadata_at_the_byte_limit() {
 }
 
 #[test]
+fn claude_never_relinks_across_a_boundary_without_a_uuid() {
+    let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
+    let padding = jsonl(&[json!({"type":"file-history-snapshot"})]);
+    let mut reset = claude_generation().remove(0);
+    reset.as_object_mut().unwrap().remove("uuid");
+    let boundary = jsonl(&[reset]);
+    for legacy in [false, true] {
+        let mut records = claude_preserved();
+        if legacy {
+            records[3]["compactMetadata"]["preservedMessages"] = Value::Null;
+        }
+        // A reset with no message ID still discards the earlier reply.
+        let reply = jsonl(&records[..1]);
+        let rest = jsonl(&records[1..]);
+        let input = [&padding[..], &reply, &boundary, &rest].concat();
+        skipped(&session, &input, input.len() - padding.len());
+
+        // A complete newer generation after the same reset remains eligible.
+        let expected = jsonl(&records);
+        let input = [&padding[..], &boundary, &expected].concat();
+        assert_eq!(
+            pack(&session, &input, input.len() - padding.len()).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn claude_follows_legacy_parents_across_interleaved_and_reordered_records() {
     let session = SessionSource::ClaudeCode(CLAUDE_ID.into());
     let mut records = claude_preserved();

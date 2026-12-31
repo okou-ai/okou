@@ -10,8 +10,8 @@ use super::{Result, scan, scan_until, skip, text};
 
 pub(super) fn select(path: &Path, out: &mut File, limit: u64) -> Result<()> {
     let mut reader = BufReader::new(File::open(path)?);
-    let (base, boundary) = latest_boundary(&mut reader, limit)?;
-    let start = boundary.validated_start(&mut reader, base)?;
+    let (prefix_start, boundary) = latest_boundary(&mut reader, limit)?;
+    let start = boundary.validated_start(&mut reader, prefix_start)?;
     reader.seek(SeekFrom::Start(start))?;
     io::copy(&mut reader, out)?;
     Ok(())
@@ -22,14 +22,20 @@ fn latest_boundary(reader: &mut BufReader<File>, limit: u64) -> Result<(u64, Bou
     let before = reader.get_ref().metadata()?.len() - limit - 1;
     reader.seek(SeekFrom::Start(before))?;
     let base = before + reader.skip_until(b'\n')? as u64;
+    let mut prefix_start = base;
     let mut latest = Err(skip("no_compact_boundary"));
     scan(reader, |offset, line, record| {
         if record.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
-            latest = Boundary::parse(base + offset, line.len() as u64, record);
+            let offset = base + offset;
+            let len = line.len() as u64;
+            latest = Boundary::parse(offset, len, record).map(|boundary| (prefix_start, boundary));
+            // Even a boundary without a UUID can reset Claude's history.
+            // Never resolve the next generation's references across it.
+            prefix_start = offset + len;
         }
         Ok(())
     })?;
-    Ok((base, latest?))
+    latest
 }
 
 struct Boundary {
@@ -236,10 +242,7 @@ impl History {
             if position.is_some() {
                 start.get_or_insert(offset);
             }
-            if start.is_some()
-                && (!self.prefix_ids.insert(id)
-                    || record.get("subtype").and_then(Value::as_str) == Some("compact_boundary"))
-            {
+            if start.is_some() && !self.prefix_ids.insert(id) {
                 return Err(skip("invalid_preserved_messages"));
             }
             let Some(position) = position else {
