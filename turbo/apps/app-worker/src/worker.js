@@ -1,4 +1,3 @@
-import { parseElicitationActionUrlParts } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { createClerkClient } from "@clerk/backend";
 import {
   derivePlatformServiceOrigin,
@@ -828,7 +827,6 @@ function withAppHeaders(response, requestUrl) {
     headers.set(name, value);
   }
   if (
-    (response.status === 404 && !validActionDocument(requestUrl)) ||
     requestUrl.pathname.startsWith("/actions/") ||
     hasPrefillContinuation(requestUrl) ||
     /^\/connectors\/(?:[^/]+\/callback|oauth\/return)\/?$/iu.test(
@@ -1183,113 +1181,6 @@ async function handleRequest(
   );
 }
 
-const SHARED_PAGE_KEYS = new Map([
-  [
-    "connectors",
-    [
-      "scope",
-      "keywords",
-      "category",
-      "terminal",
-      "desktop",
-      "localAgent",
-      "remoteDevice",
-      "remoteResource",
-    ],
-  ],
-  ["slack", ["w", "u", "c", "t", "prompt"]],
-  ["discord", ["discord", "discord_error", "guild_id"]],
-  ["telegram", ["bot", "tgUser", "ts", "sig", "tgUserName", "tgDisplayName"]],
-  ["github", ["installation", "ghUser", "ghLogin", "ts", "sig"]],
-  ["teams", ["tenantId", "teamsUserId", "teamsAadObjectId", "teamId"]],
-  ["agentphone", ["handle", "agent", "ts", "sig", "channel"]],
-  ["wechat", ["token"]],
-  ["feishu", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
-  ["lark", ["connect", "installationId", "openId", "chatId", "ts", "sig"]],
-]);
-
-// Check document routes before auth redirects and the SPA fallback. Keep
-// provider returns, encrypted browser input and ordinary settings available.
-function validActionDocument(url) {
-  const path = url.pathname;
-  if (path === "/actions" || path === "/elicitation") return false;
-  if (path.startsWith("/elicitation/")) {
-    return parseElicitationActionUrlParts(url, url.href) !== null;
-  }
-  if (path.startsWith("/actions/")) {
-    return (
-      !url.search &&
-      !url.hash &&
-      /^\/actions\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-        path,
-      )
-    );
-  }
-  if (
-    /^\/(?:mail|remote|subscriptions|computer-use\/(?:shell\/)?authorize)\//u.test(
-      path,
-    )
-  )
-    return false;
-  if (path.startsWith("/browser/"))
-    return /^\/browser\/actions\/[^/]+$/u.test(path);
-  if (path.startsWith("/banking/"))
-    return /^\/banking\/connect\/return(?:\/[^/]+)?$/u.test(path);
-  if (path.startsWith("/connectors/") && path !== "/connectors/") {
-    return /^\/connectors\/(?:oauth\/return|[^/]+\/(?:callback(?:\/[^/]+)?|metadata\.json|redirecting))$/u.test(
-      path,
-    );
-  }
-  if (
-    /^\/connectors\/?$/u.test(path) ||
-    /^\/(?:github|telegram)\/connect\/?$/u.test(path) ||
-    /^\/chats\/[^/]+\/?$/u.test(path) ||
-    /^\/settings\/(?:slack|telegram|discord|lark|wechat|whatsapp|feishu|teams|email|agentphone|github)\/?$/u.test(
-      path,
-    )
-  ) {
-    // Only the provider that owns a shared page may supply its linking
-    // parameters. The provider still checks signatures and account identity.
-    const channel =
-      path.split("/")[1] === "settings"
-        ? path.split("/")[2]
-        : path.split("/")[1];
-    const keys = SHARED_PAGE_KEYS.get(channel);
-    return Array.from(url.searchParams.keys()).every((key) => {
-      if (url.searchParams.getAll(key).length !== 1) return false;
-      return (
-        keys?.includes(key) ||
-        /^(?:pnl_|utm_|__clerk)/u.test(key) ||
-        [
-          "settings",
-          "billingView",
-          "runId",
-          "eventId",
-          "messageId",
-          "focus",
-          "highlight",
-          "tab",
-          "code",
-          "state",
-          "error",
-          "error_description",
-          "status",
-          "connected",
-          "installation_id",
-          "setup_action",
-          "orgId",
-          "org",
-          "ref",
-          "source",
-          "suggestion",
-          "x-vercel-protection-bypass",
-        ].includes(key)
-      );
-    });
-  }
-  return true;
-}
-
 export function createWorker(
   embeddedShell,
   clerkClientFactory = createClerkClient,
@@ -1298,18 +1189,6 @@ export function createWorker(
   return {
     async fetch(request, env) {
       const requestUrl = new URL(request.url);
-      if (
-        (request.method === "GET" || request.method === "HEAD") &&
-        !validActionDocument(requestUrl)
-      ) {
-        return withAppHeaders(
-          new Response(null, {
-            status: 404,
-            headers: { "Cache-Control": "no-store" },
-          }),
-          requestUrl,
-        );
-      }
       if (isDomainConnectReturn(requestUrl)) {
         return withAppHeaders(
           domainConnectReturnResponse(request.method),
