@@ -26,6 +26,7 @@ internal class ChatCacheLifecycleTest : ChatStorageFixture() {
             store.withLease { first ->
                 assertNotNull(first.saveWithEpoch(previous, 1234))
                 store.withLease(renewed) { replacement ->
+                    expectFailure<CancellationException> { first.saveWithEpoch(previous, 2000) }
                     assertEquals(
                         CachedChats(previous, 1234, replacement.databaseEpoch),
                         replacement.load(),
