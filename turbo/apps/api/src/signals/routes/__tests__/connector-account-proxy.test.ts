@@ -882,7 +882,7 @@ test("connector-account-proxy-015 applies the selected API's path authentication
       return HttpResponse.json({ items: ["first"] });
     }),
   );
-  function read(path: string) {
+  function read(path: string, headers?: Record<string, string>) {
     return accounts.proxy({
       headers: bdd.authenticate(owner),
       params: { connectionId: id },
@@ -894,11 +894,14 @@ test("connector-account-proxy-015 applies the selected API's path authentication
         headers: {
           "X-Client-Trace": "public-only",
           "Content-Type": "application/json",
+          ...headers,
         },
       },
     });
   }
-  const result = await accept(read("/items?tag=one&tag=two"), [200]);
+  const path = "/items?tag=one&tag=two";
+  await accept(read(path, { "If-Match": "one", "if-match": "two" }), [400]);
+  const result = await accept(read(path), [200]);
   expect(result.body).toStrictEqual({ items: ["first"] });
   await accept(read("/?tag=one&tag=two"), [200]);
   expect(paths).toStrictEqual(["/botcatalog-token/items", "/botcatalog-token"]);

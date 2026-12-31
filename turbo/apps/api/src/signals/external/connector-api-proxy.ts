@@ -51,11 +51,12 @@ export function connectorRequestHeaders(
     }
   }
 
+  const seen = new Set<string>();
   const outbound = new Headers();
   for (const [key, value] of Object.entries(headers ?? {})) {
     const name = key.toLowerCase();
     if (
-      outbound.has(name) ||
+      seen.has(name) ||
       isProxyControlledHeader(name) ||
       name === "cookie" ||
       name === "origin" ||
@@ -67,6 +68,7 @@ export function connectorRequestHeaders(
     ) {
       return null;
     }
+    seen.add(name);
     // Like mitmproxy, only carry representation metadata over a private
     // auth.base rewrite. This proxy always serializes uncompressed JSON.
     if (!api.auth.base || name === "content-type") {
