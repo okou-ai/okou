@@ -15,8 +15,8 @@ use crate::executor::codex_model_catalog_prefetch::{
 };
 use crate::executor::env::HostEnv;
 use crate::executor::tests::support::{
-    RUN_IN_SANDBOX_TEST_TIMEOUT, create_overridden_sandbox, minimal_context, sandbox_exec_error,
-    sandbox_write_file_error, spawn_run_in_sandbox_test,
+    RUN_IN_SANDBOX_TEST_TIMEOUT, codex_oauth_context, create_overridden_sandbox, minimal_context,
+    sandbox_exec_error, sandbox_write_file_error, spawn_run_in_sandbox_test,
     spawn_run_in_sandbox_test_with_cancellation, test_executor_config, test_telemetry,
 };
 use crate::executor::{
@@ -25,18 +25,6 @@ use crate::executor::{
 use runner_types::types::{ExecutionContext, Firewall, FirewallEntry, SandboxReuseResult};
 
 const PREFETCH_ACTION: &str = "runner_codex_model_catalog_prefetch";
-
-fn codex_oauth_context() -> ExecutionContext {
-    let mut context = minimal_context();
-    context.cli_agent_type = "codex".into();
-    context.firewall_token = Some("host-firewall-token".into());
-    context.firewalls = Some(vec![FirewallEntry::Builtin {
-        name: "model-provider:codex-oauth-token".into(),
-        base_url_vars: None,
-        source_id: None,
-    }]);
-    context
-}
 
 fn sandbox_start_error(message: impl Into<String>) -> SandboxError {
     SandboxError::Operation {
