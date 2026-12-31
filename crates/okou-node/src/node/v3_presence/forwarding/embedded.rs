@@ -133,6 +133,47 @@ fn open(operation: &str, address: Option<String>) -> OpenPayload {
     .unwrap()
 }
 
+struct PendingLookup(mpsc::UnboundedSender<oneshot::Sender<u8>>);
+
+impl Files for PendingLookup {
+    fn serve(&self, mut stream: IrohBiStream, _: Option<u64>) -> BoxFuture<'_, io::Result<()>> {
+        Box::pin(async move {
+            // The client finished sending. Wait for the provider without polling the socket.
+            assert_eq!(stream.read(&mut [0]).await?, 0);
+            let (reply, lookup) = oneshot::channel();
+            self.0.send(reply).unwrap();
+            stream.write_u8(lookup.await.unwrap()).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn stopping_one_file_response_cancels_only_its_pending_lookup() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut phone = Phone::start(Handlers {
+        files: Some(Box::new(PendingLookup(tx))),
+        tcp: None,
+    })
+    .await;
+    let ticket = phone.ticket(json!({}));
+    let session = phone.connect(&ticket, 0).await.unwrap();
+    let request = async || {
+        let mut stream = session.open_target(&open("fs", None)).await.unwrap();
+        stream.shutdown().await.unwrap();
+        stream
+    };
+    let mut first = request().await;
+    let mut cancelled = timeout(WAIT, rx.recv()).await.unwrap().unwrap();
+    let mut second = request().await;
+    let sibling = timeout(WAIT, rx.recv()).await.unwrap().unwrap();
+
+    first.reader_mut().stop(VarInt::from_u32(1)).unwrap();
+    timeout(WAIT, cancelled.closed()).await.unwrap();
+    sibling.send(42).unwrap();
+    assert_eq!(timeout(WAIT, second.read_u8()).await.unwrap().unwrap(), 42);
+    phone.host.shutdown().await;
+}
+
 struct BlockedFiles(mpsc::UnboundedSender<CancellationToken>);
 
 impl Files for BlockedFiles {

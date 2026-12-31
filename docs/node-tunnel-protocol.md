@@ -847,8 +847,10 @@ requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
 each path and checks the selected folder and persisted URI access when the
 request starts. Each new HTTP request, including a page or search, checks
-current grants. Within a request the phone uses session cancellation and
-provider errors. It does not poll persisted permissions on each block, entry
+current grants. If the client stops receiving a response (QUIC `STOP_SENDING`),
+the phone cancels that request even during a provider lookup. Finishing the
+request body alone leaves the response open. The phone handles session
+cancellation and provider errors without polling permissions on each block, entry
 or commit. Removing a folder in the app, making it read-only during a write,
 or stopping the host cancels affected work. If only Android revokes access,
 an already-open descriptor can remain usable until the provider reports a
