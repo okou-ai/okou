@@ -87,10 +87,83 @@ async function submissionLintArgs(
   ];
 }
 
+const auditedRetiredRoutes = [
+  "GET /api/chat-connector-overview",
+  "GET /api/browser/authorization-requests/:requestToken",
+  "POST /api/ios-notifications/prefetch",
+  "GET /api/voice-io/quota",
+  "POST /api/voice-io/transcribe/segment",
+  "POST /api/voice-io/polish/segments",
+] as const;
+
+const prelaunchTestFlightPolicy = {
+  appStoreMinimumSupportedVersion: null,
+  testFlightMinimumSupportedVersion: "0.153.0",
+} as const;
+
+async function runAuditedRetirementCli(
+  dir: string,
+  original: RuntimeApiSchemaDocument,
+  options: {
+    baseTestFlightMinimum: string;
+    candidateTestFlightMinimum?: string;
+    availability: unknown;
+  },
+): Promise<{ exitCode: number; report: unknown }> {
+  const remaining = original.routes.filter((item) => {
+    return !auditedRetiredRoutes.includes(
+      `${item.method} ${item.path}` as (typeof auditedRetiredRoutes)[number],
+    );
+  });
+  const args = await submissionLintArgs(
+    dir,
+    pinned,
+    remaining,
+    original.routes,
+  );
+  const floor = join(dir, "floor.json");
+  await writeFile(
+    floor,
+    JSON.stringify({
+      ...prelaunchTestFlightPolicy,
+      testFlightMinimumSupportedVersion: options.baseTestFlightMinimum,
+    }),
+  );
+  if (options.candidateTestFlightMinimum !== undefined) {
+    const raised = join(dir, "raised.json");
+    await writeFile(
+      raised,
+      JSON.stringify({
+        ...prelaunchTestFlightPolicy,
+        testFlightMinimumSupportedVersion: options.candidateTestFlightMinimum,
+      }),
+    );
+    args[args.indexOf("--ios-floor") + 1] = raised;
+  }
+  const receipt = join(dir, "availability.json");
+  const report = join(dir, "report.json");
+  await writeFile(receipt, JSON.stringify(options.availability));
+  const exitCode = await runRuntimeApiSchemaCli([
+    ...args,
+    "--ios-availability",
+    receipt,
+    "--report-out",
+    report,
+  ]);
+  return {
+    exitCode,
+    report: JSON.parse(await readFile(report, "utf8")),
+  };
+}
+
 describe("submitted iOS build compatibility", () => {
+  let pinnedDocument: RuntimeApiSchemaDocument;
   let dir: string;
   let manifest: string;
   let snapshot: string;
+  beforeAll(async () => {
+    pinnedDocument = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+  });
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "ios-submission-"));
     manifest = join(dir, "build.json");
@@ -103,11 +176,12 @@ describe("submitted iOS build compatibility", () => {
   });
 
   it("protects all other build 435 registrations, including approvals and unreferenced routes", async () => {
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    expect(await checkIosSubmission(pinned, original, null, [])).toEqual([]);
+    expect(await checkIosSubmission(pinned, pinnedDocument, null, [])).toEqual(
+      [],
+    );
     const errors = await checkIosSubmission(
       pinned,
-      { ...original, routes: [] },
+      { ...pinnedDocument, routes: [] },
       null,
       [],
     );
@@ -127,88 +201,65 @@ describe("submitted iOS build compatibility", () => {
   });
 
   it("retires only audited routes at the already deployed pre-launch TestFlight minimum", async () => {
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    const retired = [
-      "GET /api/chat-connector-overview",
-      "GET /api/browser/authorization-requests/:requestToken",
-      "POST /api/ios-notifications/prefetch",
-      "GET /api/voice-io/quota",
-      "POST /api/voice-io/transcribe/segment",
-      "POST /api/voice-io/polish/segments",
-    ];
-    const remaining = original.routes.filter((item) => {
-      return !retired.includes(`${item.method} ${item.path}`);
+    const result = await runAuditedRetirementCli(dir, pinnedDocument, {
+      baseTestFlightMinimum: "0.153.0",
+      availability: {},
     });
-    const args = await submissionLintArgs(
-      dir,
-      pinned,
-      remaining,
-      original.routes,
-    );
-    const receipt = join(dir, "availability.json");
-    const report = join(dir, "report.json");
-    const floor = join(dir, "floor.json");
-    const policy = {
-      appStoreMinimumSupportedVersion: null,
-      testFlightMinimumSupportedVersion: "0.153.0",
-    };
-    await writeFile(floor, JSON.stringify(policy));
-    const run = async (evidence: unknown) => {
-      await writeFile(receipt, JSON.stringify(evidence));
-      return await runRuntimeApiSchemaCli([
-        ...args,
-        "--ios-availability",
-        receipt,
-        "--report-out",
-        report,
-      ]);
-    };
-    expect(await run({})).toBe(0);
-    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+    expect(result.exitCode).toBe(0);
+    expect(result.report).toMatchObject({
       findings: expect.arrayContaining(
-        retired.map((key) => {
+        auditedRetiredRoutes.map((key) => {
           return expect.objectContaining({ route: key, outcome: "proven" });
         }),
       ),
       errors: [],
     });
-    expect(
-      await run({
+  });
+
+  it("blocks retiring audited routes once App Store publishes the submitted build", async () => {
+    const result = await runAuditedRetirementCli(dir, pinnedDocument, {
+      baseTestFlightMinimum: "0.153.0",
+      availability: {
         "app-store": { ...pinnedBuild, publishedVersion: pinnedBuild.version },
-      }),
-    ).toBe(1);
-    expect(JSON.parse(await readFile(report, "utf8"))).toMatchObject({
+      },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.report).toMatchObject({
       findings: expect.arrayContaining(
-        retired.map((key) => {
+        auditedRetiredRoutes.map((key) => {
           return expect.objectContaining({ route: key, outcome: "blocking" });
         }),
       ),
       errors: [],
     });
-    await writeFile(
-      floor,
-      JSON.stringify({
-        ...policy,
-        testFlightMinimumSupportedVersion: "0.152.0",
-      }),
-    );
-    expect(await run({})).toBe(1);
-    const raised = join(dir, "raised.json");
-    await writeFile(raised, JSON.stringify(policy));
-    args[args.indexOf("--ios-floor") + 1] = raised;
-    expect(await run({ testflight: pinnedBuild })).toBe(1);
+  });
+
+  it("blocks retiring audited routes below the deployed pre-launch TestFlight minimum", async () => {
+    const result = await runAuditedRetirementCli(dir, pinnedDocument, {
+      baseTestFlightMinimum: "0.152.0",
+      availability: {},
+    });
+    expect(result.exitCode).toBe(1);
+  });
+
+  it("blocks retiring audited routes when the pre-launch TestFlight minimum is raised in the same PR", async () => {
+    const result = await runAuditedRetirementCli(dir, pinnedDocument, {
+      baseTestFlightMinimum: "0.152.0",
+      candidateTestFlightMinimum: "0.153.0",
+      availability: { testflight: pinnedBuild },
+    });
+    expect(result.exitCode).toBe(1);
   });
 
   it("keeps the same route protected for a different submission even after production has dropped it", async () => {
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    const remaining = original.routes.filter((item) => {
+    const remaining = pinnedDocument.routes.filter((item) => {
       return item.path !== "/api/voice-io/quota";
     });
     await writeFile(
       manifest,
       JSON.stringify({ ...pinnedBuild, commit: build.commit }),
     );
-    await writeFile(snapshot, gzipSync(JSON.stringify(original)));
+    await writeFile(snapshot, gzipSync(JSON.stringify(pinnedDocument)));
     const args = await submissionLintArgs(dir, manifest, remaining, remaining);
     const report = join(dir, "report.json");
     expect(
@@ -226,8 +277,7 @@ describe("submitted iOS build compatibility", () => {
   });
 
   it("blocks a submitted action that can only return errors even after production and main changed", async () => {
-    const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
-    const candidate = original.routes.map((item) => {
+    const candidate = pinnedDocument.routes.map((item) => {
       if (item.method !== "GET" || item.path !== "/api/chat/actions/:actionId")
         return item;
       return { ...item, responses: { "404": item.responses["404"]! } };
