@@ -12,7 +12,7 @@ import { settle } from "../utils";
 
 // Like artifact shares, recipients belong to the original organization, not
 // necessarily the organization currently selected in their browser.
-export async function readSharedThreadMember(
+async function readSharedThreadMember(
   clerk: ClerkClient,
   orgId: string,
   userId: string,

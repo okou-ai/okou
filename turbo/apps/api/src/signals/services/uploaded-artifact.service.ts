@@ -275,7 +275,7 @@ export const uploadedArtifactPreviewImageUrl$ = command(
   },
 );
 
-export const resolveUploadedArtifact$ = command(
+const resolveUploadedArtifact$ = command(
   async ({ set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
     const record = await set(privateArtifactRecord$, args.id, signal);
     return set(resolveStoredUpload$, args, record, signal);

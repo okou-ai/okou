@@ -18,7 +18,7 @@ export interface OrgPlanCapabilities {
   readonly workflowWebhookAutomationAllowed: boolean;
 }
 
-export function orgPlanCapabilitySelection() {
+function orgPlanCapabilitySelection() {
   return {
     planKey: orgPlanEntitlements.planKey,
     status: orgPlanEntitlements.status,

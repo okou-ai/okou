@@ -32,7 +32,7 @@ import {
   publishWorkspacesChangedSafely$,
 } from "../external/realtime";
 
-export function defaultWorkspaceName(rawPath: string): string {
+function defaultWorkspaceName(rawPath: string): string {
   const trimmed = rawPath.trim().replace(/\/+$/, "");
   if (trimmed.length === 0) {
     return "/";
@@ -42,7 +42,7 @@ export function defaultWorkspaceName(rawPath: string): string {
   return basename.slice(0, 200);
 }
 
-export function toWorkspaceSummary(
+function toWorkspaceSummary(
   row: typeof workspaces.$inferSelect,
 ): WorkspaceSummary {
   return {
@@ -61,7 +61,7 @@ export function toWorkspaceSummary(
  * Merge workspace-scoped and host-level personal skills.
  * Workspace skills override personal skills with the same lowercased name.
  */
-export function mergeWorkspaceSkills(
+function mergeWorkspaceSkills(
   workspaceSkills: readonly WorkspaceSkill[],
   personalSkills: readonly WorkspaceSkill[],
 ): WorkspaceSkill[] {

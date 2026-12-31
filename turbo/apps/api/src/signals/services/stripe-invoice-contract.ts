@@ -164,7 +164,7 @@ export function autoRechargeNeverExpiresAt(): Date {
   return new Date("2999-12-31T00:00:00Z");
 }
 
-export function parseMetadataDate(value: string): Date | null {
+function parseMetadataDate(value: string): Date | null {
   const trimmedValue = value.trim();
   if (!trimmedValue) {
     return null;

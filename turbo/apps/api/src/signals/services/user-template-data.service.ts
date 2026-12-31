@@ -30,7 +30,7 @@ export function userTemplateStorageVersionId(objectKey: string): string {
   return createHash("sha256").update(objectKey).digest("base64url");
 }
 
-export function formatTemplatePreviewAssetId(
+function formatTemplatePreviewAssetId(
   prefix: string,
   templateId: string,
   objectKey: string,
