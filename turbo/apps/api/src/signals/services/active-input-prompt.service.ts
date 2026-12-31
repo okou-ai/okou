@@ -336,6 +336,7 @@ const materializeActiveInputPrompt$ = command(
             ),
           )
           .limit(1);
+    signal.throwIfAborted();
     const filter = customPresentationFilter(projection.templates, args);
     const hasCustomPresentation =
       filter !== undefined &&

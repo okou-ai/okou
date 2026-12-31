@@ -549,12 +549,12 @@ describe("template guidance publication in Runs", () => {
         throw new Error("Expected FIFO head template input to launch first");
       }
       const headExecution = await runs.executionInput(headLaunched.runId);
-      expect(headExecution.prompt).toContain("Give each slide one job");
       const headEntry = tracker.track(
         actor,
         headLaunched.runId,
         headExecution.sandboxToken,
       );
+      expect(headExecution.prompt).toContain("Give each slide one job");
       const headBundle = await pullTemplate(
         context,
         headExecution,
@@ -580,8 +580,8 @@ describe("template guidance publication in Runs", () => {
         throw new Error("Expected later template input to launch after cancel");
       }
       const laterExecution = await runs.executionInput(laterLaunched.runId);
-      expect(laterExecution.prompt).toContain("Give each slide one job");
       tracker.track(actor, laterLaunched.runId, laterExecution.sandboxToken);
+      expect(laterExecution.prompt).toContain("Give each slide one job");
       const laterBundle = await pullTemplate(
         context,
         laterExecution,
@@ -732,6 +732,45 @@ describe("template guidance publication in Runs", () => {
         },
       });
       expect(nonDeck.execution.prompt).not.toContain("Give each slide one job");
+
+      const eventId = randomUUID();
+      const followUp = "Add a deck and a companion site";
+      await chat.requestSendEvent(
+        actor,
+        {
+          threadId: nonDeck.threadId,
+          clientEventId: eventId,
+          prompt: followUp,
+          model: CLAUDE_MODEL,
+          userMessage: {
+            version: 1,
+            parts: [
+              ...userTemplateMessage(followUp, presUser.id).parts,
+              {
+                type: "template",
+                titleSnapshot: "Black Slabs",
+                template: {
+                  type: "website",
+                  selection: {
+                    websiteTemplateId: "website-template:black-slabs",
+                  },
+                },
+              },
+            ],
+          },
+        },
+        [201],
+      );
+      const { sandboxToken } = nonDeck.execution;
+      const { input } = await runs.nextSteerableInput(
+        sandboxToken,
+        nonDeck.runId,
+      );
+      expect(input?.eventId).toBe(eventId);
+      expect(input?.prompt).toContain(`okou template pull ${presUser.id}`);
+      expect(input?.prompt).toContain("website-template:black-slabs");
+      expect(input?.prompt.match(/Give each slide one job/g)).toHaveLength(1);
+      await runs.declareSteeredInput(sandboxToken, nonDeck.runId, eventId);
 
       const launched = await sendTemplateRun({
         prompt: "Combine all four templates",
