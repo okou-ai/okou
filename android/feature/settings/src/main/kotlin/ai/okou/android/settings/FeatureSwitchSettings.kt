@@ -175,12 +175,7 @@ class FeatureSwitchSettings(
         mutable.update {
             it.copy(
                 pending = change,
-                catalog =
-                    it.catalog.copy(
-                        refreshing = false,
-                        unavailable = false,
-                        refreshFailure = null,
-                    ),
+                catalog = it.catalog.copy(unavailable = false, refreshFailure = null),
             )
         }
         val job =
@@ -212,6 +207,7 @@ class FeatureSwitchSettings(
                             pending = null,
                             catalog =
                                 current.catalog.copy(
+                                    refreshing = false,
                                     value =
                                         current.catalog.value?.let { catalog ->
                                             catalog.copy(

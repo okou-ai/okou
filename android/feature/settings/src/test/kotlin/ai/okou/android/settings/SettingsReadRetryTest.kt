@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.httpError
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -108,11 +109,14 @@ internal class SettingsReadRetryTest {
                     throw httpError(400)
             }
         val notices = mutableListOf<SettingsNotice>()
-        val model = showSwitches(service, notices::add)
+        val clock = TestTimeSource()
+        val model = showSwitches(service, notices::add, clock)
         runCurrent()
+        clock += 11.minutes
         reads.catalog = null
         model.refresh()
         advanceTimeBy(1_000)
+        assertTrue(model.state.value.catalog.refreshing)
         model.resetAll()
         model.setForeground(false)
         runCurrent()
@@ -120,12 +124,15 @@ internal class SettingsReadRetryTest {
         val defaults = LabFeatureSwitchCatalog(listOf(item.copy(enabled = false)))
         reads.catalog = defaults
         model.setForeground(true)
+        assertTrue(model.state.value.catalog.refreshing)
         model.toggle("feature", false)
         advanceTimeBy(8_000)
         assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
         assertEquals(confirmed, model.state.value.catalog.value)
+        assertTrue(model.state.value.catalog.refreshing)
         runCurrent()
         assertEquals(defaults, model.state.value.catalog.value)
+        assertFalse(model.state.value.catalog.refreshing)
         model.hide()
     }
 
@@ -189,6 +196,7 @@ internal class SettingsReadRetryTest {
     private fun TestScope.showSwitches(
         service: FeatureSwitchService,
         notice: (SettingsNotice) -> Unit = { error("Unexpected notice $it") },
+        clock: TestTimeSource = TestTimeSource(),
     ) =
         FeatureSwitchSettings(
                 scope = this,
@@ -197,7 +205,7 @@ internal class SettingsReadRetryTest {
                 onSessionFailure = {},
                 notice = notice,
                 onEffective = {},
-                clock = TestTimeSource(),
+                clock = clock,
             )
             .apply { show() }
 
