@@ -15,6 +15,7 @@ jni = { workspace = true }
 okou-node = { workspace = true }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
+sha2 = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 tokio-util = { workspace = true, features = ["rt"] }
 
@@ -22,6 +23,7 @@ tokio-util = { workspace = true, features = ["rt"] }
 rustls-platform-verifier = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 okou-node-test-support = { workspace = true, features = ["test-support"] }
 okou-node = { workspace = true, features = ["dev-relay"] }
 

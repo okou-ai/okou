@@ -24,8 +24,8 @@ pub struct FileVersion {
     dev: i64,
     ino: i64,
     pub(super) size: u64,
-    mtime: i64,
-    mtime_ns: i64,
+    pub(super) mtime: i64,
+    pub(super) mtime_ns: i64,
     ctime: i64,
     ctime_ns: i64,
 }

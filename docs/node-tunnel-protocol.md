@@ -845,11 +845,18 @@ File paths use `/` separators and belong to the selected node. Use the paths
 from the directory picker as returned. Resolve search hits relative to the
 requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
-each path and enforces the current folder grant.
+each path and checks the selected folder and persisted URI access when the
+request starts. Each new HTTP request, including a page or search, checks
+current grants. Within a request the phone uses session cancellation and
+provider errors. It does not poll persisted permissions on each block, entry
+or commit. Removing a folder in the app, making it read-only during a write,
+or stopping the host cancels affected work. If only Android revokes access,
+an already-open descriptor can remain usable until the provider reports a
+failure, the host observes the change or the request ends.
 
 The optional `welcome.fsFeatures` string array advertises `stat`, `entries`,
 `mkdir`, `remove`, `rename`, `writeNoOverwrite`, `writeConditional`, `fileVersion`,
-`mkdirParents`, `removeRecursive`, `renameOverwrite`, `transfer` and `tree` independently for sessions
+`mkdirParents`, `removeRecursive`, `renameOverwrite` and `tree` independently for sessions
 with file access. Ignore unknown flags. Require the matching flag before using
 an extension, regardless of host kind or version. Absence leaves list, search,
 read and ordinary PUT available. The flags describe protocol support. Every
@@ -1056,7 +1063,7 @@ ownership.
   Replacement preserves ordinary permission and executable bits. Refuse
   replacement if ownership or access restrictions cannot be preserved.
   Android uses exact local operations only where a pinned parent directory
-  and live write access are available. Cancelling before commit discards
+  and local write access are available. Cancelling before commit discards
   the temporary file.
 
 Every committed change, including partial progress on a failed operation,
@@ -1095,8 +1102,9 @@ status entries. A 422 includes a reason such as `not_repository` or `too_large`.
 Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
 The public CLI uses rsync over `svc:exec` for devices. Thread transfers
-use the native `svc:fs` protocol with an exact destination path. Native file
-and directory transfers use one upgraded stream (`okou-tree/1`).
+and the internal `okou remote __fs` commands use `svc:fs` with an exact
+destination path. Files and directories use one upgraded stream
+(`okou-tree/1`). Android needs only the file service.
 
 #### Large-file compression
 
@@ -1118,11 +1126,12 @@ The sender verifies the source and commits once per tree batch.
 #### Adaptive block reuse
 
 `okou-tree/1` negotiates block reuse with the `Okou-Reuse: sha256` HTTP upgrade
-header. Reuse applies only when the receiver has random-access basis storage,
-the destination is a writable, readable regular file, both source and basis are
-at least 4 KiB, and the raw basis signature is strictly smaller than one
-quarter of the offered source size. Sequential-only receivers never advertise
-`Okou-Reuse` and never scan existing destination files.
+header. Only the receiver needs random access. For each readable, writable
+regular destination, use rolling block signatures if both files are at least
+4 KiB and the raw signature is strictly smaller than one quarter of the
+offered size. Smaller equal-length files can use a whole-file digest. New
+files and write-only destinations require only the source bytes. A
+sequential sender can match a receiver's signatures in one forward pass.
 
 Derive a deterministic power-of-two block size from the basis length: start at
 1 KiB, double toward `isqrt(basis_size)` up to 128 KiB, and double further up
@@ -1132,10 +1141,10 @@ followed by `block_count` entries of `[weak: u32][strong: 8 bytes]`, where
 `weak` is a 32-bit Adler-like rolling checksum and `strong` is the 64-bit
 XXH64 (seed 0, big-endian) block digest (reconstructed files and unchanged
 whole-file matches are still verified with a full 32-byte SHA-256 digest).
-The final block may be shorter than `block_size`. If opening
-the verified basis fails with permission denied, the receiver sends an empty
-zero-block signature (`basis_size = 0, block_size = 0, block_count = 0`) so
-the sender falls back to literal ops.
+The final block may be shorter than `block_size`. A one-byte tag identifies
+a missing basis (0), whole-file digest (1), blocks (2) or blocks with a
+whole-file digest (3). A missing basis after the reuse decision, such as
+a write-only or non-seekable handle, requests literal data.
 
 Before each delta payload, the receiver sends one length-prefixed signature
 frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
@@ -1144,8 +1153,7 @@ frame using the tunnel's `[frame_len: u32][body]` framing: a signature body is
 sends the standard JSON failure receipt (`{"failed":{"code":"…","message":"…"}}`,
 first byte `{`) and an aborted reuse prefetch sends `"committed"` (first byte
 `"`). Closing the stream during signature computation cancels the scan.
-The sender rejects any non-empty signature whose `basis_size` violates the
-4 KiB or one-quarter cost gate.
+The sender validates each signature against the offered size and cost rule.
 
 Delta instructions use two opcodes:
 
@@ -1162,7 +1170,9 @@ signatures for all reuse files in batch order (opening at most one basis
 descriptor at a time), and the sender sends one packed frame
 `[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
-`[op_len: u32][ops][digest: 32]` in traversal order.
+tagged result in traversal order. Tag 0 means a matching whole-file digest,
+tag 1 carries `[op_len: u32][ops][digest: 32]` and tag 2 carries the offered
+number of literal bytes.
 
 The receiver verifies every block reference against the basis signature, checks
 the exact reconstructed byte length and 32-byte end-to-end SHA-256 over the
@@ -1171,7 +1181,9 @@ after receiving `"commit"` with the usual destination `IfVersion` checks.
 
 #### Native tree transfer
 
-Desktop and standalone hosts advertise `tree` in `fsFeatures`.
+Desktop, standalone and Sandbox hosts advertise `tree` in `fsFeatures`
+for authorized file sessions. Android advertises it when the embedded
+file handler supports tree transfers.
 Open one authorized `svc:fs` stream and send HTTP/1.1 `POST /v1/fs/tree`
 with `Connection: Upgrade`, `Upgrade: okou-tree/1`, optional
 `Okou-Reuse: sha256`, and a JSON body of at most 64 KiB such as
@@ -1188,7 +1200,25 @@ redirect the copy to a different parent, merge into a replaced directory or
 overwrite an edit made during negotiation. Inspect child destinations as their
 batches arrive.
 
-Both endpoints share a process-wide descriptor budget derived dynamically from
+On Android the exact path names a shared folder or one of its descendants.
+Resolve opaque document IDs through complete sibling listings. Reject
+ambiguous names, incomplete listings, symbolic links and unsupported
+replacements. A provider download offers up to 255 entries and one data
+batch per window. Stream listed lengths directly and verify the byte count
+at EOF. When neither the listing nor the descriptor supplies a length,
+measure that one stream in an unlinked private file and reuse it for any
+digest and copy. Coarse or missing timestamps require content comparison
+on a metadata match. Android can upload into a writable local folder with
+a pinned directory. Use the existing version at replacement or exclusive
+creation for a new file. Directory creation and file publication start
+only after the corresponding commit. Preserve unrelated children and set
+file modification times. SAF supplies no portable Unix mode or directory
+time contract. A failed batch can leave already published entries in place.
+Report the error without replaying the operation.
+
+#### Desktop, standalone and Sandbox storage
+
+Native endpoints share a process-wide descriptor budget derived dynamically from
 the process soft file descriptor limit, reserving headroom for sockets and
 non-transfer services across every limit tier
 (`clamp(rlim_cur - max(floor(3 * rlim_cur / 8), 32), 16, 512)` — yielding `512`
@@ -1382,7 +1412,7 @@ content sent after compression. `controlBytes` counts all remaining bytes in
 both directions after the HTTP upgrade, including lengths, digests and
 receipts. These counters exclude tunnel overhead.
 Helper time excludes CLI startup and device discovery. Public `remote upload`
-and `remote download` continue to use rsync.
+and `remote download` continue to use rsync for device transfers.
 
 ### `svc:terminal`
 

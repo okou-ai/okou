@@ -29,6 +29,10 @@ use crate::directories::DirectoryBrowser;
 /// Serve one file request within the app's current selection. The future is
 /// dropped on revocation. Keep the work and its resources inside the future.
 pub trait Files: Send + Sync {
+    fn supports_tree(&self) -> bool {
+        false
+    }
+
     fn serve(
         &self,
         stream: IrohBiStream,

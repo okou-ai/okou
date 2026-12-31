@@ -3,32 +3,36 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(not(target_os = "android"))]
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::{TransferError, Upload, block, frame};
+#[cfg(not(target_os = "android"))]
+use super::Upload;
+use super::{TransferError, block, frame};
 
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(target_os = "android"))]
 pub(super) const BUFFER: usize = 256 * 1024;
-const CHUNK: usize = 1024 * 1024;
+pub const CHUNK: usize = 1024 * 1024;
 
 // Serde also accepts {"commit": null} for a unit enum variant. Only the
 // literal JSON string authorizes publication in okou-tree/1.
-pub(super) const COMMIT: &str = "commit";
-pub(super) const COMMITTED: &str = "committed";
+pub const COMMIT: &str = "commit";
+pub const COMMITTED: &str = "committed";
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-pub(super) enum Receipt {
+pub enum Receipt {
     Status(String),
     Failure { failed: Value },
 }
 
 // Once the expected input has arrived, the peer must wait for our digest
 // or verdict. Stop scanning if it cancels the comparison in the meantime.
-pub(super) async fn scan_while_connected<T>(
+pub async fn scan_while_connected<T>(
     io: &mut (impl AsyncRead + Unpin),
     scan: impl Future<Output = Result<T, TransferError>>,
 ) -> Result<T, TransferError> {
@@ -42,6 +46,7 @@ pub(super) async fn scan_while_connected<T>(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn digest(
     file: &mut tokio::fs::File,
     mut left: u64,
@@ -59,6 +64,7 @@ pub(super) async fn digest(
 
 // Only the sender reveals a digest. Both endpoints can scan while the other
 // is reading, and the receiver needs no stage until it finds a difference.
+#[cfg(not(target_os = "android"))]
 pub(super) async fn destination_digest(
     path: &std::path::Path,
     existing: Option<&rustix::fs::Stat>,
@@ -72,6 +78,7 @@ pub(super) async fn destination_digest(
     Ok(Some(digest(&mut file, old.st_size as u64).await?))
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn copy(
     file: tokio::fs::File,
     size: u64,
@@ -82,7 +89,7 @@ pub(super) async fn copy(
     }
     if size != 0 {
         let capacity = size.min(BUFFER as u64) as usize;
-        let mut data = BufReader::with_capacity(capacity, file.take(size));
+        let mut data = tokio::io::BufReader::with_capacity(capacity, file.take(size));
         if tokio::io::copy_buf(&mut data, writer).await? != size {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Source truncated").into());
         }
@@ -92,8 +99,8 @@ pub(super) async fn copy(
 
 // Keep only the outgoing frame and one incoming chunk. A dropped transfer can
 // leave one bounded read/probe on the blocking pool, never a producer loop.
-async fn send_chunks(
-    mut file: std::fs::File,
+pub async fn send_chunks(
+    mut file: impl std::io::Read + Send + 'static,
     mut left: u64,
     writer: &mut (impl AsyncWrite + Unpin),
 ) -> Result<u64, TransferError> {
@@ -162,12 +169,11 @@ async fn write_chunk(
 }
 
 fn read_chunk(
-    file: &mut std::fs::File,
+    file: &mut impl std::io::Read,
     encoder: &mut zstd::bulk::Compressor<'_>,
     buf: &mut Vec<u8>,
     len: usize,
 ) -> io::Result<bool> {
-    use std::io::Read;
     const SAMPLE: usize = 16 * 1024;
     buf.resize(CHUNK, 0);
     if len < SAMPLE {
@@ -185,7 +191,7 @@ fn read_chunk(
     Ok(compress)
 }
 
-fn compress_chunk(
+pub fn compress_chunk(
     encoder: &mut zstd::bulk::Compressor<'_>,
     data: &[u8],
     wire: &mut Vec<u8>,
@@ -214,7 +220,7 @@ pub(super) enum Phase {
 
 // The payload future returns the writer only once the source has been rechecked.
 // Keep reading failures even when the last payload or commit byte is blocked.
-pub(super) async fn commit<W: AsyncWrite + Unpin>(
+pub async fn commit<W: AsyncWrite + Unpin>(
     reader: impl AsyncRead + Unpin,
     payload: impl Future<Output = Result<W, TransferError>>,
 ) -> Result<(), TransferError> {
@@ -292,6 +298,7 @@ pub(super) fn receipt_error(phase: Phase, reply: io::Result<Receipt>) -> Transfe
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) async fn read_data(
     io: &mut (impl AsyncRead + Unpin),
     stage: &mut Upload,
@@ -321,7 +328,7 @@ pub(super) async fn read_data(
 }
 
 // The receiver knows the local outcome even if the sender has gone away.
-pub(super) async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
+pub async fn final_receipt(io: &mut (impl AsyncWrite + Unpin)) {
     if let Err(error) = frame::write_json(io, &COMMITTED).await {
         tracing::warn!(%error, "Transfer published but could not deliver its receipt");
     }

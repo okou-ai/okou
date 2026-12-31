@@ -1,6 +1,5 @@
 package ai.okou.android.remotedevices
 
-import android.content.Intent
 import android.database.MatrixCursor
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -12,6 +11,7 @@ import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -152,11 +153,8 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             assertFalse(other.resolve("new").exists())
             otherDevice = 1L
             val secondUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "second")
-            // Resolving the source can block after both grants were checked.
-            onRootQuery = {
-                onRootQuery = null
-                phone.resolver.releasePersistableUriPermission(secondUri, flags)
-            }
+            // A new request must check both mounts.
+            phone.resolver.releasePersistableUriPermission(secondUri, flags)
             assertEquals(403, replace().status)
             assertEquals("old", old.readText())
             assertEquals("new", file.readText())
@@ -171,15 +169,14 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             val nonempty = session.transfer().open("remove", "/$a/folder")
             assertEquals(409, nonempty.status)
             assertEquals("directory_not_empty", nonempty.getValue("reason").jsonPrimitive.content)
-            val firstUri = DocumentsContract.buildTreeDocumentUri(localAuthority, "r")
+            val removing = session.transfer()
             onDirectoryClosed = {
                 if (!file.exists()) {
                     onDirectoryClosed = null
-                    phone.resolver.releasePersistableUriPermission(firstUri, flags)
+                    removing.revoke()
                 }
             }
-            val interrupted =
-                session.transfer().open("remove", "/$a/folder") { put("recursive", true) }
+            val interrupted = removing.open("remove", "/$a/folder") { put("recursive", true) }
             assertEquals(403, interrupted.status)
             assertTrue(interrupted.getValue("changed").jsonPrimitive.boolean)
             assertEquals(
@@ -188,7 +185,6 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
             )
             assertFalse(file.exists())
             assertTrue(root.resolve("folder/sub").isDirectory)
-            phone.resolver.takePersistableUriPermission(firstUri, flags)
             assertEquals(200, remove("/$a/folder"))
             assertFalse(root.resolve("folder").exists())
             assertEquals("new", old.readText())
@@ -279,30 +275,154 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     }
 
     @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun writeChecksSystemAccessOnceAcrossChunksAndPublication() =
+        withWritableFolder { root, session, mount ->
+            val resolver = Shadow.extract<CountingDocumentResolver>(session.owner.resolver)
+            val upload = session.transfer()
+            var listings = 0
+            afterLocalListing = { listings++ }
+            resolver.queries = 0
+            assertEquals(200, upload.openWrite("/$mount/note.txt", false).status)
+            repeat(8) { assertEquals(200, upload.write(byteArrayOf(it.toByte()))) }
+            assertEquals(200, upload.open("commit").status)
+            assertEquals(1, resolver.queries)
+            assertEquals(1, listings)
+            assertEquals(8L, root.resolve("note.txt").length())
+            upload.cancel()
+        }
+
+    private fun PhoneFileTransfer.prepareTree(entries: String) =
+        open("treePrepare") { put("entries", Json.parseToJsonElement(entries)) }
+
+    private fun PhoneFileTransfer.commitTree(copies: String, skips: String = "[]") =
+        open("treeCommit") {
+            put("copies", Json.parseToJsonElement(copies))
+            put("skips", Json.parseToJsonElement(skips))
+            put("last", true)
+        }
+
+    @Test
+    @Config(shadows = [CountingDocumentResolver::class])
+    fun treeBatchesSiblingLookupsAndOnlyPublishesAtCommit() =
+        withWritableFolder { root, session, mount ->
+            val resolver = Shadow.extract<CountingDocumentResolver>(session.owner.resolver)
+            val upload = session.transfer()
+            val existing = root.resolve("keep").apply { writeText("original") }
+            var listings = 0
+            afterLocalListing = { listings++ }
+            resolver.queries = 0
+            assertEquals(200, upload.open("treeUpload", "/$mount").status)
+            val siblings =
+                (0..31).joinToString(",") { """{"file":["f$it",[1,1725000000,0,420]]}""" }
+            val entries = """[{"directory":["",[0,1725000000,0,493]]},$siblings,"leave"]"""
+            assertEquals(32, upload.prepareTree(entries).body.getValue("versions").jsonArray.size)
+            assertEquals(200, upload.write(ByteArray(32) { it.toByte() }))
+            assertEquals(listOf(existing), root.listFiles()?.toList())
+            val copies = (0..31).joinToString(",") { "[$it,1,null]" }
+            assertEquals(200, upload.commitTree("[$copies]").status)
+            assertEquals(1, resolver.queries)
+            assertEquals(1, listings)
+            assertEquals("original", existing.readText())
+            for (n in 0..31) assertArrayEquals(
+                byteArrayOf(n.toByte()),
+                root.resolve("f$n").readBytes(),
+            )
+            upload.cancel()
+        }
+
+    @Test
+    fun treeBindsTheBasisAndDiscardsAnUncommittedStageOnRevocation() =
+        withWritableFolder { root, session, mount ->
+            val target = root.resolve("note.txt").apply { writeText("old") }
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/note.txt").status)
+            val existing = upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""").body
+            assertEquals(
+                3L,
+                existing
+                    .getValue("versions")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+                    .getValue("size")
+                    .jsonPrimitive
+                    .long,
+            )
+            val basis = upload.open("treeBasis") { put("index", 0) }.body
+            assertEquals(target.path, basis.getValue("path").jsonPrimitive.content)
+            assertEquals(200, upload.open("treeStage") { put("index", 0) }.status)
+            assertEquals(200, upload.write("edit".encodeToByteArray()))
+            val closed = CompletableDeferred<Unit>()
+            onDirectoryClosed = { closed.complete(Unit) }
+            session.owner.setReadOnly(mount, true)
+            assertEquals(403, upload.commitTree("""[[0,4,"stale"]]""").status)
+            closed.await()
+            assertEquals(listOf(target), root.listFiles()?.toList())
+            assertEquals("old", target.readText())
+        }
+
+    @Test
+    fun treeCreatesNestedAndEmptyEntriesOnlyAfterCommit() =
+        withWritableFolder { root, session, mount ->
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/copy").status)
+            val entries =
+                """[
+                {"directory":["",[0,0,0,493]]},
+                {"directory":["nested",[0,0,0,493]]},
+                {"directory":["empty",[0,0,0,493]]},"leave",
+                {"file":[".note",[4,1725000000,0,420]]},
+                {"file":["zero",[0,1725000000,0,420]]},"leave","leave"]
+            """
+            assertEquals(200, upload.prepareTree(entries).status)
+            assertEquals(200, upload.write("note".encodeToByteArray()))
+            assertFalse(root.resolve("copy").exists())
+            assertEquals(200, upload.commitTree("[[0,4,null],[1,0,null]]").status)
+            val nested = root.resolve("copy/nested")
+            assertTrue(nested.resolve("empty").isDirectory)
+            assertEquals("note", nested.resolve(".note").readText())
+            assertEquals("", nested.resolve("zero").readText())
+            upload.cancel()
+        }
+
+    @Test
+    fun treeConflictsAndInvalidNamesKeepExistingContent() =
+        withWritableFolder { root, session, mount ->
+            val upload = session.transfer()
+            assertEquals(200, upload.open("treeUpload", "/$mount/other").status)
+            assertEquals(200, upload.prepareTree("""[{"file":["",[4,1725000000,0,420]]}]""").status)
+            root.resolve("other").writeText("concurrent")
+            assertEquals(200, upload.write("edit".encodeToByteArray()))
+            assertEquals(409, upload.commitTree("[[0,4,null]]").status)
+            assertEquals("concurrent", root.resolve("other").readText())
+            upload.cancel()
+            val bad = session.transfer()
+            assertEquals(200, bad.open("treeUpload", "/$mount").status)
+            assertEquals(
+                400,
+                bad.prepareTree(
+                        """[{"directory":["",[0,0,0,493]]},{"file":["..",[0,0,0,420]]},"leave"]""",
+                    )
+                    .status,
+            )
+        }
+
+    @Test
     fun losingWriteAccessAtPublicationPreservesTheTargetAndDiscardsStaging() =
         withWritableFolder { root, session, mount ->
             val target = root.resolve("note.txt").apply { writeText("keep") }
             val upload = session.transfer()
             assertEquals(200, upload.openWrite("/$mount/note.txt").status)
             assertEquals(200, upload.write("replacement".encodeToByteArray()))
-            val resolver = session.owner.resolver
-            val uri = resolver.persistedUriPermissions.single().uri
-            // Revoke after commitUpload's initial check, during the final parent validation.
-            afterLocalListing = {
-                resolver.releasePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            }
-            assertEquals(403, upload.open("commit").status)
-            assertTrue(resolver.persistedUriPermissions.single().isReadPermission)
             val closed = CompletableDeferred<Unit>()
             onDirectoryClosed = { closed.complete(Unit) }
-            upload.cancel()
+            session.owner.setReadOnly(mount, true)
+            assertEquals(403, upload.open("commit").status)
             closed.await()
             assertEquals(listOf(target), root.listFiles()?.toList())
             assertEquals("keep", target.readText())
-            resolver.takePersistableUriPermission(uri, flags)
+            session.owner.setReadOnly(mount, false)
             assertEquals(403, upload.write(byteArrayOf(1)))
             session.owner.deactivate()
             session.owner.activate(Long.MAX_VALUE)
@@ -350,8 +470,6 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
     @Test
     fun recursiveRemoveStopsBetweenSiblingsOnRevocationOrCancellationAndCanRetry() =
         withWritableFolder { root, session, mount ->
-            val resolver = session.owner.resolver
-            val uri = resolver.persistedUriPermissions.single().uri
             val path = "/$mount/folder"
             for (revoke in listOf(true, false)) {
                 val folder = root.resolve("folder").apply { mkdir() }
@@ -360,15 +478,13 @@ internal class PhoneFileMutationTest : PhoneFileFixture() {
                 onChildCheck = {
                     if (it.startsWith("r/folder/") && checkNotNull(folder.list()).size == 1) {
                         onChildCheck = null
-                        if (revoke) resolver.releasePersistableUriPermission(uri, flags)
-                        else transfer.cancel()
+                        if (revoke) transfer.revoke() else transfer.cancel()
                     }
                 }
                 val partial = transfer.removeTree(path)
                 assertEquals(403, partial.status)
                 assertTrue(partial.getValue("changed").jsonPrimitive.boolean)
                 assertEquals("keep", checkNotNull(folder.listFiles()).single().readText())
-                if (revoke) resolver.takePersistableUriPermission(uri, flags)
                 assertEquals(200, session.transfer().removeTree(path).status)
                 assertFalse(folder.exists())
             }
