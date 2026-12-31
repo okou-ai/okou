@@ -122,9 +122,37 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aShorterReplyCanReplaceTheVisibleTailBeforeTheNextMeasure() {
+        var blocks by mutableStateOf(markdownBlocks("Intro\n\nDraft\n\nOld tail"))
+        compose.setContent {
+            OkouTheme {
+                val current = blocks
+                val height = with(LocalDensity.current) { 160.dp.roundToPx() }
+                LazyColumn(Modifier.height(160.dp), reverseLayout = true) {
+                    item {
+                        MarkdownBlocks(
+                            current,
+                            MaterialTheme.typography.bodyLarge,
+                            "stream",
+                            measureFromEnd = { MarkdownDemand.Viewport(height) },
+                        )
+                    }
+                }
+            }
+        }
+        val tail = compose.onNodeWithText("Old tail")
+        tail.assertIsDisplayed()
+        compose.runOnIdle { blocks = markdownBlocks("Intro\n\nFinal result") }
+        tail.assertDoesNotExist()
+        compose.onNodeWithText("Final result").assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun jumpingBackAndResizingAtDepthPreserveTheVisibleLines() {
         val position = LazyListState()
-        val blocks = markdownBlocks((1..64).joinToString("\n\n") { "Line $it" })
+        val original = (1..64).joinToString("\n\n") { "Line $it" }
+        var blocks by mutableStateOf(markdownBlocks(original))
         var scale by mutableFloatStateOf(1f)
         var deferred by mutableStateOf(true)
         compose.setContent {
@@ -174,9 +202,27 @@ class MarkdownLayoutTest {
         jump(0)
         assertEquals(initial, end.assertIsDisplayed().getUnclippedBoundsInRoot())
 
-        jump(5)
-        jump(6)
+        fun scrollAwayFromEnd() {
+            jump(5)
+            jump(6)
+            end.assertDoesNotExist()
+        }
+        scrollAwayFromEnd()
+        // A streamed update reaches a stationary reader. No gesture follows to trim the window.
+        compose.runOnIdle { blocks = markdownBlocks("$original\n\nLine 65") }
         end.assertDoesNotExist()
+        // Re-parsing can change a previous paragraph and the gap below it.
+        compose.runOnIdle {
+            blocks = markdownBlocks(original.replace("Line 61", "# Line 61") + "\n\nLine 65")
+        }
+        end.assertDoesNotExist()
+        val appended = visibleLines()
+        assertTrue(appended.isNotEmpty())
+        compose.runOnIdle { deferred = false }
+        assertEquals(visibleLines(), appended)
+
+        compose.runOnIdle { deferred = true }
+        scrollAwayFromEnd()
         compose.runOnIdle { scale = 1.5f }
         val resized = visibleLines()
         assertTrue(resized.isNotEmpty())

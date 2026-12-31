@@ -32,6 +32,11 @@ import androidx.compose.ui.unit.constrainWidth
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+// A table references the entire reply for Copy. Only its rows affect its layout.
+private fun MarkdownBlock?.sameLayoutAs(other: MarkdownBlock?): Boolean =
+    if (this is MarkdownBlock.Table && other is MarkdownBlock.Table) rows == other.rows
+    else this == other
+
 sealed interface MarkdownDemand {
     // A top pin must keep the current blocks for one measure. Changing the top would
     // move the reader before the reverse list publishes its new bottom offset.
@@ -80,34 +85,53 @@ val LocalMarkdownScrollAhead = compositionLocalOf<MarkdownScrollAhead?> { null }
 // tops[n] is the exact height of the last n blocks. Only blocks below the window
 // need space. The reverse timeline anchors the bottom, so the prefix can disappear.
 private class BlockHeights {
-    private var source: List<MarkdownBlock>? = null
+    private var source: List<MarkdownBlock> = emptyList()
     private var width = 0
-    val tops = arrayListOf(0)
+    var tops = arrayListOf(0)
+        private set
+
     var skipped = 0
     var endsInFrame = false
+
+    // A new parse may change earlier blocks too. Compare at the same source index,
+    // including the preceding block that determines the gap above this one.
+    class Previous(private val source: List<MarkdownBlock>, private val tops: List<Int>) {
+        fun height(index: Int, blocks: List<MarkdownBlock>): Int? {
+            val n = source.lastIndex - index
+            if (n !in 0 until tops.lastIndex) return null
+            if (
+                !source[index].sameLayoutAs(blocks[index]) ||
+                    !source.getOrNull(index - 1).sameLayoutAs(blocks.getOrNull(index - 1))
+            )
+                return null
+            return tops[n + 1] - tops[n]
+        }
+    }
 
     fun start(
         blocks: List<MarkdownBlock>,
         maxWidth: Int,
         request: MarkdownDemand,
-        below: Int,
-        advance: Int,
-    ) {
-        // Parsed blocks are immutable. A new parse can change even earlier blocks.
-        if (blocks !== source || width != maxWidth) {
-            source = blocks
-            width = maxWidth
-            skipped = 0
-        } else if (request != MarkdownDemand.Pinned) {
-            skipped =
-                if (request is MarkdownDemand.Viewport) {
-                    // Keep one screen below the viewport and restore the destination of a fling.
-                    val limit = below + minOf(0, advance) - request.height
+        limit: Int,
+    ): Previous? {
+        if (blocks === source && width == maxWidth) {
+            if (request != MarkdownDemand.Pinned) {
+                skipped =
                     if (limit <= 0) 0
                     else tops.binarySearch(limit).let { if (it >= 0) it else -it - 2 }
-                } else 0
+            }
+            tops.subList(skipped + 1, tops.size).clear()
+            return null
         }
-        tops.subList(skipped + 1, tops.size).clear()
+
+        val previous =
+            if (width == maxWidth && limit > 0 && tops.lastIndex > 0) Previous(source, tops)
+            else null
+        source = blocks
+        width = maxWidth
+        skipped = 0
+        if (previous == null) tops.subList(1, tops.size).clear() else tops = arrayListOf(0)
+        return previous
     }
 }
 
@@ -176,17 +200,32 @@ internal fun MarkdownLayout(
     style: TextStyle,
     modifier: Modifier,
     measureFromEnd: (() -> MarkdownDemand)?,
-    block: @Composable (Int) -> Unit,
+    embeds: MarkdownEmbedSlots,
+    content: @Composable (index: Int, block: MarkdownBlock, previous: MarkdownBlock?) -> Unit,
 ) {
     if (measureFromEnd == null) {
-        Column(modifier) { repeat(blocks.size) { block(it) } }
+        Column(modifier) {
+            blocks.forEachIndexed { index, block ->
+                content(index, block, blocks.getOrNull(index - 1))
+            }
+        }
         return
     }
     val scroll = LocalMarkdownScrollAhead.current
     // A resize invalidates the pixel distances but a pending pin still needs the
     // same first block. Keep that index separate from the measured heights.
     val heights =
-        remember(LocalDensity.current, LocalLayoutDirection.current, style, scroll) {
+        remember(
+            LocalDensity.current,
+            LocalLayoutDirection.current,
+            style,
+            scroll,
+            embeds.media,
+            embeds.renderMedia != null,
+            embeds.renderCard != null,
+            embeds.renderImage != null,
+            embeds.renderAction != null,
+        ) {
             BlockHeights()
         }
     val measured = remember { MeasuredBlocks() }
@@ -210,17 +249,36 @@ internal fun MarkdownLayout(
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
         val below = Snapshot.withoutReadObservation { measured.belowViewport(request) }
-        heights.start(blocks, constraints.maxWidth, request, below, advance)
+        // Keep a screen below the viewport, including the destination of a fling.
+        val limit =
+            if (request is MarkdownDemand.Viewport) below + minOf(0, advance) - request.height
+            else 0
+        val previous = heights.start(blocks, constraints.maxWidth, request, limit)
         val tops = heights.tops
-        val skipped = heights.skipped
         var height = tops.last()
         var width = 0
-        for (index in blocks.lastIndex - skipped downTo 0) {
+        for (index in blocks.lastIndex - heights.skipped downTo 0) {
             if (request == MarkdownDemand.Pinned && index < measured.first) break
             if (request is MarkdownDemand.Viewport && height >= request.through + maxOf(0, advance))
                 break
+            // The first non-empty child also sets the frame marker for this parse.
+            if (previous != null && height > 0 && height < limit) {
+                val cached = previous.height(index, blocks)
+                if (cached != null && height + cached <= limit) {
+                    height += cached
+                    tops.add(height)
+                    heights.skipped++
+                    continue
+                }
+            }
+            // A slot can recompose before the next measure removes it. Bind its
+            // inputs to this parse so an old index never addresses a shorter list.
             val children =
-                subcompose(index) { states.SaveableStateProvider(index) { block(index) } }
+                subcompose(index) {
+                    states.SaveableStateProvider(index) {
+                        content(index, blocks[index], blocks.getOrNull(index - 1))
+                    }
+                }
             // A block can emit several children or none, as with a gallery continuation.
             for (childIndex in children.indices.reversed()) {
                 val child = children[childIndex].measure(childConstraints)
@@ -231,7 +289,13 @@ internal fun MarkdownLayout(
                 width = maxOf(width, child.width)
             }
             tops.add(height)
+            if (previous != null && height <= limit) {
+                // New tail blocks establish the offset but need no placement.
+                heights.skipped++
+                placeables.clear()
+            }
         }
+        val skipped = heights.skipped
         measured.first = blocks.size - tops.lastIndex
         measured.observeDemand(tops, skipped, demand)
         // Keep the timeline's final-frame spacing while the last table or code is offscreen.

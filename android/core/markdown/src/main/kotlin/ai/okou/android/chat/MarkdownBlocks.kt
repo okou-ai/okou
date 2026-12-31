@@ -365,9 +365,7 @@ private fun MarkdownBlockColumn(
     val colors = MaterialTheme.colorScheme
     val okouColors = LocalOkouColors.current
     val density = LocalDensity.current
-    MarkdownLayout(blocks, style, modifier, measureFromEnd) { index ->
-        val block = blocks[index]
-        val previous = blocks.getOrNull(index - 1)
+    MarkdownLayout(blocks, style, modifier, measureFromEnd, embeds) { index, block, previous ->
         val previousEndsWithCard =
             previous?.endsWithVisibleCard(showCards) == true &&
                 !previous.endsWithGallery(embeds.media["$path${index - 1}"])
