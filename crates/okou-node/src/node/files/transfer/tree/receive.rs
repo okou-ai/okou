@@ -1613,6 +1613,18 @@ fn prepare_sig_shard(
     Ok((sigs, raw_sigs))
 }
 
+// This is only a cache hint. The worker still opens and verifies each basis.
+fn basis_read_denied(path: &Path) -> bool {
+    use rustix::fs::{Access, accessat};
+    use rustix::io::Errno;
+
+    let flags = AtFlags::EACCESS | AtFlags::SYMLINK_NOFOLLOW;
+    matches!(
+        accessat(CWD, path, Access::READ_OK, flags),
+        Err(Errno::ACCESS | Errno::PERM)
+    )
+}
+
 async fn prepare_packed_reuse_sigs(
     basis_specs: Vec<(PathBuf, Stat, u64)>,
     budget: ReuseBudget,
@@ -1621,15 +1633,20 @@ async fn prepare_packed_reuse_sigs(
     native::run_change(move |cancelled| {
         // Plan whole files in traversal order before partitioning. A large
         // basis can use spare space from a smaller neighbor on another worker.
-        let mut total_basis = 0;
+        let total_basis: u64 = basis_specs
+            .iter()
+            .map(|(_, old, _)| old.st_size as u64)
+            .sum();
         let mut used = 0;
         let mut basis_ranges = Vec::with_capacity(basis_specs.len());
-        for (_, old, _) in &basis_specs {
+        for (path, old, _) in &basis_specs {
+            native::check_active(cancelled)?;
             let size = old.st_size as u64;
-            total_basis += size;
             let range = if size > 0
                 && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
                 && size <= block::MAX_BYTES - used
+                // Avoid displacing a later file when the bases exceed the cache.
+                && (total_basis <= block::MAX_BYTES || !basis_read_denied(path))
             {
                 let start = used;
                 used += size;
@@ -3169,6 +3186,46 @@ mod tests {
         let (first, second) = prepared.basis_cache.split_at(split);
         assert!(first.iter().all(|&b| b == 0));
         assert!(second.iter().all(|&b| b == 1));
+    }
+
+    #[tokio::test]
+    async fn unreadable_basis_leaves_cache_space_for_a_later_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        let cap = block::MAX_BYTES as usize;
+        fs::File::create(&first)
+            .unwrap()
+            .set_len(block::MAX_BYTES)
+            .unwrap();
+        // Group read permits a reuse request, but the owner only has write access.
+        fs::set_permissions(&first, fs::Permissions::from_mode(0o240)).unwrap();
+        let bytes = vec![9; 7 * cap / 8];
+        fs::write(&second, &bytes).unwrap();
+        let old = statat(CWD, &first, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        let next = statat(CWD, &second, AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        assert!(can_reuse_basis(block::MAX_BYTES / 8, Some(&old)));
+        let readable = fs::File::open(&first).is_ok();
+        let specs = vec![
+            (first, old, block::MAX_BYTES / 8),
+            (second, next, bytes.len() as u64),
+        ];
+        for workers in [1, 2] {
+            let prepared =
+                prepare_packed_reuse_sigs(specs.clone(), ReuseBudget(workers), Vec::new())
+                    .await
+                    .unwrap();
+            if readable {
+                // A privileged process can still read and cache the first file.
+                assert_eq!(prepared.basis_ranges, [Some(0..cap), None]);
+            } else {
+                assert_eq!(prepared.basis_ranges, [None, Some(0..bytes.len())]);
+                assert_eq!(prepared.basis_cache.len(), bytes.len());
+                assert!(prepared.basis_cache.iter().all(|&b| b == 9));
+            }
+        }
     }
 
     #[tokio::test]
