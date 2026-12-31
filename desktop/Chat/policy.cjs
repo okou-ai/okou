@@ -201,17 +201,20 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
   });
   function fail(cause = "timeout") {
     if (state === "failed") return;
+    // The offline document ignores late load failures but still needs a renderer.
+    if (state === "offline" && cause !== "renderer") return;
     clearTimeout(timeout);
-    state = "failed";
-    reset();
     const auth = cause === "auth";
+    const recoverable = !auth && cause !== "renderer" && refreshTarget;
+    state = recoverable ? "offline" : "failed";
+    reset();
     // Only the host can restart a failed navigation, and only at the URL
     // the verified page was showing before the refresh.
     function retry() {
+      if (state !== "offline") return;
       state = "loading";
       void contents.loadURL(refreshTarget);
     }
-    const recoverable = !auth && cause !== "renderer" && refreshTarget;
     onFailure(
       auth ? "auth-failed" : "failed",
       cause,
@@ -219,8 +222,8 @@ function watchChatPage(contents, origin, config, reset, onFailure) {
     );
   }
   contents.on("did-start-navigation", (event) => {
-    if (!event.isMainFrame || event.isSameDocument || state === "failed")
-      return;
+    if (!event.isMainFrame || event.isSameDocument) return;
+    if (state === "offline" || state === "failed") return;
     if (state === "ready") {
       const url = contents.getURL();
       refreshTarget = internal(url, origin) ? url : undefined;

@@ -62,21 +62,23 @@ function chatPage(t) {
     return { sender: contents, senderFrame: contents.mainFrame };
   };
   const failures = [];
+  const causes = [];
   const retries = [];
   const page = watchChatPage(
     contents,
     origin,
     { userId: "user", orgId: "org" },
     () => {},
-    (reason, _cause, retry) => {
+    (reason, cause, retry) => {
       failures.push(reason);
+      causes.push(cause);
       if (retry) retries.push(retry);
     },
   );
   start();
   const first = commit();
   assert.ok(page.verify(first, "user", "org"));
-  return { contents, page, start, commit, first, failures, retries };
+  return { contents, page, start, commit, first, failures, causes, retries };
 }
 
 test("every full navigation gets its own verification deadline", (t) => {
@@ -130,6 +132,21 @@ test("retry after a timeout still requires the original workspace", (t) => {
   assert.equal(page.verify(commit(), "user", "other"), false);
   assert.deepEqual(failures, ["failed", "auth-failed"]);
   assert.equal(retries.length, 0);
+});
+
+test("a renderer exit on the offline page ends recovery", (t) => {
+  const { contents, start, commit, causes, retries } = chatPage(t);
+  start();
+  commit(503);
+  const retry = retries.shift();
+  assert.ok(retry);
+  start();
+  commit();
+  contents.emit("render-process-gone");
+  assert.deepEqual(causes, ["http=503", "renderer"]);
+  assert.equal(retries.length, 0);
+  contents.loadURL = () => assert.fail("A retired page cannot navigate");
+  retry();
 });
 
 test("verified reloads cancel the deadline and preserve auth recovery", (t) => {
