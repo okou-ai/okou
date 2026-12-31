@@ -3,7 +3,7 @@ import { safeUriComponentDecode } from "../signals/utils";
 
 const SHARED_THREAD_ARTIFACT_AUTHOR_PREFIX = "shared-thread-artifact:";
 
-export const SHARED_THREAD_ARTIFACT_LOGICAL_KEY_PREFIX = "shared-thread:";
+const SHARED_THREAD_ARTIFACT_LOGICAL_KEY_PREFIX = "shared-thread:";
 
 /**
  * Shared-thread snapshots are stored as the previous API's known `file` kind,

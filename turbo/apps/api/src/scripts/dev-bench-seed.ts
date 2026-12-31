@@ -37,11 +37,11 @@ type SeedChatEventRow = Omit<
 };
 
 /** Historical Runs keep no stored row; only their chat events remain. */
-export interface BuiltProfileRows {
+interface BuiltProfileRows {
   readonly eventRows: SeedChatEventRow[];
 }
 
-export interface BuildProfileRowsArgs {
+interface BuildProfileRowsArgs {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;
@@ -65,7 +65,7 @@ interface WorkflowAutomationSpec {
   readonly count: number;
 }
 
-export interface ThreadProfile {
+interface ThreadProfile {
   readonly slug: string;
   readonly title: string;
   readonly selectedModel: string;
@@ -83,7 +83,7 @@ export interface ThreadProfile {
   readonly sequenceMax: number;
 }
 
-export const DEV_BENCH_THREAD_PROFILES: readonly ThreadProfile[] = [
+const DEV_BENCH_THREAD_PROFILES: readonly ThreadProfile[] = [
   {
     slug: "feature-switch-digest",
     title: "[dev bench] prod-shaped chat thread A - 1.4k rows",
@@ -751,7 +751,7 @@ function sortEventRows(eventRows: SeedChatEventRow[]): void {
   }
 }
 
-export function buildProfileRows(args: BuildProfileRowsArgs): BuiltProfileRows {
+function buildProfileRows(args: BuildProfileRowsArgs): BuiltProfileRows {
   const startAt = new Date(args.profile.startAt);
   const endAt = new Date(args.profile.endAt);
   const runCounts = buildRunCounts(args.profile);

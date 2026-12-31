@@ -20,7 +20,7 @@ import { decodeApiEnv, VALIDATED_API_ENV } from "../lib/env-schema";
 
 // Matches parseEnvironment in .github/scripts/api-worker-preview.cjs, which
 // deploys the same files to Workers.
-export function parseEnvironmentFile(text: string): Record<string, string> {
+function parseEnvironmentFile(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   let key: string | undefined;
   for (const line of text.replace(/\n$/, "").split("\n")) {
@@ -45,7 +45,7 @@ export function parseEnvironmentFile(text: string): Record<string, string> {
   return values;
 }
 
-export function validatedEnvironmentRecord(text: string): string {
+function validatedEnvironmentRecord(text: string): string {
   const values = parseEnvironmentFile(text);
   if (Object.hasOwn(values, VALIDATED_API_ENV)) {
     throw new Error(`Environment file already contains ${VALIDATED_API_ENV}`);

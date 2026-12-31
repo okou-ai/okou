@@ -18,7 +18,7 @@ const catalogProductId = string()
   .regex(/^prod_[A-Za-z0-9_]+$/)
   .optional();
 
-export const getStartedTaskOAuthEventSchema = object({
+const getStartedTaskOAuthEventSchema = object({
   version: literal(1),
   id: uuid(),
   environment,
@@ -146,7 +146,7 @@ const getStartedTaskWorkflowEventSchema = discriminatedUnion("type", [
   }).strict(),
 ]);
 
-export const getStartedTaskCheckinEventSchema = object({
+const getStartedTaskCheckinEventSchema = object({
   version: literal(5),
   id: uuid(),
   environment,
