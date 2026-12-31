@@ -26,15 +26,21 @@ const approval = object({
   interval: seconds.default(5),
 });
 
+// Trimming opaque values can conflate subjects or change a rotated token.
+const opaqueValue = string()
+  .min(1)
+  .refine((value) => {
+    return value === value.trim();
+  });
 const token = object({
-  access_token: string().min(1),
-  refresh_token: string().min(1).optional(),
+  access_token: opaqueValue,
+  refresh_token: opaqueValue.optional(),
   expires_in: seconds,
   scope: string().optional(),
 });
 const deviceGrant = token.required({ refresh_token: true });
 const profile = object({
-  sub: string().trim().min(1).max(255),
+  sub: opaqueValue.max(255),
   email: string().trim().min(1).max(320).nullish(),
   email_verified: boolean().optional(),
 });

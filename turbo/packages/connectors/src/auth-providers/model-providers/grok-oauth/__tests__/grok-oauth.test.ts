@@ -94,6 +94,29 @@ it("withholds both tokens when UserInfo resolves a different subject", async () 
   });
 });
 
+it.each([
+  { field: "access token", access: " ", refresh: "next", sub: "subject" },
+  { field: "refresh token", access: "candidate", refresh: " ", sub: "subject" },
+  { field: "subject", access: "candidate", refresh: "next", sub: "subject " },
+])(
+  "rejects a malformed $field before returning a grant",
+  async ({ access, refresh, sub }) => {
+    server.use(
+      http.post(tokenUrl, () => {
+        return HttpResponse.json({
+          access_token: access,
+          refresh_token: refresh,
+          expires_in: 3600,
+        });
+      }),
+      http.get(profileUrl, () => {
+        return HttpResponse.json({ sub });
+      }),
+    );
+    await expect(renew()).rejects.toThrow();
+  },
+);
+
 it("refuses a grant that explicitly lost CLI access", async () => {
   server.use(
     http.post(tokenUrl, () => {

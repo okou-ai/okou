@@ -237,6 +237,17 @@ test("grok-device-auth-003 keeps accounts manageable when off and ties reconnect
     [400],
   );
   expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
+  fixture.upstream.subject = "second ";
+  const padded = await fixture.start(second.id);
+  mockNow(now() + 2000);
+  await accept(
+    fixture.api.complete({
+      headers,
+      body: { sessionToken: padded.sessionToken },
+    }),
+    [503],
+  );
+  expect((await fixture.list()).grokAccounts).toStrictEqual(selected);
   await fixture.connect("second", second.id);
   const publications = captureAblyPublications(context);
   await accept(
