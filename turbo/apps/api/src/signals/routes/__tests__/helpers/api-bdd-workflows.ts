@@ -1,17 +1,12 @@
-import {
-  chatThreadMetadataContract,
-  type ChatEvent,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatEvent } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   workflowsCollectionContract,
-  workflowsDetailContract,
   workflowAutomationsContract,
   workflowVisibilityContract,
   type WorkflowAutomationSummary,
 } from "@okouai/api-contracts/contracts/workflows";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
-import { randomUUID } from "node:crypto";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../../lib/env";
@@ -21,13 +16,8 @@ import { createConnectorBddApi } from "./api-bdd-connectors";
 import { createRunsApi, type RunModel } from "./api-bdd-runs";
 import { createRouteMocks } from "./route-test";
 import { readProjectedChatEvents } from "./chat-event-test-reader";
-import { chatThreadGetRoutes } from "../../chat-threads-get";
 import { workflowAutomationsRoutes } from "../../workflow-automations";
 import { updateMaxAutonomyBudgetForTest$ } from "../../../autonomy-budget-limit";
-import { createAppWithRoutes } from "../../../../app-factory-core";
-import { computeHmacSignature } from "../../../../lib/webhook-signature/hmac";
-import { now } from "../../../../lib/time";
-import { webhooksWorkflowAutomationsRoutes } from "../../webhooks-workflow-automations";
 import { workflowsRoutes } from "../../workflows";
 
 const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -218,40 +208,6 @@ export function createWorkflowsBddApi(context: TestContext) {
       return response.body.id;
     },
 
-    async copyWorkflow(
-      actor: ApiTestUser,
-      workflowId: string,
-    ): Promise<string> {
-      const client = setupApp({ context, routes: workflowsRoutes })(
-        workflowsDetailContract,
-      );
-      const response = await accept(
-        client.copy({
-          headers: authenticate(actor),
-          params: { workflowId },
-          body: {},
-        }),
-        [201],
-      );
-      return response.body.id;
-    },
-
-    async publishWorkflow(
-      actor: ApiTestUser,
-      workflowId: string,
-    ): Promise<void> {
-      const client = setupApp({ context, routes: workflowsRoutes })(
-        workflowVisibilityContract,
-      );
-      await accept(
-        client.publish({
-          headers: authenticate(actor),
-          params: { workflowId },
-        }),
-        [200],
-      );
-    },
-
     async demoteWorkflow(
       actor: ApiTestUser,
       workflowId: string,
@@ -280,85 +236,6 @@ export function createWorkflowsBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    /**
-     * Starts a real event-triggered run: a webhook-received automation on a
-     * new workflow, fired by a signed POST to its public webhook route.
-     */
-    async startEventAutomationRun(
-      actor: ApiTestUser,
-      chatThreadId?: string,
-    ): Promise<{ readonly runId: string; readonly threadId: string }> {
-      const workflowId = await api.createWorkflow(actor, {
-        name: `event-${randomUUID().slice(0, 8)}`,
-        chatThreadId,
-      });
-      const created = await accept(
-        setupApp({ context, routes: workflowAutomationsRoutes })(
-          workflowAutomationsContract,
-        ).create({
-          headers: authenticate(actor),
-          params: { workflowId },
-          body: { kind: "event", eventType: "webhook-received" },
-        }),
-        [201],
-      );
-      const automation = created.body;
-      if (
-        automation.kind !== "event" ||
-        automation.eventType !== "webhook-received" ||
-        !automation.webhookUrl ||
-        !automation.webhookSecret ||
-        !automation.chatThreadId
-      ) {
-        throw new Error("Expected a thread-bound webhook automation");
-      }
-      const token = new URL(automation.webhookUrl).pathname.split("/").at(-1);
-      if (!token) {
-        throw new Error("Expected a webhook URL token");
-      }
-      const rawBody = JSON.stringify({ event: "start an event run" });
-      const timestamp = Math.floor(now() / 1000);
-      const response = await createAppWithRoutes({
-        signal: context.signal,
-        routes: webhooksWorkflowAutomationsRoutes,
-      }).request(`/api/webhooks/workflow-automations/${token}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Okou-Timestamp": String(timestamp),
-          "X-Okou-Signature": computeHmacSignature(
-            rawBody,
-            automation.webhookSecret,
-            timestamp,
-          ),
-        },
-        body: rawBody,
-      });
-      if (response.status !== 200) {
-        throw new Error(`Expected the webhook to fire, got ${response.status}`);
-      }
-      authenticate(actor);
-      const events = await api.readThreadEvents(automation.chatThreadId);
-      const fired = events.find((event) => {
-        return event.eventType === "input.prompt" && event.runId !== undefined;
-      });
-      if (!fired?.runId) {
-        throw new Error("Expected the webhook automation to start a run");
-      }
-      return { runId: fired.runId, threadId: automation.chatThreadId };
-    },
-
-    async readThreadSelectedModel(threadId: string): Promise<string | null> {
-      const client = setupApp({ context, routes: chatThreadGetRoutes })(
-        chatThreadMetadataContract,
-      );
-      const response = await accept(
-        client.get({ headers: authHeaders(), params: { id: threadId } }),
-        [200],
-      );
-      return response.body.selectedModel;
     },
 
     async readThreadEvents(threadId: string): Promise<readonly ChatEvent[]> {

@@ -19,7 +19,6 @@ import {
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
   chatThreadPinContract,
-  chatThreadPinOrderContract,
   chatThreadRenameContract,
   chatThreadUnpinContract,
   chatThreadsContract,
@@ -46,12 +45,10 @@ import {
   artifactCatalogContract,
   type ArtifactDetail,
 } from "@okouai/api-contracts/contracts/artifact-catalog";
-import type { ApiErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
   hostContract,
   type HostedSiteCompleteResponse,
-  type HostedSiteDeploymentsResponse,
   type HostedSitePrepareRequest,
   type HostedSitePrepareResponse,
 } from "@okouai/api-contracts/contracts/host";
@@ -67,10 +64,6 @@ import type {
 } from "@okouai/api-contracts/contracts/trpc-contract";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
-import {
-  buildArtifactKey,
-  sanitizeArtifactFilename,
-} from "../../../../lib/file-url";
 import { chatEventsRoutes } from "../../chat-events";
 import { artifactCatalogRoutes } from "../../artifact-catalog";
 import { chatThreadCreateRoutes } from "../../chat-threads-create";
@@ -79,7 +72,6 @@ import { chatThreadMarkReadRoutes } from "../../chat-threads-mark-read";
 import { chatThreadModelSelectionRoutes } from "../../chat-threads-model-selection";
 import { chatThreadPatchRoutes } from "../../chat-threads-patch";
 import { chatThreadPinRoutes } from "../../chat-threads-pin";
-import { chatThreadPinOrderRoutes } from "../../chat-threads-pin-order";
 import { chatThreadRenameRoutes } from "../../chat-threads-rename";
 import { chatThreadRoutes } from "../../chat-threads";
 import { chatThreadUnpinRoutes } from "../../chat-threads-unpin";
@@ -162,60 +154,6 @@ function authenticate(
   return authHeaders(actor);
 }
 
-function commandName(command: unknown): string {
-  return typeof command === "object" && command !== null
-    ? command.constructor.name
-    : "";
-}
-
-function mockObjectStorageObjectsExist(context: TestContext): void {
-  const objects = new Map<string, Buffer>();
-  context.mocks.s3.send.mockImplementation((command: unknown) => {
-    const name = commandName(command);
-    const input =
-      typeof command === "object" &&
-      command !== null &&
-      "input" in command &&
-      typeof command.input === "object" &&
-      command.input !== null
-        ? (command.input as { Key?: unknown; Body?: unknown })
-        : undefined;
-    const key = typeof input?.Key === "string" ? input.Key : undefined;
-    if (name === "PutObjectCommand" && key) {
-      const body = input?.Body;
-      objects.set(
-        key,
-        typeof body === "string"
-          ? Buffer.from(body)
-          : body instanceof Uint8Array
-            ? Buffer.from(body)
-            : Buffer.alloc(0),
-      );
-      return Promise.resolve({ ETag: '"etag"' });
-    }
-    if (name === "GetObjectCommand" && key) {
-      const stored = objects.get(key);
-      if (stored !== undefined) {
-        return Promise.resolve({
-          ETag: '"etag"',
-          Body: {
-            async *[Symbol.asyncIterator]() {
-              yield stored;
-            },
-          },
-        });
-      }
-      return Promise.reject(
-        Object.assign(new Error(`NoSuchKey: ${key}`), { name: "NoSuchKey" }),
-      );
-    }
-    if (name === "HeadObjectCommand") {
-      return Promise.resolve({ ContentLength: 1024 });
-    }
-    return Promise.resolve({});
-  });
-}
-
 const chatFilesRoutes = [
   ...artifactCatalogRoutes,
   ...chatThreadRoutes,
@@ -224,7 +162,6 @@ const chatFilesRoutes = [
   ...chatThreadPatchRoutes,
   ...chatThreadMarkReadRoutes,
   ...chatThreadPinRoutes,
-  ...chatThreadPinOrderRoutes,
   ...chatThreadUnpinRoutes,
   ...chatThreadArchiveAndMuteRoutes,
   ...chatThreadRenameRoutes,
@@ -336,31 +273,6 @@ export async function threadEventCursor(
 }
 
 export function createChatFilesBddApi(context: TestContext) {
-  const mocks = createRouteMocks(context);
-
-  function mockCompletedUploadObjects(
-    actor: ApiTestUser,
-    objects: readonly {
-      readonly id: string;
-      readonly filename: string;
-      readonly size: number;
-    }[],
-  ): void {
-    mocks.s3.listObjects(
-      objects.map((object) => {
-        return {
-          bucket: "test-user-artifacts",
-          key: buildArtifactKey(
-            actor.userId,
-            object.id,
-            sanitizeArtifactFilename(object.filename),
-          ),
-          size: object.size,
-        };
-      }),
-    );
-  }
-
   function threadsClient() {
     return chatFilesApp(context)(chatThreadsContract);
   }
@@ -457,10 +369,6 @@ export function createChatFilesBddApi(context: TestContext) {
     return chatFilesApp(context)(chatThreadArchiveContract);
   }
 
-  function threadPinOrderClient() {
-    return chatFilesApp(context)(chatThreadPinOrderContract);
-  }
-
   function threadRenameClient() {
     return chatFilesApp(context)(chatThreadRenameContract);
   }
@@ -498,33 +406,6 @@ export function createChatFilesBddApi(context: TestContext) {
   }
 
   return {
-    async getDefaultCreateThreadModel(
-      actor: ApiTestUser,
-    ): Promise<string | null> {
-      return await defaultCreateThreadModel(actor);
-    },
-
-    mockCompletedUploadObject(
-      actor: ApiTestUser,
-      uploadId: string,
-      filename: string,
-      size: number,
-    ): void {
-      mockCompletedUploadObjects(actor, [{ id: uploadId, filename, size }]);
-    },
-
-    mockCompletedUploadObjects,
-
-    // Allocating an artifact key lists the bucket first, so a prepare-only
-    // test still has to answer that call.
-    mockEmptyObjectStorage(): void {
-      mocks.s3.listObjects([]);
-    },
-
-    mockObjectStorageObjectsExist(): void {
-      mockObjectStorageObjectsExist(context);
-    },
-
     async createThread(
       actor: ApiTestUser,
       body: {
@@ -901,22 +782,6 @@ export function createChatFilesBddApi(context: TestContext) {
       );
     },
 
-    async requestPinThread(
-      actor: ApiTestUser | null,
-      threadId: string,
-      statuses: readonly (204 | 400 | 401 | 404)[],
-      query: PinQuery = {},
-    ) {
-      return await accept(
-        threadPinClient().pin({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          query: pinQuery(query),
-        }),
-        statuses,
-      );
-    },
-
     async unpinThread(
       actor: ApiTestUser,
       threadId: string,
@@ -929,22 +794,6 @@ export function createChatFilesBddApi(context: TestContext) {
           query: unpinQuery(query),
         }),
         [204],
-      );
-    },
-
-    async requestUnpinThread(
-      actor: ApiTestUser | null,
-      threadId: string,
-      statuses: readonly (204 | 400 | 401 | 404)[],
-      query: EventIdQuery = {},
-    ) {
-      return await accept(
-        threadUnpinClient().unpin({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          query: unpinQuery(query),
-        }),
-        statuses,
       );
     },
 
@@ -986,37 +835,6 @@ export function createChatFilesBddApi(context: TestContext) {
       );
     },
 
-    async reorderPinnedThread(
-      actor: ApiTestUser,
-      threadId: string,
-      body: { readonly pinOrder: string; readonly eventId: string },
-    ): Promise<void> {
-      await accept(
-        threadPinOrderClient().reorder({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          body: { pinOrder: body.pinOrder, eventId: body.eventId },
-        }),
-        [204],
-      );
-    },
-
-    async requestReorderPinnedThread(
-      actor: ApiTestUser | null,
-      threadId: string,
-      body: { readonly pinOrder: string; readonly eventId: string },
-      statuses: readonly (204 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        threadPinOrderClient().reorder({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          body: { pinOrder: body.pinOrder, eventId: body.eventId },
-        }),
-        statuses,
-      );
-    },
-
     async markThreadRead(
       actor: ApiTestUser,
       threadId: string,
@@ -1031,31 +849,6 @@ export function createChatFilesBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    /**
-     * The read-cursor writers driven through an app whose operation signal the
-     * caller aborts, which is the signal those route commands actually receive:
-     * the two single-thread writers and the workspace-wide bulk writer. The requests
-     * are returned unnarrowed so a caller can assert the off-contract response
-     * a cancelled operation produces.
-     */
-    readCursorWritesWithOperationSignal(signal: AbortSignal) {
-      const operationApp = chatFilesOperationApp(context, signal);
-      return {
-        async markRead(actor: ApiTestUser, threadId: string) {
-          return await operationApp(chatThreadMarkReadContract).markRead({
-            headers: authenticate(context, actor),
-            params: { id: threadId },
-          });
-        },
-        async markUnread(actor: ApiTestUser, threadId: string) {
-          return await operationApp(chatThreadMarkUnreadContract).markUnread({
-            headers: authenticate(context, actor),
-            params: { id: threadId },
-          });
-        },
-      };
     },
 
     async requestMarkThreadRead(
@@ -1519,24 +1312,6 @@ export function createChatFilesBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestPrepareUpload(
-      actor: ApiTestUser | null,
-      body: {
-        readonly filename: string;
-        readonly contentType: string;
-        readonly size: number;
-      },
-      statuses: readonly (200 | 400 | 401 | 402 | 403 | 500)[],
-    ) {
-      return await accept(
-        uploadsClient().prepare({
-          headers: authenticate(context, actor),
-          body,
-        }),
-        statuses,
-      );
-    },
-
     async completeUpload(
       actor: ApiTestUser,
       body: { readonly id: string; readonly contentType?: string },
@@ -1653,20 +1428,6 @@ export function createChatFilesBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestPrepareHostedSiteWithBearer(
-      authorization: string,
-      body: HostedSitePrepareRequest,
-      statuses: readonly (200 | 400 | 401 | 402 | 403 | 409 | 500)[],
-    ) {
-      return await accept(
-        hostClient().prepare({
-          headers: bearerAuth(authorization),
-          body,
-        }),
-        statuses,
-      );
-    },
-
     async completeHostedSiteWithBearer(
       authorization: string,
       deploymentId: string,
@@ -1680,47 +1441,6 @@ export function createChatFilesBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async requestCompleteHostedSiteWithBearer(
-      authorization: string,
-      deploymentId: string,
-      statuses: readonly (200 | 400 | 401 | 402 | 403 | 404 | 409 | 500)[],
-    ) {
-      return await accept(
-        hostClient().complete({
-          headers: bearerAuth(authorization),
-          params: { deploymentId },
-          body: {},
-        }),
-        statuses,
-      );
-    },
-
-    async readHostedSiteDeploymentsWithBearer(
-      authorization: string,
-      site: string,
-    ): Promise<HostedSiteDeploymentsResponse> {
-      const response = await accept(
-        hostClient().deployments({
-          headers: bearerAuth(authorization),
-          params: { site },
-        }),
-        [200],
-      );
-      return response.body;
-    },
-
-    expectApiError(body: unknown): asserts body is ApiErrorResponse {
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("error" in body) ||
-        typeof body.error !== "object" ||
-        body.error === null
-      ) {
-        throw new Error("Expected API error response body");
-      }
     },
   };
 }

@@ -18,10 +18,6 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
-import {
-  cronProcessUsageEventsContract,
-  cronTelegramCleanupContract,
-} from "@okouai/api-contracts/contracts/cron";
 import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts/model-providers";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
@@ -45,7 +41,6 @@ import {
 } from "../../../../__tests__/mocks";
 import { setupAppWithRoutes } from "../../../../__tests__/test-app";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
-import { createAppWithRoutes } from "../../../../app-factory-core";
 import { env, mockOptionalEnv } from "../../../../lib/env";
 import { now, withNowScopeForTest } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
@@ -53,8 +48,6 @@ import { mockStripeClient } from "../../../external/stripe-client";
 import { billingStatusRoutes } from "../../billing-status";
 import { billingUsagePackCreditsRoutes } from "../../billing-usage-pack-credits";
 import { cliAuthRoutes } from "../../cli-auth";
-import { cronProcessUsageEventsRoutes } from "../../cron-process-usage-events";
-import { cronTelegramCleanupRoutes } from "../../cron-telegram-cleanup";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
 import { runModelsRoutes } from "../../run-models";
 import { runnerCancellationRoutes } from "../../runner-cancellation";
@@ -106,8 +99,6 @@ const OFFICIAL_RUNNER_AUTHORIZATION =
 
 const runRoutes = [
   ...cliAuthRoutes,
-  ...cronProcessUsageEventsRoutes,
-  ...cronTelegramCleanupRoutes,
   ...runnersRoutes,
   ...webhooksStripeRoutes,
   ...billingStatusRoutes,
@@ -1148,18 +1139,6 @@ export function createRunsApi(context: TestContext) {
       );
     },
 
-    async requestReadRunQueue(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403)[],
-    ) {
-      return await accept(
-        runApp(context)(runsQueueContract).getQueue({
-          headers: authenticate(context, actor),
-        }),
-        statuses,
-      );
-    },
-
     async requestCancelRun(
       actor: ApiTestUser | null,
       runId: string,
@@ -1174,38 +1153,6 @@ export function createRunsApi(context: TestContext) {
         }),
         statuses,
       );
-    },
-
-    async requestCancelRunAs(
-      authorization: string,
-      runId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        runApp(context)(runsCancelContract).cancel({
-          headers: { authorization },
-          params: { id: runId },
-        }),
-        statuses,
-      );
-    },
-
-    async requestCancelRunWithSignal(
-      actor: ApiTestUser,
-      runId: string,
-      signal: AbortSignal,
-    ): Promise<{ readonly status: number; readonly body: unknown }> {
-      const { authorization } = authenticate(context, actor);
-      const app = createAppWithRoutes({
-        signal,
-        routes: runRoutes,
-      });
-      const response = await app.request(`/api/runs/${runId}/cancel`, {
-        method: "POST",
-        headers: authorization === undefined ? {} : { authorization },
-      });
-      const body: unknown = await response.json();
-      return { status: response.status, body };
     },
 
     async heartbeatRunner(group?: string) {
@@ -1248,44 +1195,6 @@ export function createRunsApi(context: TestContext) {
         }),
         statuses,
       );
-    },
-
-    async requestRawHeartbeatRunner(
-      validAuth: boolean,
-      statuses: readonly (200 | 400 | 401 | 500)[],
-      body: unknown,
-    ) {
-      return await accept(
-        runApp(context)(runnersHeartbeatContract).heartbeat({
-          headers: runnerHeaders(validAuth),
-          body: body as RunnerHeartbeatBody,
-        }),
-        statuses,
-      );
-    },
-
-    // Valid cron coverage belongs in the file that owns each global sweep.
-    // This helper only checks auth rejection, so route handlers never scan the
-    // shared test database.
-    async requestSharedCronRoutesWithoutAuth() {
-      const headers: AuthHeaders = {};
-      const processUsageEvents = await accept(
-        runApp(context)(cronProcessUsageEventsContract).process({
-          headers,
-        }),
-        [401],
-      );
-      const telegramCleanup = await accept(
-        runApp(context)(cronTelegramCleanupContract).cleanup({
-          headers,
-        }),
-        [401],
-      );
-
-      return {
-        processUsageEvents,
-        telegramCleanup,
-      };
     },
   };
 }

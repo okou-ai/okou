@@ -19,7 +19,7 @@ interface SandboxHeaders {
 
 const firewallRoutes = [...webhooksAgentFirewallAuthRoutes] as const;
 
-export function firewallApp(context: TestContext) {
+function firewallApp(context: TestContext) {
   return setupAppWithRoutes({ context, routes: firewallRoutes });
 }
 

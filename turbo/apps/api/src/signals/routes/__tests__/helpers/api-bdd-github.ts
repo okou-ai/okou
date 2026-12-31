@@ -7,8 +7,6 @@ import {
   type GithubConnectUserBody,
   type GithubInstallationResponse,
 } from "@okouai/api-contracts/contracts/integrations-github";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 
 import { createApp } from "../../../../app-factory";
@@ -21,13 +19,6 @@ import { mockClerkMembership } from "./api-bdd-clerk";
 import { createRouteMocks } from "./route-test";
 import { integrationsGithubRoutes } from "../../integrations-github";
 import { githubOauthRoutes } from "../../github-oauth";
-import { featureSwitchesRoutes } from "../../feature-switches";
-
-const TEST_APP_ROUTES = Object.freeze([
-  ...githubOauthRoutes,
-  ...integrationsGithubRoutes,
-  ...featureSwitchesRoutes,
-]);
 
 const GITHUB_APP_SLUG = "okou-test";
 const GITHUB_APP_CLIENT_ID = "github-app-client-id";
@@ -301,7 +292,10 @@ export function createGithubBddApi(context: TestContext) {
       readonly body?: string;
     },
   ): Promise<RawRouteResponse> {
-    const app = createApp({ signal: context.signal, routes: TEST_APP_ROUTES });
+    const app = createApp({
+      signal: context.signal,
+      routes: githubOauthRoutes,
+    });
     const response = await app.request(
       `${init.origin ?? DEFAULT_TEST_ORIGIN}${path}`,
       {
@@ -400,9 +394,6 @@ export function createGithubBddApi(context: TestContext) {
   }
 
   return {
-    requestInstall,
-    requestSetupCallback,
-    configureApp: mockGithubAppEnv,
     mockInstallation: mockGithubInstallationApi,
     mockUserAuthorization: mockGithubUserOAuthExchange,
 
@@ -416,17 +407,6 @@ export function createGithubBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestReadInstallation<
-      TStatus extends 200 | 400 | 401 | 403 | 404 | 500,
-    >(auth: GithubActorAuth, statuses: readonly TStatus[]) {
-      return await accept(
-        githubClient().getInstallation({
-          headers: authenticate(auth),
-        }),
-        statuses,
-      );
-    },
-
     async connectUser<TStatus extends 200 | 400 | 401 | 404 | 409 | 500>(
       auth: GithubActorAuth,
       body: GithubConnectUserBody,
@@ -435,19 +415,6 @@ export function createGithubBddApi(context: TestContext) {
       return await accept(
         githubClient().connectUser({ headers: authenticate(auth), body }),
         statuses,
-      );
-    },
-
-    async enableAuditLink(actor: ApiTestUser): Promise<void> {
-      const client = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      await accept(
-        client.update({
-          headers: authenticate(actor),
-          body: { switches: { [FeatureSwitchKey.OkouDebug]: true } },
-        }),
-        [200],
       );
     },
 

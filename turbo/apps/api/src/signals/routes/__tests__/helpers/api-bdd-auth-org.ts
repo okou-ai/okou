@@ -76,7 +76,6 @@ import { createBddApi, type OnboardingBootstrapOptions } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 
 type ClerkOrgRole = "org:admin" | "org:member";
-type ApiOrgRole = "admin" | "member";
 
 interface AuthHeaders {
   readonly authorization?: string;
@@ -294,16 +293,8 @@ function installClerkMembershipRequestHandlers(
   };
 }
 
-function roleFromClerk(role: ClerkOrgRole | undefined): ApiOrgRole {
-  return role === "org:admin" ? "admin" : "member";
-}
-
 function authHeaders(actor: ApiTestUser | null): AuthHeaders {
   return actor ? { authorization: "Bearer clerk-session" } : {};
-}
-
-function bearerHeaders(token: string): AuthHeaders {
-  return { authorization: `Bearer ${token}` };
 }
 
 function userFrom(options: ApiTestUserOptions = {}): ApiTestUser {
@@ -674,37 +665,6 @@ export function createAuthOrgBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestReadMe(
-      actor: ApiTestUser | null,
-      statuses: readonly (200 | 401 | 403 | 404 | 500)[],
-    ) {
-      if (actor) {
-        mockClerkUsers([actor]);
-      }
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        authContract,
-      );
-      return await accept(
-        client.me({ headers: authenticate(actor) }),
-        statuses,
-      );
-    },
-
-    async requestReadMeWithBearer(
-      token: string,
-      profileActor: ApiTestUser,
-      statuses: readonly (200 | 401 | 403 | 404 | 500)[],
-    ) {
-      mockClerkUsers([profileActor]);
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        authContract,
-      );
-      return await accept(
-        client.me({ headers: bearerHeaders(token) }),
-        statuses,
-      );
-    },
-
     async createCliToken(
       actor: ApiTestUser,
       run: <T>(operation: () => Promise<T>) => Promise<T> = (operation) => {
@@ -882,59 +842,6 @@ export function createAuthOrgBddApi(context: TestContext) {
         [200],
       );
       return response.body;
-    },
-
-    async requestListMembers<S extends 200 | 400 | 401 | 403 | 404 | 500 | 503>(
-      actor: ApiTestUser | null,
-      statuses: readonly S[],
-      query: { readonly view?: "members" } = {},
-    ) {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        orgMembersContract,
-      );
-      return await accept(
-        client.members({ headers: authenticate(actor), query }),
-        statuses,
-      );
-    },
-
-    async requestReadOrgWithBearer(
-      token: string,
-      statuses: readonly (200 | 401 | 403 | 404)[],
-    ) {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        orgContract,
-      );
-      return await accept(
-        client.get({ headers: bearerHeaders(token) }),
-        statuses,
-      );
-    },
-
-    async requestUpdateOrgWithBearer(
-      token: string,
-      body: UpdateOrgRequest,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 500)[],
-    ) {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        orgContract,
-      );
-      return await accept(
-        client.update({ headers: bearerHeaders(token), body }),
-        statuses,
-      );
-    },
-
-    async requestListMembersWithBearer<
-      S extends 200 | 400 | 401 | 403 | 404 | 500 | 503,
-    >(token: string, statuses: readonly S[]) {
-      const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
-        orgMembersContract,
-      );
-      return await accept(
-        client.members({ headers: bearerHeaders(token) }),
-        statuses,
-      );
     },
 
     async inviteMember(
@@ -1302,7 +1209,5 @@ export function createAuthOrgBddApi(context: TestContext) {
         [204],
       );
     },
-
-    roleFromClerk,
   };
 }
