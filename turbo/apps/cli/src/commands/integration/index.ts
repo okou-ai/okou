@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -70,6 +72,7 @@ async function checkAvailability(channel: IntegrationChannel) {
 
 export function createIntegrationCommand(): Command {
   const connect = new Command("connect")
+    .addOption(approvalOption("channel.connect"))
     .description(
       "Get a channel setup link. Web Chat renders it as a message card.",
     )
@@ -97,7 +100,11 @@ This command does not connect an account or send a message.`,
       withErrorHandler(
         async (
           name: string,
-          options: { callbackPrompt?: string; json?: boolean },
+          options: {
+            approval?: ApprovalPresentation;
+            callbackPrompt?: string;
+            json?: boolean;
+          },
         ) => {
           const channel = resolveChannel(name);
           const web = getOkouCurrentIntegration() === "web";
@@ -114,6 +121,7 @@ This command does not connect an account or send a message.`,
           const url = await requestChatAction(
             { actionType: "channel.connect", arguments: { channel } },
             callback?.prompt,
+            options.approval,
           );
           if (options.json) {
             console.log(JSON.stringify({ channel, url, flow: "connect" }));

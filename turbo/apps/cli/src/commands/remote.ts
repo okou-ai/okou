@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../lib/approval";
 import { requestChatAction } from "../lib/api/domains/chat-actions";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -237,6 +239,7 @@ interface ApprovalOptions {
   readonly batchFile?: string;
   readonly reason?: string;
   readonly service?: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt?: string;
   readonly json?: boolean;
 }
@@ -360,6 +363,7 @@ async function requestAccess(
   const authorizationUrl = await requestChatAction(
     { actionType: "remote.access", arguments: { items } },
     callback?.prompt,
+    options.approval,
   );
   const actionId = authorizationUrl.split("/").at(-1);
   const single =
@@ -802,6 +806,7 @@ export function createRemoteCommand(): Command {
     );
   remote
     .command("request-access")
+    .addOption(approvalOption("remote.access"))
     .description(
       "Ask the user to choose how long to allow Control or Network across chats",
     )

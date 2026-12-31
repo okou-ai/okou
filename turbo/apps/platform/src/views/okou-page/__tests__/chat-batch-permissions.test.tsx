@@ -62,7 +62,7 @@ test.each([2, 20])(
     const { writes } = installApproval(context, view);
     await chatWithActions(context, "[Grant only Slack](" + actionLink + ")");
     const card = await approvalCard(title);
-    await user.click(card.getByText(/1 hour/i));
+    await user.click(card.getByText("Review"));
     const modal = within(await screen.findByRole("dialog"));
     expect(modal.getAllByRole("listitem")).toHaveLength(size);
     for (const value of view.dialog.details) {
@@ -105,16 +105,13 @@ test("two copies of the issued batch share a pending decision until the receipt 
   const copy = within(
     second!.closest<HTMLElement>('[data-testid="chat-action-card"]')!,
   );
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   await user.click(
     within(await screen.findByRole("dialog")).getByText(/1 hour/i),
   );
   try {
     await start.promise;
-    expect(copy.getByText(/1 hour/i).closest("button")).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(copy.getByText("Review").closest("button")).toBeDisabled();
     expect(card.queryByText(/Task queued/u)).toBeNull();
   } finally {
     release.resolve();
@@ -139,14 +136,17 @@ test("equal scopes in distinct requests cannot share a duration or decision", as
     expect(screen.getAllByText(title)).toHaveLength(2);
   });
   const [a, b] = screen.getAllByTestId("chat-action-card");
-  await user.click(within(b!).getByLabelText(/more/i));
-  await user.click(await screen.findByText(/24 hours/i));
-  expect(within(a!).getByText(/1 hour/i)).toBeInTheDocument();
-  await user.click(within(b!).getByText(/24 hours/i));
+  await user.click(within(b!).getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
+  await user.click(modal.getByLabelText(/more/i));
+  await user.click(await screen.findByText(/24 hours/i));
+  expect(modal.getByText(/24 hours/i)).toBeInTheDocument();
   await user.click(modal.getByText("Deny"));
   await within(b!).findByText("Denied");
-  expect(within(a!).getByText(/1 hour/i)).toBeInTheDocument();
+  await user.click(within(a!).getByText("Review"));
+  expect(
+    within(await screen.findByRole("dialog")).getByText(/1 hour/i),
+  ).toBeInTheDocument();
   expect(writes).toStrictEqual([{ id: nextId, decision: { choice: "deny" } }]);
 });
 
@@ -169,7 +169,7 @@ test("the batch stays unavailable if the server withdraws a scope during review"
   });
   await chatWithActions(context, actionLink);
   const card = await approvalCard(title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const dialog = within(await screen.findByRole("dialog"));
   await user.click(dialog.getByText(/1 hour/i));
   await card.findByText("Unable to load this request.");
