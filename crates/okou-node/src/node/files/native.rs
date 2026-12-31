@@ -1367,13 +1367,16 @@ mod tests {
         for root in ["~/a", "~/a/sub", "~/alias/sub", "~/b"] {
             assert_eq!(search(root).await, serde_json::json!([]));
         }
-        // An external change distinguishes a warm result from a new traversal.
-        fs::write(home.join("b/note"), "").unwrap();
+        let check_b = async || {
+            let before = ctx.fs_index.scans();
+            assert_eq!(search("~/b").await, serde_json::json!([]));
+            assert_eq!(ctx.fs_index.scans(), before);
+        };
         upload("~/alias/sub/note", b"hello").await;
         assert_eq!(search("~/a").await[0]["path"], "sub/note");
         assert_eq!(search("~/a/sub").await[0]["path"], "note");
         assert_eq!(search("~/alias/sub").await[0]["path"], "note");
-        assert_eq!(search("~/b").await, serde_json::json!([]));
+        check_b().await;
 
         // Another application can create a directory after the walk. The
         // next node upload there must be visible even through a root alias.
@@ -1388,7 +1391,7 @@ mod tests {
         fs::rename(home.join("previous/sub"), home.join("a/sub")).unwrap();
         upload("~/a/.gitignore", b"note\n").await;
         assert_eq!(search("~/alias/sub").await, serde_json::json!([]));
-        assert_eq!(search("~/b").await, serde_json::json!([]));
+        check_b().await;
 
         // A deployment can switch the workspace link between two releases.
         fs::create_dir_all(home.join("next/sub")).unwrap();
@@ -1397,6 +1400,7 @@ mod tests {
         upload("~/next/sub/new-note", b"").await;
         assert_eq!(search("~/alias/sub").await[0]["path"], "new-note");
 
+        fs::write(home.join("b/note"), "").unwrap();
         upload("~/b/another-note", b"").await;
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
 
@@ -1423,10 +1427,11 @@ mod tests {
         assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
 
         // Neither a sibling nor a namesake of a Git input changes the rules.
-        fs::write(home.join("b/late-note"), "").unwrap();
+        let before = ctx.fs_index.scans();
         for path in ["~/other/sidecar", "~/next/config", "~/next/global"] {
             upload(path, b"").await;
             assert_eq!(search("~/b").await.as_array().unwrap().len(), 2, "{path}");
+            assert_eq!(ctx.fs_index.scans(), before, "{path}");
         }
 
         // A config sync can replace an existing rule directory between uploads.
@@ -1437,7 +1442,7 @@ mod tests {
 
         // Another process can redirect core.excludesFile before the next PUT.
         upload("~/other/global", b"").await;
-        assert_eq!(search("~/b").await.as_array().unwrap().len(), 3);
+        assert_eq!(search("~/b").await.as_array().unwrap().len(), 2);
         fs::write(
             home.join(".gitconfig"),
             "[core]\nexcludesfile = ~/rules/team\n",
@@ -1498,8 +1503,9 @@ mod tests {
         file.append(Bytes::from_static(b"note\n")).await.unwrap();
         file.commit().await.unwrap();
         // Reusing one snapshot cannot validate the other workspaces' local rules.
-        fs::write(home.join("other/note"), "").unwrap();
+        let before = ctx.fs_index.scans();
         assert_eq!(search("other").await, serde_json::json!([]));
+        assert_eq!(ctx.fs_index.scans(), before);
         for root in roots {
             assert_eq!(search(root).await, serde_json::json!([]), "{root}");
         }

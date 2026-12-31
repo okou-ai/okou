@@ -15,6 +15,8 @@ use walkdir::WalkDir;
 pub struct WorkspaceFileIndex {
     max_files: usize,
     cache: Mutex<Cache>,
+    #[cfg(test)]
+    scans: std::sync::atomic::AtomicUsize,
 }
 
 impl Default for WorkspaceFileIndex {
@@ -27,11 +29,18 @@ impl WorkspaceFileIndex {
     pub fn new(max_files: usize, max_cached: usize) -> Self {
         Self {
             max_files,
+            #[cfg(test)]
+            scans: Default::default(),
             cache: Mutex::new(Cache {
                 max_cached,
                 ..Cache::default()
             }),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scans(&self) -> usize {
+        self.scans.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub(crate) fn invalidate(&self) {
@@ -62,7 +71,7 @@ impl WorkspaceFileIndex {
         // Fence overlapping cold scans even for retained roots.
         cache.sequence += 1;
         let upload = cache.sequence;
-        let rules = Arc::new(RuleCheck::default());
+        let check = Arc::new(UploadCheck::default());
         cache.entries.retain(|_, entry| {
             // A refresh may have discovered new dependencies. Discard its
             // expired snapshot too, or repeated uploads can keep it alive.
@@ -70,7 +79,7 @@ impl WorkspaceFileIndex {
                 return false;
             }
             entry.min_scan = upload;
-            entry.pending_rules = Some(rules.clone());
+            entry.pending_check = Some(check.clone());
             entry
                 .snapshot
                 .as_ref()
@@ -96,7 +105,7 @@ impl WorkspaceFileIndex {
         // the pending check, and retained workspaces share one Git config read.
         if let Some(entry) = cache.entries.get(root)
             && entry.directory.as_ref() == Some(directory)
-            && let Some(check) = entry.pending_rules.clone()
+            && let Some(check) = entry.pending_check.clone()
             && let Some(snapshot) = entry.snapshot.clone()
         {
             let upload = entry.min_scan;
@@ -152,6 +161,9 @@ impl WorkspaceFileIndex {
 
     async fn rebuild(&self, root: &Path, target: PathBuf, scan_id: u64) -> Arc<Snapshot> {
         let path = root.to_owned();
+        #[cfg(test)]
+        self.scans
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let max_files = self.max_files;
         let snapshot = tokio::task::spawn_blocking(move || walk(&path, &target, max_files))
             .await
@@ -169,10 +181,10 @@ impl Cache {
         // Another request may have checked or rebuilt the entry. If a PUT
         // overtook our check, a still-unverified snapshot needs a fresh scan.
         if let Some(entry) = self.entries.get_mut(root)
-            && entry.pending_rules.is_some()
+            && entry.pending_check.is_some()
         {
             if valid && entry.min_scan == upload {
-                entry.pending_rules = None;
+                entry.pending_check = None;
             } else {
                 self.entries.remove(root);
             }
@@ -199,38 +211,53 @@ fn open_workspace(root: &Path) -> io::Result<Option<WorkspaceDirectory>> {
 // or a bind mount then matches the same pinned parent. Empty directories
 // don't count against the file limit, so bound this evidence separately.
 pub(super) struct Scope {
-    directories: HashMap<(u64, u64), RuleDirectory>,
+    directories: HashMap<(u64, u64), DirectoryDependency>,
     global: GlobalExcludes,
 }
 
-struct RuleDirectory {
+struct DirectoryDependency {
     path: PathBuf,
-    stamp: Option<FileVersion>,
+    version: FileVersion,
+    // Ancestors supply rules only. For a directory we listed, also track
+    // subdirectory creation on filesystems where timestamps can share a tick.
+    listing_links: Option<u64>,
+    check_rules: bool,
 }
 
 #[derive(Default)]
-pub(super) struct RuleCheck {
+pub(super) struct UploadCheck {
     global: OnceLock<Option<GlobalExcludes>>,
 }
 
-impl RuleCheck {
+impl UploadCheck {
     fn accepts(&self, snapshot: &Snapshot) -> bool {
         snapshot.scope.as_ref().is_some_and(|scope| {
             self.global.get_or_init(GlobalExcludes::current).as_ref() == Some(&scope.global)
-                && scope.directories.values().all(RuleDirectory::local_rules)
+                && scope
+                    .directories
+                    .iter()
+                    .all(|(&id, dir)| dir.still_valid(id))
         })
     }
 }
 
-impl RuleDirectory {
-    fn local_rules(&self) -> bool {
-        // Installing a link or a Git pointer changes its containing directory.
-        // A repository's info/exclude can change without touching this directory,
-        // so repository roots never use this shortcut.
-        if let Some(stamp) = self.stamp
-            && let Ok(meta) = self.path.symlink_metadata()
-            && FileVersion::from(&meta) == stamp
+impl DirectoryDependency {
+    fn still_valid(&self, id: (u64, u64)) -> bool {
+        let Ok(meta) = self.path.symlink_metadata() else {
+            return false;
+        };
+        if (meta.dev(), meta.ino()) != id {
+            return false;
+        }
+        // A new subtree can receive an upload through a bind mount. Neither
+        // its parent identity nor that alias was necessarily in the walk.
+        let unchanged = FileVersion::from(&meta) == self.version;
+        if let Some(links) = self.listing_links
+            && (!unchanged || links != meta.nlink())
         {
+            return false;
+        }
+        if unchanged && !self.check_rules {
             return true;
         }
         let local = |name: &str| match self.path.join(name).symlink_metadata() {
@@ -246,13 +273,14 @@ impl RuleDirectory {
     }
 }
 
-struct Dependencies {
-    directories: Option<HashMap<(u64, u64), RuleDirectory>>,
+struct Dependencies<'a> {
+    root: &'a Path,
+    directories: Option<HashMap<(u64, u64), DirectoryDependency>>,
     path_bytes: usize,
     started: i64,
 }
 
-impl Dependencies {
+impl Dependencies<'_> {
     fn directory(&mut self, path: &Path, meta: Option<std::fs::Metadata>, has_git: bool) {
         let Some(directories) = &mut self.directories else {
             return;
@@ -261,13 +289,13 @@ impl Dependencies {
         match meta {
             Some(meta) if directories.len() < 4096 && self.path_bytes <= 1024 * 1024 => {
                 let id = (meta.dev(), meta.ino());
-                // Several changes can share a filesystem tick. Only trust a
-                // subsecond stamp from before the second the walk began.
-                let stamp = (!has_git && meta.ctime_nsec() != 0 && meta.ctime() < self.started)
-                    .then(|| FileVersion::from(&meta));
-                let directory = RuleDirectory {
+                let directory = DirectoryDependency {
                     path: path.to_owned(),
-                    stamp,
+                    version: FileVersion::from(&meta),
+                    listing_links: path.starts_with(self.root).then_some(meta.nlink()),
+                    // Repository exclusions live below .git/info. Recent or
+                    // coarse timestamps can also hide a change to a rule link.
+                    check_rules: has_git || meta.ctime_nsec() == 0 || meta.ctime() >= self.started,
                 };
                 if directories.insert(id, directory).is_some() {
                     // One path cannot represent two different mount locations.
@@ -329,7 +357,7 @@ impl From<io::Error> for RuleError {
 
 // A missing rule is normal. Once the entry exists, a broken link or a
 // failure opening the file makes the scan incomplete.
-fn rule_type(path: &Path, deps: &mut Dependencies) -> io::Result<Option<FileType>> {
+fn rule_type(path: &Path, deps: &mut Dependencies<'_>) -> io::Result<Option<FileType>> {
     match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Ok(meta) if meta.is_symlink() => {
@@ -360,7 +388,10 @@ fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleErro
     Ok(BufReader::new(file))
 }
 
-fn open_rule(path: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<File>>, RuleError> {
+fn open_rule(
+    path: &Path,
+    deps: &mut Dependencies<'_>,
+) -> Result<Option<BufReader<File>>, RuleError> {
     rule_type(path, deps)?
         .map(|kind| open_regular(path, kind))
         .transpose()
@@ -369,7 +400,7 @@ fn open_rule(path: &Path, deps: &mut Dependencies) -> Result<Option<BufReader<Fi
 fn git_exclude(
     dir: &Path,
     kind: FileType,
-    deps: &mut Dependencies,
+    deps: &mut Dependencies<'_>,
 ) -> Result<Option<BufReader<File>>, RuleError> {
     let git = dir.join(".git");
     if kind.is_dir() {
@@ -396,7 +427,12 @@ fn git_exclude(
     open_rule(&common.join("info/exclude"), deps)
 }
 
-fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool, deps: &mut Dependencies) -> bool {
+fn add_rules(
+    dir: &Path,
+    rules: &mut Rules,
+    truncated: &mut bool,
+    deps: &mut Dependencies<'_>,
+) -> bool {
     // Observe the directory before inspecting any of its rule paths.
     let meta = deps.directories.as_ref().and_then(|_| dir.metadata().ok());
     let git = rule_type(&dir.join(".git"), deps);
@@ -429,6 +465,7 @@ fn walk(root: &Path, target: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut truncated = false;
     let mut rules = Rules::default();
     let mut deps = Dependencies {
+        root: target,
         directories: Some(HashMap::new()),
         path_bytes: 0,
         started: chrono::Utc::now().timestamp(),
@@ -594,6 +631,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn search_sees_a_new_subtree_when_the_upload_link_switches_after_publication() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let Some(tmp) = search_test_dir() else { return };
+        let [project, alias, other, next] =
+            ["project", "alias", "other", "next"].map(|name| tmp.path().join(name));
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::create_dir(&other).unwrap();
+        fs::create_dir(&next).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let search = async |root: &Path| index.search(root, "note", 10).await.unwrap().items;
+        assert!(search(&project).await.is_empty());
+        assert!(search(&other).await.is_empty());
+
+        // The new parent was absent from the walk. After publication the alias
+        // can resolve outside the workspace, just as it can on a bind mount.
+        let new = project.join("src/new");
+        fs::create_dir(&new).unwrap();
+        symlink(new, &alias).unwrap();
+        let path = alias.join("note");
+        let parent = alias.metadata().unwrap();
+        fs::write(&path, "").unwrap();
+        let switch = tmp.path().join("switch");
+        symlink(next, &switch).unwrap();
+        fs::rename(switch, alias).unwrap();
+        let writer = index.clone();
+        tokio::task::spawn_blocking(move || {
+            writer.invalidate_upload(&path, (parent.dev(), parent.ino()))
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(search(&project).await, [item("src/new/note", "file")]);
+        let scans = index.scans();
+        assert!(search(&other).await.is_empty());
+        assert_eq!(index.scans(), scans);
+    }
+
+    #[tokio::test]
     async fn a_late_global_check_cannot_clear_a_newer_upload() {
         let Some(dir) = search_test_dir() else { return };
         let other = tempfile::tempdir().unwrap();
@@ -609,7 +686,7 @@ mod tests {
             let entry = &cache.entries[&a];
             (
                 entry.min_scan,
-                entry.pending_rules.clone().unwrap(),
+                entry.pending_check.clone().unwrap(),
                 entry.snapshot.clone().unwrap(),
             )
         };

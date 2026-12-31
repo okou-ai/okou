@@ -86,7 +86,7 @@ struct Entry {
     min_scan: u64,
     refreshing: bool,
     #[cfg(not(target_os = "android"))]
-    pending_rules: Option<Arc<native::RuleCheck>>,
+    pending_check: Option<Arc<native::UploadCheck>>,
 }
 
 enum Lookup {
@@ -158,7 +158,7 @@ impl Cache {
                 min_scan: self.sequence,
                 refreshing: false,
                 #[cfg(not(target_os = "android"))]
-                pending_rules: None,
+                pending_check: None,
             },
         );
         Lookup::Miss(self.sequence)
