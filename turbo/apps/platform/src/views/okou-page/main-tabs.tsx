@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { ChatTitle, ChatThreadEmojiMenuButton } from "./chat-title.tsx";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,9 +15,11 @@ import {
 } from "@okouai/ui";
 import { ChevronDown, Folder, House, MessageSquare, Plus } from "lucide-react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { desktopWorkspaceMode$ } from "../../signals/okou-page/workspace-sidebar-mode.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
-import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
+import {
+  chatThreadMetaMap$,
+  optimisticChatThreadCreateIds$,
+} from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { getChatThreadTitleParts } from "../../signals/chat-page/chat-thread-title.ts";
 import {
   activateMainTab$,
@@ -31,7 +36,7 @@ interface NamedTab extends MainTab {
   readonly title: string;
 }
 
-function tabName(tab: NamedTab) {
+function tabName(tab: NamedTab, selected = false) {
   const { type } = tab.page;
   const Icon =
     type === "project" ? Folder : type === "home" ? House : MessageSquare;
@@ -48,7 +53,14 @@ function tabName(tab: NamedTab) {
       ) : (
         <Icon aria-hidden />
       )}
-      <span className="truncate">{text}</span>
+      <span
+        className="truncate"
+        data-testid={
+          selected && type === "chat" ? "chat-thread-header-title" : undefined
+        }
+      >
+        {text}
+      </span>
     </>
   );
 }
@@ -72,16 +84,13 @@ function NewTabButton() {
   );
 }
 
-function MultipleTabs({
-  selection,
-  children,
-}: {
-  selection: MainTabSelection;
-  children?: ReactNode;
-}) {
+function MultipleTabs({ selection }: { selection: MainTabSelection }) {
   const { t } = useTranslation();
   const projects = useGet(projects$);
   const threads = useGet(chatThreadMetaMap$);
+  const creating = useGet(optimisticChatThreadCreateIds$);
+  const openRename = useSet(openRenameChatThreadDialogForThreadId$);
+  const viewSignal = useViewSignal();
   const activate = useSet(activateMainTab$);
   const close = useSet(closeMainTab$);
   const move = useSet(moveMainTab$);
@@ -119,6 +128,11 @@ function MultipleTabs({
   const current = tabs.find((tab) => {
     return tab.id === selection.active.id;
   });
+  const active = selection.active.page;
+  const editable =
+    active.type === "chat" &&
+    threads.has(active.threadId) &&
+    !creating.has(active.threadId);
   return (
     <>
       <MainTabStrip
@@ -129,11 +143,31 @@ function MultipleTabs({
         })}
         activate={activate}
         close={(id) => {
-          close(selection, id);
+          detach(close(id, viewSignal), Reason.DomCallback);
         }}
         renderName={tabName}
         move={move}
-        activeTitle={selection.active.page.type === "chat" ? children : null}
+        rename={
+          editable
+            ? () => {
+                detach(
+                  openRename(active.threadId, viewSignal),
+                  Reason.DomCallback,
+                );
+              }
+            : undefined
+        }
+        iconAction={
+          editable &&
+          current && (
+            <ChatThreadEmojiMenuButton
+              overlay
+              threadId={active.threadId}
+              title={current.title}
+              emoji={getChatThreadTitleParts(current.title).emoji}
+            />
+          )
+        }
       />
       <NewTabButton />
       <DropdownMenu>
@@ -179,13 +213,35 @@ function MultipleTabs({
   );
 }
 
-function MainTabList({ children }: { readonly children?: ReactNode }) {
+function SingleChatTitle({ threadId }: { readonly threadId: string }) {
+  const { t } = useTranslation();
+  const chat = useGet(chatThreadMetaMap$).get(threadId);
+  const creating = useGet(optimisticChatThreadCreateIds$);
+  return chat ? (
+    <ChatTitle
+      threadId={threadId}
+      title={chat.title}
+      editable={!creating.has(threadId)}
+      emptyTitle={t(($) => {
+        return $.chat.newChat;
+      })}
+    />
+  ) : null;
+}
+
+function MainTabList() {
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const result = useLastLoadable(mainTabs$);
   const close = useSet(closeMainTab$);
   const open = useSet(openMainTab$);
   const menu = useDropdownMenuAtPointer();
   const selection = result.state === "hasData" ? result.data : null;
+  // The first read may restore several tabs. Never paint a guessed single
+  // title while waiting for the workspace list.
+  if (!selection && result.state !== "hasError") {
+    return null;
+  }
   const last = selection?.lastClosed;
   const single =
     selection?.tabs.length === 1 && selection.active.page.type !== "home"
@@ -205,10 +261,12 @@ function MainTabList({ children }: { readonly children?: ReactNode }) {
       }}
     >
       {selection && selection.tabs.length > 1 ? (
-        <MultipleTabs selection={selection}>{children}</MultipleTabs>
+        <MultipleTabs selection={selection} />
       ) : (
         <>
-          {children}
+          {single?.active.page.type === "chat" && (
+            <SingleChatTitle threadId={single.active.page.threadId} />
+          )}
           <NewTabButton />
         </>
       )}
@@ -219,7 +277,10 @@ function MainTabList({ children }: { readonly children?: ReactNode }) {
             {single && (
               <DropdownMenuItem
                 onClick={() => {
-                  close(single, single.active.id);
+                  detach(
+                    close(single.active.id, viewSignal),
+                    Reason.DomCallback,
+                  );
                 }}
               >
                 {t(($) => {
@@ -245,12 +306,7 @@ function MainTabList({ children }: { readonly children?: ReactNode }) {
   );
 }
 
-export function MainTabs({ children }: { readonly children?: ReactNode }) {
-  const desktop = useGet(desktopWorkspaceMode$);
+export function MainTabs() {
   const session = useGet(authenticatedSessionKey$);
-  return desktop ? (
-    <MainTabList key={session}>{children}</MainTabList>
-  ) : (
-    children
-  );
+  return <MainTabList key={session} />;
 }

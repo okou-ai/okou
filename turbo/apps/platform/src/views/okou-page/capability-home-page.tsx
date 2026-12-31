@@ -1,4 +1,3 @@
-import { MainTabs } from "./main-tabs.tsx";
 import { SidebarReveal } from "./sidebar.tsx";
 import { HomeAgentSessions } from "./home-agent-sessions.tsx";
 import type { ReactNode } from "react";
@@ -637,7 +636,6 @@ export function CapabilityHomePage({
   const pageSignal = useGet(pageSignal$);
   const landingReady = useGet(forkLandingReady$);
   const markLanding = useSet(markForkLanding$);
-  // Use the same first-render decision as MainTabs, even while rewards load.
   const workspace = useGet(desktopWorkspaceMode$);
   const actions = (
     <>
@@ -652,15 +650,14 @@ export function CapabilityHomePage({
   return (
     <ChatPageLayout
       header={
-        <>
-          <SidebarReveal />
-          <MainTabs />
-          <ChatPageActions>
-            {!workspace && (
+        workspace ? null : (
+          <>
+            <SidebarReveal />
+            <ChatPageActions>
               <div className="flex min-w-0 items-center gap-2">{actions}</div>
-            )}
-          </ChatPageActions>
-        </>
+            </ChatPageActions>
+          </>
+        )
       }
       footer={
         <ChatComposerFooter ref={landingReady ? markLanding : undefined}>

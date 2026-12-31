@@ -7,7 +7,9 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type {
   DesktopApplicationMenu,
@@ -86,19 +88,24 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
   await fill(await findComposerEditor(), "Check the notes");
   await addTab();
+  const launchTab = await tab("Launch plan");
+  const label = within(launchTab).getByText("Launch plan");
   click(continuitySidebarLink(notes.id));
   await expect(tab("Release notes")).resolves.toHaveAttribute(
     "aria-selected",
     "true",
   );
   expect(queryFastControl("tab", "Home")).toBeNull();
-  click(await tab("Launch plan"));
+  expect(launchTab).toBeInTheDocument();
+  click(launchTab);
   await waitFor(() => {
     expect(location.pathname).toBe(launchPath);
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
       "Check the notes",
     );
   });
+  expect(launchTab).toHaveAttribute("aria-selected", "true");
+  expect(launchTab).toContainElement(label);
   click(continuitySidebarLink(notes.id));
   await waitFor(() => {
     return expect(queryFastControl("tab", "Release notes")).toHaveAttribute(
@@ -113,6 +120,68 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
     ).toBeNull();
   });
   expect(location.pathname).toBe(notesPath);
+});
+
+test("The selected tab keeps its label and edits the newly selected chat", async () => {
+  await setupPage(workspace(launchPath));
+  await addTab();
+  click(continuitySidebarLink(notes.id));
+  const notesTab = await tab("Release notes");
+  const label = within(notesTab).getByText("Release notes");
+  const user = userEvent.setup({ delay: null });
+  await user.click(await tab("Launch plan"));
+  await waitFor(() => {
+    expect(notesTab).toHaveAttribute("aria-selected", "false");
+  });
+  await user.click(notesTab);
+  await waitFor(() => {
+    expect(notesTab).toHaveAttribute("aria-selected", "true");
+    expect(notesTab).toContainElement(label);
+  });
+  await user.dblClick(label);
+  const dialog = await screen.findByRole("dialog", { name: "Rename chat" });
+  expect(within(dialog).getByRole("textbox")).toHaveValue("Release notes");
+});
+
+test("Sharing a chat leaves its tab in place and browser history selects the same nodes", async () => {
+  await setupPage(workspace(launchPath));
+  await addTab();
+  const launchTab = await tab("Launch plan");
+  const home = await tab("Home");
+  click(launchTab);
+  await findComposerEditor();
+  click(await findFastControl("button", "Share messages"));
+  await findFastControl("button", "Create link");
+  expect(launchTab).toBeVisible();
+  expect(launchTab).toHaveAttribute("aria-selected", "true");
+  window.history.back();
+  await waitFor(() => {
+    expect(location.pathname).toBe("/");
+    expect(home).toHaveAttribute("aria-selected", "true");
+    expect(launchTab).toHaveAttribute("aria-selected", "false");
+  });
+  window.history.forward();
+  await waitFor(() => {
+    expect(location.pathname).toBe(launchPath);
+    expect(launchTab).toHaveAttribute("aria-selected", "true");
+    expect(home).toHaveAttribute("aria-selected", "false");
+  });
+});
+
+test("Two Home tabs keep distinct slots even with the same URL", async () => {
+  await setupPage(workspace("/"));
+  click(await findFastControl("button", "New tab"));
+  const strip = await screen.findByRole("tablist", { name: "Main tabs" });
+  const [first, second] = queryAllByRoleFast("tab", strip);
+  expect(second).toHaveAttribute("aria-selected", "true");
+  click(first);
+  await waitFor(() => {
+    expect(first).toHaveAttribute("aria-selected", "true");
+    expect(second).toHaveAttribute("aria-selected", "false");
+  });
+  click(continuitySidebarLink(notes.id));
+  await expect(tab("Release notes")).resolves.toBe(first);
+  expect(second).toHaveAccessibleName("Home");
 });
 
 test("Command-Shift brackets cycle main tabs in order and restore the chat draft", async () => {
