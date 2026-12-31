@@ -164,7 +164,7 @@ export function SystemUsage({
         type="button"
         aria-expanded={expanded}
         onClick={toggle}
-        className="group flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg hover:bg-muted @max-md:gap-1 @lg:gap-4"
+        className="group flex h-8 w-full items-center gap-2 rounded-lg hover:bg-muted @max-md:gap-1 @lg:gap-4"
       >
         <span className="flex min-w-0 items-center gap-1 font-semibold @md:text-sm">
           <span className="truncate">
@@ -262,7 +262,7 @@ export function SessionSurface({
               ? $.remoteDesktop.title
               : $.webTerminal.title;
           })}
-          className="absolute inset-0 grid place-items-center rounded-2xl bg-overlay/30 text-on-filled opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+          className="absolute inset-0 grid place-items-center rounded-2xl bg-overlay/30 text-on-filled opacity-0 hover:opacity-100 focus-visible:opacity-100"
           onClick={() => {
             return select(kind, kind === "terminal" ? terminal.id : undefined);
           }}

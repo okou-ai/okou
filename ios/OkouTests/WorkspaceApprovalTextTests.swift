@@ -40,8 +40,8 @@ final class WorkspaceApprovalTextTests: XCTestCase {
 
   func testWorkspaceFileActionsUseTheVerifiedSourceAndAccount() throws {
     for (tool, server, key) in [
-      ("share_file", "drive", "_googleDriveOAuthRemediation"),
-      ("update_presentation", "slides", "_googleSlidesOAuthRemediation"),
+      ("share_file", "drive", "_googleOAuthRemediation"),
+      ("update_presentation", "slides", "_googleOAuthRemediation"),
       ("update_doc", "docs", "_googleDocsOAuthRemediation"),
       ("get_values", "sheets", "_googleSheetsOAuthRemediation")
     ] {

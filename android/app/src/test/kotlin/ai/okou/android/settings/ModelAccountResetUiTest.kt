@@ -5,75 +5,94 @@ import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
+import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updates.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.input.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.*
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ModelAccountResetUiTest : ActivityFileFixture() {
-    private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
     private val sampleSha = "0123456789abcdef0123456789abcdef01234567"
+    private val changes =
+        MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>(extraBufferCapacity = 1)
+    private var accounts = emptyList<SubItem>()
+    private val resets = mutableListOf<String>()
+    private var pageKey by mutableIntStateOf(0)
 
     @Test
-    fun resetDialogRequiresFreshConfirmationAfterIdentityChangeOrRemoval() {
-        val original = account()
-        val renamed = original.copy(accountEmail = "new@example.test")
-        val state = mutableStateOf(accountsState(original))
-        val resets = mutableListOf<SubItem>()
-        setModelAccounts(state = { state.value }, resetAccount = { resets += it })
-        val reset = text("Reset usage")
-        val warning = partialText("This can’t be undone.")
+    @KeyboardInput
+    fun restoredAccountCannotReviveTheOpenResetDialog() =
+        withAccounts(account()) { model ->
+            val original = accounts.single()
+            val reset = text("Reset usage")
+            val warning = partialText("This can’t be undone.")
+            val confirm =
+                node(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
 
-        reset.clickAndExpect { warning.assertIsDisplayed() }
-        compose.runOnIdle { state.value = accountsState(renamed) }
-        warning.assertDoesNotExist()
-        compose.runOnIdle { state.value = accountsState(original) }
-        warning.assertDoesNotExist()
+            fun checkRecovery(intermediate: SubItem?, clickBeforeNextFrame: Boolean = false) {
+                reset.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+                warning.assertIsDisplayed()
+                val staleClick = confirm.clickAction()
+                compose.runWithManualClock {
+                    model.refresh(intermediate)
+                    model.refresh(original)
+                    if (clickBeforeNextFrame) compose.runOnUiThread { assertTrue(staleClick()) }
+                }
+                warning.assertDoesNotExist()
+                reset.assertIsFocused()
+                assertTrue(resets.isEmpty())
+            }
 
-        reset.clickAndExpect { warning.assertIsDisplayed() }
-        compose.runOnIdle { state.value = accountsState() }
-        warning.assertDoesNotExist()
-        compose.runOnIdle { state.value = accountsState(renamed) }
-        warning.assertDoesNotExist()
-        assertTrue(resets.isEmpty())
+            checkRecovery(original.copy(subscriptionResetCredits = 0L))
+            checkRecovery(original.copy(accountEmail = "new@example.test"))
+            checkRecovery(null, clickBeforeNextFrame = true)
 
-        reset.clickAndExpect { partialText("new@example.test (2 remaining)").assertIsDisplayed() }
-        compose.runOnIdle {
-            state.value = accountsState(renamed.copy(subscriptionResetCredits = 1L))
+            reset.press(Key.Enter)
+            warning.assertIsDisplayed()
+            compose.runOnIdle { pageKey++ }
+            warning.assertIsDisplayed()
+            model.refresh(original.copy(accountEmail = "new@example.test"))
+            warning.assertDoesNotExist()
+            reset.assertIsFocused()
+            model.refresh(original)
+            warning.assertDoesNotExist()
+            reset.clickAndExpect {
+                partialText("active@example.test (2 remaining)").assertIsDisplayed()
+            }
+            model.refresh(original.copy(subscriptionResetCredits = 1L))
+            partialText("active@example.test (1 remaining)").assertIsDisplayed()
+            confirm.performClick()
+            warning.assertDoesNotExist()
+            assertEquals(listOf(original.id), resets)
         }
-        partialText("new@example.test (1 remaining)").assertIsDisplayed()
-        confirmResetDialog()
-        warning.assertDoesNotExist()
-        assertEquals(listOf(renamed), resets)
-    }
 
     @Test
-    fun accountWithoutVisibleIdentityOmitsFallbackNameWhileKeepingControls() {
-        val state = accountsState(account(id = "codex-hidden", email = null))
-        setModelAccounts({ state })
-        assertMissing("Account 1", "codex-hidden")
-        assertDisplayed(desc("Account 1"), text("Pro"))
-        text("Reset usage").assertDisplayedAndClick()
-        text(
-                "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
-            )
-            .assertIsDisplayed()
-    }
+    fun accountWithoutVisibleIdentityOmitsFallbackNameWhileKeepingControls() =
+        withAccounts(account(id = "codex-hidden", email = null)) {
+            assertMissing("Account 1", "codex-hidden")
+            assertDisplayed(desc("Account 1"), text("Pro"))
+            text("Reset usage").assertDisplayedAndClick()
+            text(
+                    "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
+                )
+                .assertIsDisplayed()
+        }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
@@ -127,77 +146,85 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         }
     }
 
-    private fun accountsState(vararg items: SubItem) =
-        WorkspaceSettingsState(accounts = SettingsRead(items.toList()))
-
-    @Composable
-    private fun ColumnScope.TestModelAccounts(
-        state: WorkspaceSettingsState,
-        activateAccount: (String) -> Unit = {},
-        resetAccount: (SubItem) -> Unit = {},
-        nowMillis: () -> Long = { fixedNowMillis },
-    ) =
-        ModelAccounts(
-            "Test workspace",
-            state,
-            800.dp,
-            activateAccount,
-            resetAccount = resetAccount,
-            nowMillis = nowMillis,
-        )
-
-    private fun setModelAccounts(
-        state: () -> WorkspaceSettingsState,
-        dark: () -> Boolean = { false },
-        nowMillis: () -> Long = { fixedNowMillis },
-        activateAccount: (String) -> Unit = {},
-        resetAccount: (SubItem) -> Unit = {},
-        onColors: ((ColorScheme) -> Unit)? = null,
-        interactive: () -> Boolean = { true },
-        lifecycleOwner: LifecycleOwner? = null,
-    ) = compose.setContent {
-        CompositionLocalProvider(
-            LocalDestinationInteractive provides interactive(),
-            LocalLifecycleOwner provides (lifecycleOwner ?: LocalLifecycleOwner.current),
-        ) {
-            OkouTheme(dark = dark()) {
-                onColors?.invoke(MaterialTheme.colorScheme)
-                Column(Modifier.width(360.dp)) {
-                    TestModelAccounts(state(), activateAccount, resetAccount, nowMillis)
-                }
-            }
+    private fun WorkspaceSettingsModel.refresh(next: SubItem?) {
+        compose.runOnUiThread {
+            accounts = listOfNotNull(next)
+            check(changes.tryEmit(WorkspaceSettingsRealtimeInvalidation(billing = true)))
         }
+        waitMainIdle("Subscriptions refreshed") { uiState.value.accounts.value == accounts }
     }
 
-    private fun confirmResetDialog() =
-        node(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
-            .performClick()
+    private fun withAccounts(initial: SubItem, test: (WorkspaceSettingsModel) -> Unit) =
+        ChatListApiFixture().use { api ->
+            accounts = listOf(initial)
+            val service =
+                object : TestWorkspaceSettingsService(api.service.settings) {
+                    override suspend fun recoverySubscriptions() =
+                        ModelAccountSubscriptions(accounts)
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): SubscriptionResetResult {
+                        resets += accountId
+                        return SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                    }
+                }
+            val model = compose.runOnUiThread {
+                val scope = compose.activity.lifecycleScope
+                val prefs =
+                    PreferenceDataStoreFactory.create(scope = scope) {
+                        temporary.root.resolve("defaults.preferences_pb")
+                    }
+                WorkspaceSettingsModel(
+                        service,
+                        api.identity,
+                        DefaultModelStore(prefs, scope),
+                        initialWorkspaceAdmin = false,
+                        readWorkspaceAdmin = { false },
+                        authorized = { true },
+                        onSessionFailure = { throw it },
+                        realtimeInvalidations = changes,
+                    )
+                    .also { it.visible(SettingsDestination.ModelAccounts) }
+            }
+            try {
+                compose.setContent {
+                    OkouTheme {
+                        Column(Modifier.width(360.dp)) {
+                            key(pageKey) {
+                                WorkspaceSettingsDataPage(
+                                    SettingsDestination.ModelAccounts,
+                                    "Test workspace",
+                                    model,
+                                    800.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+                test(model)
+            } finally {
+                compose.runOnUiThread { model.viewModelScope.cancel() }
+            }
+        }
 
     private fun account(
         id: String = "codex-active",
         email: String? = "${id.removePrefix("codex-")}@example.test",
-        type: SubType = SubType.CODEX_OAUTH_TOKEN,
-        framework: SubFramework = SubFramework.CODEX,
-        active: Boolean = true,
-        planType: String? = "pro",
-        needsReconnect: Boolean = false,
-        resetSupported: Boolean? = true,
-        resetCredits: Long? = 2L,
-        resetExpiry: String? = null,
     ) =
         SubItem(
             id = id,
-            isActive = active,
-            type = type,
-            framework = framework,
+            isActive = true,
+            type = SubType.CODEX_OAUTH_TOKEN,
+            framework = SubFramework.CODEX,
             createdAt = "2025-12-01T00:00:00Z",
             updatedAt = "2025-12-01T00:00:00Z",
             accountEmail = email,
-            planType = planType,
-            needsReconnect = needsReconnect,
+            planType = "pro",
+            needsReconnect = false,
             lastRefreshErrorCode = null,
-            subscriptionResetSupported = resetSupported,
-            subscriptionResetCredits = resetCredits,
-            subscriptionResetCreditsNextExpiresAt = resetExpiry,
+            subscriptionResetSupported = true,
+            subscriptionResetCredits = 2L,
         )
 }

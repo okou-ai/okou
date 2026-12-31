@@ -1,4 +1,4 @@
-import { Button, cn, PanelHeader } from "@okouai/ui";
+import { Button, cn, PanelBody, PanelHeader } from "@okouai/ui";
 import type {
   RemoteDeviceConnection,
   RemoteDirectoryDevice,
@@ -253,10 +253,10 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
               onClose={onClose}
             />
           ) : (
-            <div
-              className={cn(
-                "flex min-h-0 flex-1 flex-col",
-                home && "gap-5 overflow-y-auto px-4 pb-5 @lg:px-6",
+            <PanelBody
+              contentClassName={cn(
+                "flex flex-col",
+                home ? "gap-5 px-4 pb-5 @lg:px-6" : "h-full overflow-hidden",
               )}
             >
               {home && (
@@ -280,7 +280,7 @@ function ConnectedNode({ device, connection, requested, onClose }: NodeProps) {
                 <AgentPanel panel={nodePanel.agent} connectionId={id} />
               )}
               {tool === "project" && <ProjectWorkspace />}
-            </div>
+            </PanelBody>
           )}
         </>
       )}

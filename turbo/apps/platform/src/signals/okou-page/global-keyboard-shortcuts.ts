@@ -3,6 +3,7 @@ import type { DesktopMenuCommand } from "../../lib/desktop-menu.ts";
 import { sidebarSectionShortcuts } from "../../lib/global-keyboard-shortcuts.ts";
 import { hasOpenDialog } from "../../lib/has-open-dialog.ts";
 import {
+  type SidebarNavigationDirection,
   sidebarSections,
   desktopWorkspaceMode$,
 } from "./workspace-sidebar-mode.ts";
@@ -13,6 +14,11 @@ import {
   detachedNavigateTo$,
 } from "../route.ts";
 import { onDomEventFn, waitForBrowserPaint } from "../utils.ts";
+import { chatListBindings$ } from "../chat-page/chat-list-bindings.ts";
+import {
+  selectAdjacentArtifact$,
+  selectAdjacentDevice$,
+} from "./workspace-directory.ts";
 import { ROUTES } from "../route-paths.ts";
 import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
@@ -33,6 +39,8 @@ import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
 import { mobileChatViewport$ } from "./pwa-navigation.ts";
 import {
   hasDrawerTrigger,
+  sidebarNavigationTarget$,
+  sidebarDrawerOpen$,
   showChatSidebar$,
   chatRailNavigation$,
   desktopChatList$,
@@ -57,6 +65,42 @@ function sessionOwnsKeyboard(event: KeyboardEvent) {
   );
 }
 
+const moveSidebarSelection$ = command(
+  async (
+    { get, set },
+    direction: SidebarNavigationDirection,
+    signal: AbortSignal,
+  ) => {
+    const section = get(sidebarNavigationTarget$);
+    if (!section) {
+      return;
+    }
+    if (
+      get(desktopWorkspaceMode$) &&
+      get(storedChatListHidden$) &&
+      !get(sidebarDrawerOpen$)
+    ) {
+      set(showChatSidebar$, signal);
+      await waitForBrowserPaint(signal);
+      signal.throwIfAborted();
+      if (get(sidebarNavigationTarget$) !== section) {
+        return;
+      }
+    }
+    switch (section) {
+      case "chats": {
+        return set(get(chatListBindings$).navigate$, direction, signal);
+      }
+      case "devices": {
+        return set(selectAdjacentDevice$, direction);
+      }
+      case "artifacts": {
+        return set(selectAdjacentArtifact$, direction);
+      }
+    }
+  },
+);
+
 export const setupChatListShortcut$ = command(
   ({ get, set }, signal: AbortSignal) => {
     const canSwitch = (event: KeyboardEvent) => {
@@ -65,6 +109,18 @@ export const setupChatListShortcut$ = command(
         get(desktopChatList$) &&
         shouldHandleShortcutPress(event)
       );
+    };
+    const sidebarMovement = {
+      allowInEditableTarget: true,
+      allowedDialog: "[data-workspace-sidebar-drawer]",
+      shouldHandle: (event: KeyboardEvent) => {
+        return (
+          get(sidebarNavigationTarget$) !== null &&
+          (!get(desktopWorkspaceMode$) ||
+            (!sessionOwnsKeyboard(event) &&
+              !document.querySelector('[role="menu"][data-open]')))
+        );
+      },
     };
     const sectionBindings: NumberedShortcutBinding[] = [];
     for (const [index, section] of sidebarSections.entries()) {
@@ -95,6 +151,18 @@ export const setupChatListShortcut$ = command(
     setupGlobalShortcut(
       {
         numbered: sectionBindings,
+        previousThread: {
+          ...sidebarMovement,
+          run: () => {
+            return set(moveSidebarSelection$, "prev", signal);
+          },
+        },
+        nextThread: {
+          ...sidebarMovement,
+          run: () => {
+            return set(moveSidebarSelection$, "next", signal);
+          },
+        },
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,

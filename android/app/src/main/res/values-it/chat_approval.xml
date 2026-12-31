@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">Invio non riuscito. Riprova.</string>
     <string name="chat_approval_changed">Opzioni modificate. Controlla di nuovo.</string>
     <string name="chat_approval_queued">Attività in coda</string>
+    <string name="chat_approval_details">Dettagli</string>
+    <string name="chat_approval_more">Mostra altro</string>
+    <string name="chat_approval_less">Mostra meno</string>
 </resources>

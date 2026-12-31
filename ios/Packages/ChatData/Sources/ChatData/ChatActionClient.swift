@@ -12,6 +12,20 @@ public struct ChatActionView: Sendable, Decodable {
       public let id: String
       public let durations: [String]?
     }
+    public struct DetailItem: Sendable, Decodable {
+      public let icon: String?
+      public let label: String
+      public let description: String?
+    }
+    public struct DetailGroup: Sendable, Decodable {
+      public let icon: String?
+      public let title: String
+      public let description: String?
+      public let items: [DetailItem]
+      public let previewCount: Int
+    }
+    public let groups: [DetailGroup]?
+    public let reviewRequired: Bool?
     public let connectorTarget: ChatConnectorTarget?
     public let title: String
     public let description: String
@@ -53,6 +67,10 @@ public struct ChatActionView: Sendable, Decodable {
 
   public var isConnectorAuthorization: Bool { request.actionType == "connector.authorize" }
 
+  public var allowsInlineApproval: Bool {
+    approval != nil && dialog.reviewRequired == false
+  }
+
   public var approval: Dialog.Option? {
     status == "pending" ? dialog.actions.first { $0.id == "approve" } : nil
   }
@@ -84,7 +102,8 @@ public struct ChatActionClient: Sendable {
   public func read() async throws -> ChatActionView {
     try checked(
       await client.request(
-        "/api/chat/actions/\(id.uuidString.lowercased())", as: ChatActionView.self))
+        "/api/chat/actions/\(id.uuidString.lowercased())",
+        query: [URLQueryItem(name: "details", value: "grouped")], as: ChatActionView.self))
   }
 
   public func confirmationIcon(for view: ChatActionView) async throws

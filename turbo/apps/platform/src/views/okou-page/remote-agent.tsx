@@ -19,6 +19,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   Input,
+  PanelBody,
   ScrollArea,
   ScrollBar,
   Select,
@@ -172,9 +173,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
     );
   }
   return (
-    <section
-      className={cn("min-w-0", full && "min-h-0 flex-1 overflow-y-auto p-4")}
-    >
+    <section className="min-w-0">
       {!full && (
         <div className="flex h-8 items-center gap-2">
           <h2 className="text-sm font-semibold">
@@ -212,7 +211,7 @@ export function AgentList({ full = false }: { readonly full?: boolean }) {
       )}
       {!!ended.length && (
         <details className="group">
-          <summary className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
+          <summary className="flex h-8 cursor-default list-none items-center gap-1 rounded-lg text-xs text-muted-foreground hover:bg-muted">
             <ChevronRight className="size-3.5 group-open:rotate-90" />
             {t(($) => {
               return $.localAgent.history;
@@ -762,7 +761,9 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
         )}
       />
       {panel === nodePanel.agent && empty && sessions.length ? (
-        <AgentList full />
+        <PanelBody contentClassName="p-4">
+          <AgentList full />
+        </PanelBody>
       ) : empty && canInstall ? (
         <ScrollArea.Root className="min-h-0 min-w-0 flex-1">
           <ScrollArea.Viewport focusable={false} className="size-full">

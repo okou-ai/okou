@@ -81,60 +81,105 @@ struct ChatApprovalCard: View {
   }
 
   private var reviewButton: some View {
-    Button {
-      presented = true
-    } label: {
-      ChatCardSummary(
-        title: view?.dialog.title ?? String(localized: "Approval request"),
-        icon: "checkmark.shield", subtitle: nil, status: status)
+    Group {
+      if let view, view.allowsInlineApproval, errorMessage == nil {
+        ChatActionCard {
+          ChatCardHeader(title: view.dialog.title, icon: "shield-check") {
+            Text(view.dialog.description).lineLimit(2)
+          }
+        } actions: {
+          HStack(spacing: OkouSpace.sm) {
+            Button("Details") { presented = true }
+              .buttonStyle(ChatCardButtonStyle(emphasis: .detail))
+            allowButton(view)
+          }
+          .disabled(busy)
+        }
+      } else {
+        Button {
+          presented = true
+        } label: {
+          ChatCardSummary(
+            title: view?.dialog.title ?? String(localized: "Approval request"),
+            icon: "shield-check", subtitle: nil, status: status)
+        }
+        .buttonStyle(.plain)
+      }
     }
-    .buttonStyle(.plain)
     .sheet(isPresented: $presented) {
-      NavigationStack {
-        List {
-          if let view {
-            Section {
+      OkouApprovalSheet(title: String(localized: "Approval request")) {
+        if let view {
+          Section {
+            ChatCardHeader(title: view.dialog.title, icon: "shield-check") {
               Text(view.dialog.description)
-              ForEach(Array(view.dialog.details.enumerated()), id: \.offset) { _, value in
-                Text(value)
-              }
-            } header: {
-              Text(view.dialog.title)
             }
-            if view.status == "pending" {
-              if let option = view.approval {
-                let durations = option.durations ?? []
-                let duration = selected ?? durations.first
-                if durations.count > 1 {
-                  let selection = Binding(get: { duration }, set: { selected = $0 })
-                  Picker("Duration", selection: selection) {
-                    ForEach(durations, id: \.self) { Text($0).tag(Optional($0)) }
-                  }
-                }
-                Button {
-                  decide(view, allow: true, duration: duration)
-                } label: {
-                  HStack {
-                    Text("Allow")
-                    if let duration { Text(duration) }
-                  }
-                }
-                if view.dialog.actions.contains(where: { $0.id == "deny" }) {
-                  Button("Deny", role: .destructive) { decide(view, allow: false, duration: nil) }
-                }
-              } else {
-                Link("Review", destination: url)
-              }
+            ForEach(Array(view.dialog.details.enumerated()), id: \.offset) { _, value in
+              Text(value)
             }
           }
-          if view?.status != "pending" || errorMessage != nil { Text(status) }
-          if busy { ProgressView() }
+          ForEach(Array((view.dialog.groups ?? []).enumerated()), id: \.offset) { _, group in
+            ApprovalDetailGroup(group: group)
+          }
         }
-        .disabled(busy)
-        .navigationTitle("Approval request")
-        .navigationBarTitleDisplayMode(.inline)
+        if view?.status != "pending" || errorMessage != nil { Text(status) }
+      } footer: {
+        if let view, view.status == "pending" {
+          if view.approval != nil {
+            HStack(spacing: OkouSpace.sm) {
+              if view.dialog.actions.contains(where: { $0.id == "deny" }) {
+                Button("Deny", role: .destructive) { decide(view, allow: false, duration: nil) }
+                  .buttonStyle(ChatCardButtonStyle())
+              }
+              allowButton(view)
+            }
+            .disabled(busy)
+          } else {
+            Link("Review", destination: url)
+          }
+        }
       }
       .interactiveDismissDisabled(busy)
+    }
+  }
+
+  private func allowButton(_ view: ChatActionView) -> some View {
+    let durations = view.approval?.durations ?? []
+    let duration = selected.flatMap { durations.contains($0) ? $0 : nil } ?? durations.first
+    return HStack(spacing: OkouSpace.two) {
+      Button {
+        decide(view, allow: true, duration: duration)
+      } label: {
+        if busy {
+          ProgressView()
+        } else {
+          Text(allowLabel(duration))
+        }
+      }
+      .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+      if durations.count > 1 {
+        Menu {
+          Picker("Duration", selection: Binding(get: { duration }, set: { selected = $0 })) {
+            ForEach(durations, id: \.self) { Text(allowLabel($0)).tag(Optional($0)) }
+          }
+        } label: {
+          OkouIcon("chevron-down", size: OkouIconSize.inline)
+            .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
+        }
+        .accessibilityLabel("Duration")
+      }
+    }
+  }
+
+  private func allowLabel(_ duration: String?) -> String {
+    switch duration {
+    case "1h": String(localized: "Allow for 1 hour")
+    case "24h": String(localized: "Allow for 24 hours")
+    case "7d": String(localized: "Allow for \(7) days")
+    case "14d": String(localized: "Allow for \(14) days")
+    case "30d": String(localized: "Allow for \(30) days")
+    case "always": String(localized: "Allow always")
+    case .some(let value): String(localized: "Allow") + " " + value
+    case nil: String(localized: "Allow")
     }
   }
 
@@ -179,4 +224,58 @@ struct ChatApprovalCard: View {
       }
     }
   }
+}
+
+private struct ApprovalDetailGroup: View {
+  let group: ChatActionView.Dialog.DetailGroup
+  @State private var expanded: Bool
+  @State private var showAll = false
+
+  init(group: ChatActionView.Dialog.DetailGroup) {
+    self.group = group
+    _expanded = State(initialValue: group.previewCount > 0)
+  }
+
+  var body: some View {
+    let count = group.previewCount > 0 ? group.previewCount : group.items.count
+    Section {
+      DisclosureGroup(isExpanded: $expanded) {
+        let visible = group.items.prefix(showAll ? group.items.count : count)
+        ForEach(Array(visible.enumerated()), id: \.offset) { _, item in
+          row(item.icon, item.label, item.description)
+        }
+        if count < group.items.count {
+          Button {
+            showAll.toggle()
+          } label: {
+            if showAll { Text("Show less") } else { Text("Load more") }
+          }
+          .buttonStyle(.borderless)
+        }
+      } label: {
+        row(group.icon, group.title, group.description)
+      }
+    }
+  }
+
+  private func row(_ icon: String?, _ title: String, _ description: String?) -> some View {
+    HStack(alignment: .top, spacing: OkouSpace.sm) {
+      if let icon, let name = Self.icons[icon] {
+        OkouIcon(name, size: OkouIconSize.inline)
+          .foregroundStyle(OkouColor.mutedForeground)
+      }
+      VStack(alignment: .leading, spacing: OkouSpace.two) {
+        Text(title).font(.okou(.callout).weight(.medium))
+        if let description {
+          Text(description).font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private static let icons = [
+    "terminal": "terminal", "monitor": "monitor", "server": "terminal", "network": "globe",
+    "connector": "link", "phone": "smartphone", "file": "file"
+  ]
 }

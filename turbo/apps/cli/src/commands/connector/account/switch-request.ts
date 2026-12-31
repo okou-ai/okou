@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../../lib/approval";
 import { requestChatAction } from "../../../lib/api/domains/chat-actions";
 import {
   connectorAccountTargetKey,
@@ -32,6 +34,7 @@ import {
 
 interface SwitchConnectorAccountRequestOptions {
   readonly connectionId: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string;
 }
 
@@ -54,6 +57,7 @@ function availableInspection(
 
 export const switchConnectorAccountRequestCommand = new Command()
   .name("switch-request")
+  .addOption(approvalOption("connector.account"))
   .description("Ask the owner to allow one exact account across their Chats")
   .argument(
     "<selector>",
@@ -160,6 +164,7 @@ Notes:
             arguments: { connectionId, target },
           },
           callback?.prompt,
+          options.approval,
         );
         const label = connectorAccountCliLabel({
           ...inspection,

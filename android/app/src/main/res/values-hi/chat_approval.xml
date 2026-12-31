@@ -13,4 +13,7 @@
     <string name="chat_approval_failed">फिर से कोशिश करें।</string>
     <string name="chat_approval_changed">विकल्प बदल गए हैं। फिर से जाँचें।</string>
     <string name="chat_approval_queued">कार्य कतार में है</string>
+    <string name="chat_approval_details">विवरण</string>
+    <string name="chat_approval_more">और दिखाएँ</string>
+    <string name="chat_approval_less">कम दिखाएँ</string>
 </resources>

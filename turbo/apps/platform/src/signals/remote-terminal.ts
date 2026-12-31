@@ -101,7 +101,9 @@ function createTerminalModel(
     }
     if (action.type === "attach" || action.type === "create") {
       if (sidebar) {
-        set(inputEnabled$, false);
+        // The host grants control to the creator. Attaching stays read-only
+        // until the viewer explicitly requests control.
+        set(inputEnabled$, action.type === "create" && !document.hidden);
       }
       set(update$, { phase: "connecting", id: undefined, control: false });
       set(route$, action.type === "attach" ? action.id : undefined);

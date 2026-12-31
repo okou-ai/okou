@@ -4366,7 +4366,8 @@ test("An empty dashboard creates exactly one shell when requested", async () => 
   context.mocks.browser.secureContext();
   context.mocks.browser.visibilityState("visible");
   const requests: unknown[] = [];
-  arrangeDesktop({ ids: [], requests });
+  const ids: string[] = [];
+  arrangeDesktop({ ids, requests });
   await setupPage({
     context,
     path: "/computers?pnl_type=node&pnl_deviceId=" + id,
@@ -4375,8 +4376,15 @@ test("An empty dashboard creates exactly one shell when requested", async () => 
   expect(queryFastControl("button", "Terminal")).toBeNull();
   expect(requests).toStrictEqual([]);
   await chooseDeviceTool("Dashboard", "New terminal");
-  await findFastControl("button", "Build");
-  expect(requests).toStrictEqual([{ type: "create" }]);
+  await findFastControl("button", "Stop control");
+  const keyboard = await screen.findByLabelText("Terminal input");
+  fireEvent.input(keyboard, { target: { value: "a" } });
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { type: "create" },
+      { type: "input", id: ids[0], data: "a" },
+    ]);
+  });
 });
 test("The dashboard previews shells read-only and remembers the selected shell", async () => {
   const connectionId = crypto.randomUUID();

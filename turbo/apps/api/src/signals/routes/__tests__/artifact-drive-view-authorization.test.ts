@@ -462,7 +462,7 @@ test(
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
 
     await connections.updateFeatureSwitches(scene.actor, {
-      _googleDriveOAuthRemediation: true,
+      _googleOAuthRemediation: true,
     });
     await runSelections.withThreadRun(
       scene.actor,
@@ -509,7 +509,7 @@ test(
     );
     expect(uploadMock.authorizationHeaders).toStrictEqual([]);
     await connections.updateFeatureSwitches(scene.actor, {
-      _googleDriveOAuthRemediation: false,
+      _googleOAuthRemediation: false,
     });
     const ownerUploaded = await accept(
       driveUploads.uploadFromChat({
@@ -637,7 +637,7 @@ async function workspaceDriveSave(bytes = "Date,Cost\nApril,5\n") {
   const actor = bdd.user();
   installArtifactStorageHttp(context);
   await connections.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: true,
+    _googleOAuthRemediation: true,
   });
   const file = await upload(session(actor), {
     filename: "report.csv",
@@ -894,7 +894,7 @@ test("member saves and table exports use Drive MCP, resume exactly once and keep
   expect(rest.folderAuthorizationHeaders).toStrictEqual([]);
   expect(rest.authorizationHeaders).toStrictEqual([]);
   await connections.updateFeatureSwitches(actor, {
-    _googleDriveOAuthRemediation: false,
+    _googleOAuthRemediation: false,
   });
   await accept(save(workspace), [400]);
   await accept(save(legacy), [200]);

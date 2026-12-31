@@ -1,3 +1,4 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import type { ConnectedConnectors } from "@okouai/api-contracts/contracts/connected-connectors";
 import {
   CALLBACK_PROMPT_GUIDANCE,
@@ -128,6 +129,7 @@ export function currentConnectorSearchAction(
 export async function connectorSearchActionLinks(args: {
   readonly actions: readonly ConnectorSearchAction[];
   readonly origin: string;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }) {
   return Promise.all(
@@ -143,6 +145,7 @@ export async function connectorSearchActionLinks(args: {
             action.selector,
             action.connectionId,
             args.callbackPrompt,
+            args.approval,
           )
         : { url: new URL("/connectors", args.origin).toString() };
       return {
@@ -158,6 +161,7 @@ export async function printConnectorSearchGuidance(args: {
   readonly actions: readonly ConnectorSearchAction[];
   readonly origin: string;
   readonly runBound: boolean;
+  readonly approval?: ApprovalPresentation;
   readonly callbackPrompt: string | undefined;
 }): Promise<void> {
   if (args.actions.length === 0) {
