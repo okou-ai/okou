@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.58.1](https://github.com/okou-ai/okou/compare/okou-node-v1.58.0...okou-node-v1.58.1) (2026-12-31)
+
+
+### Refactoring
+
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
 ## [1.58.0](https://github.com/okou-ai/okou/compare/okou-node-v1.57.6...okou-node-v1.58.0) (2026-12-31)
 
 

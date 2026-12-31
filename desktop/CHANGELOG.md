@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.71.3](https://github.com/okou-ai/okou/compare/desktop-v1.71.2...desktop-v1.71.3) (2026-12-31)
+
+
+### Refactoring
+
+* use the existing iroh agent stream for session discovery ([#61761](https://github.com/okou-ai/okou/issues/61761)) ([095cc82](https://github.com/okou-ai/okou/commit/095cc8285d8d01d916e69d12e47948bd16c04568))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.71.2](https://github.com/okou-ai/okou/compare/desktop-v1.71.1...desktop-v1.71.2) (2026-12-31)
 
 
