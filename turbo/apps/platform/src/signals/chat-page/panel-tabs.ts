@@ -34,7 +34,7 @@ import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
 // Fullscreen tools render their own controls outside the split frame.
 export const panelFullscreen$ = computed((get) => {
-  const type = get(panelSearchParams$).get("pnl_type");
+  const type = get(panelRouter.searchParams$).get("pnl_type");
   if (isNodeTab(type)) {
     return get(sidebarViewport.active$);
   }
