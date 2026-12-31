@@ -175,8 +175,8 @@ export function signNodeTicket(
         ];
       }
   ),
-  iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
+  const iat = Math.floor(now() / 1000);
   const ttlSeconds = Math.max(
     1,
     Math.min(

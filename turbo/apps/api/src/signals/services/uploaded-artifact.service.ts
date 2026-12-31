@@ -60,8 +60,6 @@ export const allocateUploadedArtifact$ = command(
       readonly contentType: string;
       readonly size: number;
       readonly purpose?: "artifact";
-      readonly id?: string;
-      readonly variant?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -126,8 +124,6 @@ interface UploadedArtifactIdentity {
   readonly id: string;
   readonly userId: string;
   readonly orgId: string | undefined;
-  readonly filenameHint?: string;
-  readonly variant?: string;
   readonly runId?: string;
   readonly resolvePrivateUrl?: boolean;
 }

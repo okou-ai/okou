@@ -14,7 +14,7 @@ import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
-import { and, eq, exists, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull } from "drizzle-orm";
 import { morningBriefEnrollments } from "@okouai/db/schema/morning-brief-enrollment";
 import { nowDate } from "../../lib/time";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -36,7 +36,6 @@ import { writeDb$ } from "../external/db";
 interface OrgMemberCleanupInput {
   readonly orgId: string;
   readonly userId: string;
-  readonly membershipId?: string;
   readonly removedAt?: Date;
 }
 
@@ -183,19 +182,12 @@ export const cleanupOrgMemberResources$ = command(
       .update(morningBriefEnrollments)
       .set({
         state: "departed",
-        membershipId: args.membershipId ?? morningBriefEnrollments.membershipId,
         updatedAt: currentTime,
       })
       .where(
         and(
           eq(morningBriefEnrollments.orgId, args.orgId),
           eq(morningBriefEnrollments.userId, args.userId),
-          args.membershipId
-            ? or(
-                isNull(morningBriefEnrollments.membershipId),
-                eq(morningBriefEnrollments.membershipId, args.membershipId),
-              )
-            : undefined,
           inArray(morningBriefEnrollments.state, [
             "checking",
             "pending",

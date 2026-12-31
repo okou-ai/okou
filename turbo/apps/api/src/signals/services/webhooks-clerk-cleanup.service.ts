@@ -263,7 +263,6 @@ export const cleanupClerkDeletedOrgMembership$ = command(
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly membershipId?: string;
       readonly removedAt?: Date;
     },
     signal: AbortSignal,
