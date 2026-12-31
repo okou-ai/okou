@@ -97,6 +97,10 @@
       "import": "./src/auth-providers/model-providers/codex-oauth/oauth.ts",
       "types": "./src/auth-providers/model-providers/codex-oauth/oauth.ts"
     },
+    "./auth-providers/model-providers/grok-oauth/oauth": {
+      "import": "./src/auth-providers/model-providers/grok-oauth/oauth.ts",
+      "types": "./src/auth-providers/model-providers/grok-oauth/oauth.ts"
+    },
     "./auth-providers/oauth/error": {
       "import": "./src/auth-providers/oauth/error.ts",
       "types": "./src/auth-providers/oauth/error.ts"

@@ -296,6 +296,21 @@ describe("Antigravity execution", () => {
         });
         expect(refreshes).toHaveLength(0);
 
+        // A real host token is scoped to the Run's provider and pinned account.
+        const denied = await firewall.requestFirewallAuth(
+          { authorization: `Bearer ${execution.firewallToken}` },
+          {
+            authHeaders: {
+              Authorization: `Bearer ${secretTemplate("GROK_ACCESS_TOKEN")}`,
+            },
+            forceRefresh: true,
+          },
+          [424],
+        );
+        expect(denied.body).toMatchObject({
+          error: { code: "CONNECTOR_NOT_CONFIGURED" },
+        });
+
         const forcedFirewallAuth = await firewall.requestFirewallAuth(
           { authorization: `Bearer ${execution.firewallToken}` },
           {
@@ -1340,10 +1355,11 @@ describe("Antigravity execution", () => {
           "test-google-refresh-no-expiry",
         ]);
 
-        // Overlapping reconnect while an Antigravity refresh is in flight must not be
-        // overwritten by the stale refresh and adopts the reconnected cached token.
+        // Neither a late success nor a late rejection may replace the reconnected grant.
         const staleEntered = createDeferredPromise<void>(context.signal);
+        const rejectedEntered = createDeferredPromise<void>(context.signal);
         const staleRelease = createDeferredPromise<void>(context.signal);
+        let exchanges = 0;
         server.use(
           http.post(TOKEN_URL, async ({ request }) => {
             const form = new URLSearchParams(await request.text());
@@ -1355,6 +1371,15 @@ describe("Antigravity execution", () => {
                 scope:
                   "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode",
               });
+            }
+            exchanges += 1;
+            if (exchanges === 2) {
+              rejectedEntered.resolve();
+              await staleRelease.promise;
+              return HttpResponse.json(
+                { error: "invalid_grant" },
+                { status: 400 },
+              );
             }
             staleEntered.resolve();
             await staleRelease.promise;
@@ -1371,16 +1396,25 @@ describe("Antigravity execution", () => {
           [200],
         );
         await staleEntered.promise;
+        const rejectedRace = firewall.requestFirewallAuth(
+          firewallHeaders,
+          { ...firewallBody, forceRefresh: true },
+          [200],
+        );
+        await rejectedEntered.promise;
         await connectGoogleAccount(orgId, actor.userId, {
           mode: "reconnect",
           modelProviderId: accountId(),
         });
         staleRelease.resolve();
-        const raceResult = await pendingRace;
-        expect(raceResult.body).toMatchObject({
-          headers: { Authorization: "Bearer test-google-sign-in-race-winner" },
-          refreshedConnectors: [],
-        });
+        for (const result of await Promise.all([pendingRace, rejectedRace])) {
+          expect(result.body).toMatchObject({
+            headers: {
+              Authorization: "Bearer test-google-sign-in-race-winner",
+            },
+            refreshedConnectors: [],
+          });
+        }
         const afterRace = await firewall.requestFirewallAuth(
           firewallHeaders,
           { ...firewallBody, forceRefresh: false },

@@ -388,3 +388,46 @@ test("grok-device-auth-008 displays the verified subject instead of an unverifie
     { id: expect.any(String), isActive: true, label: "verified-subject" },
   ]);
 });
+
+test("grok-device-auth-009 isolates an existing grant by member and workspace", async () => {
+  const fixture = setup();
+  await fixture.toggle(true);
+  await fixture.connect("owner");
+  await fixture.toggle(false);
+  const original = await fixture.list();
+  const account = original.grokAccounts?.[0];
+  if (!account) {
+    throw new Error("Expected the connected Grok account");
+  }
+  const { api, member } = fixture;
+  const { clerk } = createRouteMocks(context);
+  for (const [userId, orgId] of [
+    [`user_${randomUUID()}`, member.orgId],
+    [member.userId, `org_${randomUUID()}`],
+  ] as const) {
+    clerk.session(userId, orgId);
+    await expect(fixture.list()).resolves.toStrictEqual({ subscriptions: [] });
+    await accept(
+      api.start({
+        headers,
+        body: {
+          scope: "personal",
+          mode: "reconnect",
+          modelProviderId: account.id,
+        },
+      }),
+      [404],
+    );
+    await accept(
+      api.activate({ headers, params: { id: account.id }, body: {} }),
+      [404],
+    );
+    await accept(
+      api.disconnect({ headers, params: { id: account.id } }),
+      [404],
+    );
+  }
+  clerk.session(member.userId, member.orgId);
+  await expect(fixture.list()).resolves.toStrictEqual(original);
+  expect(fixture.requests).toHaveLength(1);
+});

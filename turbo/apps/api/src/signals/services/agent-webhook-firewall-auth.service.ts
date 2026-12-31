@@ -5,13 +5,13 @@ import {
   permitsGmailEndpoint,
   workspaceMcpOnly,
 } from "./google-workspace-access";
-import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import {
-  ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS,
-  AntigravityAccountUnavailable,
-  AntigravityTokenRefreshError,
-  refreshAntigravityAccessToken$,
-} from "./antigravity-run-credential.service";
+  RUN_ACCESS_SECRETS,
+  RUN_TOKEN_REFRESH_BUFFER_SECS,
+  RunAccountUnavailable,
+  RunTokenRefreshError,
+  resolveRunAccessToken$,
+} from "./run-subscription-credential.service";
 import { getChatgptSecretName } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
 import { refreshCodexAccountOnDemand$ } from "./codex-token-refresh.service";
 import { rootSignal$ } from "../context/root";
@@ -337,8 +337,9 @@ interface PreparedCustomFirewallAuth {
   readonly routingVariables: Record<string, string>;
 }
 
-interface PreparedAntigravityFirewallAuth {
-  readonly kind: "antigravity";
+interface PreparedRunSubscriptionFirewallAuth {
+  readonly kind: "run-subscription";
+  readonly provider: keyof typeof RUN_ACCESS_SECRETS;
   readonly accountId: string;
   readonly featureSwitchContext: FeatureSwitchContext;
 }
@@ -371,7 +372,7 @@ interface PreparedBuiltinConnectorAutomaticFirewallAuth {
 }
 
 type PreparedFirewallAuth =
-  | PreparedAntigravityFirewallAuth
+  | PreparedRunSubscriptionFirewallAuth
   | PreparedCustomFirewallAuth
   | PreparedBuiltinConnectorAutomaticFirewallAuth
   | PreparedNonCustomFirewallAuth;
@@ -4442,18 +4443,21 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
   },
 );
 
-const resolveAntigravityFirewallAuthMaterial$ = command(
+const resolveRunSubscriptionFirewallAuthMaterial$ = command(
   async (
     { set },
     auth: FirewallAuth,
     body: FirewallAuthBody,
-    prepared: PreparedAntigravityFirewallAuth,
+    prepared: PreparedRunSubscriptionFirewallAuth,
     signal: AbortSignal,
   ): Promise<FirewallAuthMaterialResolution> => {
+    const { provider } = prepared;
+    const secret = RUN_ACCESS_SECRETS[provider];
     const grant = await settle(
       set(
-        refreshAntigravityAccessToken$,
+        resolveRunAccessToken$,
         {
+          type: provider,
           orgId: auth.orgId,
           userId: auth.userId,
           accountId: prepared.accountId,
@@ -4467,19 +4471,19 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
     );
     signal.throwIfAborted();
     if (!grant.ok) {
-      if (grant.error instanceof AntigravityAccountUnavailable) {
+      if (grant.error instanceof RunAccountUnavailable) {
         return {
           ok: false,
           response:
             grant.error.reason === "reconnect_required"
-              ? connectorReconnectRequired(["antigravity"])
+              ? connectorReconnectRequired([provider])
               : connectorNotConfigured(),
         };
       }
-      if (grant.error instanceof AntigravityTokenRefreshError) {
+      if (grant.error instanceof RunTokenRefreshError) {
         return {
           ok: false,
-          response: tokenRefreshFailed(["antigravity"], "upstream_provider"),
+          response: tokenRefreshFailed([provider], "upstream_provider"),
         };
       }
       throw grant.error;
@@ -4487,15 +4491,13 @@ const resolveAntigravityFirewallAuthMaterial$ = command(
     return {
       ok: true,
       material: {
-        secrets: { [ANTIGRAVITY_FIREWALL_SECRET]: grant.value.accessToken },
+        secrets: { [secret]: grant.value.accessToken },
         vars: {},
         expiresAt:
           Math.floor(grant.value.expiry.getTime() / 1000) -
-          ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS,
-        refreshedConnectors: grant.value.refreshed ? ["antigravity"] : [],
-        refreshedSecrets: grant.value.refreshed
-          ? [ANTIGRAVITY_FIREWALL_SECRET]
-          : [],
+          RUN_TOKEN_REFRESH_BUFFER_SECS,
+        refreshedConnectors: grant.value.refreshed ? [provider] : [],
+        refreshedSecrets: grant.value.refreshed ? [secret] : [],
         missingSecretFailure: { kind: "connector-not-configured" },
       },
     };
@@ -4596,9 +4598,9 @@ const resolveFirewallAuthMaterial$ = command(
         },
       };
     }
-    if (args.prepared.kind === "antigravity") {
+    if (args.prepared.kind === "run-subscription") {
       return await set(
-        resolveAntigravityFirewallAuthMaterial$,
+        resolveRunSubscriptionFirewallAuthMaterial$,
         args.auth,
         args.body,
         args.prepared,
@@ -4747,6 +4749,8 @@ const prepareFirewallAuthRequest$ = command(
         triggerSource: activeAgentRuns.triggerSource,
         modelProvider: activeAgentRuns.modelProvider,
         modelProviderId: activeAgentRuns.modelProviderId,
+        modelProviderCredentialScope:
+          activeAgentRuns.modelProviderCredentialScope,
       })
       .from(activeAgentRuns)
       .where(activeFirewallRunWhere(auth))
@@ -4764,12 +4768,17 @@ const prepareFirewallAuthRequest$ = command(
       return { ok: false, response: rejection };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
-    if (referenced.secrets.has(ANTIGRAVITY_FIREWALL_SECRET)) {
+    const provider = (["antigravity", "grok"] as const).find((type) => {
+      return referenced.secrets.has(RUN_ACCESS_SECRETS[type]);
+    });
+    if (provider) {
       // Model firewall rules are installed by the trusted Runner. The request
       // identifies an alias only; account authority comes from the Run row.
-      const authHeader = `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`;
+      const authHeader = `Bearer \${{ secrets.${RUN_ACCESS_SECRETS[provider]} }}`;
       if (
-        run.modelProvider !== "antigravity" ||
+        run.modelProvider !== provider ||
+        (provider === "grok" &&
+          run.modelProviderCredentialScope !== "member") ||
         !run.modelProviderId ||
         body.matchedFirewall !== undefined ||
         body.authHeaders.Authorization !== authHeader ||
@@ -4783,7 +4792,8 @@ const prepareFirewallAuthRequest$ = command(
       preparation = {
         ok: true,
         prepared: {
-          kind: "antigravity",
+          kind: "run-subscription",
+          provider,
           accountId: run.modelProviderId,
           featureSwitchContext: await readFirewallFeatureSwitchContext(
             db,
@@ -4962,7 +4972,7 @@ function personalSubscriptionRuntimeGroups(args: {
     }
     const type = modelProviderTypeForMetadata(providerKey, metadata);
     const name = modelProviderRuntimeSecretName({ key, providerKey, metadata });
-    // Antigravity credentials are never injected through the firewall.
+    // Run-bound Bearer credentials are resolved separately from mapped secrets.
     if (
       !type ||
       !isPersonalSubscriptionProviderType(type) ||
