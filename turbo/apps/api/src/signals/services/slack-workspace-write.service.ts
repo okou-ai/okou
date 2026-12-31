@@ -155,9 +155,7 @@ const commitSlackWorkspaceConnection$ = command(
       throw new Error("Completed Slack connection returned no account");
     }
     return connectedSlackWorkspace(
-      args,
       published.installation,
-      published.connectionId,
       rows.flatMap((row) => {
         return row.replacedSlackUserId === null
           ? []

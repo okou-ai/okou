@@ -360,9 +360,7 @@ const collectStep$ = command(
     const result = await set(
       collectUserExportSourceStep$,
       {
-        bucket,
         userId: job.userId,
-        orgId: job.orgId,
         checkpoint: state.source,
       },
       signal,

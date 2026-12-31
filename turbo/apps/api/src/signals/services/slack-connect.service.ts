@@ -237,7 +237,6 @@ export interface SlackConnectNotificationArgs {
   readonly userId: string;
   readonly channelId?: string;
   readonly threadTs?: string;
-  readonly pendingPrompt?: string;
   readonly replacedSlackUserIds?: readonly string[];
 }
 
@@ -319,15 +318,6 @@ export const notifySlackConnect$ = command(
           .set({ dmWelcomeSent: true })
           .where(eq(slackOrgConnections.id, connection.id));
         signal.throwIfAborted();
-        if (args.pendingPrompt) {
-          const safePrompt = `\`\`\`${args.pendingPrompt.replaceAll("`", "'")}\`\`\``;
-          await client.postMessage(
-            args.slackUserId,
-            `By the way, would you like me to run this for you?\n\n${safePrompt}\n\nJust paste it in a message and I'll get started!`,
-            { threadTs: threadTs ?? welcome.ts },
-          );
-          signal.throwIfAborted();
-        }
       }
     }
 

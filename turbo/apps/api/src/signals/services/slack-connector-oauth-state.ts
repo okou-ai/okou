@@ -30,7 +30,6 @@ export const slackConnectorOAuthContextSchema = object({
   slackUserId: string().min(1).optional(),
   channelId: string().optional(),
   threadTs: string().optional(),
-  prompt: string().max(500).optional(),
   reinstall: boolean().optional(),
 });
 

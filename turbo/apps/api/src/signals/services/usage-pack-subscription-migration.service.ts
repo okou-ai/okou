@@ -1490,7 +1490,6 @@ const prepareMigrationRevision$ = command(
       return { status: "conflict" };
     }
     const scheduleDetails = migrationScheduleConfiguration(
-      stored.migration,
       stripePlanPriceId,
       desiredSelections,
       subscription,
@@ -3095,7 +3094,6 @@ function migrationRecurringDuration(
 }
 
 function migrationScheduleConfiguration(
-  migration: MigrationRow,
   stripePlanPriceId: string,
   selections: readonly { readonly stripePriceId: string }[],
   subscription: StripeSubscription,
@@ -3195,7 +3193,6 @@ const scheduleMigration$ = command(
       );
     }
     const scheduleConfiguration = migrationScheduleConfiguration(
-      migration,
       migration.stripePlanPriceId,
       selections,
       subscription,
