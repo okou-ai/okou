@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.72.0](https://github.com/okou-ai/okou/compare/desktop-v1.71.9...desktop-v1.72.0) (2026-12-31)
+
+
+### Features
+
+* manage local agents directly through herdr core ([#61881](https://github.com/okou-ai/okou/issues/61881)) ([08c3b6e](https://github.com/okou-ai/okou/commit/08c3b6e21aea0f4ba450cf374f91d7e94dbb0e71))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.71.9](https://github.com/okou-ai/okou/compare/desktop-v1.71.8...desktop-v1.71.9) (2026-12-31)
 
 ### Release Dependencies

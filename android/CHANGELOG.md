@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.245.0](https://github.com/okou-ai/okou/compare/android-v0.244.1...android-v0.245.0) (2026-12-31)
+
+
+### Features
+
+* **android:** render highlights and underlines in chat markdown ([#61897](https://github.com/okou-ai/okou/issues/61897)) ([d75e0ab](https://github.com/okou-ai/okou/commit/d75e0ab0cee55b6dcb3eaab011abd9a2c988859e))
+
+
+### Bug Fixes
+
+* **android:** keep chat card heights stable across request states ([#61872](https://github.com/okou-ai/okou/issues/61872)) ([e8be8bc](https://github.com/okou-ai/okou/commit/e8be8bcd6e7c7ea6d3d335df76fd07ba29cfedf4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.244.1](https://github.com/okou-ai/okou/compare/android-v0.244.0...android-v0.244.1) (2026-12-31)
 
 ### Release Dependencies
