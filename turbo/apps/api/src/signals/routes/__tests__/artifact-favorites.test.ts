@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { array, object, string } from "zod";
 import { beforeEach, describe, expect, it } from "vitest";
+import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
@@ -43,6 +44,21 @@ const routes: readonly RouteEntry[] = [
 function api(actor: ApiTestUser) {
   mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
   return setupApp({ context, routes });
+}
+
+async function syncFavorites(
+  actor: ApiTestUser,
+  favoritesSince = -1,
+  since?: number,
+) {
+  const result = await accept(
+    api(actor)(artifactSyncContract).read({
+      headers,
+      query: { since, favoritesSince },
+    }),
+    [200],
+  );
+  return result.body;
 }
 
 async function upload(
@@ -194,6 +210,94 @@ describe("artifact favorites", () => {
     );
   });
 
+  it("captures writes before the first production favorite checkpoint", async () => {
+    const owner = bdd.user();
+    const { artifactId } = await upload(owner);
+    const original = env("ENV");
+    mockEnv("ENV", "production");
+    const before = await syncFavorites(owner);
+    expect(before).not.toHaveProperty("favorites");
+    const favorites = api(owner)(artifactFavoritesContract);
+    await accept(favorites.create({ headers, body: { artifactId } }), [200]);
+    const saved = await accept(
+      favorites.status({ headers, query: { artifactIds: artifactId } }),
+      [200],
+    );
+    expect(saved.body.favorites).toStrictEqual({ [artifactId]: true });
+    mockEnv("ENV", original);
+    const after = await syncFavorites(owner, -1, before.throughSeq);
+    expect(after.favorites).toMatchObject({
+      reset: true,
+      throughSeq: 1,
+      upserts: [{ artifactId }],
+    });
+  });
+
+  it("replays only changed relations on their own cursor and resets independently", async () => {
+    const owner = bdd.user();
+    const { artifactId } = await upload(owner);
+    const before = await syncFavorites(owner);
+    expect(before.favorites).toStrictEqual({
+      throughSeq: 0,
+      reset: true,
+      more: false,
+      upserts: [],
+      deletes: [],
+    });
+    const legacy = await accept(
+      api(owner)(artifactSyncContract).read({ headers, query: {} }),
+      [200],
+    );
+    expect(legacy.body).not.toHaveProperty("favorites");
+
+    const favorites = api(owner)(artifactFavoritesContract);
+    mockNow(new Date("2026-11-27T08:00:00Z"));
+    for (let i = 0; i < 2; i++) {
+      await accept(favorites.create({ headers, body: { artifactId } }), [200]);
+    }
+    const added = await syncFavorites(owner, 0, before.throughSeq);
+    expect(added).toMatchObject({
+      reset: false,
+      throughSeq: before.throughSeq,
+      upserts: [],
+      deletes: [],
+    });
+    expect(added.favorites).toStrictEqual({
+      throughSeq: 1,
+      reset: false,
+      more: false,
+      deletes: [],
+      upserts: [{ artifactId, createdAt: "2026-11-27T08:00:00.000000Z" }],
+    });
+    const reset = await syncFavorites(owner, 2, before.throughSeq);
+    expect(reset).toStrictEqual({
+      ...added,
+      favorites: { ...added.favorites, reset: true },
+    });
+    for (let i = 0; i < 2; i++) {
+      await accept(
+        favorites.remove({ headers, params: { artifactId } }),
+        [200],
+      );
+    }
+    expect((await syncFavorites(owner, 0)).favorites).toStrictEqual({
+      throughSeq: 2,
+      reset: false,
+      more: false,
+      deletes: [artifactId],
+      upserts: [],
+    });
+    mockNow(new Date("2026-11-27T09:00:00Z"));
+    await accept(favorites.create({ headers, body: { artifactId } }), [200]);
+    expect((await syncFavorites(owner, 1)).favorites).toStrictEqual({
+      throughSeq: 3,
+      reset: false,
+      more: false,
+      deletes: [],
+      upserts: [{ artifactId, createdAt: "2026-11-27T09:00:00.000000Z" }],
+    });
+  });
+
   it("pf-216 (1/2) is idempotent, orders by favorite time and UUID, and batches status", async () => {
     const owner = bdd.user();
 
@@ -282,6 +386,10 @@ describe("artifact favorites", () => {
       bdd.user({ orgId: owner.orgId }),
       { ...owner, orgId: `org_${randomUUID()}` },
     ]) {
+      expect((await syncFavorites(actor)).favorites).toMatchObject({
+        throughSeq: 0,
+        upserts: [],
+      });
       expect(
         (
           await accept(
@@ -434,6 +542,12 @@ describe("artifact favorites", () => {
       }),
       [200],
     );
+    const shared = await syncFavorites(outside);
+    expect(shared.upserts).toStrictEqual([]);
+    expect(shared.favorites?.upserts).toStrictEqual([
+      { artifactId: file.artifactId, createdAt: expect.any(String) },
+    ]);
+    expect((await syncFavorites(viewer)).favorites?.upserts).toStrictEqual([]);
     await accept(
       api(owner)(artifactAccessContract).removeShare({
         headers,
@@ -444,6 +558,7 @@ describe("artifact favorites", () => {
       }),
       [200],
     );
+    await expect(syncFavorites(outside)).resolves.toStrictEqual(shared);
     const unavailable = await accept(
       api(outside)(artifactFavoritesContract).list({ headers, query: {} }),
       [200],
@@ -829,6 +944,11 @@ describe("artifact favorites", () => {
       }),
       [200],
     );
+    const deleted = await syncFavorites(owner);
+    expect(deleted.upserts).toStrictEqual([]);
+    expect(deleted.favorites?.upserts).toStrictEqual([
+      { artifactId: file.artifactId, createdAt: expect.any(String) },
+    ]);
     expect(
       (
         await accept(

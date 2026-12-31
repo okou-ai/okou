@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { replayArtifactPage } from "@okouai/core/artifact-replay";
 import type { ArtifactSyncPage } from "@okouai/api-contracts/contracts/artifact-sync";
 import { artifactCache } from "../../external/artifact-idb.ts";
-import { localArtifactPage } from "../owned-artifacts.ts";
+import { localArtifactPage, replayFavorites } from "../owned-artifacts.ts";
 
 describe("personal artifact directory", () => {
   const scope = { userId: "reader", orgId: "org" };
@@ -70,6 +70,58 @@ describe("personal artifact directory", () => {
       }).rows,
     ).toStrictEqual([]);
   });
+  it("restores relation-only rows after restart and protects both member keys from stale tabs", async () => {
+    const signal = AbortSignal.any([]);
+    const fresh = artifactCache(scope, signal);
+    const row = { artifactId: "one", createdAt: "2026-12-01T00:00:00.000000Z" };
+    const snapshot = {
+      reset: true,
+      throughSeq: 2,
+      more: false,
+      upserts: [row],
+      deletes: [],
+    };
+    const saved = replayFavorites(undefined, snapshot);
+    await fresh.saveFavorites(undefined, saved);
+    await fresh.close();
+    const restarted = artifactCache(scope, signal);
+    const restored = await restarted.readFavorites();
+    expect(restored?.rows.get("one")).toBe(row.createdAt);
+    expect(restored?.throughSeq).toBe(2);
+    const otherUser = artifactCache({ ...scope, userId: "another" }, signal);
+    const otherOrg = artifactCache({ ...scope, orgId: "another" }, signal);
+    await expect(otherUser.readFavorites()).resolves.toBeUndefined();
+    await expect(otherOrg.readFavorites()).resolves.toBeUndefined();
+    await otherUser.close();
+    await otherOrg.close();
+    expect(() => {
+      return replayFavorites(restored, {
+        ...snapshot,
+        reset: false,
+        more: true,
+      });
+    }).toThrow("Non-advancing favorite cursor");
+    const cleared = replayFavorites(restored, {
+      ...snapshot,
+      reset: false,
+      throughSeq: 3,
+      upserts: [],
+      deletes: ["one"],
+    });
+    await restarted.saveFavorites(restored, cleared);
+    const stale = artifactCache(scope, signal);
+    expect((await stale.saveFavorites(undefined, saved))?.rows.size).toBe(0);
+    const replacement = replayFavorites(cleared, {
+      ...snapshot,
+      throughSeq: 1,
+    });
+    await restarted.saveFavorites(cleared, replacement);
+    expect((await stale.readFavorites())?.throughSeq).toBe(1);
+    await restarted.retire();
+    await expect(stale.readFavorites()).resolves.toBeUndefined();
+    await stale.close();
+  });
+
   it("persists rows and cursor together, isolates scopes and rejects stale writers", async () => {
     const signal = AbortSignal.any([]);
     const firstTab = artifactCache(scope, signal);

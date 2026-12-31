@@ -104,12 +104,17 @@ final class InboxInteractionTests: XCTestCase {
   func testLocalSearchAndMentionsShareOneColdSyncWithoutCatalogRequests() async throws {
     let reads = Mutex(0)
     let api = ChatHTTPFixture.api { request in
-      guard matchesChatRequest(request, method: "GET", path: "/api/artifacts/sync")
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/artifacts/sync", query: ["favoritesSince": "-1"])
       else { throw URLError(.unsupportedURL) }
       reads.withLock { $0 += 1 }
       return ChatHTTPResponse(
         body: """
           {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+          "favorites":{"reset":true,"throughSeq":2,"more":false,"deletes":[],"upserts":[
+          {"artifactId":"a","createdAt":"2026-12-31T00:00:00.000000Z"},
+          {"artifactId":"shared","createdAt":"2026-12-31T00:00:00.000001Z"}]},
           "reset":true,"throughSeq":2,"more":false,"deletes":[],"upserts":[
           {"threadId":"t","artifact":{"id":"a","kind":"image","title":"Photo","category":"image"}},
           {"threadId":"hidden","artifact":{"id":"b","kind":"file","title":"Photo 2","category":"document"}}]}
@@ -131,6 +136,8 @@ final class InboxInteractionTests: XCTestCase {
     let rows = try await results.value
     let matches = try await candidates.value
     XCTAssertEqual(rows.map(\.id), ["b", "a"])
+    XCTAssertNil(rows.first?.favoritedAt)
+    XCTAssertEqual(rows.last?.favoritedAt, "2026-12-31T00:00:00.000000Z")
     XCTAssertEqual(matches.values.map(\.referenceID), ["a"])
     XCTAssertEqual(matches.values.first?.detail, "Trip")
     mentions.updateArtifacts(

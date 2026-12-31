@@ -104,6 +104,7 @@ internal class ArtifactApiFixture(
     @Volatile var workspaceId = api.identity.workspaceId
     @Volatile var removedCatalogIds: Set<String> = emptySet()
     @Volatile var favoriteIds: Set<String> = emptySet()
+    @Volatile var syncFavorites = false
     @Volatile var editorIds: Set<String> = emptySet()
     var downloadGranted = true
     val syncReads = java.util.concurrent.atomic.AtomicInteger()
@@ -299,6 +300,22 @@ internal class ArtifactApiFixture(
             put("more", false)
             put("deletes", JsonArray(emptyList()))
             put("upserts", JsonArray(rows))
+            if (syncFavorites && request.requestUrl?.queryParameter("favoritesSince") != null) {
+                putJsonObject("favorites") {
+                    put("reset", true)
+                    put("throughSeq", syncReads.get())
+                    put("more", false)
+                    put("deletes", JsonArray(emptyList()))
+                    putJsonArray("upserts") {
+                        favoriteIds.forEach { id ->
+                            addJsonObject {
+                                put("artifactId", id)
+                                put("createdAt", checklist.date.removeSuffix("Z") + "000Z")
+                            }
+                        }
+                    }
+                }
+            }
         }
             .toString()
             .toJsonResponse()

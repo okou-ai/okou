@@ -5,7 +5,10 @@ import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVaria
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Category
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -137,6 +140,86 @@ class OwnedArtifactDirectoryTest {
             "Report.png",
             directory.mentions("png", ArtifactMentionContext(chats)).single().title,
         )
+    }
+
+    @Test
+    fun favoriteCheckpointSurvivesRestartAndDoesNotGrantAccessToMissingRows() {
+        fun favorite(id: String, micros: String) =
+            ArtifactSyncPageFavoritesUpsertsItem(id, "2026-10-01T12:00:00.$micros" + "Z")
+        val saved =
+            first
+                .copy(
+                    favorites =
+                        ArtifactSyncPageFavorites(
+                            true,
+                            5,
+                            false,
+                            listOf(
+                                favorite("c", "000000"),
+                                favorite("a", "000001"),
+                                favorite("b", "000000"),
+                                favorite("shared", "000020"),
+                                favorite("deleted", "000099"),
+                            ),
+                            emptyList(),
+                        ),
+                )
+                .applyTo(null, "me", "org")
+        val encoded = Json.encodeToString(ArtifactSyncPage.serializer(), saved)
+        val restored = Json.decodeFromString(ArtifactSyncPage.serializer(), encoded)
+        val local = OwnedArtifactDirectory(restored)
+        val query = ArtifactQuery(ArtifactFilter.Favorites, "PHOTO")
+        val page = local.page(query, null, 2)
+        assertEquals(listOf("a", "c"), page.items.map { it.id })
+        assertEquals("b", local.page(query, page.nextCursor, 2).items.single().id)
+        assertEquals("b", local.page(query.copy(keyword = "photo b"), null, 2).items.single().id)
+        assertEquals(3, local.page(ArtifactQuery(), null, 9).items.size)
+        val delta =
+            first.copy(
+                reset = false,
+                upserts = emptyList(),
+                favorites = ArtifactSyncPageFavorites(false, 6, false, emptyList(), listOf("a")),
+            )
+        val changed = delta.applyTo(restored, "me", "org")
+        assertEquals(6L, changed.favorites?.throughSeq)
+        assertEquals(
+            listOf("c", "b"),
+            OwnedArtifactDirectory(changed).page(query, null, 9).items.map { it.id },
+        )
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            delta.applyTo(changed, "me", "org")
+        }
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            delta.applyTo(restored, "me", "other")
+        }
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            delta.applyTo(restored, "peer", "org")
+        }
+        val replaced =
+            delta
+                .copy(
+                    favorites =
+                        ArtifactSyncPageFavorites(
+                            true,
+                            1,
+                            false,
+                            listOf(favorite("b", "000002")),
+                            emptyList(),
+                        ),
+                )
+                .applyTo(changed, "me", "org")
+        assertEquals("b", OwnedArtifactDirectory(replaced).page(query, null, 9).items.single().id)
+        val deleted =
+            delta
+                .copy(
+                    throughSeq = 4,
+                    deletes = listOf("b"),
+                    favorites =
+                        ArtifactSyncPageFavorites(false, 1, false, emptyList(), emptyList()),
+                )
+                .applyTo(replaced, "me", "org")
+        assertEquals(0, OwnedArtifactDirectory(deleted).page(query, null, 9).items.size)
+        assertEquals("b", deleted.favorites?.upserts?.single()?.artifactId)
     }
 
     @Test

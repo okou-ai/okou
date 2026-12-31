@@ -22,6 +22,7 @@ interface ArtifactsApi {
     suspend fun `syncArtifacts`(
         @Header("Authorization") token: String,
         @Query("since") `querySince`: Long? = null,
+        @Query("favoritesSince") `queryFavoritesSince`: Long? = null,
     ): Response<ArtifactSyncPage>
 
     @GET("/api/artifacts/catalog/{artifactId}")

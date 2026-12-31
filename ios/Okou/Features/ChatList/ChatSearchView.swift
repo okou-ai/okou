@@ -293,7 +293,7 @@ private struct ChatSearchContent: View {
     }
   }
 
-  /// Artifacts are searched on the server, so they appear only for a query.
+  /// The local directory supplies titles and stars. Opening a result still checks live access.
   @ViewBuilder
   private var artifactsSection: some View {
     if !field.keyword.isEmpty {
@@ -310,10 +310,15 @@ private struct ChatSearchContent: View {
                 Text(item.title).lineLimit(1)
                   .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Spacer(minLength: 0)
+                if item.favoritedAt != nil {
+                  OkouLineIcon("star", font: .okou(.body))
+                    .foregroundStyle(OkouColor.mutedForeground)
+                }
               }
               .contentShape(Rectangle())
             }
             .okouPlainButtonStyle()
+            .accessibilityValue(item.favoritedAt == nil ? Text("") : Text("Favorited"))
             .accessibilityIdentifier("search-artifact-\(item.id)")
           }
         }
