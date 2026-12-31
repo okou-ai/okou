@@ -48,7 +48,7 @@ const CONTEXT_TABLES = Object.freeze({
   wechat: chatWechatContext,
 });
 
-export interface IntegrationRecoveryIdentity {
+interface IntegrationRecoveryIdentity {
   readonly eventId: string;
   readonly orgId: string;
   readonly userId: string;

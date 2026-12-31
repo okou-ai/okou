@@ -54,7 +54,7 @@ const GOOGLE_FORMS_API_BASE = "https://forms.googleapis.com/v1/forms";
 const GOOGLE_FORMS_RESPONSE_FIELDS =
   "responses(responseId,createTime,lastSubmittedTime,respondentEmail),nextPageToken";
 
-export const PUBSUB_CONFIGURATION_ERROR =
+const PUBSUB_CONFIGURATION_ERROR =
   "Google Forms Pub/Sub push is not configured";
 
 const GOOGLE_TIMESTAMP_PATTERN =
@@ -67,7 +67,7 @@ export const googleFormResponseSchema = object({
   respondentEmail: string().nullable().optional(),
 });
 
-export const googleFormResponsesSchema = object({
+const googleFormResponsesSchema = object({
   responses: array(googleFormResponseSchema).optional(),
   nextPageToken: string().optional(),
 });
@@ -110,8 +110,7 @@ interface GoogleFormsFetchError {
   readonly googleStatus?: string;
 }
 
-export type GoogleFormsFetchResult<T> =
-  GoogleFormsFetchOk<T> | GoogleFormsFetchError;
+type GoogleFormsFetchResult<T> = GoogleFormsFetchOk<T> | GoogleFormsFetchError;
 
 type EnsureGoogleFormsWatchResult =
   | {
@@ -128,7 +127,7 @@ type GoogleFormsWatchReconcileResult =
   | { readonly kind: "stopped" }
   | { readonly kind: "failed" };
 
-export async function googleFormsFetchJson<T>(
+async function googleFormsFetchJson<T>(
   args: {
     readonly schema: ZodType<T>;
     readonly accessToken: string;
@@ -165,11 +164,11 @@ export async function googleFormsFetchJson<T>(
   return { kind: "ok", value: args.schema.parse(body) };
 }
 
-export function formApiUrl(formId: string, suffix = ""): string {
+function formApiUrl(formId: string, suffix = ""): string {
   return `${GOOGLE_FORMS_API_BASE}/${encodeURIComponent(formId)}${suffix}`;
 }
 
-export function responsesListUrl(args: {
+function responsesListUrl(args: {
   readonly formId: string;
   readonly cursor?: string;
   readonly pageToken?: string;
@@ -221,7 +220,7 @@ export async function paginateGoogleFormResponses(
   return { kind: "ok", value: responses };
 }
 
-export async function newestGoogleFormResponseTime(
+async function newestGoogleFormResponseTime(
   args: {
     readonly accessToken: string;
     readonly formId: string;
@@ -358,10 +357,7 @@ async function createOrAdoptGoogleFormsWatch(
     return listed;
   }
   const adopted = listed.value.watches?.find((watch) => {
-    return (
-      watch.eventType === "RESPONSES" &&
-      watch.target?.topic.topicName === args.topicName
-    );
+    return watch.target?.topic.topicName === args.topicName;
   });
   return adopted
     ? { kind: "ok", value: adopted }
@@ -373,7 +369,7 @@ async function createOrAdoptGoogleFormsWatch(
       };
 }
 
-export async function deleteGoogleFormsWatch(
+async function deleteGoogleFormsWatch(
   args: {
     readonly accessToken: string;
     readonly formId: string;
@@ -397,7 +393,7 @@ export async function deleteGoogleFormsWatch(
   );
 }
 
-export function missingGoogleFormsWatch(error: GoogleFormsFetchError): boolean {
+function missingGoogleFormsWatch(error: GoogleFormsFetchError): boolean {
   return (
     error.status === 403 &&
     error.googleStatus === "PERMISSION_DENIED" &&
@@ -860,7 +856,7 @@ const stopGoogleFormsWatchState$ = command(
   },
 );
 
-export const reconcileGoogleFormsWatchState$ = command(
+const reconcileGoogleFormsWatchState$ = command(
   async (
     { set },
     args: {
@@ -991,7 +987,7 @@ export const reprojectGoogleFormsAutomationOwnership$ = command(
   },
 );
 
-export const prepareGoogleFormsWatchesForOwner$ = command(
+const prepareGoogleFormsWatchesForOwner$ = command(
   async (
     { get, set },
     args: {
@@ -1297,7 +1293,7 @@ export const prepareGoogleFormsResponseEventConfigForPersist$ = command(
   },
 );
 
-export interface PendingGoogleFormsWatchStop {
+interface PendingGoogleFormsWatchStop {
   readonly accessToken: string;
   readonly watches: readonly {
     readonly formId: string;

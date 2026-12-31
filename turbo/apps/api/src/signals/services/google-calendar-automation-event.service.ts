@@ -74,7 +74,6 @@ interface GoogleCalendarWebhookNotification {
   readonly channelToken: string;
   readonly resourceId: string;
   readonly resourceState: string;
-  readonly messageNumber: string | null;
 }
 
 interface CalendarEventContext {
@@ -309,7 +308,6 @@ function decodeCalendarWebhookHeaders(headers: Headers):
     channelToken,
     resourceId,
     resourceState,
-    messageNumber: headers.get("x-goog-message-number"),
   };
 }
 

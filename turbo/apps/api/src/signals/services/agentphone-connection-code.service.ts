@@ -23,7 +23,7 @@ const AGENTPHONE_CONNECTION_CODE_PATTERN = /^\d{8}$/u;
 const AGENTPHONE_CONNECTION_CODE_HASH_DOMAIN = "agentphone-connection-code:v1";
 const AGENTPHONE_CONNECTION_CODE_GENERATION_ATTEMPTS = 5;
 
-export interface AgentPhoneConnectionCode {
+interface AgentPhoneConnectionCode {
   readonly linkAttemptId?: string;
   readonly code: string;
   readonly expiresAt: Date;

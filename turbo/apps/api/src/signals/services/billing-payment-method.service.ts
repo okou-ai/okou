@@ -254,7 +254,7 @@ export async function routeBillingPurchasePreview(
   };
 }
 
-export type RevalidatedBillingPaymentMethodPreview =
+type RevalidatedBillingPaymentMethodPreview =
   | { readonly kind: "invalid_preview" }
   | {
       readonly kind: "continue";
@@ -311,7 +311,7 @@ export async function revalidateBillingPaymentMethodPreview(
     : { kind: "invalid_preview" };
 }
 
-export const loadActiveUsagePackBilling$ = command(
+const loadActiveUsagePackBilling$ = command(
   async (
     { get, set },
     args: { readonly orgId: string; readonly useWriteDb?: boolean },

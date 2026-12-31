@@ -59,7 +59,7 @@ const workspaceSubscriptionsListSchema = object({
   nextPageToken: string().optional(),
 });
 
-export interface PendingGoogleMeetSubscriptionDelete {
+interface PendingGoogleMeetSubscriptionDelete {
   readonly accessToken: string;
   readonly orgId: string;
   readonly subscriptionName: string;
@@ -81,7 +81,7 @@ export function googleWorkspaceEventsTopicName():
       };
 }
 
-export function googleMeetSubscriptionStateForCleanup(
+function googleMeetSubscriptionStateForCleanup(
   states: readonly GoogleWorkspaceSubscriptionStateRow[],
 ): GoogleWorkspaceSubscriptionStateRow | undefined {
   const topic = googleWorkspaceEventsTopicName();
@@ -260,7 +260,7 @@ async function workspaceSubscriptionOperation(
       };
 }
 
-export async function deletePreparedGoogleMeetSubscription(
+async function deletePreparedGoogleMeetSubscription(
   pending: PendingGoogleMeetSubscriptionDelete,
   signal: AbortSignal,
 ): Promise<void> {
@@ -586,7 +586,7 @@ const loadGoogleMeetSubscriptionStatesForOwner$ = command(
   },
 );
 
-export const pendingGoogleMeetSubscriptionDeleteForState$ = command(
+const pendingGoogleMeetSubscriptionDeleteForState$ = command(
   async (
     { set },
     args: {

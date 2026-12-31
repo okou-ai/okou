@@ -94,7 +94,7 @@ export async function verifyGooglePubSubPush(
   return email === expectedEmail ? { kind: "ok" } : { kind: "unauthorized" };
 }
 
-export interface RawGoogleEventAutomationRow {
+interface RawGoogleEventAutomationRow {
   readonly automation: AutomationRow;
   readonly workflowName: string;
   readonly workflowDisplayName: string | null;
@@ -261,7 +261,7 @@ export async function dispatchVerifiedGooglePubSubPush<TDecoded, TState>(
   };
 }
 
-export interface WatchOwnerScope {
+interface WatchOwnerScope {
   readonly orgId: string;
   readonly userId: string;
 }

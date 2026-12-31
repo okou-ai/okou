@@ -95,7 +95,7 @@ export function freeUsageSettlementSql(
       AND complete.claimed`;
 }
 
-export interface ConditionalDeduction {
+interface ConditionalDeduction {
   readonly id: string;
   readonly amount: number;
 }
@@ -197,7 +197,7 @@ export function requireConditionalDeductions(
   }
 }
 
-export function settlementBalanceValue(amount: number, expired: number) {
+function settlementBalanceValue(amount: number, expired: number) {
   // Preserve debt when nothing expired; expiry alone clamps the available
   // balance before the new charge, matching the existing wallet contract.
   const before =
@@ -282,11 +282,7 @@ export function settlementReceipt(
   };
 }
 
-export function settlementDebitValues(
-  amount: number,
-  expired: number,
-  at: Date,
-) {
+function settlementDebitValues(amount: number, expired: number, at: Date) {
   return { credits: settlementBalanceValue(amount, expired), updatedAt: at };
 }
 

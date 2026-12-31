@@ -21,8 +21,7 @@ import { formatIntegrationChatMessage$ } from "./integration-run-errors.service"
 
 const runEvents = alias(chatEvents, "run_events");
 
-export type ChannelChatDeliveryOutcome =
-  "delivered" | "failed" | "skipped_revoked";
+type ChannelChatDeliveryOutcome = "delivered" | "failed" | "skipped_revoked";
 
 export interface IntegrationLaunchSource {
   readonly eventId: string;
@@ -111,7 +110,7 @@ export function replyToFooter(mention: string | undefined): string | undefined {
   return mention ? `Reply to ${mention}` : undefined;
 }
 
-export function admissionFailureEventCondition(args: {
+function admissionFailureEventCondition(args: {
   readonly chatEventId: string;
   readonly chatThreadId: string;
 }) {

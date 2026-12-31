@@ -320,7 +320,7 @@ interface DefinitionInputBase {
   readonly fields: readonly CustomConnectorField[];
   readonly headerInjections: readonly CustomConnectorHeaderInjection[];
   readonly queryInjections: readonly CustomConnectorQueryInjection[];
-  readonly authMode?: CustomConnectorAuthMode;
+  readonly authMode: CustomConnectorAuthMode;
   readonly permissionBundleRef: CustomConnectorPermissionBundleRef | null;
   readonly skillMarkdown: string | null;
   readonly slug?: string;
@@ -1654,7 +1654,7 @@ function validateDefinitionAuth(
   input: DefinitionInput,
   fields: readonly CustomConnectorField[],
 ): CustomConnectorAuthMode | BadRequestResponse {
-  const authMode = input.authMode ?? "manual";
+  const { authMode } = input;
   if (authMode === "oauth" && fields.length > 0) {
     return badRequestMessage(
       "OAuth custom connectors cannot declare fields; remove all fields and their template references",
@@ -1662,7 +1662,7 @@ function validateDefinitionAuth(
   }
   const issue = customConnectorDefinitionFieldCompatibility({
     authMode,
-    kind: input.kind ?? "http",
+    kind: input.kind,
     fields,
   });
   if (issue === "automatic-requires-mcp") {
