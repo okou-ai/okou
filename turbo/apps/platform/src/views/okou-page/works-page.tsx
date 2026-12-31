@@ -1,4 +1,7 @@
-import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
+import {
+  ChannelConnectButton,
+  WorksChannelCardContent,
+} from "./components/works-channel-card-content.tsx";
 import { EmailCard } from "./email-card.tsx";
 import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-connect";
 import type { Command } from "ccstate";
@@ -13,24 +16,18 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { AlertTriangle, Settings, Link2, RefreshCw } from "lucide-react";
-import { surfaceVariants, Button, buttonVariants, cn } from "@okouai/ui";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@okouai/ui/components/ui/tooltip";
+  surfaceVariants,
+  Button,
+  buttonVariants,
+  ListGroupHeading,
+} from "@okouai/ui";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/validators/integrations-telegram";
 import type { TelegramBot } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverItem,
-  PopoverTrigger,
-} from "@okouai/ui/components/ui/popover";
+import { PopoverClose, PopoverItem } from "@okouai/ui/components/ui/popover";
 import {
   Dialog,
   DialogContent,
@@ -85,8 +82,8 @@ import { FeishuCard } from "./feishu-card.tsx";
 import type { DiscordOrgStatus } from "@okouai/api-contracts/contracts/integrations-discord";
 import { DiscordMark } from "./components/discord-mark.tsx";
 import {
+  canAuthorizeDiscord,
   discordDescription,
-  DiscordAuthorizationActions,
   DiscordAuthorizationError,
 } from "./discord-authorization-actions.tsx";
 import {
@@ -111,8 +108,6 @@ type ProviderCardActionsProps = {
   isAdmin: boolean;
   installUrl: string | null | undefined;
   connectUrl: string | null | undefined;
-  connectedDetail?: string | null;
-  connectedTestId: string;
   installTestId: string;
   connectTestId?: string;
   installLabel: string;
@@ -131,8 +126,6 @@ function ProviderCardActions({
   isAdmin,
   installUrl,
   connectUrl,
-  connectedDetail,
-  connectedTestId,
   installTestId,
   connectTestId,
   installLabel,
@@ -152,30 +145,13 @@ function ProviderCardActions({
       : null;
   return (
     <>
-      {isConnected ? (
-        <ConnectedIndicator
-          variant="text"
-          wrap
-          testId={connectedTestId}
-          connectedDetail={connectedDetail}
-        />
-      ) : null}
       {!isConnected && connectionUrl ? (
-        <Button
-          showTooltip
+        <ChannelConnectButton
           data-testid={needsInstallation ? installTestId : connectTestId}
-          variant="quiet"
-          size="icon-xs"
-          className="shrink-0 rounded-md border border-border/60"
-          aria-label={t(($) => {
-            return $.works.actions.connect;
-          })}
           onClick={() => {
             return openFreshOAuth(connectionUrl);
           }}
-        >
-          <Link2 aria-hidden="true" />
-        </Button>
+        />
       ) : null}
       {isConnected && (
         <ProviderCardMenu
@@ -230,18 +206,20 @@ function PermissionWarning({
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border/50 px-4 py-3">
-      <div className="flex items-start gap-2">
-        <AlertTriangle size={16} className="shrink-0 text-amber-500" />
-        <span className="min-w-0 flex-1 text-xs text-amber-600 dark:text-amber-400">
-          {message}
-        </span>
-      </div>
+    <div className="mx-5 flex items-start gap-3 border-t border-t-divider py-3">
+      <AlertTriangle
+        size={16}
+        className="mx-0.5 my-0.5 shrink-0 text-amber-500"
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 text-[13px] leading-5 text-muted-foreground">
+        {message}
+      </span>
       <Button
         showTooltip
         variant="quiet"
-        size="icon-xs"
-        className="shrink-0 self-end"
+        size="icon-sm"
+        className="-mr-2 -my-1.5 shrink-0"
         aria-label={t(($) => {
           return $.works.actions.updatePermissions;
         })}
@@ -348,8 +326,18 @@ function SlackCard({ displayName }: SlackCardProps) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="slack"
           loading={slackDataLoadable.state === "loading"}
-          actionsPlacement={isConnected ? "footer" : "header"}
+          status={
+            isConnected ? (
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                testId="slack-connected-indicator"
+                connectedDetail={slackData?.workspaceName}
+              />
+            ) : null
+          }
           icon={<ConnectorIcon icon={slackIcon} size={20} />}
           title={t(($) => {
             return $.works.slack.title;
@@ -363,38 +351,34 @@ function SlackCard({ displayName }: SlackCardProps) {
                   return $.works.channelExamples.slack;
                 })
           }
-          actions={
-            <>
-              <ProviderCardActions
-                isConnected={isConnected}
-                isInstalled={isInstalled}
-                isAdmin={isAdmin}
-                installUrl={slackData?.installUrl}
-                connectUrl={slackData?.connectUrl}
-                connectedDetail={slackData?.workspaceName}
-                connectedTestId="slack-connected-indicator"
-                installTestId="slack-install-button"
-                installLabel={t(($) => {
-                  return $.works.slack.install;
-                })}
-                moreOptionsLabel={t(($) => {
-                  return $.works.actions.moreOptions;
-                })}
-                disconnectLabel={t(($) => {
-                  return $.works.actions.disconnect;
-                })}
-                uninstallLabel={t(($) => {
-                  return $.works.actions.uninstall;
-                })}
-                disconnecting={disconnecting}
-                onDisconnect={() => {
-                  return detach(disconnect(pageSignal), Reason.DomCallback);
-                }}
-                onUninstall={() => {
-                  return setShowUninstallDialog(true);
-                }}
-              />
-            </>
+          action={
+            <ProviderCardActions
+              isConnected={isConnected}
+              isInstalled={isInstalled}
+              isAdmin={isAdmin}
+              installUrl={slackData?.installUrl}
+              connectUrl={slackData?.connectUrl}
+              installTestId="slack-install-button"
+              installLabel={t(($) => {
+                return $.works.slack.install;
+              })}
+              moreOptionsLabel={t(($) => {
+                return $.works.actions.moreOptions;
+              })}
+              disconnectLabel={t(($) => {
+                return $.works.actions.disconnect;
+              })}
+              uninstallLabel={t(($) => {
+                return $.works.actions.uninstall;
+              })}
+              disconnecting={disconnecting}
+              onDisconnect={() => {
+                return detach(disconnect(pageSignal), Reason.DomCallback);
+              }}
+              onUninstall={() => {
+                return setShowUninstallDialog(true);
+              }}
+            />
           }
         />
 
@@ -441,10 +425,10 @@ function DiscordDmSelection({
     };
   });
   return (
-    <div className="flex flex-col gap-2 border-t border-border p-4">
+    <div className="mx-5 flex flex-col gap-2 border-t border-t-divider pb-4 pt-3">
       <label
         htmlFor="discord-workspace"
-        className="text-sm font-medium text-foreground"
+        className="text-[13px] text-muted-foreground"
       >
         {t(($) => {
           return $.works.discord.defaultWorkspace;
@@ -469,7 +453,12 @@ function DiscordDmSelection({
           }
         }}
       >
-        <SelectTrigger id="discord-workspace" variant="neutral">
+        <SelectTrigger
+          id="discord-workspace"
+          variant="neutral"
+          size="sm"
+          className="w-full"
+        >
           <SelectValue
             placeholder={t(($) => {
               return $.works.discord.chooseWorkspace;
@@ -514,10 +503,13 @@ function DiscordCard() {
   const [selectionState, selectBinding] = useLoadableSet(
     selectDiscordDmBinding$,
   );
+  const [authorization, authorize] = useLoadableSet(startDiscordAuthorization$);
   const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const data = status.state === "hasData" ? status.data : null;
+  const canAuthorize = data !== null && canAuthorizeDiscord(data);
 
-  const cardActions = (
+  const menu = (
     <ProviderCardMenu
       moreOptionsLabel={t(($) => {
         return $.works.actions.moreOptions;
@@ -562,33 +554,49 @@ function DiscordCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="discord"
           loading={status.state === "loading"}
-          actionsPlacement={data?.isConnected ? "footer" : "header"}
+          status={
+            data?.isConnected ? (
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                testId="discord-connected-indicator"
+              />
+            ) : null
+          }
           showDescription={!data?.isConnected || !data.isAvailable}
           icon={<DiscordMark size={20} />}
           title={title}
           description={<DiscordCardDescription data={data} />}
-          actions={
-            <>
-              <DiscordAuthorizationActions
-                data={data}
-                disabled={disconnectState.state === "loading"}
+          action={
+            data?.isConnected ? (
+              menu
+            ) : canAuthorize ? (
+              <ChannelConnectButton
+                data-testid="discord-connect-button"
+                disabled={
+                  disconnectState.state === "loading" ||
+                  authorization.state === "loading"
+                }
+                onClick={() => {
+                  detach(authorize({}, viewSignal), Reason.DomCallback);
+                }}
               />
-              {data?.isConnected ? (
-                <>
-                  <ConnectedIndicator
-                    variant="text"
-                    wrap
-                    testId="discord-connected-indicator"
-                  />
-                  {cardActions}
-                </>
-              ) : null}
-            </>
+            ) : null
           }
         />
+        {canAuthorize && authorization.state === "hasError" && (
+          <DiscordAuthorizationError
+            error={authorization.error}
+            className="px-5 pb-4 text-[13px] leading-5"
+          />
+        )}
         {installation.state === "hasError" && (
-          <DiscordAuthorizationError error={installation.error} />
+          <DiscordAuthorizationError
+            error={installation.error}
+            className="px-5 pb-4 text-[13px] leading-5"
+          />
         )}
         {data?.isConnected && data.dmBindings.length > 1 ? (
           <DiscordDmSelection
@@ -672,8 +680,6 @@ function TeamsCard({ displayName }: { displayName: string }) {
       isAdmin={isAdmin}
       installUrl={connection.installUrl}
       connectUrl={connection.connectUrl}
-      connectedDetail={connectedDetail}
-      connectedTestId="teams-connected-indicator"
       installTestId="teams-install-button"
       connectTestId="teams-connect-button"
       installLabel={t(($) => {
@@ -705,14 +711,24 @@ function TeamsCard({ displayName }: { displayName: string }) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="teams"
           loading={teamsDataLoadable.state === "loading" && !teamsData}
-          actionsPlacement={isConnected ? "footer" : "header"}
+          status={
+            isConnected ? (
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                testId="teams-connected-indicator"
+                connectedDetail={connectedDetail}
+              />
+            ) : null
+          }
           icon={<ConnectorIcon icon={teamsIcon} size={20} />}
           title={t(($) => {
             return $.works.teams.title;
           })}
           description={description}
-          actions={cardActions}
+          action={cardActions}
         />
 
         <PermissionWarning
@@ -774,8 +790,18 @@ function GithubCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        channel="github"
         loading={githubDataLoadable.state === "loading"}
-        actionsPlacement={githubData?.isConnected ? "footer" : "header"}
+        status={
+          githubData?.isConnected ? (
+            <ConnectedIndicator
+              variant="text"
+              wrap
+              testId="github-connected-indicator"
+              connectedDetail={connectedDetail}
+            />
+          ) : null
+        }
         showDescription={!githubData?.isConnected || adminInstallRequired}
         icon={<ConnectorIcon icon={githubIcon} size={20} />}
         title={t(($) => {
@@ -790,57 +816,24 @@ function GithubCard() {
                 return $.works.channelExamples.github;
               })
         }
-        actions={
+        action={
           <>
-            {githubData?.isConnected ? (
-              <ConnectedIndicator
-                variant="text"
-                wrap
-                testId="github-connected-indicator"
-                connectedDetail={connectedDetail}
-              />
-            ) : null}
             {githubData && !githubData.isInstalled && githubData.installUrl ? (
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <a
-                        data-testid="github-install-button"
-                        href={githubData.installUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={t(($) => {
-                          return $.works.actions.connect;
-                        })}
-                        className={cn(
-                          buttonVariants({ variant: "quiet", size: "icon-xs" }),
-                          "shrink-0 rounded-md border border-border/60",
-                        )}
-                      >
-                        <Link2 size={16} aria-hidden="true" />
-                      </a>
-                    }
-                  />
-                  <TooltipContent>
-                    {t(($) => {
-                      return $.works.actions.connect;
-                    })}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            ) : null}
-            {githubData?.isInstalled && !githubData.isConnected ? (
-              <Button
-                showTooltip
-                data-testid="github-connect-button"
-                type="button"
-                variant="quiet"
-                size="icon-xs"
-                className="shrink-0 rounded-md border border-border/60"
-                aria-label={t(($) => {
+              <a
+                data-testid="github-install-button"
+                href={githubData.installUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "neutral", size: "sm" })}
+              >
+                {t(($) => {
                   return $.works.actions.connect;
                 })}
+              </a>
+            ) : null}
+            {githubData?.isInstalled && !githubData.isConnected ? (
+              <ChannelConnectButton
+                data-testid="github-connect-button"
                 disabled={connecting}
                 onClick={() => {
                   return detach(
@@ -848,9 +841,7 @@ function GithubCard() {
                     Reason.DomCallback,
                   );
                 }}
-              >
-                <Link2 aria-hidden="true" />
-              </Button>
+              />
             ) : null}
           </>
         }
@@ -877,7 +868,10 @@ function TelegramConnectionFeedback({
     return null;
   }
   return (
-    <p role="status" className="px-4 pb-2 text-sm text-muted-foreground">
+    <p
+      role="status"
+      className="px-5 pb-4 text-[13px] leading-5 text-muted-foreground"
+    >
       {t(($) => {
         return $.connectors.providerConnect.telegram.interrupted;
       })}
@@ -921,8 +915,18 @@ function TelegramCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        channel="telegram"
         loading={botsLoadable.state === "loading"}
-        actionsPlacement={bot?.isConnected ? "footer" : "header"}
+        status={
+          bot?.isConnected ? (
+            <ConnectedIndicator
+              variant="text"
+              wrap
+              testId="telegram-connected-indicator"
+              connectedDetail={connectedDetail}
+            />
+          ) : null
+        }
         showDescription={!bot?.isConnected || !configured}
         icon={<ConnectorIcon icon={telegramIcon} size={20} />}
         title={t(($) => {
@@ -941,81 +945,35 @@ function TelegramCard() {
                   return $.works.channelExamples.telegram;
                 })
         }
-        actions={
-          <>
-            {bot?.isConnected ? (
-              <>
-                <ConnectedIndicator
-                  variant="text"
-                  wrap
-                  testId="telegram-connected-indicator"
-                  connectedDetail={connectedDetail}
-                />
-                <Popover>
-                  <PopoverTrigger
-                    render={
-                      <Button
-                        showTooltip
-                        type="button"
-                        variant="quiet"
-                        size="icon-xs"
-                        className="shrink-0"
-                        aria-label={t(($) => {
-                          return $.works.actions.moreOptions;
-                        })}
-                      >
-                        <Settings />
-                      </Button>
-                    }
-                  />
-                  <PopoverContent
-                    align="end"
-                    className="flex w-40 flex-col gap-0.5 p-2"
-                  >
-                    <button
-                      type="button"
-                      disabled={disconnecting}
-                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
-                      onClick={() => {
-                        detach(
-                          disconnect(OFFICIAL_TELEGRAM_BOT_ID, pageSignal),
-                          Reason.DomCallback,
-                        );
-                      }}
-                    >
-                      {disconnecting
-                        ? t(($) => {
-                            return $.works.actions.disconnecting;
-                          })
-                        : t(($) => {
-                            return $.works.actions.disconnect;
-                          })}
-                    </button>
-                  </PopoverContent>
-                </Popover>
-              </>
-            ) : (
-              <Button
-                showTooltip
-                data-testid="telegram-connect-button"
-                variant="quiet"
-                size="icon-xs"
-                className="shrink-0 rounded-md border border-border/60"
-                aria-label={t(($) => {
-                  return $.works.actions.connect;
-                })}
-                disabled={!configured || connecting}
-                onClick={() => {
-                  detach(
-                    connect(OFFICIAL_TELEGRAM_BOT_ID, "works", pageSignal),
-                    Reason.DomCallback,
-                  );
-                }}
-              >
-                <Link2 aria-hidden="true" />
-              </Button>
-            )}
-          </>
+        action={
+          bot?.isConnected ? (
+            <ProviderCardMenu
+              moreOptionsLabel={t(($) => {
+                return $.works.actions.moreOptions;
+              })}
+              disconnectLabel={t(($) => {
+                return $.works.actions.disconnect;
+              })}
+              disconnecting={disconnecting}
+              onDisconnect={() => {
+                detach(
+                  disconnect(OFFICIAL_TELEGRAM_BOT_ID, pageSignal),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+          ) : (
+            <ChannelConnectButton
+              data-testid="telegram-connect-button"
+              disabled={!configured || connecting}
+              onClick={() => {
+                detach(
+                  connect(OFFICIAL_TELEGRAM_BOT_ID, "works", pageSignal),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+          )
         }
       />
       <TelegramConnectionFeedback
@@ -1026,7 +984,7 @@ function TelegramCard() {
   );
 }
 
-function ChannelCards({ className }: { readonly className: string }) {
+function ChannelCards() {
   const assistantName = useGet(assistantName$);
   // Owner-scoped cards remount per account so retained statuses never carry
   // over to a newly selected organization or user.
@@ -1034,14 +992,9 @@ function ChannelCards({ className }: { readonly className: string }) {
   const features = useLastResolved(featureSwitches$);
   const larkEnabled = features?.[FeatureSwitchKey.LarkIntegration] ?? false;
 
-  // Reserve two-line setup space before the first statuses arrive.
+  // A row fits two lines of text, so cards match before statuses arrive.
   return (
-    <div
-      className={cn(
-        "grid auto-rows-[minmax(7rem,auto)] grid-cols-1 gap-3",
-        className,
-      )}
-    >
+    <div className="grid auto-rows-[minmax(7.25rem,auto)] grid-cols-1 gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
       <SlackCard displayName={assistantName} />
       <TeamsCard key={`teams:${owner}`} displayName={assistantName} />
       <DiscordCard />
@@ -1057,18 +1010,24 @@ function ChannelCards({ className }: { readonly className: string }) {
   );
 }
 
-/** The channels inside Settings, whose dialog supplies title and scrolling. */
-export function ChannelsSection() {
+/**
+ * The channels on `/works` and inside Settings. Each supplies the title and the
+ * scrolling, and says which heading level comes next.
+ */
+export function ChannelsSection({ level = 3 }: { readonly level?: 2 | 3 }) {
   const { t } = useTranslation();
   return (
-    <div className="@container">
-      <ChannelAppDownloads />
-      <h3 className="mb-3 mt-5 border-t border-border pt-5 text-sm font-medium">
-        {t(($) => {
-          return $.works.apps.otherChannels;
-        })}
-      </h3>
-      <ChannelCards className="@xl:grid-cols-2 @3xl:grid-cols-3" />
+    <div className="@container flex flex-col gap-8">
+      <ChannelAppDownloads level={level} />
+      <section className="flex min-w-0 flex-col gap-3">
+        <ListGroupHeading
+          level={level}
+          title={t(($) => {
+            return $.works.apps.otherChannels;
+          })}
+        />
+        <ChannelCards />
+      </section>
     </div>
   );
 }
@@ -1102,15 +1061,9 @@ export function WorksPage() {
 
       <main className="flex min-h-0 flex-1 flex-col">
         <PageScrollArea className="px-4 pt-3 pb-safe-or-8 sm:px-6">
-          <div className="mx-auto mb-5 max-w-[900px]">
-            <ChannelAppDownloads />
+          <div className="mx-auto max-w-[900px]">
+            <ChannelsSection level={2} />
           </div>
-          <h2 className="mx-auto mb-3 max-w-[900px] border-t border-border pt-5 text-sm font-medium">
-            {t(($) => {
-              return $.works.apps.otherChannels;
-            })}
-          </h2>
-          <ChannelCards className="mx-auto max-w-[900px] sm:grid-cols-2 lg:grid-cols-3" />
         </PageScrollArea>
       </main>
     </div>

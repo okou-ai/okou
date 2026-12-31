@@ -1238,27 +1238,6 @@ export {
   type BuiltInGenerationResponse,
 } from "./built-in-generation";
 export {
-  voiceIoPolishSegmentsContract,
-  voiceIoPolishSegmentsRequestSchema,
-  voiceIoPolishResponseSchema,
-  VOICE_IO_POLISH_MAX_TEXT_CHARS,
-  type VoiceIoPolishSegmentsRequest,
-  type VoiceIoPolishSegmentsContract,
-  type VoiceIoPolishResponse,
-} from "./voice-io-polish";
-export {
-  voiceIoTranscribeContract,
-  voiceIoTranscribeSegmentResponseSchema,
-  type VoiceIoTranscribeContract,
-  type VoiceIoTranscribeSegmentResponse,
-} from "./voice-io-transcribe";
-export {
-  voiceIoQuotaContract,
-  audioInputQuotaResponseSchema,
-  type VoiceIoQuotaContract,
-  type AudioInputQuotaResponse,
-} from "./voice-io-quota";
-export {
   uploadsContract,
   type UploadsContract,
   type UploadPrepareResponse,

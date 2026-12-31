@@ -2,14 +2,14 @@ import { DEBUG_RUN_DURATIONS } from "@okouai/api-contracts/validators/user-prefe
 import { Button } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Bug, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { displayExactDateTimeFormat$ } from "../../../../../signals/locale-formatters.ts";
 import {
   updateUserPreference$,
   userPreferences$,
 } from "../../../../../signals/okou-page/settings/user-preferences.ts";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
+import { SettingsGroup, SettingsRow } from "../settings-list.tsx";
 import { pageSignal$ } from "../../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../../signals/utils.ts";
 import { BuildInfoBlock } from "../build-info-block.tsx";
@@ -31,82 +31,85 @@ function DebugRunBlock() {
   });
 
   return (
-    <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
-      <PreferenceCardRow
-        grouped
-        icon={Bug}
-        title={title}
-        description={t(($) => {
-          return $.settings.preferences.debug.runLogs.description;
-        })}
-        status={
-          <div role="status" className="text-sm text-muted-foreground">
-            {until && format ? (
-              <time dateTime={until}>
-                {t(
-                  ($) => {
-                    return $.settings.preferences.debug.runLogs.deadline;
-                  },
-                  { time: format.format(new Date(until)) },
-                )}
-              </time>
-            ) : null}
-          </div>
-        }
-      >
-        <div
-          role="group"
-          aria-label={title}
-          aria-describedby={warningId}
-          className="flex flex-wrap gap-1"
-        >
-          {DEBUG_RUN_DURATIONS.map((duration) => {
-            return (
-              <Button
-                key={duration}
-                type="button"
-                size="xs"
-                variant="neutral"
-                disabled={!preferences || save.state === "loading"}
-                onClick={() => {
-                  detach(
-                    update({ debugRunDuration: duration }, signal),
-                    Reason.DomCallback,
-                  );
-                }}
-              >
-                {duration}
-              </Button>
-            );
-          })}
+    <SettingsRow
+      setting="run-logs"
+      below
+      title={title}
+      description={t(($) => {
+        return $.settings.preferences.debug.runLogs.description;
+      })}
+      status={
+        <div role="status" className="text-[13px] text-muted-foreground">
+          {until && format ? (
+            <time dateTime={until}>
+              {t(
+                ($) => {
+                  return $.settings.preferences.debug.runLogs.deadline;
+                },
+                { time: format.format(new Date(until)) },
+              )}
+            </time>
+          ) : null}
         </div>
-      </PreferenceCardRow>
-      <p
-        id={warningId}
-        className="flex items-start gap-2 border-t border-surface-border bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+      }
+      extra={
+        <p
+          id={warningId}
+          className="mt-3 flex items-start gap-2 rounded-surface-compact bg-amber-500/10 px-3 py-2.5 text-[13px] text-amber-800 dark:text-amber-200"
+        >
+          <TriangleAlert
+            aria-hidden="true"
+            size={16}
+            className="mt-0.5 shrink-0"
+          />
+          {t(($) => {
+            return $.settings.preferences.debug.runLogs.warning;
+          })}
+        </p>
+      }
+    >
+      <div
+        role="group"
+        aria-label={title}
+        aria-describedby={warningId}
+        className="flex flex-wrap gap-1.5"
       >
-        <TriangleAlert
-          aria-hidden="true"
-          size={16}
-          className="mt-0.5 shrink-0"
-        />
-        {t(($) => {
-          return $.settings.preferences.debug.runLogs.warning;
+        {DEBUG_RUN_DURATIONS.map((duration) => {
+          return (
+            <Button
+              key={duration}
+              type="button"
+              size="sm"
+              variant="neutral"
+              className="px-2.5 tabular-nums"
+              disabled={!preferences || save.state === "loading"}
+              onClick={() => {
+                detach(
+                  update({ debugRunDuration: duration }, signal),
+                  Reason.DomCallback,
+                );
+              }}
+            >
+              {duration}
+            </Button>
+          );
         })}
-      </p>
-    </div>
+      </div>
+    </SettingsRow>
   );
 }
 
 export function DebugSection() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <BuildInfoBlock />
       <ConnectorCatalogReleaseBlock />
-      <OpenrouterPresetSettings />
-      <WelcomeThreadCard />
-      <IndexedDbDiagnosticsBlock />
-      <DebugRunBlock />
+      <SettingsGroup surfaceClassName="overflow-hidden">
+        <OpenrouterPresetSettings />
+        <WelcomeThreadCard />
+        <DebugRunBlock />
+        <IndexedDbDiagnosticsBlock />
+      </SettingsGroup>
     </div>
   );
 }

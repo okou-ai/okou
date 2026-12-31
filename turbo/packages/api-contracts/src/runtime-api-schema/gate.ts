@@ -80,6 +80,7 @@ export interface RuntimeApiGateInput {
   readonly iosAppStorePublishedVersion?: string | undefined;
   readonly iosPolicyErrors?: readonly string[];
   readonly iosSubmissionErrors?: readonly string[];
+  readonly iosRetiredComposerRoutes?: readonly string[];
   readonly iosTransforms?: readonly ClientResponseTransform[];
   readonly androidFloor?: NativeFloorChange;
   readonly androidPublishedVersion?: string;
@@ -146,6 +147,18 @@ export function evaluateRuntimeApiGate(
   const ios = nativeContext(input, nativeClients.ios, errors);
   const android = nativeContext(input, nativeClients.android, errors);
   const findings = input.findings.map((finding) => {
+    if (
+      finding.owner === "ios" &&
+      finding.kind === "route-removed" &&
+      input.iosRetiredComposerRoutes?.includes(finding.route)
+    ) {
+      return {
+        ...finding,
+        outcome: "proven" as const,
+        resolution:
+          "The build 435 audit and the supported TestFlight clients at the deployed 0.153.0 minimum exclude this composer route before App Store launch.",
+      };
+    }
     return classifyFinding(
       finding,
       finding.owner === "android"

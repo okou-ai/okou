@@ -10,6 +10,7 @@ export interface AgentToolsPromptInputs {
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled: boolean;
   readonly workspaceMcpOnly: boolean;
+  readonly driveUploadReview?: boolean;
   readonly calendarMcpOnly?: boolean;
   readonly contactsMcpOnly?: boolean;
   readonly workflowAsSkills: boolean;
@@ -28,6 +29,10 @@ export function buildAgentToolsPromptInputs(args: {
   const context = args.featureSwitchContext;
   return {
     ...googleAgentAccess(context),
+    driveUploadReview: isFeatureEnabled(
+      FeatureSwitchKey.DriveUploadReview,
+      context,
+    ),
     approvalPresentationEnabled: isFeatureEnabled(
       FeatureSwitchKey.ApprovalPresentation,
       context,
@@ -76,6 +81,9 @@ function googleToolsGuidance(args: AgentToolsPromptInputs) {
       "If Google requests approval, share the exact link and wait. Resume the saved call once. Stop on expiry or uncertainty.",
     args.workspaceMcpOnly &&
       `Use google-workspace-drive-mcp for supported Drive operations. Upload with --upload-file and contentMimeType, download with --output-file. Preserve the original format unless asked to convert. Resume once with the same file after approval. Drive may omit files ineligible for AI access. Use reviewed actions to revoke or reduce access, transfer ownership or restore files. Refer permanent deletion requests to Drive. Keep existing Drive ${item} triggers on their original connection.`,
+    args.workspaceMcpOnly &&
+      args.driveUploadReview &&
+      "In Web Chat, check all file sizes against okou mcp call --help before any Drive writes. If any exceeds the inline limit, request one member review for the whole batch. Use okou mcp request-drive-upload --help with the selected Drive MCP connection, exact existing destination folder ID and Okou file IDs. Only if further work is needed, use --callback-prompt for that work after all uploads succeed. Do not request another upload. Share the returned action link unchanged and stop. Never submit it yourself or use it after a refusal or uncertain write.",
     args.workspaceMcpOnly &&
       "Use only google-workspace-slides-mcp to read or update a presentation by ID. An existing link needs no Drive search. Finding, creating or exporting a deck requires separate Drive access. If unavailable, ask for an existing link or have the user create the deck. Verify both selected accounts before creating a deck to edit. Do not switch accounts, share a file or create another copy to resolve a permission error.",
     args.workspaceMcpOnly &&

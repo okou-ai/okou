@@ -5,6 +5,9 @@ import {
   getOnlyAvailableCatalogBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 import { detach, Reason } from "../utils.ts";
+import { chatActionChangedEvent } from "@okouai/api-contracts/validators/realtime";
+import { setAblyInvalidationLoop$ } from "../realtime.ts";
+import { prepareDriveReview$ } from "./drive-upload.ts";
 import { openIsolatedWindow } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
@@ -123,14 +126,18 @@ function handoffUrl(
 // document URL stays the action URL. Draft IDs never come from Markdown.
 type Review = { draft: MailDraftSignals } | { batch: MailDraftBatchSignals };
 
-function createMailReview(
+function createActionSubscriptions(
   descriptor: ActionDescriptor,
-  view$: Computed<Promise<ChatActionView | null>>,
+  { view$, subscribeDrive$ }: ReturnType<typeof createActionResource>,
 ) {
   const mail$ = state<Review | null>(null);
   const prepare$ = command(async ({ get, set }, signal: AbortSignal) => {
     const view = await get(view$);
     signal.throwIfAborted();
+    if (view?.status === "pending" && view.dialog.driveUpload) {
+      set(subscribeDrive$, signal);
+      return;
+    }
     if (
       !descriptor.threadId ||
       view?.status !== "pending" ||
@@ -159,7 +166,7 @@ function createMailReview(
   return {
     // The thread registry owns a single subscription even if the same
     // action is mounted in multiple messages or in both panes.
-    subscribeMail$: command(({ set }, signal: AbortSignal) => {
+    subscribe$: command(({ set }, signal: AbortSignal) => {
       detach(set(prepare$, signal), Reason.Deferred);
     }),
     mail$: computed((get) => {
@@ -236,10 +243,9 @@ function createDecisionSignals(
     Promise<string | undefined>,
     [ChatActionDecision, object, AbortSignal]
   >,
-  reload$: ReturnType<typeof state<number>>,
+  watchReturn$: ReturnType<typeof watchReturn>,
   details$: ReturnType<typeof state<object | null>>,
 ) {
-  const watchReturn$ = watchReturn(reload$);
   // Exclude competing choices across separate occurrences of this action.
   const saving$ = state(false);
   const operation$ = state<Promise<void> | null>(null);
@@ -369,6 +375,9 @@ const prepareDecision$ = command(
     decision: ChatActionDecision,
     signal: AbortSignal,
   ): Promise<ChatActionDecision | undefined> => {
+    if (decision.choice === "respond" && view.dialog.driveUpload) {
+      return set(prepareDriveReview$, view, decision, signal);
+    }
     if (decision.choice !== "approve") {
       return decision;
     }
@@ -452,12 +461,83 @@ function approvalView(
   });
 }
 
-export function createChatActionSignals(descriptor: ActionDescriptor) {
+function createActionResource(descriptor: ActionDescriptor) {
   const { actionId } = descriptor;
   const params = { actionId };
   const saved$ = state<ChatActionView | null | undefined>(undefined);
   const reload$ = state(0);
   const view$ = approvalView(descriptor, saved$, reload$);
+  const invalidate$ = command(({ set }) => {
+    set(saved$, undefined);
+    set(reload$, (n) => {
+      return n + 1;
+    });
+  });
+  const subscribeDrive$ = command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "member",
+        topic: chatActionChangedEvent(actionId),
+        invalidations: [invalidate$],
+        reconcile: true,
+      },
+      signal,
+    );
+  });
+  const decide$ = command(
+    (
+      { get, set },
+      view: ChatActionView,
+      body: ChatActionDecision,
+      signal: AbortSignal,
+    ) => {
+      const submit = async () => {
+        const response = await accept(
+          get(apiClient$)(chatActionsContract).decide({
+            params,
+            body,
+            fetchOptions: { signal },
+          }),
+          [200, 202, 404, 409],
+          signal,
+          { showErrorToast: false },
+        );
+        signal.throwIfAborted();
+        if (response.status === 200) {
+          // A fast Drive worker can publish the next receipt before the POST returns.
+          // Let the pending read refresh instead of caching an older checkpoint.
+          if (!view.dialog.driveUpload || response.body.status !== "pending") {
+            set(saved$, validateAction(descriptor, response.body));
+          }
+        } else if (response.status === 404) {
+          set(saved$, null);
+        }
+        return response;
+      };
+      // Always invalidate the pending read. A confirmed response is already
+      // cached. Otherwise the next view comes from GET, including after a lost reply.
+      return submit().finally(() => {
+        if (!signal.aborted) {
+          set(reload$, (version) => {
+            return version + 1;
+          });
+        }
+      });
+    },
+  );
+  return {
+    view$,
+    decide$,
+    invalidate$,
+    subscribeDrive$,
+    watchReturn$: watchReturn(reload$),
+  };
+}
+
+export function createChatActionSignals(descriptor: ActionDescriptor) {
+  const action = createActionResource(descriptor);
+  const { view$ } = action;
   const selected$ = state<ComputerAccessDuration | undefined>(undefined);
   const details$ = state<object | null>(null);
   const changed$ = state(false);
@@ -473,6 +553,9 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       if (view?.status !== "pending") {
         return;
       }
+      if (decision.choice === "respond" && view.dialog.driveProgress?.review) {
+        set(details$, null);
+      }
       const body = await set(prepareDecision$, view, decision, signal);
       signal.throwIfAborted();
       if (
@@ -482,35 +565,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
       ) {
         return;
       }
-      const submit = async () => {
-        const response = await accept(
-          get(apiClient$)(chatActionsContract).decide({
-            params,
-            body,
-            fetchOptions: { signal },
-          }),
-          [200, 202, 404, 409],
-          signal,
-          { showErrorToast: false },
-        );
-        signal.throwIfAborted();
-        if (response.status === 200) {
-          set(saved$, validateAction(descriptor, response.body));
-          set(changed$, false);
-        } else if (response.status === 404) {
-          set(saved$, null);
-        }
-        return response;
-      };
-      // Always invalidate the pending read. A confirmed response is already
-      // cached. Otherwise the next view comes from GET, including after a lost reply.
-      const response = await submit().finally(() => {
-        if (!signal.aborted) {
-          set(reload$, (version) => {
-            return version + 1;
-          });
-        }
-      });
+      const response = await set(action.decide$, view, body, signal);
       signal.throwIfAborted();
       if (response.status === 202) {
         return handoffUrl(view, decision, response.body.url);
@@ -519,11 +574,12 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         set(selected$, undefined);
         const current = await get(view$);
         signal.throwIfAborted();
-        const review = current?.status === "pending";
-        set(changed$, review);
-        set(details$, review ? surface : null);
+        const pending = current?.status === "pending";
+        set(changed$, pending);
+        set(details$, pending && !view.dialog.driveUpload ? surface : null);
         return;
       }
+      set(changed$, false);
       set(details$, null);
       return undefined;
     },
@@ -531,16 +587,12 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
   return {
     ...descriptor,
     view$,
-    ...createMailReview(descriptor, view$),
+    ...createActionSubscriptions(descriptor, action),
+    subscribeDrive$: action.subscribeDrive$,
     icon$: createApprovalIcon(view$),
     permissions$: approvalPermissions(view$),
-    ...createDecisionSignals(decide$, reload$, details$),
-    reload$: command(({ set }) => {
-      set(saved$, undefined);
-      set(reload$, (n) => {
-        return n + 1;
-      });
-    }),
+    ...createDecisionSignals(decide$, action.watchReturn$, details$),
+    reload$: action.invalidate$,
     details$: computed((get) => {
       return get(details$);
     }),
@@ -568,7 +620,7 @@ export function createChatActionRegistry() {
     },
     createChatActionSignals,
     (signals) => {
-      return signals.subscribeMail$;
+      return signals.subscribe$;
     },
   );
 }

@@ -199,13 +199,11 @@ class ApiTransport(
         service: Service<S>,
         success: Int,
         renewOnUnauthorized: Boolean,
-        allowNoContent: Boolean = false,
         request: suspend S.(String) -> Response<T>,
     ): Response<T> =
         send(
             success = success,
             renewOnUnauthorized = renewOnUnauthorized,
-            allowNoContent = allowNoContent,
         ) {
             service.writes.request(it)
         }
@@ -221,7 +219,6 @@ class ApiTransport(
     private suspend fun <T> send(
         success: Int,
         renewOnUnauthorized: Boolean,
-        allowNoContent: Boolean = false,
         request: suspend (String) -> Response<T>,
     ): Response<T> =
         withContext(dispatcher) {
@@ -251,8 +248,7 @@ class ApiTransport(
                 }
             currentCoroutineContext().ensureActive()
             checkAccess()
-            if (response.code() != success && !(allowNoContent && response.code() == 204))
-                throw ApiFailure.IncompatibleResponse()
+            if (response.code() != success) throw ApiFailure.IncompatibleResponse()
             response
         }
 

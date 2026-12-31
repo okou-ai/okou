@@ -1,3 +1,7 @@
+import {
+  notifyDriveUpload$,
+  submitDriveUpload$,
+} from "../services/drive-upload-action";
 import { reviewAccess } from "../services/workspace-review";
 import { approveWorkspace$ } from "../services/workspace-decision";
 import { submitAttachments$ } from "./gmail-run-attachments";
@@ -88,12 +92,14 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     ? { status: 201 as const, body: result }
     : conflict("Cannot create this approval in the current context.");
 });
-// A Workspace action is a member confirmation. Expose its reviewed scope
+// Workspace and batch Drive actions use member confirmation. Expose their scope
 // in the existing client format. Only the Web review can authorize the
 // operation, and the decision handler always uses the stored request.
+// The action ID is distinct from any later Google challenge.
 function publicView(view: ActionReview): ChatActionView {
   const request: ChatActionView["request"] =
-    view.request.actionType === "google.workspace"
+    view.request.actionType === "google.workspace" ||
+    view.request.actionType === "drive.upload"
       ? {
           actionType: "mcp.elicitation",
           arguments: {
@@ -143,10 +149,14 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
     get(queryOf(chatActionsContract.get)).details === "grouped",
   );
+  return actionResponse(result);
+});
+
+function actionResponse(result: LoadedChatAction | undefined) {
   return result
     ? { status: 200 as const, body: publicView(result.view) }
     : missing;
-});
+}
 
 const readToolConfirmation$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -269,7 +279,8 @@ const commit$ = command(
         }
       }
     }
-    let resource = sql`TRUE`;
+    // A cancellation can only beat the first approval, never an accepted transfer.
+    let resource = sql`(${chatActionRequests.actionType} <> 'drive.upload' OR ${chatActionRequests.openedAt} IS NULL)`;
     if (decision.choice === "continue") {
       if (
         request.actionType !== "bank.access" ||
@@ -503,6 +514,29 @@ const respondAction$ = command(
     );
   },
 );
+const submitBatch$ = command(
+  async (
+    { set },
+    current: LoadedChatAction,
+    decision: Extract<ChatActionDecision, { choice: "respond" }>,
+    signal: AbortSignal,
+  ) => {
+    const submitted = await set(submitDriveUpload$, current, decision, signal);
+    signal.throwIfAborted();
+    if (!submitted) {
+      return changed;
+    }
+    const accepted = await set(
+      loadChatAction$,
+      current.row,
+      current.row.id,
+      signal,
+    );
+    signal.throwIfAborted();
+    return actionResponse(accepted);
+  },
+);
+
 const continueAttachmentAction$ = command(
   async (
     { set },
@@ -542,6 +576,23 @@ const continueAttachmentAction$ = command(
     return saved?.view.status === "approved"
       ? { status: 200 as const, body: publicView(saved.view) }
       : changed;
+  },
+);
+
+const publishDecision$ = command(
+  async ({ set }, { row, view }: LoadedChatAction, signal: AbortSignal) => {
+    if (!row.chatThreadId) {
+      return;
+    }
+    if (view.continued) {
+      await set(dispatchChatAction$, row.orgId, row.chatThreadId, signal);
+      signal.throwIfAborted();
+    }
+    if (row.actionType === "drive.upload") {
+      await set(notifyDriveUpload$, row, row.id);
+    } else {
+      await set(publishChatThreadDetailChangedSafely$, row, row.chatThreadId);
+    }
   },
 );
 
@@ -588,6 +639,9 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
   }
+  if (decision.choice === "respond" && row.actionType === "drive.upload") {
+    return set(submitBatch$, current, decision, signal);
+  }
   const won =
     decision.choice === "workspace" &&
     view.request.actionType === "google.workspace"
@@ -610,11 +664,8 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!final?.row.outcome) {
     return changed;
   }
-  if (won && row.chatThreadId) {
-    if (final.view.continued) {
-      await set(dispatchChatAction$, owner.orgId, row.chatThreadId, signal);
-    }
-    await set(publishChatThreadDetailChangedSafely$, owner, row.chatThreadId);
+  if (won) {
+    await set(publishDecision$, final, signal);
   }
   return { status: 200 as const, body: publicView(final.view) };
 });

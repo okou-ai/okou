@@ -1434,19 +1434,6 @@
 },
 {
   "operations": [
-    {"method":"POST","path":"/api/voice-io/polish/segments","body":3},
-    {"method":"GET","path":"/api/voice-io/quota"},
-    {"method":"POST","path":"/api/voice-io/transcribe/segment","binary":true}
-  ],
-  "rules": [
-    {"never":true},
-    {"maxLength":262144,"minLength":1,"trim":true,"types":["string"]},
-    {"items":1,"maxItems":128,"minItems":1,"types":["array"]},
-    {"additionalProperties":0,"properties":{"segments":2},"required":["segments"],"types":["object"]}
-  ]
-},
-{
-  "operations": [
     {"method":"GET","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":1},
     {"method":"POST","path":"/api/web/chats/:threadId/gmail-attachments/:sourceEventId","pathParams":1,"body":5},
     {"method":"GET","path":"/api/web/file-url","query":7}

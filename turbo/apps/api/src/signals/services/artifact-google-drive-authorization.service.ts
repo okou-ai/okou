@@ -110,7 +110,7 @@ export const chatGoogleDriveAccount$ = command(
   },
 );
 
-function resolveChatDriveAccount(
+export function resolveChatDriveAccount(
   rows: Parameters<typeof chatConnectorExecutionFromRows>[0],
   args: { readonly threadId: string; readonly connectionId?: string },
   allowDriveMcp: boolean,
@@ -139,11 +139,17 @@ interface DriveMember {
   readonly orgId: string;
   readonly userId: string;
 }
+const drivePermissions = Object.freeze({
+  save: ["search_files", "create_file", "files.write"],
+  download: ["download_file_content", "files.get", "files.export"],
+  metadata: ["get_file_metadata", "files.get"],
+  status: ["search_files"],
+} as const);
 export const driveActionDenied$ = command(
   async (
     { set },
     owner: DriveMember,
-    operation: "save" | "download" | "status",
+    operation: keyof typeof drivePermissions,
     signal: AbortSignal,
   ) => {
     const [denial] = await set(writeDb$)
@@ -158,10 +164,7 @@ export const driveActionDenied$ = command(
           or(isNull(grants.expiresAt), gt(grants.expiresAt, nowDate())),
           inArray(grants.permission, [
             "files.read",
-            ...(operation === "download"
-              ? ["download_file_content", "files.get", "files.export"]
-              : ["search_files"]),
-            ...(operation === "save" ? ["create_file", "files.write"] : []),
+            ...drivePermissions[operation],
           ]),
         ),
       )
@@ -184,6 +187,9 @@ export const matchingDriveOAuth$ = command(
     const [row] = await set(writeDb$)
       .select({
         connectionId: connectors.id,
+        sourceEmail: source.externalEmail,
+        sourceSubject: source.externalId,
+        sourceIssuer: source.externalIssuer,
         allowed: memberConnectorAccountAllowedSql(),
         needsReconnect: connectors.needsReconnect,
       })
@@ -344,7 +350,7 @@ const resolveHostedDriveArtifact$ = command(
   },
 );
 
-const ownedDriveFileById$ = command(
+export const ownedDriveFileById$ = command(
   async (
     { set },
     args: {

@@ -12,19 +12,16 @@ import {
   providerTransportReason,
   type ProviderTransportReason,
 } from "./provider-transport";
-import type { VoiceCompletionRequest } from "./voice-completion-types";
 import {
   openRouterChat,
   mediaPart,
   parseChatCompletion,
   auxiliaryModelOptions,
   OPENROUTER_MEDIA_MODEL,
-  type AuxiliaryModel,
 } from "./openrouter-models";
 
 const L = logger("OpenRouterVoice");
 export const OPENROUTER_VOICE_MAX_OUTPUT_TOKENS = 65_536;
-export const VOICE_INPUT_MODEL = OPENROUTER_MEDIA_MODEL;
 type OpenRouterVoiceFailureReason =
   | ProviderTransportReason
   | "http"
@@ -36,10 +33,7 @@ type OpenRouterVoiceFailureReason =
   | "empty_output"
   | "invalid_output";
 
-type OpenRouterVoiceDiagnosticOwner = "provider" | "segment";
-
 interface OpenRouterVoiceDiagnostics {
-  readonly operation?: string;
   readonly promptTokens?: number;
   readonly candidateTokens?: number;
   readonly thoughtTokens?: number;
@@ -47,7 +41,6 @@ interface OpenRouterVoiceDiagnostics {
   readonly totalTokens?: number;
   readonly candidateCharacters?: number;
   readonly finishReason?: string;
-  readonly maxOutputTokens?: number;
   readonly providerModelVersion?: string;
 }
 
@@ -56,28 +49,16 @@ export class OpenRouterVoiceError extends Error {
     readonly status: number,
     readonly reason: OpenRouterVoiceFailureReason,
     readonly diagnostics: OpenRouterVoiceDiagnostics = {},
-    readonly diagnosticOwner: OpenRouterVoiceDiagnosticOwner = "provider",
   ) {
     super("OpenRouter voice request failed");
     this.name = "OpenRouterVoiceError";
   }
-
-  get temporary(): boolean {
-    return (
-      this.reason === "network" ||
-      this.reason === "upstream_timeout" ||
-      (this.reason === "http" &&
-        [429, 500, 502, 503, 504].includes(this.status))
-    );
-  }
 }
 
-export function openRouterVoiceDiagnosticFields(error: OpenRouterVoiceError) {
-  const diagnostics = error.diagnostics;
+function openRouterVoiceDiagnosticFields(
+  diagnostics: OpenRouterVoiceDiagnostics,
+) {
   return {
-    ...(diagnostics.operation === undefined
-      ? {}
-      : { operation: diagnostics.operation }),
     ...(diagnostics.promptTokens === undefined
       ? {}
       : { prompt_tokens: diagnostics.promptTokens }),
@@ -99,9 +80,6 @@ export function openRouterVoiceDiagnosticFields(error: OpenRouterVoiceError) {
     ...(diagnostics.finishReason === undefined
       ? {}
       : { finish_reason: diagnostics.finishReason }),
-    ...(diagnostics.maxOutputTokens === undefined
-      ? {}
-      : { max_output_tokens: diagnostics.maxOutputTokens }),
     ...(diagnostics.providerModelVersion === undefined
       ? {}
       : { provider_model_version: diagnostics.providerModelVersion }),
@@ -202,66 +180,48 @@ function parseVoiceResponse<T>(
   return result.ok;
 }
 
-export async function generateOpenRouterVoice<T>(
+export interface VoiceClipAudio {
+  readonly data: string;
+  readonly mimeType: string;
+}
+
+const transcriptSchema = {
+  name: "ordered_voice_transcript",
+  strict: true,
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    properties: { transcript: { type: "string" } },
+    required: ["transcript"],
+  },
+} as const;
+
+export async function transcribeOpenRouterClips<T>(
   key: string,
-  args: VoiceCompletionRequest & {
-    readonly model: AuxiliaryModel;
-    /** Bounds generation time as well as size; a looping model runs to this cap. */
+  args: {
+    readonly clips: readonly VoiceClipAudio[];
     readonly maxOutputTokens: number;
-    readonly timeoutMs?: number;
-    readonly diagnosticOwner?: OpenRouterVoiceDiagnosticOwner;
+    readonly timeoutMs: number;
   },
   parseResponse: (content: string, usage: unknown) => T,
   parentSignal: AbortSignal,
 ): Promise<T> {
   parentSignal.throwIfAborted();
-  const signal =
-    args.timeoutMs === undefined
-      ? parentSignal
-      : AbortSignal.any([parentSignal, deadlineAfter(args.timeoutMs)]);
-  const content =
-    typeof args.content === "string"
-      ? args.content
-      : args.content.map((part) => {
-          return part.type === "audio"
-            ? mediaPart({
-                mimeType: part.audio.mimeType ?? "audio/wav",
-                data: part.audio.data,
-              })
-            : part;
-        });
-  const schema = args.jsonSchema;
-  const options = auxiliaryModelOptions(args.model, 0);
+  const signal = AbortSignal.any([parentSignal, deadlineAfter(args.timeoutMs)]);
+  const options = auxiliaryModelOptions(OPENROUTER_MEDIA_MODEL, 0);
   const body = JSON.stringify({
     ...options,
     provider: { ...options.provider, allow_fallbacks: false },
     messages: [
-      { role: "system", content: args.systemPrompt },
-      { role: "user", content },
+      {
+        role: "system",
+        content:
+          "Faithfully transcribe these audio clips in order in their original languages. Return the speech as text. For silence return an empty transcript.",
+      },
+      { role: "user", content: args.clips.map(mediaPart) },
     ],
     max_tokens: args.maxOutputTokens,
-    ...(schema && {
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: schema.name,
-          strict: true,
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: Object.fromEntries(
-              Object.entries(schema.properties).map(([key, property]) => {
-                return [
-                  key,
-                  { type: "string", description: property.description },
-                ];
-              }),
-            ),
-            required: schema.required,
-          },
-        },
-      },
-    }),
+    response_format: { type: "json_schema", json_schema: transcriptSchema },
   });
   return await onRejection(
     (async () => {
@@ -271,11 +231,7 @@ export async function generateOpenRouterVoice<T>(
       );
       signal.throwIfAborted();
       const result = await openRouterIo(
-        readBoundedResponseText(
-          response,
-          args.jsonSchema ? 1024 * 1024 : 2 * 1024 * 1024,
-          signal,
-        ),
+        readBoundedResponseText(response, 1024 * 1024, signal),
         signal,
       );
       signal.throwIfAborted();
@@ -290,25 +246,15 @@ export async function generateOpenRouterVoice<T>(
         ? new OpenRouterVoiceError(503, "upstream_timeout")
         : cause;
       if (error instanceof OpenRouterVoiceError) {
-        const ownedError = new OpenRouterVoiceError(
-          error.status,
-          error.reason,
-          {
-            ...error.diagnostics,
-            maxOutputTokens: args.maxOutputTokens,
-            operation: args.jsonSchema?.name ?? "plain_text_polish",
-          },
-          args.diagnosticOwner ?? "provider",
-        );
-        if (ownedError.diagnosticOwner === "provider") {
-          L.warn("OpenRouter voice request rejected", {
-            model: args.model,
-            status: ownedError.status,
-            reason: ownedError.reason,
-            ...openRouterVoiceDiagnosticFields(ownedError),
-          });
-        }
-        throw ownedError;
+        L.warn("OpenRouter voice request rejected", {
+          model: OPENROUTER_MEDIA_MODEL,
+          status: error.status,
+          reason: error.reason,
+          max_output_tokens: args.maxOutputTokens,
+          operation: transcriptSchema.name,
+          ...openRouterVoiceDiagnosticFields(error.diagnostics),
+        });
+        throw error;
       }
     },
   );

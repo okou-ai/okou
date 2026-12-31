@@ -141,6 +141,9 @@ function renderGroup(
   const operations = routes.map(({ id, path, method, request }) => {
     const source = sources.get(id);
     if (!source) throw new Error(`Missing iOS route binding for ${id}`);
+    if (request.body?.kind === "opaque" && !isNoBody(source.body)) {
+      throw new Error(`Missing iOS fixture body validator for ${id}`);
+    }
     return JSON.stringify({
       method,
       path,
@@ -150,9 +153,6 @@ function renderGroup(
         request.body?.kind === "opaque"
           ? undefined
           : rules.snapshot(request.body, source.body),
-      ...(request.body?.kind === "opaque" && !isNoBody(source.body)
-        ? { binary: true }
-        : {}),
     });
   });
   return `{\n  "operations": ${lines(operations)},\n  "rules": ${lines(rules.entries)}\n}`;

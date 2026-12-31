@@ -158,6 +158,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.DriveUploadReview]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Review a batch of files in Chat and save them to one Google Drive folder.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {
     maintainer: "bingjie@okou.ai",
     description:

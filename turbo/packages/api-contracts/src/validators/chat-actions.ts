@@ -4,11 +4,13 @@ import {
   discriminatedUnion,
   enum as zEnum,
   int,
+  record,
   iso,
   literal,
   object,
   string,
   uuid,
+  union,
   type infer as Infer,
   email,
 } from "zod";
@@ -24,7 +26,81 @@ import { elicitationActionPayloadSchema } from "../validators/mcp-elicitation";
 import { mcpElicitationConsumedSchema } from "../contracts/mcp-elicitation-schemas";
 import { gmailAutomationEventConfigSchema } from "../validators/gmail-automation";
 
+import {
+  driveAnswerSchema,
+  driveApprovalSchema,
+  driveOAuthReviewSchema,
+} from "./drive-review";
+
 const id = uuid();
+const driveFolderId = string().regex(/^[a-zA-Z0-9_-]{1,256}$/u);
+const drive = object({
+  actionType: literal("drive.upload"),
+  arguments: object({
+    connectionId: id,
+    folderId: driveFolderId,
+    fileIds: array(id)
+      .min(1)
+      .max(100)
+      .refine((ids) => {
+        return (
+          new Set(
+            ids.map((value) => {
+              return value.toLowerCase();
+            }),
+          ).size === ids.length
+        );
+      }),
+  }).strict(),
+}).strict();
+
+// The member reviews a server snapshot. Only opaque file and folder IDs are
+// accepted from the Run and the browser cannot submit a different destination.
+const driveUpload = object({
+  folderId: driveFolderId,
+  folderName: string().min(1).optional(),
+  email: email(),
+  account: string(),
+  memberConnectionId: id.optional(),
+  files: array(
+    object({
+      id,
+      name: string().min(1),
+      size: int().positive(),
+      revision: string(),
+      resumable: boolean(),
+    }),
+  ).min(1),
+});
+// Drive member confirmations use the standard respond/accept envelope.
+// Only these flat fields belong to the reply. The server chooses the file.
+const revision = int().nonnegative();
+export const driveReviewContentSchema = union([
+  object({ revision, authorizedConnectionId: id.optional() }).strict(),
+  driveAnswerSchema.extend({ revision }).strict(),
+]);
+export type DriveReviewContent = Infer<typeof driveReviewContentSchema>;
+export const driveProgressSchema = object({
+  revision: int().nonnegative(),
+  files: record(
+    id,
+    zEnum([
+      "queued",
+      "uploading",
+      "uploaded",
+      "failed",
+      "unconfirmed",
+      "refused",
+      "review",
+    ]),
+  ),
+  review: object({
+    fileId: id,
+    approval: driveApprovalSchema.optional(),
+    oauth: driveOAuthReviewSchema.optional(),
+  }).optional(),
+});
+export type DriveProgress = Infer<typeof driveProgressSchema>;
 const remote = object({
   actionType: literal("remote.access"),
   arguments: object({ items: remoteBatchItems }).strict(),
@@ -156,6 +232,7 @@ const publicAction = discriminatedUnion("actionType", [
 export const chatActionSchema = discriminatedUnion("actionType", [
   ...publicAction.options,
   workspaceAction,
+  drive,
 ]);
 export type ChatAction = Infer<typeof chatActionSchema>;
 // Groups are a presentation of the server-verified scope. Decisions still
@@ -176,6 +253,8 @@ const detailGroup = object({
 }).strict();
 
 const publicDialog = object({
+  driveUpload: driveUpload.optional(),
+  driveProgress: driveProgressSchema.optional(),
   connectorTarget: connectorAccountTargetSchema.optional(),
   title: string().min(1),
   description: string(),

@@ -2,7 +2,7 @@ import type { EmailSubscriptionResponse } from "@okouai/api-contracts/contracts/
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastResolved, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { AlertCircle, Mail } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -11,7 +11,7 @@ import {
 } from "../../../../signals/okou-page/settings/email-subscription.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 function EmailSubscriptionStatus({
   preference,
@@ -70,10 +70,8 @@ export function EmailSubscriptionSettings() {
       });
 
   return (
-    <PreferenceCardRow
-      icon={Mail}
-      grouped
-      iconContainerClassName="h-10 w-10 rounded-xl bg-gray-50"
+    <SettingsRow
+      setting="email-updates"
       title={t(($) => {
         return $.settings.preferences.emailSubscription.title;
       })}
@@ -83,6 +81,7 @@ export function EmailSubscriptionSettings() {
       <div className="flex shrink-0 items-center gap-2">
         {preference ? (
           <Switch
+            size="compact"
             aria-label={t(($) => {
               return $.settings.preferences.emailSubscription.title;
             })}
@@ -91,9 +90,9 @@ export function EmailSubscriptionSettings() {
             onCheckedChange={handleToggle}
           />
         ) : (
-          <div className="h-6 w-11 rounded-full bg-muted" aria-hidden="true" />
+          <div className="h-5 w-9 rounded-full bg-muted" aria-hidden="true" />
         )}
       </div>
-    </PreferenceCardRow>
+    </SettingsRow>
   );
 }

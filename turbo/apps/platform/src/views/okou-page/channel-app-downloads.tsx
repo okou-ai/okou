@@ -1,9 +1,20 @@
 import { LinuxInstall } from "./linux-install.tsx";
+import {
+  SettingsGroup,
+  SettingsRow,
+} from "./components/settings/settings-list.tsx";
 import { useGet, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Download, QrCode, Terminal, X } from "lucide-react";
+import {
+  Download,
+  Laptop,
+  QrCode,
+  Smartphone,
+  Terminal,
+  X,
+} from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { Badge, Button, IconButton, surfaceVariants } from "@okouai/ui";
+import { Badge, Button } from "@okouai/ui";
 import {
   Popover,
   PopoverClose,
@@ -17,10 +28,6 @@ import {
   desktopDownloadSupportStatus$,
   OKOU_DESKTOP_DOWNLOAD_URL,
 } from "../../signals/okou-page/computer-use-hosts.ts";
-import {
-  channelDesktopAppIllustrationImg,
-  channelIosAppIllustrationImg,
-} from "./platform-assets.ts";
 
 const IOS_TESTFLIGHT_URL = "https://testflight.apple.com/join/3PE6Vyrz";
 
@@ -30,14 +37,14 @@ function IosDownload() {
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="neutral" size="xs" />}>
+      <PopoverTrigger render={<Button variant="neutral" size="sm" />}>
         <QrCode size={16} aria-hidden="true" />
         {t(($) => {
           return $.works.apps.ios.download;
         })}
       </PopoverTrigger>
       <PopoverContent
-        align="start"
+        align="end"
         className="w-64"
         aria-label={t(
           ($) => {
@@ -57,15 +64,17 @@ function IosDownload() {
           </h3>
           <PopoverClose
             render={
-              <IconButton
-                className="size-7 shrink-0"
+              <Button
+                variant="quiet"
+                size="icon-xs"
+
                 aria-label={t(($) => {
                   return $.actions.close;
                 })}
               />
             }
           >
-            <X size={16} aria-hidden="true" />
+            <X aria-hidden="true" />
           </PopoverClose>
         </div>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
@@ -73,7 +82,7 @@ function IosDownload() {
             return $.works.apps.ios.scan;
           })}
         </p>
-        <div className="mt-3 flex justify-center rounded-lg bg-[#ffffff] p-2">
+        <div className="mt-3 flex justify-center rounded-surface-compact bg-[#ffffff] p-2">
           <QRCodeSVG
             value={IOS_TESTFLIGHT_URL}
             size={192}
@@ -105,8 +114,8 @@ function DesktopDownload() {
     return (
       <Button
         variant="neutral"
-        size="xs"
-        className="h-auto min-h-7 max-w-full whitespace-normal text-left"
+        size="sm"
+        className="h-auto min-h-8 max-w-full whitespace-normal text-left"
         disabled
       >
         {t(($) => {
@@ -119,8 +128,8 @@ function DesktopDownload() {
     return (
       <Button
         variant="neutral"
-        size="xs"
-        className="h-auto min-h-7 max-w-full whitespace-normal text-left"
+        size="sm"
+        className="h-auto min-h-8 max-w-full whitespace-normal text-left"
         disabled
       >
         {t(($) => {
@@ -135,8 +144,8 @@ function DesktopDownload() {
       target="_blank"
       rel="noreferrer"
       className={cn(
-        buttonVariants({ variant: "neutral", size: "xs" }),
-        "h-auto min-h-7 max-w-full wrap-anywhere whitespace-normal text-left",
+        buttonVariants({ variant: "neutral", size: "sm" }),
+        "h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal text-left",
       )}
     >
       <Download size={16} aria-hidden="true" />
@@ -147,103 +156,89 @@ function DesktopDownload() {
   );
 }
 
-export function ChannelAppDownloads() {
+function LinuxDownload() {
+  const { t } = useTranslation();
+  const label = t(($) => {
+    return $.remoteDevices.linux;
+  });
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="neutral" size="sm" />}>
+        <Terminal size={16} aria-hidden="true" />
+        {label}
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-max max-w-[calc(100vw-2rem)]"
+        aria-label={label}
+      >
+        <LinuxInstall />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function ChannelAppDownloads({ level }: { readonly level: 2 | 3 }) {
   const { t } = useTranslation();
   const brandName = useGet(brandName$);
+  const AppHeading = level === 2 ? "h3" : "h4";
+  const title = t(
+    ($) => {
+      return $.works.apps.title;
+    },
+    { brandName },
+  );
 
   return (
-    <section
-      aria-label={t(
-        ($) => {
-          return $.works.apps.title;
-        },
-        { brandName },
-      )}
-      className={surfaceVariants({
-        className:
-          "flex flex-col justify-between overflow-hidden bg-gray-50 lg:flex-row",
-      })}
-    >
-      <article className="flex min-w-0 items-center gap-4 border-b border-border p-5 lg:w-1/2 lg:border-b-0 lg:border-r">
-        <img
-          src={channelIosAppIllustrationImg}
-          alt=""
-          width={80}
-          height={80}
-          className="size-20 shrink-0 object-contain"
-        />
-        <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
-          <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="text-sm font-medium">
+    <SettingsGroup title={title} label={title} level={level}>
+      <SettingsRow
+        setting="ios-app"
+        below
+        icon={Smartphone}
+        title={
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <AppHeading>
               {t(
                 ($) => {
                   return $.works.apps.ios.title;
                 },
                 { brandName },
               )}
-            </h2>
-            <Badge className="text-xs text-muted-foreground">
+            </AppHeading>
+            <Badge className="py-0 text-xs font-normal text-muted-foreground">
               {t(($) => {
                 return $.works.apps.ios.beta;
               })}
             </Badge>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.works.apps.ios.description;
-            })}
-          </p>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
-            <IosDownload />
-          </div>
-        </div>
-      </article>
-      <article className="flex min-w-0 items-center gap-4 p-5 lg:w-1/2 lg:justify-end">
-        <img
-          src={channelDesktopAppIllustrationImg}
-          alt=""
-          width={720}
-          height={440}
-          className="size-20 shrink-0 object-contain sm:w-auto"
-        />
-        <div className="flex min-w-0 flex-col justify-between gap-1 self-stretch">
-          <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="text-sm font-medium">
-              {t(
-                ($) => {
-                  return $.works.apps.desktop.title;
-                },
-                { brandName },
-              )}
-            </h2>
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.works.apps.desktop.description;
-            })}
-          </p>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
-            <DesktopDownload />
-            <Popover>
-              <PopoverTrigger render={<Button variant="neutral" size="xs" />}>
-                <Terminal size={16} aria-hidden="true" />
-                {t(($) => {
-                  return $.remoteDevices.linux;
-                })}
-              </PopoverTrigger>
-              <PopoverContent
-                align="end"
-                className="w-max max-w-[calc(100vw-2rem)]"
-                aria-label={t(($) => {
-                  return $.remoteDevices.linux;
-                })}
-              >
-                <LinuxInstall />
-              </PopoverContent>
-            </Popover>
-          </div>
-        </div>
-      </article>
-    </section>
+          </span>
+        }
+        description={t(($) => {
+          return $.works.apps.ios.description;
+        })}
+      >
+        <IosDownload />
+      </SettingsRow>
+      <SettingsRow
+        setting="desktop-app"
+        below
+        icon={Laptop}
+        title={
+          <AppHeading>
+            {t(
+              ($) => {
+                return $.works.apps.desktop.title;
+              },
+              { brandName },
+            )}
+          </AppHeading>
+        }
+        description={t(($) => {
+          return $.works.apps.desktop.description;
+        })}
+      >
+        <DesktopDownload />
+        <LinuxDownload />
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

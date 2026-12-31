@@ -1,5 +1,7 @@
-import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
-import { Link2 } from "lucide-react";
+import {
+  ChannelConnectButton,
+  WorksChannelCardContent,
+} from "./components/works-channel-card-content.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { WhatsappLinkCodeResponse } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
@@ -153,8 +155,17 @@ export function WhatsappCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="whatsapp"
           loading={statusLoadable.state === "loading"}
-          actionsPlacement={status?.linked ? "footer" : "header"}
+          status={
+            status?.linked ? (
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                connectedDetail={status.phoneHandle}
+              />
+            ) : null
+          }
           showDescription={!status?.linked || !status.configured}
           icon={<WhatsappMark size={20} className="text-green-600" />}
           title={t(($) => {
@@ -169,45 +180,29 @@ export function WhatsappCard() {
                   return $.works.channelExamples.whatsapp;
                 })
           }
-          actions={
-            <>
-              {status?.linked ? (
-                <>
-                  <ConnectedIndicator
-                    variant="text"
-                    wrap
-                    connectedDetail={status.phoneHandle}
-                  />
-                  <ProviderCardMenu
-                    moreOptionsLabel={t(($) => {
-                      return $.works.whatsapp.options;
-                    })}
-                    disconnectLabel={t(($) => {
-                      return $.works.actions.disconnect;
-                    })}
-                    disconnecting={disconnectLoadable.state === "loading"}
-                    onDisconnect={() => {
-                      return detach(disconnect(signal), Reason.DomCallback);
-                    }}
-                  />
-                </>
-              ) : (
-                <Button
-                  showTooltip
-                  type="button"
-                  variant="quiet"
-                  size="icon-xs"
-                  className="shrink-0 rounded-md border border-border/60"
-                  disabled={!status?.configured}
-                  aria-label={t(($) => {
-                    return $.works.whatsapp.connect;
-                  })}
-                  onClick={generateCode}
-                >
-                  <Link2 aria-hidden="true" />
-                </Button>
-              )}
-            </>
+          action={
+            status?.linked ? (
+              <ProviderCardMenu
+                moreOptionsLabel={t(($) => {
+                  return $.works.whatsapp.options;
+                })}
+                disconnectLabel={t(($) => {
+                  return $.works.actions.disconnect;
+                })}
+                disconnecting={disconnectLoadable.state === "loading"}
+                onDisconnect={() => {
+                  return detach(disconnect(signal), Reason.DomCallback);
+                }}
+              />
+            ) : (
+              <ChannelConnectButton
+                disabled={!status?.configured}
+                aria-label={t(($) => {
+                  return $.works.whatsapp.connect;
+                })}
+                onClick={generateCode}
+              />
+            )
           }
         />
       </div>

@@ -339,9 +339,19 @@
       "video": "影片"
     },
     "googleDrive": {
+      "batchCheck": "請在 Drive 中核對",
+      "batchCount_one": "{{count}} 個檔案",
+      "batchCount_other": "{{count}} 個檔案",
+      "batchNotice": "將使用此 Google 帳戶把原始檔案上傳到上方的資料夾。確認後可關閉頁面。如果 Google 需要授權，請回到這張卡片繼續。",
+      "batchProgress": "已上傳 {{done}} / {{total}} 個檔案",
+      "batchQueued": "等待上傳",
+      "batchReview": "需要 Google 授權",
+      "batchStopped": "上傳已停止。再次提出要求前，請先在 Google 雲端硬碟中檢查目的地資料夾。",
+      "batchUploading": "正在上傳",
       "connect": "連線 Google Drive",
       "conversionUnconfirmed": "無法確認 Google 轉換結果，請檢查雲端硬碟後再重試。",
       "largeFileAccess": "上傳此大型檔案需要另外連結 Google Drive。請使用上方的 Google 帳戶。",
+      "myDrive": "我的雲端硬碟",
       "openDocs": "在 Google 文件中開啟",
       "openDrive": "在 Google Drive 中開啟",
       "openSheets": "在 Google 試算表中開啟",
@@ -355,6 +365,7 @@
       "upload": "上傳到 Google Drive",
       "uploadDocs": "上傳至 Google 文件",
       "uploadSheets": "上傳至 Google 試算表",
+      "uploadTo": "上傳至",
       "viewIt": "查看檔案"
     },
     "jsonPreview": {
@@ -3485,7 +3496,6 @@
     "noneShared": "目前沒有人與你共享裝置",
     "okou": "Okou 雲電腦",
     "one": "每個執行中的任務都需要一台 Okou 雲電腦。已結束的任務不計入上限。",
-    "other": "其他人",
     "others": "其他成員",
     "plan": "最多可同時使用 {{slots}} 台 Okou 雲電腦",
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
@@ -6103,6 +6113,7 @@
         "personal": "個人",
         "workspace": "工作區"
       },
+      "search": "搜尋設定",
       "sectionNavigation": "設定欄目",
       "sections": {
         "billing": {
@@ -6446,7 +6457,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "讓明亮而剋制的配色貫穿介面的每一層。",
+          "description": "同時用於介面和網頁終端機。",
           "options": {
             "berryBlush": "莓果粉",
             "blueHorizon": "藍色地平線",
@@ -6459,7 +6470,6 @@
           },
           "title": "配色主題"
         },
-        "description": "選擇介面的外觀。",
         "sectionTitle": "外觀",
         "theme": {
           "dark": "深色",
@@ -6567,6 +6577,7 @@
         "preparing": "正在準備每小時建議，你可以隨時關閉。",
         "title": "建議"
       },
+      "regionTitle": "語言和時間",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "按⌘/Ctrl+Enter 傳送，按 Enter 換行",
@@ -6575,10 +6586,8 @@
         "title": "傳送訊息的按鍵"
       },
       "timezone": {
-        "description": "用於介面顯示時間和自動化執行時間。",
         "rowDescription": "Okou 執行時會使用這個時區。",
         "rowTitle": "時區",
-        "sectionTitle": "時區",
         "zones": {
           "alaska": "阿拉斯加時間（AKT）",
           "auckland": "紐西蘭時間（NZST）",
@@ -7026,7 +7035,6 @@
       "myUsage": "我的用量",
       "teamLoadError": "無法載入團隊用量。",
       "teamUsage": "團隊用量",
-      "thread": "對話",
       "unavailableThread": "對話無法使用",
       "untitled": "（未命名）"
     },
@@ -8049,7 +8057,7 @@
     },
     "whatsapp": {
       "codeError": "無法產生連接碼，請重試。",
-      "connect": "連接 WhatsApp",
+      "connect": "連線 WhatsApp",
       "connectDescription": "將 WhatsApp 帳號連結至 {{brandName}}，即可與 Okou 聊天。",
       "connected": "WhatsApp 已連接",
       "description": "在 WhatsApp 中直接與 Okou 對話",

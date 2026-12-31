@@ -1481,6 +1481,7 @@ describe("Native Computer Use session authentication", () => {
   });
 
   it("preserves phone identity across reconnects until unlink", async () => {
+    androidClientCompatibility.minimumSupportedVersion = "0.237.0";
     setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
     signInAndroid(owner);

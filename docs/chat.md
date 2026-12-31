@@ -158,6 +158,17 @@ Preserve user-facing action URLs exactly, including every query parameter.
 Rendering or opening a link must not execute an action whose owner requires
 explicit user confirmation.
 
+For work that can outlive the page, commit the member's decision and the
+durable job together. The server owns execution order and receipts. The
+card observes the same resource as the direct route, refreshes on scoped
+notifications and reconnects, and can be closed after confirmation.
+Reading progress must never advance the job.
+
+Bind any further provider challenge to the current job revision. Recheck
+access and the approved resources before each write. If the outcome of an
+external write is unknown, stop for reconciliation. Queue an optional chat
+continuation only when the approved work has confirmed results.
+
 ### Run-scoped attachment approval
 
 For user-approved attachment handoffs, render the file identities and scope

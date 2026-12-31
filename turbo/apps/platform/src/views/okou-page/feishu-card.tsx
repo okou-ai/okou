@@ -27,7 +27,6 @@ import {
   Copy,
   EllipsisVertical,
   Loader2,
-  Link2,
   Plus,
   Settings,
   Eye,
@@ -1203,8 +1202,11 @@ export function FeishuCard({
               })}
             >
               <WorksChannelCardContent
+                channel={platform}
                 loading={connection.state === "loading"}
-                actionsPlacement={connected ? "footer" : "header"}
+                status={
+                  connected ? <ConnectedIndicator variant="text" wrap /> : null
+                }
                 icon={<ConnectorIcon icon={feishuIcon} size={20} />}
                 title={title}
                 description={
@@ -1216,24 +1218,23 @@ export function FeishuCard({
                         return $.works.channelExamples.feishu;
                       })
                 }
-                actions={
-                  <>
-                    {connected ? (
-                      <ConnectedIndicator variant="text" wrap />
-                    ) : null}
-                    <span
-                      className={buttonVariants({
-                        variant: "quiet",
-                        size: "icon-xs",
-                        className: connected
-                          ? "shrink-0"
-                          : "shrink-0 rounded-md border border-border/60",
-                      })}
-                      aria-hidden="true"
-                    >
-                      {connected ? <Settings size={16} /> : <Link2 size={16} />}
-                    </span>
-                  </>
+                action={
+                  // The whole card is the link, so this only looks like the
+                  // other cards' action.
+                  <span
+                    className={buttonVariants(
+                      connected
+                        ? {
+                            variant: "quiet",
+                            size: "icon-sm",
+                            className: "-mr-2",
+                          }
+                        : { variant: "neutral", size: "sm" },
+                    )}
+                    aria-hidden="true"
+                  >
+                    {connected ? <Settings size={16} /> : actionLabel}
+                  </span>
                 }
               />
             </Link>

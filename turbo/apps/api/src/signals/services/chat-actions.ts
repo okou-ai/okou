@@ -1,3 +1,4 @@
+import { driveUploadDialog$, currentDriveDialog$ } from "./drive-upload-action";
 import {
   historyDialog,
   triggerSummary,
@@ -45,6 +46,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { connectors } from "@okouai/db/runtime/connector";
 import { mailDrafts, mailDraftBatches } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import type { AuthContext } from "../../types/auth";
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -63,6 +65,7 @@ import { accountGuard, checkPermissions$ } from "./chat-action-grants";
 import {
   ownerCondition,
   sourceQuery,
+  supportsActionContinuation,
   type ActionOwner,
   type ActionRow,
 } from "./chat-action-continuation";
@@ -673,6 +676,15 @@ export const actionDialog$ = command(
             )
           : undefined;
       }
+      case "drive.upload": {
+        return set(
+          driveUploadDialog$,
+          owner,
+          request.arguments,
+          threadId,
+          signal,
+        );
+      }
       case "email.review": {
         const mail = await set(
           emailReviewDialog$,
@@ -722,13 +734,11 @@ export const actionDialog$ = command(
       case "google.workspace": {
         return set(workspaceReview$, owner, threadId, request, signal);
       }
-      case "gmail.attachment":
-      case "gmail.trigger":
-      case "wallet.connect": {
-        return threadDialog(request, threadId, grouped);
-      }
       case "wallet.approval": {
         return set(walletApprovalDialog$, owner, request, threadId, signal);
+      }
+      default: {
+        return threadDialog(request, threadId, grouped);
       }
     }
   },
@@ -956,7 +966,20 @@ export const issueChatAction$ = command(
   },
 );
 
-function restricted(input: CreateChatAction, internal: boolean) {
+function restricted(
+  input: CreateChatAction,
+  internal: boolean,
+  auth: AuthContext & ActionOwner,
+) {
+  if (input.request.actionType === "drive.upload") {
+    return auth.tokenType !== "agent";
+  }
+  if (input.request.actionType === "remote.access") {
+    return (
+      auth.tokenType !== "agent" ||
+      !auth.capabilities.includes("computer-use:write")
+    );
+  }
   if (input.request.actionType === "connector.authorize") {
     return true;
   }
@@ -980,18 +1003,11 @@ export const createChatAction$ = command(
     internal?: boolean,
     spend?: { id: string; expiresAt: string; autoContinue: boolean },
   ) => {
-    if (restricted(input, internal === true)) {
-      return;
-    }
     const auth = get(organizationAuthContext$);
-    const owner = { orgId: auth.orgId, userId: auth.userId };
-    if (
-      input.request.actionType === "remote.access" &&
-      (auth.tokenType !== "agent" ||
-        !auth.capabilities.includes("computer-use:write"))
-    ) {
+    if (restricted(input, internal === true, auth)) {
       return;
     }
+    const owner = { orgId: auth.orgId, userId: auth.userId };
     const runId =
       auth.tokenType === "agent" || auth.tokenType === "sandbox"
         ? auth.runId
@@ -1021,7 +1037,14 @@ export const createChatAction$ = command(
         return;
       }
     }
-    if (input.resumePrompt && !source) {
+    // A batch can finish writing originals before the callback is queued.
+    // Reject an unsupported continuation before offering that delivery.
+    if (
+      input.resumePrompt &&
+      (!source ||
+        (input.request.actionType === "drive.upload" &&
+          !supportsActionContinuation(source.contextType)))
+    ) {
       return;
     }
     return set(
@@ -1190,11 +1213,11 @@ export const loadChatAction$ = command(
       )
       .where(ownerCondition(owner, id));
     signal.throwIfAborted();
-    const row = loaded?.action;
-    const copy = approvalCopy(loaded?.locale);
-    if (!row || row.schemaVersion !== 1) {
+    if (!loaded || loaded.action.schemaVersion !== 1) {
       return;
     }
+    const row = loaded.action;
+    const copy = approvalCopy(loaded.locale);
     const parsed = parseIssuedAction(row);
     if (!parsed) {
       return;
@@ -1230,7 +1253,14 @@ export const loadChatAction$ = command(
     signal.throwIfAborted();
     let dialog = issued;
     let closed = false;
-    if (status === "pending") {
+    if (request.actionType === "drive.upload") {
+      const drive = await set(currentDriveDialog$, row, issued, signal);
+      signal.throwIfAborted();
+      if (!drive) {
+        return;
+      }
+      dialog = drive;
+    } else if (status === "pending") {
       if (request.actionType === "email.review") {
         const mail = await set(
           emailReviewDialog$,

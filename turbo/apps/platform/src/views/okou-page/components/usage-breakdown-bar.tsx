@@ -83,7 +83,7 @@ export function UsageBreakdownBar({
   return (
     <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-foreground/8">
       <div
-        className="flex h-full overflow-hidden rounded-full"
+        className="flex h-full overflow-hidden rounded-full motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
         style={{ width: `${(credits / max) * 100}%` }}
       >
         {segments.map((segment) => {

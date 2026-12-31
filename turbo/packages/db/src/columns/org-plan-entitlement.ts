@@ -47,11 +47,6 @@ export function orgPlanEntitlementColumns() {
     // Outstanding native write, retained across plan changes and lost responses.
     clerkMemberLimitWriteTarget: integer("clerk_member_limit_write_target"),
     clerkMemberLimitAttemptedAt: timestamp("clerk_member_limit_attempted_at"),
-    audioLifetimeLimit: integer("audio_lifetime_limit"),
-    audioDailyRateLimit: integer("audio_daily_rate_limit").notNull().default(0),
-    audioDailyDurationSeconds: integer("audio_daily_duration_seconds")
-      .notNull()
-      .default(0),
     stripeSubscriptionId: text("stripe_subscription_id"),
     stripeProductId: text("stripe_product_id"),
     stripePriceId: text("stripe_price_id"),

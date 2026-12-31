@@ -110,6 +110,12 @@ export interface ActionWrite {
   readonly continuation: SQL;
 }
 
+export function supportsActionContinuation(
+  contextType: typeof chatEvents.$inferSelect.contextType,
+) {
+  return contextType === "web" || contextType === "slack";
+}
+
 function wasDenied(decision: ChatActionDecision) {
   const denied =
     decision.choice === "deny" ||
@@ -157,7 +163,7 @@ export const decisionWrite$ = command(
           ),
         );
       signal.throwIfAborted();
-      if (!source || (source.type !== "web" && source.type !== "slack")) {
+      if (!source || !supportsActionContinuation(source.type)) {
         return;
       }
       const text = continuationText(row, denied);
@@ -219,17 +225,13 @@ export const decisionWrite$ = command(
       claim(resource, facts) {
         const completed =
           [
+            "drive.upload",
             "email.review",
             "wallet.approval",
             "connector.connect",
             "channel.connect",
           ].includes(row.actionType) && !denied;
-        const receipt =
-          row.actionType === "email.review"
-            ? "sent"
-            : row.actionType === "wallet.approval"
-              ? "approved"
-              : "connected";
+        const receipt = completionReceipt(row.actionType);
         const result = sql`resolved_at=${nowDate().toISOString()}::timestamptz,
           outcome=${denied ? "denied" : completed ? "completed" : "approved"},
           result=${JSON.stringify(completed ? { receipt } : decision)}::jsonb${facts ? sql` || ${facts}` : sql``},
@@ -249,6 +251,23 @@ export const decisionWrite$ = command(
     };
   },
 );
+
+function completionReceipt(type: string) {
+  switch (type) {
+    case "drive.upload": {
+      return "uploaded";
+    }
+    case "email.review": {
+      return "sent";
+    }
+    case "wallet.approval": {
+      return "approved";
+    }
+    default: {
+      return "connected";
+    }
+  }
+}
 
 function continuationText(row: ActionRow, denied: boolean) {
   return row.actionType === "mcp.elicitation" && row.resumePrompt

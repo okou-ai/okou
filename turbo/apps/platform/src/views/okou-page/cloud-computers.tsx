@@ -1,8 +1,8 @@
 import { useSet, useLastLoadable, useLastResolved } from "ccstate-react";
 import type { ComponentType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Clock3, LockKeyhole } from "lucide-react";
-import { Button, Skeleton, cn } from "@okouai/ui";
+import { ArrowUpRight, Clock3 } from "lucide-react";
+import { Button, Skeleton, cn, listRowDividerClassName } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -14,6 +14,7 @@ import {
   reloadQueueData$,
 } from "../../signals/queue-page/queue-signals.ts";
 
+import { SettingsGroup } from "./components/settings/settings-list.tsx";
 import { ChatThreadStateIndicator } from "./sidebar-shared.tsx";
 import { Link } from "../router/link.tsx";
 
@@ -42,23 +43,26 @@ function ActivityBar({
   // A single scale for both small and large workspaces. Empty segments have
   // no gaps. Keep a small personal share visible even on a large plan.
   return (
-    <div aria-hidden className="flex h-2 overflow-hidden rounded-full bg-muted">
+    <div
+      aria-hidden
+      className="flex h-1.5 overflow-hidden rounded-full bg-muted"
+    >
       <span
         className={cn(
-          "bg-primary motion-safe:transition-[flex-grow] motion-safe:duration-300",
+          "bg-primary motion-safe:transition-[flex-grow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]",
           mine > 0 && "min-w-1",
         )}
         style={{ flex: Math.min(mine, active) }}
       />
       <span
         className={cn(
-          "motion-safe:transition-[flex-grow] motion-safe:duration-300",
+          "motion-safe:transition-[flex-grow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]",
           available === 0 ? "bg-foreground/75" : "bg-muted-foreground/60",
         )}
         style={{ flex: Math.max(0, active - mine) }}
       />
       <span
-        className="motion-safe:transition-[flex-grow] motion-safe:duration-300"
+        className="motion-safe:transition-[flex-grow] motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]"
         style={{ flex: Math.max(0, available) }}
       />
     </div>
@@ -70,7 +74,7 @@ function WaitHint() {
   return (
     <p
       role="status"
-      className="flex items-start gap-2 rounded-lg bg-brand-subtle p-3 text-sm"
+      className="flex items-start gap-2 rounded-surface-compact bg-brand-subtle p-3 text-[13px]"
     >
       <Clock3 aria-hidden className="mt-0.5 size-4 shrink-0" />
       {t(($) => {
@@ -100,78 +104,72 @@ function ActiveChats({
   const chats = threads.state === "hasData" ? threads.data : undefined;
   const mine = personalUsage(usage, user?.id);
   return (
-    <div className="grid min-w-0 gap-3">
-      <h3 className="flex items-center gap-2 text-sm font-medium">
-        {t(($) => {
-          return $.computers.active;
-        })}
-        <span className="font-normal text-muted-foreground tabular-nums">
-          {chats?.length}
-        </span>
-      </h3>
+    <SettingsGroup
+      surfaceClassName="overflow-hidden"
+      title={
+        <>
+          {t(($) => {
+            return $.computers.active;
+          })}{" "}
+          <span className="ml-1 font-normal text-muted-foreground tabular-nums">
+            {chats?.length}
+          </span>
+        </>
+      }
+      footer={
+        user && usage && chats?.length && mine !== chats.length
+          ? t(($) => {
+              return $.computers.scopeHint;
+            })
+          : undefined
+      }
+    >
       {threads.state === "hasError" ? (
-        <p role="alert">
+        <p role="alert" className="py-4 text-sm text-muted-foreground">
           {t(($) => {
             return $.chat.relations.loadFailed;
           })}
         </p>
       ) : !chats ? (
-        <Skeleton className="h-9" />
+        <div className="flex h-12 items-center gap-3" aria-busy="true">
+          <Skeleton className="size-4 shrink-0 rounded-full" />
+          <Skeleton className="h-3.5 w-1/2" />
+        </div>
+      ) : chats.length === 0 ? (
+        <p className="py-4 text-sm text-muted-foreground">
+          {t(($) => {
+            return mine ? $.computers.scopeHint : $.computers.empty;
+          })}
+        </p>
       ) : (
-        <>
-          <div
-            className={
-              chats.length
-                ? "min-w-0 overflow-hidden rounded-xl border border-surface-border bg-card py-1.5"
-                : "contents"
-            }
-          >
-            {chats.length === 0 && !mine && (
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.computers.empty;
-                })}
-              </p>
-            )}
-            {chats.map((item, index) => {
-              return (
-                <Link
-                  key={item.id}
-                  pathname="/chats/:threadId"
-                  beforeNavigate={
-                    surface === "settings" ? closeSettings : closePanel
-                  }
-                  options={{ pathParams: { threadId: item.id } }}
-                  className="group flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-state-hover focus-visible:bg-state-hover motion-safe:animate-thinking-in @lg:px-5"
-                >
-                  {/* The same breathing glyph the chat list shows for this chat. */}
-                  <span className="flex size-4 shrink-0 items-center justify-center">
-                    <ChatThreadStateIndicator
-                      state="running"
-                      rowIndex={index}
-                    />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {item.title || untitled}
-                  </span>
-                  <ArrowUpRight
-                    aria-hidden
-                    className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
-                  />
-                </Link>
-              );
-            })}
-          </div>
-          {user && usage && mine !== chats.length && (
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.computers.scopeHint;
-              })}
-            </p>
-          )}
-        </>
+        chats.map((item, index) => {
+          return (
+            <div key={item.id} className={listRowDividerClassName}>
+              <Link
+                pathname="/chats/:threadId"
+                beforeNavigate={
+                  surface === "settings" ? closeSettings : closePanel
+                }
+                options={{ pathParams: { threadId: item.id } }}
+                className="group -mx-5 flex min-h-12 min-w-0 items-center gap-3 px-5 py-2 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                {/* The same breathing glyph the chat list shows for this chat. */}
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  <ChatThreadStateIndicator state="running" rowIndex={index} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {item.title || untitled}
+                </span>
+                <ArrowUpRight
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground"
+                />
+              </Link>
+            </div>
+          );
+        })
       )}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -188,74 +186,84 @@ function WorkspaceUsage({
   const { active, limit, available } = usage;
   const full = available === 0;
   return (
-    <section className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border border-surface-border bg-card p-4 @md:grid-cols-[minmax(0,1fr)_auto] @lg:p-5">
-      <h3 className="self-center text-xl font-semibold tracking-tight text-foreground tabular-nums">
-        {limit
-          ? t(
-              ($) => {
-                return $.computers.inUse;
-              },
-              { active, limit },
-            )
-          : t(
-              ($) => {
-                return $.computers.unlimited;
-              },
-              { active },
-            )}
-      </h3>
-      <div
-        className="col-span-full grid gap-4"
-        role="status"
-        aria-atomic="true"
-      >
-        <ActivityBar usage={usage} mine={mine} />
-        <dl className="flex flex-wrap justify-between gap-x-2 gap-y-2 text-sm @md:justify-start @md:gap-x-8">
-          {user && (
-            <>
-              <UsageItem
-                dot="bg-primary"
-                label={t(($) => {
-                  return $.settings.workspace.members.you;
-                })}
-                value={mine}
-              />
-              <UsageItem
-                dot={full ? "bg-foreground/75" : "bg-muted-foreground/60"}
-                label={t(($) => {
-                  return $.computers.others;
-                })}
-                shortLabel={t(($) => {
-                  return $.computers.other;
-                })}
-                value={Math.max(0, active - mine)}
-              />
-            </>
-          )}
-          {available >= 0 && (
-            <UsageItem
-              dot="border border-muted-foreground/40 bg-muted"
-              label={t(($) => {
-                return $.computers.available;
-              })}
-              value={available}
-            />
-          )}
-        </dl>
-        {full && <WaitHint />}
-      </div>
-      {action && (
-        <div className="flex min-w-0 max-w-full @md:col-start-2 @md:row-start-1 [&>button]:w-full">
+    <SettingsGroup
+      footer={t(($) => {
+        return $.computers.sharedPrivacy;
+      })}
+    >
+      <div className="grid min-w-0 gap-4 py-4">
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h3 className="text-base font-semibold text-foreground tabular-nums">
+            {limit
+              ? t(
+                  ($) => {
+                    return $.computers.inUse;
+                  },
+                  { active, limit },
+                )
+              : t(
+                  ($) => {
+                    return $.computers.unlimited;
+                  },
+                  { active },
+                )}
+          </h3>
           {action}
         </div>
-      )}
-      <p className="col-span-full flex items-start gap-2 border-t border-divider pt-3 text-sm text-muted-foreground">
-        <LockKeyhole aria-hidden className="mt-0.5 size-4 shrink-0" />
-        {t(($) => {
-          return $.computers.sharedPrivacy;
-        })}
-      </p>
-    </section>
+        <div className="grid gap-3" role="status" aria-atomic="true">
+          <ActivityBar usage={usage} mine={mine} />
+          <dl className="flex flex-wrap gap-x-6 gap-y-1.5 text-[13px]">
+            {user && (
+              <>
+                <UsageItem
+                  dot="bg-primary"
+                  label={t(($) => {
+                    return $.settings.workspace.members.you;
+                  })}
+                  value={mine}
+                />
+                <UsageItem
+                  dot={full ? "bg-foreground/75" : "bg-muted-foreground/60"}
+                  label={t(($) => {
+                    return $.computers.others;
+                  })}
+                  value={Math.max(0, active - mine)}
+                />
+              </>
+            )}
+            {available >= 0 && (
+              <UsageItem
+                dot="border border-muted-foreground/40 bg-muted"
+                label={t(($) => {
+                  return $.computers.available;
+                })}
+                value={available}
+              />
+            )}
+          </dl>
+          {full && <WaitHint />}
+        </div>
+      </div>
+    </SettingsGroup>
+  );
+}
+
+/** The usage group before its numbers arrive, at the height they will take. */
+function WorkspaceUsageSkeleton() {
+  return (
+    <SettingsGroup aria-busy="true">
+      <div className="grid gap-4 py-4">
+        <div className="flex h-8 items-center">
+          <Skeleton className="h-4 w-28" />
+        </div>
+        <div className="grid gap-3">
+          <Skeleton className="h-1.5" />
+          <div className="flex h-5 items-center">
+            <Skeleton className="h-3 w-64 max-w-full" />
+          </div>
+        </div>
+      </div>
+    </SettingsGroup>
   );
 }
 
@@ -263,32 +271,21 @@ function UsageItem({
   dot,
   value,
   label,
-  shortLabel,
 }: {
   readonly dot: string;
   readonly value: number;
   readonly label: string;
-  readonly shortLabel?: string;
 }) {
   return (
-    <div className="flex flex-col gap-1 @md:flex-row @md:items-center @md:gap-2">
-      <dt className="flex items-center gap-1 text-xs text-muted-foreground @md:gap-2 @md:text-sm">
+    <div className="flex items-center gap-2">
+      <dt className="flex items-center gap-2 text-muted-foreground">
         <span
           aria-hidden
-          className={cn("size-1.5 shrink-0 rounded-full @md:size-2", dot)}
+          className={cn("size-1.5 shrink-0 rounded-full", dot)}
         />
-        {shortLabel ? (
-          <>
-            <span className="@md:hidden">{shortLabel}</span>
-            <span className="hidden @md:inline">{label}</span>
-          </>
-        ) : (
-          label
-        )}
+        {label}
       </dt>
-      <dd className="text-base font-semibold tabular-nums @md:text-sm @md:font-medium">
-        {value}
-      </dd>
+      <dd className="font-medium text-foreground tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -312,28 +309,33 @@ export function CloudComputers({
       <Action usage={usage} />
     ) : null;
   return (
-    <div className="@container flex min-w-0 flex-col gap-6 sm:gap-8">
+    <div className="flex min-w-0 flex-col gap-8">
       {load.state === "hasError" ? (
-        <div role="alert">
-          {t(($) => {
-            return $.chat.relations.loadFailed;
-          })}{" "}
-          <Button
-            size="sm"
-            variant="neutral"
-            onClick={() => {
-              refresh();
-            }}
+        <SettingsGroup>
+          <div
+            role="alert"
+            className="flex min-h-15 items-center justify-between gap-3 py-3.5 text-sm text-muted-foreground"
           >
             {t(($) => {
-              return $.chat.workspace.retry;
+              return $.chat.relations.loadFailed;
             })}
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              variant="neutral"
+              onClick={() => {
+                refresh();
+              }}
+            >
+              {t(($) => {
+                return $.chat.workspace.retry;
+              })}
+            </Button>
+          </div>
+        </SettingsGroup>
       ) : usage ? (
         <WorkspaceUsage usage={usage} action={controls} />
       ) : (
-        <Skeleton className="h-25 @lg:h-20" aria-busy="true" />
+        <WorkspaceUsageSkeleton />
       )}
       <ActiveChats usage={usage} surface={surface} />
     </div>

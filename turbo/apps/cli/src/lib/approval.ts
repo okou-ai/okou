@@ -29,6 +29,8 @@ export const approvalGuidance = {
     "Okou displays the account, operation and inputs for one use. The effect on the document or its readers may be less obvious.",
   "gmail.trigger":
     "The rule runs on future matches. Unfiltered new-message rules match every incoming message. The review URL occupies its own line in the originating reply.",
+  "drive.upload":
+    "Okou shows the destination, account and file list. The reader may not know why these files belong together.",
   "gmail.attachment":
     "This is one-time access. The user sees the sender and filenames. Review requires the exact URL on its own line in the originating reply.",
   "subscription.reset":

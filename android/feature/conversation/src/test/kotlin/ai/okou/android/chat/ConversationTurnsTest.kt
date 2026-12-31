@@ -9,6 +9,41 @@ class ConversationTurnsTest {
     private val runActions = ConversationTurnActions(runId = HISTORY_RUN)
 
     @Test
+    fun savedTimelineAnchorsUsageToTheLatestSteerFailureAndAnEmptyCompletion() {
+        val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val transcript =
+            projectEvents(
+                prompt(1),
+                row(2),
+                prompt(3),
+                row(4),
+                row(5, "run.failed"),
+                done(6, nextRun),
+            )
+        val saved = checkNotNull(transcript.savedConversation)
+        assertEquals(
+            listOf(
+                ConversationCompletionKey,
+                "event-5",
+                "event-4",
+                "event-3",
+                "event-2",
+                "event-1",
+            ),
+            saved.timeline.map { it.key },
+        )
+        assertEquals(
+            mapOf(ConversationCompletionKey to nextRun, "event-5" to HISTORY_RUN),
+            saved.usageAnchors,
+        )
+        val failed = checkNotNull(saved.timeline[1].turnActions?.reply)
+        assertEquals(Failed, failed.phase)
+        assertEquals("event-3", failed.promptId)
+        assertEquals("event-4", failed.message.id)
+        assertEquals("event-1", saved.timeline[4].turnActions?.reply?.promptId)
+    }
+
+    @Test
     fun confirmedCompletionShowsTheSavedReplyEvenWithAnOlderPreviewSnapshot() {
         val input = prompt(1)
         val steer = prompt(2)
@@ -24,13 +59,15 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun aReplyWithoutARunHasNoWorkSummary() {
+    fun adjacentRepliesWithoutARunStaySeparateAndHaveNoWorkSummary() {
         val input = prompt(1)
         val reply = row(2)
         val delivery = row(4, run = null)
-        val turns = content(input, reply, done(3), delivery)
-        assertEquals(listOf(input.id, reply.id, delivery.id), turns.ids())
+        val next = row(5, run = null)
+        val turns = content(input, reply, done(3), delivery, next)
+        assertEquals(listOf(input.id, reply.id, delivery.id, next.id), turns.ids())
         assertEquals(Completed, turns.messages[1].summary?.phase)
+        assertNull(turns.messages[2].summary)
         assertNull(turns.messages.last().summary)
         assertNull(turns.completion)
     }

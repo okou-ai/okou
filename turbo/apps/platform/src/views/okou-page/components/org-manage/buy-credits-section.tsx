@@ -16,6 +16,7 @@ import {
   type BuyCreditsSelection,
   type CreditCheckoutSelection,
 } from "../../../../signals/okou-page/billing.ts";
+import { SettingsGroup, SettingsRow } from "../settings/settings-list.tsx";
 import {
   numberFormat$,
   usdFormat$,
@@ -32,8 +33,10 @@ const MAX_CUSTOM_USD = 10_000;
 // a selected tile that also draws one gives a keyboard user two rings on the
 // same element.
 function tileClassName(selected: boolean): string {
-  return `flex flex-col rounded-xl bg-background px-4 py-3 text-left transition-colors border ${
-    selected ? "border-primary" : "border-surface-border"
+  return `flex min-w-0 flex-col rounded-surface-compact border bg-background px-3.5 py-2.5 text-left wrap-anywhere outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring ${
+    selected
+      ? "border-primary"
+      : "border-surface-border [&:hover]:bg-state-hover-overlay"
   }`;
 }
 
@@ -55,8 +58,12 @@ function CreditTileButton({
       aria-pressed={selected}
       className={tileClassName(selected)}
     >
-      <span className="text-sm font-semibold text-foreground">{title}</span>
-      <span className="mt-1 text-[13px] text-muted-foreground">{subtitle}</span>
+      <span className="text-sm font-medium text-foreground tabular-nums">
+        {title}
+      </span>
+      <span className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+        {subtitle}
+      </span>
     </button>
   );
 }
@@ -74,7 +81,7 @@ function CustomCreditTileInput({
   return (
     <div className={tileClassName(true)}>
       <div className="flex items-baseline gap-1">
-        <span className="text-sm font-semibold text-foreground">$</span>
+        <span className="text-sm font-medium text-foreground">$</span>
         <Input
           type="text"
           inputMode="numeric"
@@ -87,13 +94,15 @@ function CustomCreditTileInput({
             }
           }}
           placeholder="100"
-          className="h-5 w-full border-0 bg-transparent p-0 text-sm font-semibold shadow-none focus-visible:ring-0"
+          className="h-5 w-full border-0 bg-transparent p-0 text-sm font-medium shadow-none focus-visible:ring-0"
           aria-label={t(($) => {
             return $.billing.credits.customAmountAria;
           })}
         />
       </div>
-      <span className="mt-1 text-[13px] text-muted-foreground">{subtitle}</span>
+      <span className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+        {subtitle}
+      </span>
     </div>
   );
 }
@@ -196,83 +205,78 @@ export function BuyCreditsSection() {
   };
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {t(($) => {
-          return $.billing.credits.title;
+    <SettingsGroup
+      setting="buy-credits"
+      title={t(($) => {
+        return $.billing.credits.title;
+      })}
+    >
+      <SettingsRow
+        title={t(($) => {
+          return $.billing.credits.amount;
         })}
-      </h3>
-      <div className="overflow-hidden rounded-xl border border-surface-border bg-card">
-        <div className="flex flex-col gap-3 px-5 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return $.billing.credits.amount;
+        description={t(
+          ($) => {
+            return $.billing.credits.exchangeRate;
+          },
+          { credits: numberFormat.format(CREDITS_PER_DOLLAR) },
+        )}
+        className="pb-5"
+        extra={
+          <>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 @lg/list-group:grid-cols-4">
+              {PRESETS.map((dollars) => {
+                return (
+                  <CreditTileButton
+                    key={dollars}
+                    title={usdWholeFormat.format(dollars)}
+                    subtitle={formatCreditCount(dollars, numberFormat)}
+                    selected={selection === dollars}
+                    onSelect={() => {
+                      setSelection(dollars);
+                    }}
+                  />
+                );
               })}
-            </p>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">
-              {t(
-                ($) => {
-                  return $.billing.credits.exchangeRate;
-                },
-                { credits: numberFormat.format(CREDITS_PER_DOLLAR) },
-              )}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {PRESETS.map((dollars) => {
-              return (
+              {selection === "custom" ? (
+                <CustomCreditTileInput
+                  value={customDollars}
+                  subtitle={
+                    customDollars === ""
+                      ? anyAmountLabel
+                      : formatCreditCount(Number(customDollars), numberFormat)
+                  }
+                  onChange={setCustomDollars}
+                />
+              ) : (
                 <CreditTileButton
-                  key={dollars}
-                  title={usdWholeFormat.format(dollars)}
-                  subtitle={formatCreditCount(dollars, numberFormat)}
-                  selected={selection === dollars}
+                  title={t(($) => {
+                    return $.billing.credits.custom;
+                  })}
+                  subtitle={anyAmountLabel}
+                  selected={false}
                   onSelect={() => {
-                    setSelection(dollars);
+                    setSelection("custom");
                   }}
                 />
-              );
-            })}
-            {selection === "custom" ? (
-              <CustomCreditTileInput
-                value={customDollars}
-                subtitle={
-                  customDollars === ""
-                    ? anyAmountLabel
-                    : formatCreditCount(Number(customDollars), numberFormat)
-                }
-                onChange={setCustomDollars}
-              />
-            ) : (
-              <CreditTileButton
-                title={t(($) => {
-                  return $.billing.credits.custom;
-                })}
-                subtitle={anyAmountLabel}
-                selected={false}
-                onSelect={() => {
-                  setSelection("custom");
-                }}
-              />
-            )}
-          </div>
-        </div>
-        <div className="h-0 border-t border-t-gray-400 mx-5" />
-        <div className="flex justify-end px-5 py-4">
-          <Button
-            type="button"
-            size="sm"
-            className={`h-9 px-4 text-sm font-medium ${
-              buyInvalid ? "opacity-60" : ""
-            }`}
-            disabled={preparing}
-            aria-disabled={buyInvalid}
-            onClick={handleBuy}
-          >
-            {buyCreditsButtonLabel(preparing, buyDollars, usdFormat)}
-          </Button>
-        </div>
-      </div>
-    </section>
+              )}
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button
+                type="button"
+                variant="neutral"
+                size="sm"
+                className={buyInvalid ? "opacity-60" : undefined}
+                disabled={preparing}
+                aria-disabled={buyInvalid}
+                onClick={handleBuy}
+              >
+                {buyCreditsButtonLabel(preparing, buyDollars, usdFormat)}
+              </Button>
+            </div>
+          </>
+        }
+      />
+    </SettingsGroup>
   );
 }

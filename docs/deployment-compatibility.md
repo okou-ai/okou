@@ -462,6 +462,14 @@ route declares a `2xx` response, the candidate must retain a success response.
 A response transform cannot restore a route that only returns errors.
 The independent production check continues to protect other installed clients.
 
+The build 435 usage audit permits removal of only the three unreferenced
+composer dictation routes (quota, segment transcription and polishing).
+The production proof requires that exact submission, the already deployed
+0.153.0 TestFlight minimum on both branches, both App Store minimums unset
+and no public release receipt. A floor change cannot activate this proof.
+Other route removals, changes to a retained route and other client inventories
+still require their own proof.
+
 Retire any build-specific exclusions and their selection logic when replacing
 the pin. Before retiring a route introduced after the pinned submission,
 check the frozen snapshot and supported callers separately. Deploy the

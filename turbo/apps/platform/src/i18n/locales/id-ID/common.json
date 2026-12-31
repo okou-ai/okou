@@ -339,9 +339,19 @@
       "video": "VID"
     },
     "googleDrive": {
+      "batchCheck": "Periksa Drive",
+      "batchCount_one": "{{count}} file",
+      "batchCount_other": "{{count}} file",
+      "batchNotice": "File asli akan diunggah ke folder tertaut dengan akun Google ini. Anda dapat menutup halaman setelah mengonfirmasi. Kembali ke sini jika Google meminta persetujuan Anda.",
+      "batchProgress": "{{done}} dari {{total}} diupload",
+      "batchQueued": "Dalam antrean",
+      "batchReview": "Google memerlukan persetujuan Anda",
+      "batchStopped": "Upload terhenti. Periksa folder di Drive sebelum membuat permintaan baru.",
+      "batchUploading": "Mengunggah",
       "connect": "Hubungkan Google Drive",
       "conversionUnconfirmed": "Konversi Google tidak dapat dikonfirmasi. Periksa Drive sebelum mencoba lagi.",
       "largeFileAccess": "File ini memerlukan koneksi terpisah ke Google Drive. Gunakan akun Google yang sama untuk mengunggahnya.",
+      "myDrive": "Drive Saya",
       "openDocs": "Buka di Google Docs",
       "openDrive": "Buka di Google Drive",
       "openSheets": "Buka di Google Sheets",
@@ -355,6 +365,7 @@
       "upload": "Unggah ke Google Drive",
       "uploadDocs": "Unggah ke Google Docs",
       "uploadSheets": "Unggah ke Google Sheets",
+      "uploadTo": "Upload ke",
       "viewIt": "Lihat"
     },
     "jsonPreview": {
@@ -3485,7 +3496,6 @@
     "noneShared": "Tidak ada perangkat yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
-    "other": "Lainnya",
     "others": "Anggota lain",
     "plan": "Hingga {{slots}} komputer Okou aktif",
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
@@ -6103,6 +6113,7 @@
         "personal": "Pribadi",
         "workspace": "Ruang kerja"
       },
+      "search": "Cari setelan",
       "sectionNavigation": "Bagian setelan",
       "sections": {
         "billing": {
@@ -6446,7 +6457,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "Terapkan palet yang cerah dan lembut ke setiap lapisan antarmuka.",
+          "description": "Digunakan di aplikasi dan terminal web.",
           "options": {
             "berryBlush": "Merah muda beri",
             "blueHorizon": "Cakrawala biru",
@@ -6459,7 +6470,6 @@
           },
           "title": "Tema warna"
         },
-        "description": "Pilih tampilan antarmuka.",
         "sectionTitle": "Tampilan",
         "theme": {
           "dark": "Gelap",
@@ -6567,6 +6577,7 @@
         "preparing": "Menyiapkan saran per jam. Anda dapat menonaktifkannya kapan saja.",
         "title": "Saran"
       },
+      "regionTitle": "Bahasa dan waktu",
       "send": {
         "cmdEnter": "⌘ Enter",
         "cmdEnterDescription": "Tekan ⌘/Ctrl+Enter untuk mengirim, Enter untuk baris baru",
@@ -6575,10 +6586,8 @@
         "title": "Kirim pesan dengan"
       },
       "timezone": {
-        "description": "Waktu ditampilkan kepada Anda dan digunakan untuk eksekusi otomatis.",
         "rowDescription": "Okou menggunakan zona waktu ini saat menjalankan tugas.",
         "rowTitle": "Zona waktu",
-        "sectionTitle": "Zona Waktu",
         "zones": {
           "alaska": "Waktu Alaska (AKT)",
           "auckland": "Waktu Selandia Baru (NZST)",
@@ -7026,7 +7035,6 @@
       "myUsage": "Penggunaan saya",
       "teamLoadError": "Tidak dapat memuat penggunaan tim.",
       "teamUsage": "Penggunaan tim",
-      "thread": "Utas",
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
     },

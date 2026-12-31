@@ -1,4 +1,8 @@
-import { actionPath } from "../../../test/fixtures/chat-actions";
+import {
+  actionPath,
+  issuedActions,
+  stubChatActions,
+} from "../../../test/fixtures/chat-actions";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -291,6 +295,60 @@ describe("okou mcp command", () => {
 
   afterAll(async () => {
     await rm(inputDirectory, { recursive: true, force: true });
+  });
+
+  describe("request-drive-upload", () => {
+    stubChatActions();
+    it("issues one review URL with the selected account and exact target, without sending file contents", async () => {
+      const fileIds = [crypto.randomUUID(), crypto.randomUUID()];
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "request-drive-upload",
+        "--connection-id",
+        CONNECTOR_ID,
+        "--folder-id",
+        "team-folder",
+        "--file-id",
+        ...fileIds,
+      ]);
+      expect(issuedActions).toStrictEqual([
+        {
+          schemaVersion: 1,
+          request: {
+            actionType: "drive.upload",
+            arguments: {
+              connectionId: CONNECTOR_ID,
+              folderId: "team-folder",
+              fileIds,
+            },
+          },
+        },
+      ]);
+      expect(outputText(consoleLog)).toContain(
+        "http://localhost:3000" + actionPath,
+      );
+    });
+    it("includes a continuation only when there is follow-up work in this chat", async () => {
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", crypto.randomUUID());
+      const resumePrompt = "Summarize the completed delivery.";
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "request-drive-upload",
+        "--connection-id",
+        CONNECTOR_ID,
+        "--folder-id",
+        "team-folder",
+        "--file-id",
+        crypto.randomUUID(),
+        "--callback-prompt",
+        resumePrompt,
+      ]);
+      expect(issuedActions).toMatchObject([
+        { resumePrompt, request: { actionType: "drive.upload" } },
+      ]);
+    });
   });
 
   function stubAccountTool(

@@ -1,3 +1,4 @@
+import { DriveUploadCard } from "./drive-upload-card.tsx";
 import { ApprovalGroups } from "./approval-groups.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
@@ -17,7 +18,13 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
-import { useGet, useSet, useLoadable, useLoadableState } from "ccstate-react";
+import {
+  useGet,
+  useSet,
+  useLoadable,
+  useLoadableState,
+  useLastLoadable,
+} from "ccstate-react";
 import {
   ConnectorIcon,
   connectorCatalogIcon,
@@ -144,19 +151,17 @@ export function ApprovalCard({
   readonly occurrence?: object;
   readonly signals: ChatActionSignals;
 }) {
-  const { t } = useTranslation();
   // Copies share the decision, but only the initiating card owns the modal.
   const open = useGet(signals.details$) === occurrence;
   const state = useApproval(signals, occurrence);
-  const { title, description, error, view } = state;
-  const StatusIcon = state.icon;
+  const { pending, description, error, decide, view } = state;
   const mail = useGet(signals.mail$);
   const isMailReview =
     Boolean(signals.threadId) &&
     view?.status === "pending" &&
     view.request.actionType === "email.review";
   const loading = state.loading || (isMailReview && !mail);
-  const oauth = pendingAuthorization(view);
+  const drive = view?.dialog.driveUpload;
   return (
     <div className="@container w-full">
       <ChatActionCard
@@ -171,47 +176,76 @@ export function ApprovalCard({
           ) : (
             <MailDraftBatchCard signals={mail.batch} />
           )
-        ) : (
-          <ChatActionCardBody
-            icon={
-              oauth ? (
-                <ConnectorConfirmationIcon signals={signals} />
-              ) : (
-                <StatusIcon aria-hidden size={22} />
-              )
-            }
-            title={
-              oauth
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.title;
-                  }) + oauth.suffix
-                : title
-            }
-            description={
-              oauth
-                ? t(($) => {
-                    return $.chat.connectorConfirmation.description;
-                  })
-                : description
-            }
+        ) : drive && view ? (
+          <DriveUploadCard
+            standalone={!signals.threadId}
+            view={view}
+            batch={drive}
+            open={open}
+            show={state.show}
+            decide={decide}
+            description={description}
             error={error}
-          >
-            <ApprovalControls signals={signals} state={state} />
-          </ChatActionCardBody>
+            pending={pending}
+          />
+        ) : (
+          <ApprovalSummary signals={signals} state={state} />
         )}
       </ChatActionCard>
-      <Dialog open={open} onOpenChange={state.show}>
-        <DialogContent maxWidth="md">
-          <ApprovalDetails state={state} />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <ApprovalDialogFooter signals={signals} state={state} />
-        </DialogContent>
-      </Dialog>
+      {!drive && (
+        <Dialog open={open} onOpenChange={state.show}>
+          <DialogContent maxWidth="md">
+            <ApprovalDetails state={state} />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <ApprovalDialogFooter signals={signals} state={state} />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
+  );
+}
+
+function ApprovalSummary({
+  signals,
+  state,
+}: {
+  readonly signals: ChatActionSignals;
+  readonly state: ReturnType<typeof useApproval>;
+}) {
+  const { t } = useTranslation();
+  const { view, title, description, error, icon: StatusIcon } = state;
+  const oauth = pendingAuthorization(view);
+  return (
+    <ChatActionCardBody
+      icon={
+        oauth ? (
+          <ConnectorConfirmationIcon signals={signals} />
+        ) : (
+          <StatusIcon aria-hidden size={22} />
+        )
+      }
+      title={
+        oauth
+          ? t(($) => {
+              return $.chat.connectorConfirmation.title;
+            }) + oauth.suffix
+          : title
+      }
+      description={
+        oauth
+          ? t(($) => {
+              return $.chat.connectorConfirmation.description;
+            })
+          : description
+      }
+      error={error}
+    >
+      <ApprovalControls signals={signals} state={state} />
+    </ChatActionCardBody>
   );
 }
 
@@ -380,6 +414,22 @@ function ApprovalControls({
   );
 }
 
+function useApprovalView(signals: ChatActionSignals) {
+  const load = useLoadable(signals.view$);
+  const last = useLastLoadable(signals.view$);
+  // Preserve the same Drive review when the subscription attaches and when
+  // receipts change. Hide stale permission policies for other approvals.
+  if (
+    load.state === "loading" &&
+    last.state === "hasData" &&
+    last.data?.actionId === signals.actionId &&
+    last.data.dialog.driveUpload
+  ) {
+    return last;
+  }
+  return load;
+}
+
 function useApprovalDescription(view: ChatActionView | null) {
   const { t } = useTranslation();
   const labels = {
@@ -438,7 +488,7 @@ function useApproval(signals: ChatActionSignals, surface: object) {
     setDetails(surface, open);
   }
   const { t } = useTranslation();
-  const load = useLoadable(signals.view$);
+  const load = useApprovalView(signals);
   const selected = useGet(signals.selected$);
   const select = useSet(signals.selectDuration$);
   const changed = useGet(signals.changed$);

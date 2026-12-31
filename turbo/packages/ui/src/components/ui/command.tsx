@@ -1,10 +1,11 @@
 "use client";
 
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { Button } from "./button";
 import { Dialog, DialogContent } from "./dialog";
 
 interface CommandProps extends Omit<
@@ -90,10 +91,30 @@ function CommandDialog({
 interface CommandInputProps extends Autocomplete.Input.Props {
   readonly wrapperClassName?: string | undefined;
   readonly suffix?: React.ReactNode;
+  /**
+   * Names a button that clears the query and returns to the field. It shows
+   * once there is something to clear, and takes the place of `suffix`.
+   */
+  readonly clearLabel?: string | undefined;
 }
 
 const CommandInput = React.forwardRef<HTMLInputElement, CommandInputProps>(
-  ({ className, wrapperClassName, suffix, ...props }, ref) => {
+  (
+    { className, wrapperClassName, clearLabel, suffix: ownSuffix, ...props },
+    ref,
+  ) => {
+    const suffix =
+      clearLabel === undefined ? (
+        ownSuffix
+      ) : (
+        <Autocomplete.Clear
+          tabIndex={0}
+          aria-label={clearLabel}
+          render={<Button variant="quiet" size="icon-xs" />}
+        >
+          <X />
+        </Autocomplete.Clear>
+      );
     return (
       <div
         data-slot="command-input-wrapper"

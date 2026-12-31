@@ -134,6 +134,7 @@ pub struct NodeContext {
     pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
     #[cfg(not(target_os = "android"))]
     pub(super) directory_pages: Arc<super::files::DirectoryPages>,
+    pub(super) agent_events: super::terminal::agent::Events,
     pub(super) terminals: super::terminal::Hub,
     pub(super) desktops: super::screen::Hub,
     // Dialers must never enumerate, attach to or take a human viewer's shell.
@@ -212,6 +213,7 @@ impl NodeContext {
             fs_index: Default::default(),
             #[cfg(not(target_os = "android"))]
             directory_pages: Default::default(),
+            agent_events: Default::default(),
             terminals: super::terminal::Hub::new(updates.clone(), options.directories.clone()),
             agent_terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,

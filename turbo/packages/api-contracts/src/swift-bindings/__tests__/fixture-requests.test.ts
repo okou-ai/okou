@@ -1,10 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { ZodType, array, boolean, object, string, unknown } from "zod";
-import {
-  voiceIoEditorContextSchema,
-  voiceIoTranscribeSegmentOptionsSchema,
-} from "../../contracts/voice-io-transcribe";
 import { iosRouteBindings } from "../../runtime-api-schema/ios-routes";
 
 const exampleSchema = array(
@@ -16,37 +12,8 @@ const exampleSchema = array(
     bodyCases: array(
       object({ name: string(), valid: boolean(), body: unknown() }),
     ).optional(),
-    bodyBase64: string().optional(),
-    contentType: string().optional(),
   }),
 );
-
-async function checkVoiceForm(encoded?: string, contentType?: string) {
-  if (!encoded || !contentType)
-    throw new Error("Missing voice multipart example");
-  const form = await new Response(
-    Uint8Array.from(Buffer.from(encoded, "base64")),
-    {
-      headers: { "content-type": contentType },
-    },
-  ).formData();
-  const files = form.getAll("file");
-  expect(files).toHaveLength(1);
-  const audio = files[0];
-  if (!audio || typeof audio === "string")
-    throw new Error("Expected a voice file");
-  expect(audio.type).toBe("audio/wav");
-  const bytes = Buffer.from(await audio.arrayBuffer());
-  expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
-  expect(bytes.readUInt32LE(24)).toBe(16_000);
-  expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
-  voiceIoTranscribeSegmentOptionsSchema.parse(
-    JSON.parse(String(form.get("options"))),
-  );
-  voiceIoEditorContextSchema.parse(
-    JSON.parse(String(form.get("editorContext"))),
-  );
-}
 
 describe("iOS fixture request examples", () => {
   it("covers every registered operation with an input accepted by the original contract", async () => {
@@ -93,8 +60,6 @@ describe("iOS fixture request examples", () => {
           params[token.slice(1)] = decodeURIComponent(value);
         else expect(value, key).toBe(token);
       }
-      if (example.route === "/api/voice-io/transcribe/segment")
-        await checkVoiceForm(example.bodyBase64, example.contentType);
       for (const sample of example.bodyCases ?? []) {
         if (!(binding.body instanceof ZodType))
           throw new Error(`Missing body schema: ${key}`);

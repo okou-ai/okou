@@ -22,9 +22,9 @@ import {
   thisMac$,
   openMacPanel$,
 } from "../../../../../signals/desktop-computer.ts";
-import { PreferenceCardRow } from "../preference-card-row.tsx";
+import { SettingsGroup, SettingsRow } from "../settings-list.tsx";
 
-export function useMacStatus(mac: DesktopComputer) {
+function useMacStatus(mac: DesktopComputer) {
   const { t } = useTranslation();
   if (!mac.permissionsReady) {
     return t(($) => {
@@ -65,12 +65,26 @@ export function useMacStatus(mac: DesktopComputer) {
   }
 }
 
-export function macStatusDot(mac: DesktopComputer) {
+function macStatusDot(mac: DesktopComputer) {
   return !mac.permissionsReady || mac.status === "error"
     ? "bg-amber-500"
     : mac.status === "online"
       ? "bg-emerald-500"
       : "bg-muted-foreground";
+}
+
+/** A computer's state in one line, the same wherever its row appears. */
+export function MacStatusText({ mac }: { readonly mac: DesktopComputer }) {
+  const status = useMacStatus(mac);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 shrink-0 rounded-full", macStatusDot(mac))}
+      />
+      <span>{status}</span>
+    </span>
+  );
 }
 
 function MacActions({ mac }: { readonly mac: DesktopComputer }) {
@@ -81,11 +95,12 @@ function MacActions({ mac }: { readonly mac: DesktopComputer }) {
       <Button
         variant="quiet"
         size="sm"
+        className="@max-md/list-group:-ml-3"
         onClick={() => {
           open("logs");
         }}
       >
-        <SquareTerminal size={15} />
+        <SquareTerminal />
         {t(($) => {
           return $.thisMac.logs;
         })}
@@ -147,7 +162,7 @@ function MacSetupAction({
   const chrome = action === "chrome";
   const ready = chrome ? mac.chromeProfiles > 0 : mac.permissionsReady;
   return (
-    <PreferenceCardRow
+    <SettingsRow
       icon={chrome ? Puzzle : MousePointer2}
       title={t(($) => {
         return chrome ? $.thisMac.chrome : $.remoteControlSetup.computerUse;
@@ -179,20 +194,18 @@ function MacSetupAction({
               : $.thisMac.setUp;
         })}
       </Button>
-    </PreferenceCardRow>
+    </SettingsRow>
   );
 }
 
 function MacStatus({ mac }: { readonly mac: DesktopComputer }) {
   const { t } = useTranslation();
-  const status = useMacStatus(mac);
   const open = useSet(openMacPanel$);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span className={cn("size-1.5 rounded-full", macStatusDot(mac))} />
-      {status}
-      <span>·</span>
-      <span>
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+      <MacStatusText mac={mac} />
+      <span aria-hidden="true">·</span>
+      <span className="tabular-nums">
         {t(
           ($) => {
             return $.thisMac.version;
@@ -203,12 +216,13 @@ function MacStatus({ mac }: { readonly mac: DesktopComputer }) {
       {mac.access && (
         <Button
           variant="quiet"
-          size="sm"
+          size="xs"
+          className="-my-1 font-normal text-muted-foreground"
           onClick={() => {
             open("permissions");
           }}
         >
-          <LockKeyhole size={12} />
+          <LockKeyhole />
           {mac.access}
         </Button>
       )}
@@ -223,13 +237,13 @@ export function ThisMacSection() {
     return null;
   }
   return (
-    <section
-      className="flex flex-col gap-3"
-      aria-label={t(($) => {
+    <SettingsGroup
+      label={t(($) => {
         return $.thisMac.title;
       })}
     >
-      <PreferenceCardRow
+      <SettingsRow
+        below
         icon={Laptop}
         title={
           <div className="truncate mac-window:select-text" title={mac.name}>
@@ -238,12 +252,10 @@ export function ThisMacSection() {
         }
         description={<MacStatus mac={mac} />}
       >
-        <div className="flex shrink-0 items-center gap-1">
-          <MacActions mac={mac} />
-        </div>
-      </PreferenceCardRow>
+        <MacActions mac={mac} />
+      </SettingsRow>
       <MacSetupAction mac={mac} action="permissions" />
       {mac.chromeAvailable && <MacSetupAction mac={mac} action="chrome" />}
-    </section>
+    </SettingsGroup>
   );
 }

@@ -101,7 +101,7 @@ test("settings-dialog-008 measuring a three-thread local snapshot reports its si
   const settings = await screen.findByRole("dialog");
   click(await findAction("button", "Debug", settings));
   const details = await within(settings).findByText("IndexedDB storage", {
-    selector: "summary span",
+    selector: "button span",
   });
   click(details);
   const snapshotStore = await within(settings).findByText(
@@ -231,8 +231,8 @@ test.each(["billing", "subscriptions"] as const)(
       click(getAction("button", "Models", reopened));
       await refreshing.promise;
       expect(
-        within(reopened).queryByRole("heading", { name: "Models" }),
-      ).toBeNull();
+        within(reopened).getByRole("heading", { name: "Models" }),
+      ).toBeInTheDocument();
       await expect(
         within(reopened).findByRole("heading", { name: "Use more models" }),
       ).resolves.toBeInTheDocument();
@@ -287,8 +287,8 @@ test("Returning to model settings presents account setup while the updated balan
     await refreshing.promise;
     click(getAction("button", "Models", dialog));
     expect(
-      within(dialog).queryByRole("heading", { name: "Models" }),
-    ).toBeNull();
+      within(dialog).getByRole("heading", { name: "Models" }),
+    ).toBeInTheDocument();
     await expect(
       findAction("button", "Connect account", dialog),
     ).resolves.toBeEnabled();

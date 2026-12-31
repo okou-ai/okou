@@ -1,8 +1,9 @@
 import type { MorningBriefPreferenceResponse } from "@okouai/api-contracts/contracts/morning-brief-preference";
+import { cn, listRowDividerClassName } from "@okouai/ui";
 import { Switch } from "@okouai/ui/components/ui/switch";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { AlertCircle, Sunrise } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -13,7 +14,7 @@ import {
 } from "../../../../signals/okou-page/settings/morning-brief-preference.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { PreferenceCardRow } from "./preference-card-row.tsx";
+import { SettingsRow } from "./settings-list.tsx";
 
 interface MorningBriefStatusProps {
   readonly state: MorningBriefPreferenceState | undefined;
@@ -124,13 +125,13 @@ export function MorningBriefSettings() {
       ref={cardRef}
       tabIndex={-1}
       data-testid="morning-brief-preference"
-      className="border-t border-t-gray-400 first:border-t-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className={cn(
+        listRowDividerClassName,
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+      )}
     >
-      <PreferenceCardRow
-        icon={Sunrise}
-        grouped
-        inline
-        iconContainerClassName="h-10 w-10 rounded-xl bg-primary/10 text-brand-text"
+      <SettingsRow
+        setting="morning-brief"
         title={t(($) => {
           return $.settings.preferences.morningBrief.title;
         })}
@@ -147,6 +148,7 @@ export function MorningBriefSettings() {
       >
         <div className="flex shrink-0 items-center gap-2">
           <Switch
+            size="compact"
             aria-label={t(($) => {
               return $.settings.preferences.morningBrief.title;
             })}
@@ -158,7 +160,7 @@ export function MorningBriefSettings() {
             )}
           />
         </div>
-      </PreferenceCardRow>
+      </SettingsRow>
     </div>
   );
 }

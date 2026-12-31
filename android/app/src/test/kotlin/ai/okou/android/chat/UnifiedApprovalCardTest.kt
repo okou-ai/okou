@@ -142,7 +142,7 @@ internal class UnifiedApprovalCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun permissionDescriptionsUseTheVerifiedServiceOnOpen() =
+    fun permissionDescriptionsUseTheVerifiedServiceOnOpen(): Unit =
         withMockApiTransport { server, transport ->
             server.enqueueJson(
                 view("connector.permission", "[]", "approved")
