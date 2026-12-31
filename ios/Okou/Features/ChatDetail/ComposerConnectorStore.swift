@@ -127,12 +127,12 @@ final class ComposerConnectorStore {
     return !connector.access.accounts.isEmpty
   }
 
-  /// Settings can stay open across a member update even when no conversation is selected.
-  func refreshSettingsDirectory() async {
+  /// A member update can change both access and the identities in an open account list.
+  func refreshMemberDirectory() async {
     guard !closed, !Task.isCancelled else { return }
     async let editor: Void? = permissions?.refresh()
     await refresh()
-    for page in accountPages where page.hasRequestedAccounts {
+    for page in accountPages where page.readsMemberDirectory {
       await page.refresh()
     }
     await editor

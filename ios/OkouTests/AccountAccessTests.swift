@@ -32,10 +32,22 @@ final class AccountAccessTests: XCTestCase {
     try XCTUnwrap(root.openAccounts(try XCTUnwrap(root.connectors.first)))
   }
 
-  func testOpenSettingsReflectsRemoteRevocationWithoutASelectedChat() async throws {
-    let api = ChatHTTPFixture.api { request in
+  private func directoryFixture(reset: Bool = false) -> ChatHTTPFixture {
+    ChatHTTPFixture.api { request in
       let path = "/api/connector-sync"
       let target = #"{"kind":"builtin","connectorSlug":"slack"}"#
+      if matchesChatRequest(
+        request, method: "GET", path: path,
+        query: ["accountsSince": "2", "permissionsSince": "2"])
+      {
+        let deletes = reset ? "[]" : #"["work"]"#
+        return ChatHTTPResponse(
+          body: """
+            {"userId":"\(ChatHTTPFixture.userID)","orgId":"\(ChatHTTPFixture.workspaceID)",
+            "accounts":{"throughSeq":3,"reset":\(reset),"deletes":\(deletes),"upserts":[]},
+            "permissions":{"throughSeq":2,"reset":false,"deletes":[],"upserts":[]}}
+            """)
+      }
       if matchesChatRequest(request, method: "GET", path: path)
         || matchesChatRequest(
           request, method: "GET", path: path,
@@ -52,6 +64,15 @@ final class AccountAccessTests: XCTestCase {
             "permissions":{"throughSeq":\(seq),"reset":\(first),"deletes":[],"upserts":[
               {"id":"grant","connectorSlug":"slack","permission":"read","action":"\(first ? "allow" : "deny")"}]}}
             """)
+      }
+      if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview") {
+        return ChatHTTPResponse(body: #"{"cloudBrowserAvailable":false}"#)
+      }
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/connector-account-access",
+        query: ["directorySlugs": ""])
+      {
+        return ChatHTTPResponse(body: "[]")
       }
       if matchesChatRequest(
         request, method: "GET", path: "/api/connector-account-access",
@@ -82,7 +103,10 @@ final class AccountAccessTests: XCTestCase {
       }
       throw URLError(.unsupportedURL)
     }
-    let workspace = api.workspace()
+  }
+
+  func testOpenSettingsReflectsRemoteRevocationWithoutASelectedChat() async throws {
+    let workspace = directoryFixture().workspace()
     addTeardownBlock { @MainActor in await workspace.close().value }
     let root = workspace.modelStore.openSettingsConnectors()
     await root.refresh()
@@ -103,6 +127,40 @@ final class AccountAccessTests: XCTestCase {
     let updated = try await accounts.store.get(accounts.page).value
     XCTAssertEqual(updated.policies.first?.enabled, false)
     XCTAssertEqual(updated.accounts.first?.displayName, "Renamed")
+  }
+
+  func testOpenAccountManagerReflectsRenameAndLastAccountDeletion() async throws {
+    try await checkOpenManager(reset: false)
+  }
+
+  func testOpenAccountManagerClearsAccountsOnDirectoryReset() async throws {
+    try await checkOpenManager(reset: true)
+  }
+
+  private func checkOpenManager(reset: Bool) async throws {
+    let workspace = directoryFixture(reset: reset).workspace()
+    addTeardownBlock { @MainActor in await workspace.close().value }
+    let thread = ChatThread(
+      id: API.threadID, title: "Work", createdAt: .now, updatedAt: .now, sortAt: .now)
+    workspace.list.insertCreated(thread)
+    workspace.selectedThreadID = thread.id
+    let root = try XCTUnwrap(workspace.selectedConversation?.modelSelection?.connectors)
+    await root.refresh()
+    let connector = try XCTUnwrap(root.connectors.first)
+    let manager = try XCTUnwrap(root.openAccounts(connector, managesAccounts: true))
+    let original = try await manager.store.get(manager.page).value
+    XCTAssertEqual(original.accounts.first?.displayName, "Work")
+
+    await workspace.refresh([.connectorAccounts])
+    let renamed = try await manager.store.get(manager.page).value
+    XCTAssertEqual(renamed.accounts.first?.displayName, "Renamed")
+    XCTAssertEqual(renamed.policies.first?.enabled, false)
+
+    await workspace.refresh([.connectorAccounts])
+    let empty = try await manager.store.get(manager.page).value
+    XCTAssertTrue(empty.accounts.isEmpty)
+    XCTAssertTrue(empty.policies.isEmpty)
+    XCTAssertNil(empty.nextCursor)
   }
 
   func testFilteredGrantChangesOnlyVisibleToolsForTheChosenDuration() async throws {
