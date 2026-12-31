@@ -25,7 +25,7 @@ export function GuideRow({
       disabled={!onClick}
       onClick={onClick}
       className={cn(
-        "flex min-w-0 items-center gap-3 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-5",
+        "flex min-w-0 items-center gap-3 text-left focus-visible:ring-2 focus-visible:ring-ring sm:gap-4",
         inline
           ? "rounded-lg px-2 py-3 enabled:hover:bg-state-hover"
           : surfaceVariants({
@@ -36,15 +36,13 @@ export function GuideRow({
     >
       <span
         aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill sm:size-14"
+        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-nested-fill sm:size-12"
       >
         {icon}
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
-        <span className="wrap-anywhere text-base font-medium sm:text-lg">
-          {title}
-        </span>
-        <span className="text-sm leading-5 text-muted-foreground sm:text-base sm:leading-6">
+        <span className="wrap-anywhere text-base font-medium">{title}</span>
+        <span className="text-sm leading-5 text-pretty text-muted-foreground">
           {hint}
         </span>
       </span>
@@ -60,13 +58,18 @@ export function GuideRow({
 }
 
 export function CopyExample({
+  title,
   text,
   label,
+  primary = false,
   code = false,
   hint,
 }: {
+  readonly title: string;
   readonly text: string;
+  /** Accessible name of the copy button. */
   readonly label: string;
+  readonly primary?: boolean;
   readonly code?: boolean;
   readonly hint?: string;
 }) {
@@ -74,7 +77,7 @@ export function CopyExample({
   return (
     <div className="grid min-w-0 gap-4 sm:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-medium sm:text-lg">{label}</h2>
+        <h2 className="text-lg leading-6 font-medium">{title}</h2>
         <CopyButton
           key={text}
           text={text}
@@ -88,7 +91,13 @@ export function CopyExample({
           }}
           render={(props, { copied }) => {
             return (
-              <Button {...props} variant="neutral" aria-label={label}>
+              <Button
+                {...props}
+                variant={primary ? "default" : "neutral"}
+                // The icon-only defaults would shrink the padding and replace the fill on hover.
+                className={cn("group", primary && "[&_svg]:text-current")}
+                aria-label={label}
+              >
                 {props.children}
                 {t(($) => {
                   return copied ? $.chat.actions.copied : $.chat.actions.copy;
@@ -99,7 +108,7 @@ export function CopyExample({
         />
       </div>
       {hint && (
-        <p className="text-sm leading-6 text-muted-foreground sm:text-base">
+        <p className="text-sm leading-6 text-pretty text-muted-foreground">
           {hint}
         </p>
       )}
@@ -111,7 +120,9 @@ export function CopyExample({
           {text}
         </code>
       ) : (
-        <p className="text-base leading-7 wrap-anywhere select-text">{text}</p>
+        <p className="min-h-28 text-base leading-7 wrap-anywhere select-text sm:min-h-14">
+          {text}
+        </p>
       )}
     </div>
   );
@@ -127,18 +138,18 @@ export function GuideDisclosure({
   readonly children: ReactNode;
 }) {
   return (
-    <details className="group border-t border-divider">
+    <details className="border-t border-divider">
       <summary
         className={cn(
           "flex cursor-default list-none items-center justify-between gap-3 pt-4 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden",
-          last ? "pb-0 group-open:pb-3" : "pb-4",
+          last ? "pb-0 [[open]>&]:pb-3" : "pb-4",
         )}
       >
         {title}
         <ChevronDown
           size={16}
           aria-hidden
-          className="shrink-0 group-open:rotate-180"
+          className="shrink-0 [[open]>summary>&]:rotate-180"
         />
       </summary>
       <div

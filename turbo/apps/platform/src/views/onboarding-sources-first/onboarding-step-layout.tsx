@@ -107,7 +107,11 @@ function OnboardingStepExplanation({
   const intro = (
     <>
       <h1
-        className={`${illustration ? "mt-8" : "mt-12"} text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]`}
+        className={cn(
+          illustration ? "mt-8" : "mt-12",
+          "text-[30px] max-sm:mt-2 max-sm:text-2xl font-semibold leading-[1.16] tracking-[-0.02em] lg:text-[34px]",
+          guide && "text-balance",
+        )}
       >
         {mobile ? (mobileTitle ?? title) : title}
       </h1>
@@ -219,6 +223,7 @@ function OnboardingStepActions({
   guide,
   primaryAction,
   primaryLabel,
+  primaryVariant = "default",
   onPrimary,
   primaryDisabled,
   primaryBusy,
@@ -232,6 +237,7 @@ function OnboardingStepActions({
   readonly guide: boolean;
   readonly primaryAction?: ReactNode;
   readonly primaryLabel: ReactNode;
+  readonly primaryVariant?: "default" | "neutral";
   readonly onPrimary: () => void;
   readonly primaryDisabled: boolean;
   readonly primaryBusy: boolean;
@@ -255,62 +261,72 @@ function OnboardingStepActions({
   return (
     <div
       className={cn(
-        "flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8",
+        "shrink-0 border-t border-border/60 px-6 py-4 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:bg-background max-sm:px-4 max-sm:py-3 lg:px-8",
+        // Reserve the body's scrollbar gutter so the buttons meet the card edges.
+        guide && "max-sm:px-5 sm:overflow-hidden sm:[scrollbar-gutter:stable]",
         primaryAction === false && "max-sm:hidden",
       )}
     >
-      {onBack ? (
-        <Button
-          type="button"
-          size="lg"
-          variant="ghost"
-          onClick={onBack}
-          className="max-sm:hidden"
-        >
-          {t(($) => {
-            return $.onboarding.sourcesFirst.common.back;
-          })}
-        </Button>
-      ) : (
-        <span className="max-sm:hidden" />
-      )}
-      {/* Keep the guide's exit beside Back even when there is no next button. */}
       <div
         className={cn(
-          "flex min-w-0 flex-wrap items-center gap-2",
-          guide ? "flex-1" : "justify-end max-sm:flex-1",
+          "flex flex-wrap items-center justify-between gap-3",
+          guide && "mx-auto w-full max-w-[640px]",
         )}
       >
-        {secondaryAction ? (
-          <div className="max-sm:hidden">{secondaryAction}</div>
-        ) : secondaryLabel && onSecondary ? (
+        {onBack ? (
           <Button
             type="button"
             size="lg"
-            variant="quiet"
-            onClick={onSecondary}
-            disabled={secondaryDisabled}
-            aria-busy={secondaryBusy}
-            className="max-sm:hidden"
+            variant="ghost"
+            onClick={onBack}
+            className={cn("max-sm:hidden", guide && "lg:-ml-6")}
           >
-            {secondaryLabel}
+            {t(($) => {
+              return $.onboarding.sourcesFirst.common.back;
+            })}
           </Button>
-        ) : null}
-        {primaryAction ?? (
-          <Button
-            type="button"
-            size="lg"
-            onClick={onPrimary}
-            disabled={primaryDisabled}
-            pending={primaryBusy}
-            className={cn(
-              "h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full",
-              guide && "sm:ml-auto",
-            )}
-          >
-            {primaryLabel}
-          </Button>
+        ) : (
+          <span className="max-sm:hidden" />
         )}
+        {/* Keep the guide's exit beside Back even when there is no next button. */}
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-center gap-2",
+            guide ? "flex-1" : "justify-end max-sm:flex-1",
+          )}
+        >
+          {secondaryAction ? (
+            <div className="max-sm:hidden">{secondaryAction}</div>
+          ) : secondaryLabel && onSecondary ? (
+            <Button
+              type="button"
+              size="lg"
+              variant="quiet"
+              onClick={onSecondary}
+              disabled={secondaryDisabled}
+              aria-busy={secondaryBusy}
+              className="max-sm:hidden"
+            >
+              {secondaryLabel}
+            </Button>
+          ) : null}
+          {primaryAction ?? (
+            <Button
+              type="button"
+              size="lg"
+              variant={primaryVariant}
+              onClick={onPrimary}
+              disabled={primaryDisabled}
+              pending={primaryBusy}
+              className={cn(
+                "h-auto min-h-10 min-w-[132px] max-w-full py-2 whitespace-normal max-sm:w-full",
+                guide && "sm:ml-auto",
+              )}
+            >
+              {primaryLabel}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -367,6 +383,8 @@ interface OnboardingStepLayoutProps {
   readonly mobileFooter?: ReactNode;
   readonly primaryAction?: ReactNode;
   readonly primaryLabel: ReactNode;
+  /** Use neutral when the step's main action sits in its content. */
+  readonly primaryVariant?: "default" | "neutral";
   readonly onPrimary: () => void;
   readonly primaryDisabled?: boolean;
   readonly primaryBusy?: boolean;
@@ -396,6 +414,7 @@ export function OnboardingStepLayout({
   mobileFooter,
   primaryAction,
   primaryLabel,
+  primaryVariant,
   onPrimary,
   primaryDisabled = false,
   primaryBusy = false,
@@ -494,6 +513,7 @@ export function OnboardingStepLayout({
             guide={guide}
             primaryAction={primaryAction}
             primaryLabel={primaryLabel}
+            primaryVariant={primaryVariant}
             onPrimary={onPrimary}
             primaryDisabled={primaryDisabled || skipping}
             primaryBusy={primaryBusy}

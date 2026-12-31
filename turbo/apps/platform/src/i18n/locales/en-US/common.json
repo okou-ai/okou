@@ -5096,7 +5096,6 @@
         "vercel": "Check the latest deployment."
       },
       "title": "What would you like to do first?",
-      "tryAnother": "Try another task",
       "unknown": "Status unknown. Refresh to check again.",
       "update": "Update Okou on this computer to view agents.",
       "work": "Work",

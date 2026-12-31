@@ -21,6 +21,7 @@ import {
 } from "../../signals/onboarding/developer-guide.ts";
 import { channelIosAppIllustrationImg } from "../okou-page/platform-assets.ts";
 import { ClientMark, GuidePath } from "./developer-guide-visual.tsx";
+import { ConnectorEntryStatus } from "../okou-page/components/settings/connector-entry-card.tsx";
 import { SwitchDevice } from "./developer-guide-parts.tsx";
 import { OnboardingStepLayout } from "./onboarding-step-layout.tsx";
 
@@ -43,7 +44,10 @@ export function PairingDemo({
     <Dialog>
       <DialogTrigger
         render={
-          <Button size="lg" className="mt-4 h-auto min-h-10 w-full py-2" />
+          <Button
+            variant="neutral"
+            className="mt-4 h-auto min-h-9 w-full py-1.5 whitespace-normal"
+          />
         }
       >
         <Play aria-hidden />
@@ -149,7 +153,7 @@ export function PhoneDemo({ name }: { readonly name: string }) {
       <div
         className={surfaceVariants({
           className:
-            "mx-auto grid w-full max-w-[540px] grid-cols-1 gap-4 p-5 sm:gap-5 sm:p-6",
+            "mx-auto grid w-full max-w-[640px] grid-cols-1 gap-4 p-5 sm:gap-5 sm:p-6",
         })}
       >
         <div className="flex flex-wrap items-center gap-3">
@@ -165,7 +169,7 @@ export function PhoneDemo({ name }: { readonly name: string }) {
               return (
                 <div
                   key={client}
-                  className="flex flex-wrap items-center gap-3 py-4"
+                  className="flex flex-wrap items-center gap-3 py-4 last:pb-0"
                 >
                   <ClientMark client={client} className="size-6" />
                   <span className="flex-1 font-medium">
@@ -173,13 +177,15 @@ export function PhoneDemo({ name }: { readonly name: string }) {
                       return $.onboarding.developer.clients[client];
                     })}
                   </span>
-                  <span className="text-sm text-muted-foreground">
-                    {t(($) => {
+                  <ConnectorEntryStatus
+                    tone={client === "claude" ? "warning" : "success"}
+                    className="text-sm text-muted-foreground"
+                    label={t(($) => {
                       return client === "claude"
                         ? $.localAgent.blocked
                         : $.localAgent.working;
                     })}
-                  </span>
+                  />
                 </div>
               );
             })}

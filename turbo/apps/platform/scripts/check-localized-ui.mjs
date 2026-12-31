@@ -111,6 +111,10 @@ function getInternalAllowedLiterals() {
       "MCP tool identifier shown in the sample activity for remote devices.",
     ],
     [
+      "src/views/onboarding-sources-first/developer-guide-page.tsx\u0000mcp.json",
+      "Cursor's configuration file name.",
+    ],
+    [
       "src/lib/desktop/clipboard.ts\u0000clipboard-read",
       "Permissions API descriptor required by the browser",
     ],

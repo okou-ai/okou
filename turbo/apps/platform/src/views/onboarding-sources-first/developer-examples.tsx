@@ -9,14 +9,16 @@ import {
   TabsContent,
   surfaceVariants,
 } from "@okouai/ui";
-import { ChevronDown } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, Play } from "lucide-react";
 import {
   type DeveloperApp,
   developerGuide$,
   chooseDeveloperTarget$,
+  developerTarget$,
   selectedTask$,
   selectTask$,
   showingTaskPreview$,
+  showTaskPreview$,
 } from "../../signals/onboarding/developer-guide.ts";
 import { CopyExample, SwitchDevice } from "./developer-guide-parts.tsx";
 import { ClientMark } from "./developer-guide-visual.tsx";
@@ -42,6 +44,33 @@ const sources = {
   previewBuild: "acme-web · fix/login · 3/3",
 } as const;
 
+function PreviewResponse({ primary }: { readonly primary: boolean }) {
+  const { t } = useTranslation();
+  const show = useSet(showTaskPreview$);
+  const { client } = useGet(developerGuide$);
+  return (
+    <Button
+      variant={primary ? "default" : "neutral"}
+      className="mt-4 h-auto min-h-9 w-full py-1.5 whitespace-normal"
+      onClick={() => {
+        show(true);
+      }}
+    >
+      <Play aria-hidden />
+      {t(
+        ($) => {
+          return $.onboarding.developer.preview;
+        },
+        {
+          client: t(($) => {
+            return $.onboarding.developer.clients[client];
+          }),
+        },
+      )}
+    </Button>
+  );
+}
+
 export function TaskExamples({
   name,
   icon,
@@ -57,6 +86,7 @@ export function TaskExamples({
   const select = useSet(selectTask$);
   const choose = useSet(chooseDeveloperTarget$);
   const preview = useGet(showingTaskPreview$);
+  const demo = useGet(developerTarget$)?.kind === "demo";
   const options = taskExamples[app ?? "remote"];
   const active =
     options.find((key) => {
@@ -107,11 +137,13 @@ export function TaskExamples({
         </h2>
         {app ? (
           <Button
-            variant="quiet"
+            variant="neutral"
+            size="sm"
             onClick={() => {
               choose(null);
             }}
           >
+            <ArrowLeftRight aria-hidden className="hidden min-[360px]:block" />
             {t(($) => {
               return $.onboarding.developer.changeApp;
             })}
@@ -144,15 +176,20 @@ export function TaskExamples({
         <TabsContent
           value={active}
           className={surfaceVariants({
-            className: "mt-4 min-w-0 p-5 sm:mt-5 sm:p-6",
+            className: "mt-4 min-w-0 p-5 sm:mt-6 sm:p-6",
           })}
         >
           <CopyExample
+            primary={!demo}
+            title={t(($) => {
+              return $.chat.promptDocumentTitle;
+            })}
             text={prompt}
             label={t(($) => {
               return $.onboarding.developer.copyPrompt;
             })}
           />
+          <PreviewResponse primary={demo} />
         </TabsContent>
       </Tabs>
     </>

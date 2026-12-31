@@ -139,7 +139,7 @@ function CompactSourceConnectorCard(
       </span>
       <Button
         type="button"
-        variant={connected ? "quiet" : "ghost"}
+        variant={connected ? "quiet" : props.inline ? "default" : "ghost"}
         size="sm"
         className="shrink-0"
         disabled={onActivate === undefined}

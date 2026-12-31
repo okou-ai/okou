@@ -24,9 +24,11 @@ import { computerUseInstallIllustrationImg } from "./platform-assets.ts";
 export function DesktopDownload({
   downloadUrl,
   size = "sm",
+  variant = "neutral",
 }: {
   readonly downloadUrl: string;
   readonly size?: "sm" | "default";
+  readonly variant?: "default" | "neutral";
 }) {
   const { t } = useTranslation();
   const support = useLoadable(desktopDownloadSupportStatus$);
@@ -51,7 +53,7 @@ export function DesktopDownload({
           target="_blank"
           rel="noreferrer"
           className={buttonVariants({
-            variant: "neutral",
+            variant,
             size,
           })}
         >

@@ -130,7 +130,7 @@ test("developers copy the selected client's setup and choose a real computer aft
   click(await findAction("button", "Preview Claude Code response"));
   await screen.findByText(/186 GiB/);
   expect(clipboard.writes).toHaveLength(2);
-  click(await findAction("button", "Try another task"));
+  click(await findAction("button", "Back"));
   await screen.findByText(/free disk space/);
   click(await findAction("button", "Finish"));
   await screen.findByRole("textbox", { name: "Message" });
@@ -308,7 +308,7 @@ test("pairing an example only previews the selected client's task and leaves the
   await screen.findByText(
     "Claude Code is waiting for your approval to run the tests.",
   );
-  click(await findAction("button", "Try another task"));
+  click(await findAction("button", "Back"));
   click(await findAction("tab", "Disk space"));
   click(await findAction("button", "Preview Claude Code response"));
   await screen.findByText(/186 GiB/);

@@ -16,9 +16,10 @@ import {
   TabsContent,
   surfaceVariants,
 } from "@okouai/ui";
-import { Laptop, Play, RefreshCw, Smartphone } from "lucide-react";
+import { Laptop, RefreshCw, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RemoteDeviceConnection } from "@okouai/api-contracts/contracts/remote-devices";
+import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { invalidateRemoteDeviceDirectory$ } from "../../signals/remote-device-directory.ts";
 import { reloadBuiltinConnectors$ } from "../../signals/external/connectors.ts";
@@ -114,33 +115,12 @@ function TargetLayout({
           go(goal === "phone" ? null : goal);
         }
       }}
-      primaryLabel={
-        preview ? (
-          t(($) => {
-            return $.onboarding.developer.tryAnother;
-          })
-        ) : (
-          <>
-            <Play aria-hidden />
-            {t(
-              ($) => {
-                return $.onboarding.developer.preview;
-              },
-              {
-                client: t(($) => {
-                  return $.onboarding.developer.clients[client];
-                }),
-              },
-            )}
-          </>
-        )
-      }
-      onPrimary={() => {
-        show(!preview);
-      }}
+      primaryLabel={endLabel}
+      onPrimary={end}
       primaryAction={ready ? undefined : false}
-      secondaryLabel={endLabel}
-      onSecondary={end}
+      primaryVariant={preview ? "default" : "neutral"}
+      secondaryLabel={ready ? undefined : endLabel}
+      onSecondary={ready ? undefined : end}
     >
       <div className="mx-auto grid w-full max-w-[640px] grid-cols-1 gap-3 wrap-anywhere sm:gap-4">
         {!phone && !ready ? (
@@ -305,7 +285,7 @@ function PhoneHandoff({ name }: { readonly name: string }) {
       <div
         className={surfaceVariants({
           className:
-            "mx-auto grid w-full max-w-[540px] justify-items-center gap-5 p-6 text-center sm:gap-6 sm:p-10",
+            "mx-auto grid w-full max-w-[640px] justify-items-center gap-5 p-6 text-center sm:gap-6 sm:p-10",
         })}
       >
         {ready ? (
@@ -337,7 +317,7 @@ function PhoneHandoff({ name }: { readonly name: string }) {
             <SwitchDevice disabled={busy} />
           </>
         )}
-        <p className="max-w-sm text-sm leading-6 text-muted-foreground sm:text-base">
+        <p className="max-w-sm text-sm leading-6 text-muted-foreground">
           {t(($) => {
             return $.onboarding.developer.phoneAccess;
           })}
@@ -422,7 +402,10 @@ function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
         </TabsList>
         <TabsContent value="mac" className="mt-4 min-w-0">
           <div
-            className={cn(panel, "flex min-w-0 flex-wrap items-center gap-3")}
+            className={cn(
+              panel,
+              "flex min-w-0 flex-wrap items-center gap-3 @max-[420px]:[&_a]:w-full @max-[420px]:[&>:last-child]:w-full",
+            )}
           >
             <div className="flex min-w-[180px] flex-1 items-center gap-3">
               <span
@@ -447,6 +430,7 @@ function DeveloperInstall({ last = false }: { readonly last?: boolean }) {
             <DesktopDownload
               downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
               size="default"
+              variant="default"
             />
           </div>
           <PairingDemo platform="mac" />
@@ -547,7 +531,7 @@ export function DeveloperComputerStep() {
         </TargetHeader>
         {rows.length ? (
           <>
-            <div className="-mx-2 grid min-w-0 grid-cols-1 divide-y divide-divider py-2">
+            <div className="-mx-2 grid min-w-0 grid-cols-1 py-2">
               {rows.map((row) => {
                 return <ComputerRow key={row.id} {...row} phone={phone} />;
               })}
@@ -581,11 +565,57 @@ export function DeveloperComputerStep() {
   );
 }
 
+function AppRows({
+  items,
+}: {
+  readonly items: readonly PlatformConnectorCatalogStatusItem[];
+}) {
+  const { t } = useTranslation();
+  const choose = useSet(chooseDeveloperTarget$);
+  return (
+    <div className="-mx-2 -mb-2 grid min-w-0 grid-cols-1 pt-2">
+      {developerApps.map((app) => {
+        const item = items.find((candidate) => {
+          return candidate.slug === app;
+        });
+        if (!item) {
+          return null;
+        }
+        return (
+          <GuideRow
+            key={app}
+            inline
+            icon={<ConnectorIcon icon={item.icon} size={24} />}
+            title={item.label}
+            hint={
+              <>
+                {t(($) => {
+                  return $.onboarding.developer.tasks[app];
+                })}
+                {item.connected && (
+                  <ConnectorEntryStatus
+                    tone="success"
+                    label={t(($) => {
+                      return $.connectors.card.connected;
+                    })}
+                  />
+                )}
+              </>
+            }
+            onClick={() => {
+              return choose({ kind: "app", slug: app });
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function DeveloperAppStep() {
   const { t } = useTranslation();
   const apps = useLastLoadable(developerConnectors$);
   const reload = useSet(reloadBuiltinConnectors$);
-  const choose = useSet(chooseDeveloperTarget$);
   const target = useGet(developerTarget$);
   const items = apps.state === "hasData" ? apps.data : [];
   const slug = target?.kind === "app" ? target.slug : undefined;
@@ -623,22 +653,6 @@ export function DeveloperAppStep() {
       })}
       ready={false}
     >
-      {!selected && (
-        <TargetHeader
-          title={t(($) => {
-            return $.onboarding.developer.appsLabel;
-          })}
-        >
-          {refresh}
-        </TargetHeader>
-      )}
-      {apps.state !== "loading" && items.length === 0 && (
-        <p role="alert">
-          {t(($) => {
-            return $.connectors.catalog.directory.builtinLoadFailed;
-          })}
-        </p>
-      )}
       {selected && slug ? (
         <div
           className={surfaceVariants({
@@ -666,39 +680,27 @@ export function DeveloperAppStep() {
           />
         </div>
       ) : (
-        developerApps.map((app) => {
-          const item = items.find((candidate) => {
-            return candidate.slug === app;
-          });
-          if (!item) {
-            return null;
-          }
-          return (
-            <GuideRow
-              key={app}
-              icon={<ConnectorIcon icon={item.icon} size={24} />}
-              title={item.label}
-              hint={
-                <>
-                  {t(($) => {
-                    return $.onboarding.developer.tasks[app];
-                  })}
-                  {item.connected && (
-                    <ConnectorEntryStatus
-                      tone="success"
-                      label={t(($) => {
-                        return $.connectors.card.connected;
-                      })}
-                    />
-                  )}
-                </>
-              }
-              onClick={() => {
-                return choose({ kind: "app", slug: app });
-              }}
-            />
-          );
-        })
+        <div
+          className={surfaceVariants({
+            className: "grid min-w-0 grid-cols-1 p-5 sm:p-6",
+          })}
+        >
+          <TargetHeader
+            title={t(($) => {
+              return $.onboarding.developer.appsLabel;
+            })}
+          >
+            {refresh}
+          </TargetHeader>
+          {apps.state !== "loading" && items.length === 0 && (
+            <p role="alert" className="mt-4 text-sm text-muted-foreground">
+              {t(($) => {
+                return $.connectors.catalog.directory.builtinLoadFailed;
+              })}
+            </p>
+          )}
+          {items.length > 0 && <AppRows items={items} />}
+        </div>
       )}
     </TargetLayout>
   );

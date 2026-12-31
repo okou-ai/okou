@@ -78,7 +78,7 @@ export function OnboardingRolePage() {
             pick(value);
           }
         }}
-        className="mx-auto grid w-full max-w-2xl gap-y-3 sm:min-h-[300px] sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
+        className="mx-auto grid w-full max-w-[640px] gap-y-3 sm:min-h-[300px] sm:grid-cols-2 sm:grid-rows-[1fr_auto] sm:gap-x-4 sm:gap-y-0"
       >
         <OnboardingPosterCard
           value="source_first"
@@ -118,6 +118,13 @@ function ClientStep({ client }: { readonly client: DeveloperClient }) {
     >
       <CopyExample
         code
+        title={
+          client === "cursor"
+            ? "mcp.json"
+            : t(($) => {
+                return $.webTerminal.title;
+              })
+        }
         hint={t(($) => {
           return $.onboarding.developer.instructions[client];
         })}
