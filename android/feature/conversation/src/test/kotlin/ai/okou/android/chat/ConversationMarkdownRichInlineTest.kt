@@ -37,6 +37,7 @@ class ConversationMarkdownRichInlineTest {
         val sections =
             listOf(
                 "<details><summary>Check</summary>$body</details>",
+                "<details><summary>Check</summary>$body\n</details>",
                 "<details>\n<summary>Check</summary>\n$body\n</details>",
             )
         for (section in sections) {

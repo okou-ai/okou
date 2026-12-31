@@ -52,6 +52,23 @@ class MarkdownDisclosureTest {
     }
 
     @Test
+    fun aBodyStartingOnTheSummaryLineKeepsItsSourceAndFollowingBlocks() {
+        val source =
+            "<details><summary>Build</summary>**First**[^a]\n\nSecond\n</details>\n" +
+                "**After**\n\n[^a]: Note"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(MarkdownDisclosure(initiallyOpen = false, bodySize = 2), summary.disclosure)
+        assertTrue(summary.next.firstChild is StrongEmphasis)
+        assertEquals("a", document.footnoteReferences().single().label)
+        for ((index, word) in listOf("Build", "First", "Second", "After").withIndex()) {
+            val offset = source.indexOf(word)
+            val hit = document.workspaceSearchReadingBlock(offset until offset + word.length)
+            assertEquals(word, index.toString(), hit?.first)
+        }
+    }
+
+    @Test
     fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
         val outer = "<details><summary>Outer</summary>"
         val inner = "<details><summary>One</summary>Example[^a]</details>"
@@ -59,6 +76,8 @@ class MarkdownDisclosureTest {
             listOf(
                 "<details>\n<summary>Outer</summary>\n$inner",
                 "$outer$inner",
+                "$outer\n<details><summary>One</summary>Example[^a]\n\nBody\n</details>",
+                "$outer\n<details class=\"example\">\n<summary>One</summary>\n\nBody\n</details>",
                 "${outer}Example \\</details>\n$inner",
             )
         for (start in starts) {
@@ -78,6 +97,15 @@ class MarkdownDisclosureTest {
             assertEquals("b", note.label)
             assertEquals(1, note.number)
         }
+    }
+
+    @Test
+    fun anInvalidLabelCannotConsumeTheFollowingSection() {
+        val example = "<details><summary></summary>Example</details>"
+        val source = "$example\n<details><summary>Next</summary>Visible</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals(example, (document.firstChild as HtmlBlock).literal)
+        assertEquals("Next", (document.firstChild.next as MarkdownSummary).label.literal)
     }
 
     @Test
@@ -105,6 +133,7 @@ class MarkdownDisclosureTest {
                 start + start + "Nested\n</details>\n</details>",
                 start + "<summary>Extra</summary>\nLast\n</details>",
                 start + "Example <details><summary>Inner</summary>Text</details>\n</details>",
+                start + "## Example <details><summary>Inner</summary>Text</details>\n</details>",
                 "<details><summary>Check</summary>Example \\</details>",
                 "<details><summary>Check</summary>Example <!DOCTYPE html</details>",
                 "<details><summary>Check</summary><summary>Extra</summary>Last</details>",
