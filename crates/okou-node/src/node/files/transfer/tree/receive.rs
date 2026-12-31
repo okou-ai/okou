@@ -16,6 +16,7 @@ use rustix::fs::{AtFlags, CWD, FileType, Mode, Stat, fstat, readlinkat, statat, 
 use std::{
     collections::{HashSet, VecDeque},
     fs, io,
+    ops::Range,
     os::{fd::AsFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     sync::{
@@ -1528,33 +1529,19 @@ struct ReceiveContext<'a> {
     allow_reuse: bool,
 }
 
-#[derive(Clone, Copy)]
-struct BasisSlice {
-    shard: usize,
-    start: usize,
-    end: usize,
-}
-
-struct SigShard {
-    sigs: Vec<delta::Signature>,
-    raw_sigs: Vec<u8>,
-    basis_cache: Vec<u8>,
-    basis_ranges: Vec<Option<BasisSlice>>,
-}
-
 #[derive(Default)]
 struct ReceiveScratch {
     budget: ReuseBudget,
     decoder: block::Decoder,
     sig_compressor: Option<zstd::bulk::Compressor<'static>>,
-    basis_pool: Vec<Vec<u8>>,
+    basis_cache: Vec<u8>,
 }
 
 struct PreparedReuseSigs {
     sigs: Vec<delta::Signature>,
     raw_sigs: Vec<u8>,
-    basis_caches: Vec<Vec<u8>>,
-    basis_ranges: Vec<Option<BasisSlice>>,
+    basis_cache: Vec<u8>,
+    basis_ranges: Vec<Option<Range<usize>>>,
 }
 
 enum Prefetched {
@@ -1574,179 +1561,125 @@ fn collect_basis_specs(batch: &[CopyFile]) -> files::Result<Vec<(PathBuf, Stat, 
     Ok(specs)
 }
 
-fn recycle_basis_caches(caches: Vec<Vec<u8>>, pool: &mut Vec<Vec<u8>>) {
-    let mut retained: usize = pool.iter().map(Vec::capacity).sum();
-    let limit = super::MAX_BYTES as usize;
-    for buf in caches {
-        let cap = buf.capacity();
-        if cap > 0 && retained.saturating_add(cap) <= limit {
-            pool.push(buf);
-            retained += cap;
-        }
-    }
-}
-
 fn prepare_sig_shard(
     specs: &[(PathBuf, Stat, u64)],
-    shard_idx: usize,
-    cache_cap: usize,
-    mut basis_cache: Vec<u8>,
+    ranges: &mut [Option<Range<usize>>],
+    mut cache: &mut [u8],
     cancelled: &CancellationToken,
-) -> files::Result<SigShard> {
-    // The pool retains initialized storage. Only freshly read ranges belong to this batch.
-    let mut used = 0usize;
+) -> files::Result<(Vec<delta::Signature>, Vec<u8>)> {
     let mut sigs = Vec::with_capacity(specs.len());
     let mut raw_sigs = Vec::new();
-    let mut basis_ranges = Vec::with_capacity(specs.len());
-    for (path, old, source_size) in specs {
+    for ((path, old, source_size), range) in specs.iter().zip(ranges) {
         native::check_active(cancelled)?;
         let basis_size = old.st_size as u64;
         let include_whole_digest = *source_size == basis_size;
-        let (sig, range) = match open_basis_sync(path, old)? {
-            Some(mut basis) => {
-                let want_cache =
-                    basis_size > 0 && (basis_size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1);
-                if want_cache
-                    && let Some(len) = usize::try_from(basis_size)
-                        .ok()
-                        .filter(|&n| used.saturating_add(n) <= cache_cap)
-                {
-                    let start = used;
-                    let end = start + len;
-                    // Growing must preserve the earlier files in this shard.
-                    if end > basis_cache.len() {
-                        let additional = end - basis_cache.len();
-                        block::reserve_bounded(&mut basis_cache, additional, cache_cap);
-                        basis_cache.resize(end, 0);
-                    }
-                    let dst = basis_cache.get_mut(start..end).ok_or_else(|| {
-                        Error::Internal("Reuse basis cache buffer unavailable".into())
-                    })?;
-                    std::io::Read::read_exact(&mut basis, dst)?;
-                    verify_version(old, &basis.metadata()?)?;
-                    drop(basis);
-                    let sig = delta::Signature::from_slice(dst, include_whole_digest, cancelled)?;
-                    used = end;
-                    (
-                        sig,
-                        Some(BasisSlice {
-                            shard: shard_idx,
-                            start,
-                            end,
-                        }),
-                    )
-                } else {
-                    let sig = delta::Signature::from_reader(
-                        &mut basis,
-                        basis_size,
-                        include_whole_digest,
-                        cancelled,
-                    )?;
-                    verify_version(old, &basis.metadata()?)?;
-                    (sig, None)
-                }
+        let (dst, rest) = cache.split_at_mut(range.as_ref().map_or(0, Range::len));
+        cache = rest;
+        let sig = match open_basis_sync(path, old)? {
+            Some(mut basis) if dst.is_empty() => {
+                let sig = delta::Signature::from_reader(
+                    &mut basis,
+                    basis_size,
+                    include_whole_digest,
+                    cancelled,
+                )?;
+                verify_version(old, &basis.metadata()?)?;
+                sig
             }
-            None => (delta::Signature::missing(), None),
+            Some(mut basis) => {
+                std::io::Read::read_exact(&mut basis, dst)?;
+                verify_version(old, &basis.metadata()?)?;
+                drop(basis);
+                delta::Signature::from_slice(dst, include_whole_digest, cancelled)?
+            }
+            None => {
+                *range = None;
+                delta::Signature::missing()
+            }
         };
         sig.encode_into(&mut raw_sigs);
         sigs.push(sig);
-        basis_ranges.push(range);
     }
-    Ok(SigShard {
-        sigs,
-        raw_sigs,
-        basis_cache,
-        basis_ranges,
-    })
+    Ok((sigs, raw_sigs))
 }
 
 async fn prepare_packed_reuse_sigs(
     basis_specs: Vec<(PathBuf, Stat, u64)>,
     budget: ReuseBudget,
-    mut pool: Vec<Vec<u8>>,
+    mut basis_cache: Vec<u8>,
 ) -> files::Result<PreparedReuseSigs> {
     native::run_change(move |cancelled| {
-        let cache_cap = block::MAX_BYTES as usize;
-        let total_basis: u64 = basis_specs
-            .iter()
-            .map(|(_, old, _)| old.st_size as u64)
-            .sum();
+        // Plan whole files in traversal order before partitioning. A large
+        // basis can use spare space from a smaller neighbor on another worker.
+        let mut total_basis = 0;
+        let mut used = 0;
+        let mut basis_ranges = Vec::with_capacity(basis_specs.len());
+        for (_, old, _) in &basis_specs {
+            let size = old.st_size as u64;
+            total_basis += size;
+            let range = if size > 0
+                && (size >= delta::MIN_DELTA_BYTES || old.st_nlink > 1)
+                && size <= block::MAX_BYTES - used
+            {
+                let start = used;
+                used += size;
+                Some(start as usize..used as usize)
+            } else {
+                None
+            };
+            basis_ranges.push(range);
+        }
+        block::ensure_scratch_len(&mut basis_cache, used as usize);
         let (workers, _lease) =
             FD_POOL.reuse_workers(budget.cpu_workers(basis_specs.len(), total_basis));
-        // Discard spare or oversized buffers before any worker grows its
-        // cache. A preceding serial batch may have used the entire budget.
-        let shard_cap = cache_cap / workers;
-        pool.retain(|buf| buf.capacity() <= shard_cap);
-        pool.truncate(workers);
-        if workers == 1 {
-            let buf = pool.pop().unwrap_or_default();
-            let shard = prepare_sig_shard(&basis_specs, 0, cache_cap, buf, cancelled)?;
-            return Ok(PreparedReuseSigs {
-                sigs: shard.sigs,
-                raw_sigs: shard.raw_sigs,
-                basis_caches: vec![shard.basis_cache],
-                basis_ranges: shard.basis_ranges,
-            });
-        }
-        let ranges = partition_by_weight(&basis_specs, workers, |(_, old, _)| old.st_size as u64);
-        let specs_slice = basis_specs.as_slice();
-        let mut ranges_iter = ranges.into_iter().enumerate();
-        let Some((first_idx, first_range)) = ranges_iter.next() else {
-            return Ok(PreparedReuseSigs {
-                sigs: Vec::new(),
-                raw_sigs: Vec::new(),
-                basis_caches: Vec::new(),
-                basis_ranges: Vec::new(),
-            });
-        };
-        let rest_ranges: Vec<_> = ranges_iter.collect();
-        let first_buf = pool.pop().unwrap_or_default();
-        let (first_res, rest_res) = std::thread::scope(|scope| {
-            let handles: Vec<_> = rest_ranges
-                .into_iter()
-                .map(|(shard_idx, range)| {
-                    let buf = pool.pop().unwrap_or_default();
-                    scope.spawn(move || {
-                        let slice = specs_slice.get(range).ok_or_else(|| {
-                            Error::Internal("Signature shard range out of bounds".into())
-                        })?;
-                        prepare_sig_shard(slice, shard_idx, shard_cap, buf, cancelled)
+        let (sigs, raw_sigs) = if workers == 1 {
+            prepare_sig_shard(&basis_specs, &mut basis_ranges, &mut basis_cache, cancelled)?
+        } else {
+            let ranges =
+                partition_by_weight(&basis_specs, workers, |(_, old, _)| old.st_size as u64);
+            let mut specs = basis_specs.as_slice();
+            let mut slots = basis_ranges.as_mut_slice();
+            let mut cache = basis_cache.as_mut_slice();
+            let mut jobs = Vec::with_capacity(workers);
+            for range in ranges {
+                let (files, tail) = specs.split_at(range.len());
+                specs = tail;
+                let (offsets, tail) = slots.split_at_mut(range.len());
+                slots = tail;
+                let bytes = offsets.iter().flatten().map(Range::len).sum();
+                let (buf, tail) = cache.split_at_mut(bytes);
+                cache = tail;
+                jobs.push(move || prepare_sig_shard(files, offsets, buf, cancelled));
+            }
+            let mut jobs = jobs.into_iter();
+            let mut first = jobs
+                .next()
+                .ok_or_else(|| Error::Internal("Missing signature shard".into()))?;
+            let (first_res, rest_res) = std::thread::scope(|scope| {
+                let handles: Vec<_> = jobs.map(|job| scope.spawn(job)).collect();
+                let first_res = first();
+                let rest_res: Vec<_> = handles
+                    .into_iter()
+                    .map(|handle| {
+                        handle
+                            .join()
+                            .map_err(|_| Error::Internal("Signature worker panicked".into()))?
                     })
-                })
-                .collect();
-            let first_slice = specs_slice
-                .get(first_range)
-                .ok_or_else(|| Error::Internal("Signature shard range out of bounds".into()));
-            let first_res = first_slice.and_then(|slice| {
-                prepare_sig_shard(slice, first_idx, shard_cap, first_buf, cancelled)
+                    .collect();
+                (first_res, rest_res)
             });
-            let rest_res: Vec<_> = handles
-                .into_iter()
-                .map(|handle| {
-                    handle
-                        .join()
-                        .map_err(|_| Error::Internal("Signature worker panicked".into()))?
-                })
-                .collect();
-            (first_res, rest_res)
-        });
-        let first = first_res?;
-        let mut sigs = first.sigs;
-        let mut raw_sigs = first.raw_sigs;
-        let mut basis_caches = Vec::with_capacity(1 + rest_res.len());
-        basis_caches.push(first.basis_cache);
-        let mut basis_ranges = first.basis_ranges;
-        for res in rest_res {
-            let shard = res?;
-            sigs.extend(shard.sigs);
-            raw_sigs.extend_from_slice(&shard.raw_sigs);
-            basis_caches.push(shard.basis_cache);
-            basis_ranges.extend(shard.basis_ranges);
-        }
+            let (mut sigs, mut raw_sigs) = first_res?;
+            for res in rest_res {
+                let (more_sigs, more_raw) = res?;
+                sigs.extend(more_sigs);
+                raw_sigs.extend(more_raw);
+            }
+            (sigs, raw_sigs)
+        };
         Ok(PreparedReuseSigs {
             sigs,
             raw_sigs,
-            basis_caches,
+            basis_cache,
             basis_ranges,
         })
     })
@@ -1770,24 +1703,24 @@ async fn apply_packed_reuse(
     wire_len: usize,
     decoder: &mut block::Decoder,
     budget: ReuseBudget,
-) -> Result<(Vec<BufferedOp>, Vec<Vec<u8>>), TransferError> {
+) -> Result<(Vec<BufferedOp>, Vec<u8>), TransferError> {
     let PreparedReuseSigs {
         sigs,
         raw_sigs: _,
-        basis_caches,
+        basis_cache,
         basis_ranges,
     } = prepared;
 
     let mut scratch = std::mem::take(decoder);
-    let (ops, scratch, basis_caches) = native::run_change(move |cancelled| {
+    let (ops, scratch, basis_cache) = native::run_change(move |cancelled| {
         enum ParsedEntry<'a> {
             Touch,
             HardlinkUnchanged {
-                basis_range: Option<BasisSlice>,
+                cached: Option<&'a [u8]>,
             },
             Delta {
                 sig: delta::Signature,
-                basis_range: Option<BasisSlice>,
+                cached: Option<&'a [u8]>,
                 ops: &'a [u8],
                 digest: [u8; delta::DIGEST_LEN],
             },
@@ -1796,7 +1729,6 @@ async fn apply_packed_reuse(
 
         fn apply_shard(
             items: Vec<(CopyFile, ParsedEntry<'_>)>,
-            basis_caches: &[Vec<u8>],
             cancelled: &CancellationToken,
         ) -> files::Result<Vec<BufferedOp>> {
             let planned_bytes: usize = items
@@ -1813,19 +1745,13 @@ async fn apply_packed_reuse(
                 native::check_active(cancelled)?;
                 match entry {
                     ParsedEntry::Touch => writes.push(false),
-                    ParsedEntry::HardlinkUnchanged { basis_range } => {
+                    ParsedEntry::HardlinkUnchanged { cached } => {
                         let old = file
                             .existing
                             .ok_or(Error::BadRequest("Missing reuse basis"))?;
                         let len = usize::try_from(file.size)
                             .map_err(|_| Error::BadRequest("Invalid target file size"))?;
-                        if let Some(BasisSlice { shard, start, end }) = basis_range {
-                            let cached = basis_caches
-                                .get(shard)
-                                .and_then(|c| c.get(start..end))
-                                .ok_or_else(|| {
-                                    Error::Internal("Cached reuse basis slice unavailable".into())
-                                })?;
+                        if let Some(cached) = cached {
                             if cached.len() != len {
                                 return Err(Error::Internal(
                                     "Cached reuse basis length mismatch".into(),
@@ -1847,17 +1773,11 @@ async fn apply_packed_reuse(
                     }
                     ParsedEntry::Delta {
                         sig,
-                        basis_range,
+                        cached,
                         ops: delta_ops,
                         digest: expected_digest,
                     } => {
-                        if let Some(BasisSlice { shard, start, end }) = basis_range {
-                            let cached = basis_caches
-                                .get(shard)
-                                .and_then(|c| c.get(start..end))
-                                .ok_or_else(|| {
-                                    Error::Internal("Cached reuse basis slice unavailable".into())
-                                })?;
+                        if let Some(cached) = cached {
                             delta::apply_buffered_from_slice_into(
                                 delta_ops,
                                 &sig,
@@ -1931,6 +1851,13 @@ async fn apply_packed_reuse(
                 let (sig, basis_range) = sigs_iter
                     .next()
                     .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
+                let cached = basis_range
+                    .map(|range| {
+                        basis_cache.get(range).ok_or_else(|| {
+                            Error::Internal("Cached reuse basis slice unavailable".into())
+                        })
+                    })
+                    .transpose()?;
                 match delta::parse_packed(&mut cursor, &sig, file.size)? {
                     delta::Packed::Unchanged => {
                         let old = file
@@ -1940,14 +1867,14 @@ async fn apply_packed_reuse(
                             ParsedEntry::Touch
                         } else {
                             write_bytes += file.size;
-                            ParsedEntry::HardlinkUnchanged { basis_range }
+                            ParsedEntry::HardlinkUnchanged { cached }
                         }
                     }
                     delta::Packed::Delta { ops, digest } => {
                         write_bytes += file.size;
                         ParsedEntry::Delta {
                             sig,
-                            basis_range,
+                            cached,
                             ops,
                             digest,
                         }
@@ -1973,7 +1900,7 @@ async fn apply_packed_reuse(
         let (workers, _lease) =
             FD_POOL.reuse_workers(budget.cpu_workers(parsed.len(), write_bytes));
         let ops = if workers == 1 {
-            apply_shard(parsed, &basis_caches, cancelled)?
+            apply_shard(parsed, cancelled)?
         } else {
             let ranges = partition_by_weight(&parsed, workers, |(file, entry)| match entry {
                 ParsedEntry::Touch => 0,
@@ -1988,13 +1915,12 @@ async fn apply_packed_reuse(
             let mut chunks_iter = chunks.into_iter();
             let first_chunk = chunks_iter.next().unwrap_or_default();
             let rest_chunks: Vec<_> = chunks_iter.collect();
-            let caches_ref = basis_caches.as_slice();
             let (first_res, rest_res) = std::thread::scope(|scope| {
                 let handles: Vec<_> = rest_chunks
                     .into_iter()
-                    .map(|chunk| scope.spawn(move || apply_shard(chunk, caches_ref, cancelled)))
+                    .map(|chunk| scope.spawn(move || apply_shard(chunk, cancelled)))
                     .collect();
-                let first_res = apply_shard(first_chunk, caches_ref, cancelled);
+                let first_res = apply_shard(first_chunk, cancelled);
                 let rest_res: Vec<_> = handles
                     .into_iter()
                     .map(|handle| {
@@ -2011,11 +1937,11 @@ async fn apply_packed_reuse(
             }
             ops
         };
-        Ok((ops, scratch, basis_caches))
+        Ok((ops, scratch, basis_cache))
     })
     .await?;
     *decoder = scratch;
-    Ok((ops, basis_caches))
+    Ok((ops, basis_cache))
 }
 
 impl Prepared {
@@ -2196,7 +2122,7 @@ impl Prepared {
             budget,
             decoder,
             sig_compressor,
-            basis_pool,
+            basis_cache,
         } = scratch;
         let budget = *budget;
         let caches = ctx.caches;
@@ -2332,9 +2258,9 @@ impl Prepared {
                         }
                     } else if has_reuse {
                         let basis_specs = collect_basis_specs(&batch)?;
-                        let pool = std::mem::take(basis_pool);
+                        let cache = std::mem::take(basis_cache);
                         let prepared = stream::scan_while_connected(io, async {
-                            prepare_packed_reuse_sigs(basis_specs, budget, pool)
+                            prepare_packed_reuse_sigs(basis_specs, budget, cache)
                                 .await
                                 .map_err(TransferError::from)
                         })
@@ -2344,10 +2270,10 @@ impl Prepared {
                         let (raw_len, wire_len) =
                             delta::read_packed_reuse_wire(io, decoder).await?;
                         stats.payload_bytes += wire_len as u64;
-                        let (ops, used_caches) =
+                        let (ops, used_cache) =
                             apply_packed_reuse(batch, prepared, raw_len, wire_len, decoder, budget)
                                 .await?;
-                        recycle_basis_caches(used_caches, basis_pool);
+                        *basis_cache = used_cache;
                         Pending::Buffered(ops)
                     } else if count == 1
                         && !block::packed(size)
@@ -2430,7 +2356,7 @@ impl Prepared {
                     let writing = AtomicBool::new(commit.pending.has_writes());
                     let reuse_budget = || budget.during_publish(writing.load(Ordering::Relaxed));
                     let next_specs = collect_basis_specs(&next_batch);
-                    let pool = std::mem::take(basis_pool);
+                    let cache = std::mem::take(basis_cache);
                     let (mut reader, mut writer) = tokio::io::split(&mut *io);
                     let (sig_tx, sig_rx) = tokio::sync::oneshot::channel::<PreparedReuseSigs>();
                     enum ReuseCommit {
@@ -2453,7 +2379,7 @@ impl Prepared {
                                 writing.store(false, Ordering::Relaxed);
                                 result
                             };
-                            let sig_gen = prepare_packed_reuse_sigs(specs, reuse_budget(), pool);
+                            let sig_gen = prepare_packed_reuse_sigs(specs, reuse_budget(), cache);
                             tokio::pin!(publish);
                             tokio::pin!(sig_gen);
                             tokio::select! {
@@ -2511,7 +2437,7 @@ impl Prepared {
                             let res = async {
                                 let (raw_len, wire_len) =
                                     delta::read_packed_reuse_wire(&mut reader, decoder).await?;
-                                let (ops, used_caches) = apply_packed_reuse(
+                                let (ops, used_cache) = apply_packed_reuse(
                                     next_batch,
                                     prepared,
                                     raw_len,
@@ -2520,7 +2446,7 @@ impl Prepared {
                                     reuse_budget(),
                                 )
                                 .await?;
-                                Ok::<_, TransferError>((ops, wire_len as u64, used_caches))
+                                Ok::<_, TransferError>((ops, wire_len as u64, used_cache))
                             }
                             .await;
                             Ok(Some(res))
@@ -2528,7 +2454,7 @@ impl Prepared {
                     )?;
                     match commit_outcome {
                         ReuseCommit::Sent => {
-                            let (ops, wire_len, used_caches) = match received {
+                            let (ops, wire_len, used_cache) = match received {
                                 Some(res) => res?,
                                 None => {
                                     return Err(Error::Internal(
@@ -2537,7 +2463,7 @@ impl Prepared {
                                     .into());
                                 }
                             };
-                            recycle_basis_caches(used_caches, basis_pool);
+                            *basis_cache = used_cache;
                             current = Some(NextBatch::ReadyReuse {
                                 ops,
                                 count: next_count,
@@ -3242,89 +3168,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn parallel_signatures_split_the_cache_after_a_serial_batch() {
+    async fn parallel_signatures_cache_uneven_files_after_a_serial_batch() {
         let tmp = tempfile::tempdir().unwrap();
         let cap = block::MAX_BYTES as usize;
         let mut specs = Vec::new();
-        for i in 0..2 {
+        // Both bases fit together, but the larger one exceeds half the cache.
+        for (i, len) in [3 * cap / 4, cap / 4].into_iter().enumerate() {
             let path = tmp.path().join(format!("f{i}"));
-            fs::write(&path, vec![i; cap / 2]).unwrap();
+            fs::write(&path, vec![i as u8; len]).unwrap();
             let stat = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-            specs.push((path, stat, block::MAX_BYTES / 2));
+            specs.push((path, stat, len as u64));
         }
-        let pool = vec![Vec::with_capacity(cap)];
-        let prepared = prepare_packed_reuse_sigs(specs, ReuseBudget(2), pool)
+        let serial = prepare_packed_reuse_sigs(specs.clone(), ReuseBudget(1), Vec::new())
             .await
             .unwrap();
-        assert_eq!(prepared.basis_ranges.len(), 2);
-        assert_eq!(
-            prepared
-                .basis_caches
-                .iter()
-                .map(Vec::capacity)
-                .sum::<usize>(),
-            cap
-        );
-        assert!(prepared.basis_ranges.iter().all(Option::is_some));
+        let mut cache = serial.basis_cache;
+        cache.fill(0xff);
+        let prepared = prepare_packed_reuse_sigs(specs, ReuseBudget(2), cache)
+            .await
+            .unwrap();
+        assert_eq!(prepared.raw_sigs, serial.raw_sigs);
+        let split = 3 * cap / 4;
+        assert_eq!(prepared.basis_ranges, [Some(0..split), Some(split..cap)]);
+        assert_eq!(prepared.basis_cache.capacity(), cap);
+        let (first, second) = prepared.basis_cache.split_at(split);
+        assert!(first.iter().all(|&b| b == 0));
+        assert!(second.iter().all(|&b| b == 1));
     }
 
-    #[test]
-    fn signature_cache_grows_only_for_whole_bases_that_fit() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut specs = Vec::new();
-        for (name, size) in [("first", 4096), ("too-large", 16384), ("last", 4096)] {
-            let path = tmp.path().join(name);
-            fs::write(&path, vec![name.as_bytes()[0]; size]).unwrap();
-            let st = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-            specs.push((path, st, 4096));
-        }
-        let shard =
-            prepare_sig_shard(&specs, 0, 12 * 1024, Vec::new(), &CancellationToken::new()).unwrap();
-        assert_eq!(shard.basis_cache.len(), 8192);
-        assert!(shard.basis_ranges[1].is_none());
-        assert_eq!(&shard.basis_cache[..4096], &[b'f'; 4096]);
-        assert_eq!(&shard.basis_cache[4096..], &[b'l'; 4096]);
-    }
-
-    #[test]
-    fn prepare_sig_shard_grows_pooled_cache_without_overshooting_limit() {
+    #[tokio::test]
+    async fn signature_cache_skips_overflow_and_keeps_space_for_the_tail() {
         let tmp = tempfile::tempdir().unwrap();
         let file_size = 512 * 1024usize;
         let mut specs = Vec::new();
-        for i in 0..15usize {
+        let sizes = std::iter::repeat_n(file_size, 15).chain([file_size + 1, file_size / 2]);
+        for (i, len) in sizes.enumerate() {
             let path = tmp.path().join(format!("f{i:02}.bin"));
-            fs::write(&path, vec![i as u8; file_size]).unwrap();
+            fs::write(&path, vec![i as u8; len]).unwrap();
             let st = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).unwrap();
-            specs.push((path, st, file_size as u64));
+            specs.push((path, st, len as u64));
         }
 
-        // Start with a 4.5 MiB pooled buffer (e.g. recycled from a 2-worker shard):
-        // growing to 7.5 MiB must not double capacity past 8 MiB
-        // so recycle_basis_caches keeps pooling it across batches.
+        // Doubling this previous batch's buffer would exceed the 8 MiB cap.
         let seeded = Vec::with_capacity(4_500_000);
-        let cache_cap = block::MAX_BYTES as usize;
-        let shard =
-            prepare_sig_shard(&specs, 0, cache_cap, seeded, &CancellationToken::new()).unwrap();
-        assert_eq!(shard.basis_cache.len(), 15 * file_size);
-        assert!(
-            shard.basis_cache.capacity() <= cache_cap,
-            "capacity {} exceeded MAX_BYTES {cache_cap}",
-            shard.basis_cache.capacity()
-        );
-        let mut pool = Vec::new();
-        recycle_basis_caches(vec![shard.basis_cache], &mut pool);
-        assert_eq!(pool.len(), 1);
+        let prepared = prepare_packed_reuse_sigs(specs.clone(), ReuseBudget(4), seeded)
+            .await
+            .unwrap();
+        let start = 15 * file_size;
+        let end = start + file_size / 2;
+        assert_eq!(prepared.basis_ranges[15], None);
+        assert_eq!(prepared.basis_ranges[16], Some(start..end));
+        assert_eq!(prepared.basis_cache.len(), end);
+        assert!(prepared.basis_cache.capacity() <= block::MAX_BYTES as usize);
+        assert!(prepared.basis_cache[..file_size].iter().all(|&b| b == 0));
+        assert!(prepared.basis_cache[start..].iter().all(|&b| b == 16));
 
-        // A shorter batch in a different order must use just the freshly read ranges.
-        let buf = pool.pop().unwrap();
-        assert_eq!(buf.len(), 15 * file_size);
-        let shard =
-            prepare_sig_shard(&specs[4..6], 0, cache_cap, buf, &CancellationToken::new()).unwrap();
-        for (i, range) in shard.basis_ranges.into_iter().enumerate() {
-            let range = range.unwrap();
-            let bytes = &shard.basis_cache[range.start..range.end];
+        // A shorter serial batch must use only its own freshly read ranges.
+        let reused =
+            prepare_packed_reuse_sigs(specs[4..6].to_vec(), ReuseBudget(1), prepared.basis_cache)
+                .await
+                .unwrap();
+        assert_eq!(reused.basis_cache.len(), end);
+        for (i, range) in reused.basis_ranges.into_iter().enumerate() {
+            let bytes = &reused.basis_cache[range.unwrap()];
             assert_eq!(bytes, vec![(i + 4) as u8; file_size]);
-            assert!(shard.sigs[i].matches_whole(file_size as u64, &delta::sha256_bytes(bytes)));
+            assert!(reused.sigs[i].matches_whole(file_size as u64, &delta::sha256_bytes(bytes)));
         }
     }
 }

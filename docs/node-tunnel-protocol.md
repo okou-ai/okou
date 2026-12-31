@@ -1171,8 +1171,9 @@ For files larger than 8 MiB, the sender streams delta chunks framed as
 Zstd-compressed when smaller), terminated by `raw_len == 0` and a 32-byte
 end-to-end SHA-256 digest of the complete target file. For packed batches up to
 8 MiB that include at least one reuse file, the receiver sends the concatenated
-signatures for all reuse files in batch order. Each of up to four workers
-opens at most one basis file at a time. The sender sends one packed frame
+signatures for all reuse files in batch order. On native filesystems, up to
+four workers each open one basis file at a time and share an 8 MiB cache for
+complete basis files in traversal order. The sender sends one packed frame
 `[raw_len: u32][wire_len: u32][wire]` (1 B to 9 MiB raw, Zstd-compressed when
 smaller) containing each `copy` file's raw bytes and each `reuse` file's
 tagged result in traversal order. Tag 0 means a matching whole-file digest,
@@ -1261,9 +1262,12 @@ publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
 and close bottom-up as soon as their last operation finishes (on macOS, volume
 `sync_all` barriers run once per batch after all waves complete).
-The sender keeps only directory cursors for the current traversal stack and
-opens at most one source file or transient verification directory at a time. A nonempty
-regular file can be skipped by precise metadata even without read access.
+The native filesystem sender keeps only directory cursors for the current traversal stack.
+During packed reuse, up to four workers can each open one source file at a
+time. Extra workers on both endpoints use only spare descriptor slots.
+Other reads open at most one source file or transient verification directory
+at a time. A nonempty regular file can be skipped by precise metadata even
+without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as
 unsupported. For every digest or copy, open without following a replacement
