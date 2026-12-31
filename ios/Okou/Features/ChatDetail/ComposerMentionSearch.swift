@@ -24,7 +24,6 @@ final class ComposerMentionSearch {
   }
 
   private let artifactInput = CCState.State<ArtifactRequest?>(nil)
-  private let catalog: ChatArtifacts
   private var artifactTask: Task<ArtifactMatches, Error>?
   private let store: CCState.Store
   private let input = CCState.State<Request?>(nil)
@@ -35,7 +34,6 @@ final class ComposerMentionSearch {
   init(store: CCState.Store, commands: ChatCommands) {
     self.store = store
     devices = commands.remoteDevices
-    catalog = commands.artifacts
   }
 
   lazy var artifacts = Computed<Task<ArtifactMatches, Error>> { [weak self] get, options in
@@ -43,12 +41,11 @@ final class ComposerMentionSearch {
     let request = try get(artifactInput)
     let directory = try request.map { try get($0.directory.value) }
     let signal = options.signal
-    let task = Task<ArtifactMatches, Error> { @MainActor [catalog] in
+    let task = Task<ArtifactMatches, Error> { @MainActor in
       guard let request, let directory else { return ArtifactMatches(request: nil, values: []) }
       let local = try await directory.value
       try Task.checkCancellation()
-      let values = try await Self.searchArtifacts(request, local: local, catalog: catalog)
-      try Task.checkCancellation()
+      let values = Self.searchArtifacts(request, local: local)
       try signal.checkCancellation()
       return ArtifactMatches(request: request, values: values)
     }
@@ -58,21 +55,13 @@ final class ComposerMentionSearch {
   }
 
   private static func searchArtifacts(
-    _ request: ArtifactRequest, local: ArtifactIndex?, catalog: ChatArtifacts
-  ) async throws -> [ComposerMentionSuggestion] {
-    let results: [ChatArtifacts.Mention]
-    if let local {
-      var visible: [String: String] = [:]
-      for thread in request.threads where !thread.isHidden {
-        visible[thread.id] = thread.title
-      }
-      results = local.mentions(keyword: request.keyword, visibleThreads: visible)
-    } else {
-      try await Task.sleep(for: .milliseconds(180))
-      try Task.checkCancellation()
-      results = try await catalog.mentions(keyword: request.keyword)
-      try Task.checkCancellation()
+    _ request: ArtifactRequest, local: ArtifactIndex
+  ) -> [ComposerMentionSuggestion] {
+    var visible: [String: String] = [:]
+    for thread in request.threads where !thread.isHidden {
+      visible[thread.id] = thread.title
     }
+    let results = local.mentions(keyword: request.keyword, visibleThreads: visible)
     return results.map {
       ComposerMentionSuggestion(
         referenceID: $0.id, title: $0.title, kind: .artifact, detail: $0.sourceChatThread.title)

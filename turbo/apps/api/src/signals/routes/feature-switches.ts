@@ -44,6 +44,17 @@ function usesRegisteredSwitchesOnly(clientType: string | undefined) {
   );
 }
 
+// App 1.5.0, Android 0.235.0 and installed iOS builds gate the directory on
+// membership at startup and effective values after Lab changes. Keep both
+// responses pinned until the respective floors exclude those readers.
+function readsArtifactSwitch(clientType: string | undefined) {
+  return (
+    clientType === CLIENT_TYPE_APP ||
+    clientType === CLIENT_TYPE_ANDROID ||
+    clientType === CLIENT_TYPE_IOS
+  );
+}
+
 function featureSwitchResponseBody(params: {
   readonly clientType: string | undefined;
   readonly orgId: string;
@@ -51,11 +62,14 @@ function featureSwitchResponseBody(params: {
   readonly switches: Record<string, boolean>;
 }) {
   const { clientType, orgId, userId, switches } = params;
-  const effectiveSwitches = getAllFeatureStates({
-    orgId,
-    userId,
-    overrides: switches,
-  });
+  const effectiveSwitches = {
+    ...getAllFeatureStates({
+      orgId,
+      userId,
+      overrides: switches,
+    }),
+    ...(readsArtifactSwitch(clientType) ? { artifactLocalSync: true } : {}),
+  };
   if (usesRegisteredSwitchesOnly(clientType)) {
     return { switches, effectiveSwitches };
   }
@@ -125,6 +139,9 @@ const enabledFeatureSwitchesResponse$ = command(
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    if (readsArtifactSwitch(clientType)) {
+      enabled.push("artifactLocalSync");
+    }
     if (clientType === CLIENT_TYPE_APP) {
       // Old Web -> new API: open tabs interpret a missing key as disabled.
       // Remove these entries once the replacement Web build is live and
@@ -233,6 +250,7 @@ const updateFeatureSwitchesBody$ = bodyResultOf(featureSwitchesContract.update);
 
 const updateFeatureSwitchesInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = get(organizationAuthContext$);
     const bodyResult = await get(updateFeatureSwitchesBody$);
     signal.throwIfAborted();

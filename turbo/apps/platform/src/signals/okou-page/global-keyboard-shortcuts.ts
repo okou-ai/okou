@@ -17,7 +17,7 @@ import { ROUTES } from "../route-paths.ts";
 import { openProjectEditor$ } from "../projects/project-ui.ts";
 import { storedChatListHidden$ } from "./unified-chat-workspace.ts";
 import {
-  type GlobalShortcutBindings,
+  type NumberedShortcutBinding,
   setupGlobalShortcut,
 } from "../../lib/setup-global-shortcut.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
@@ -26,6 +26,7 @@ import {
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
+import { switchPanelTab$ } from "../chat-page/panel-tabs.ts";
 import { setChatShortcutHelpOpen$ } from "../chat-page/chat-shortcut-help.ts";
 import { openThreeColumnSearchDialog$ } from "./sidebar-state.ts";
 import { showChatThreadInbox$ } from "./chat-thread-filter-selection.ts";
@@ -65,27 +66,35 @@ export const setupChatListShortcut$ = command(
         shouldHandleShortcutPress(event)
       );
     };
-    const sectionBindings: GlobalShortcutBindings = {};
+    const sectionBindings: NumberedShortcutBinding[] = [];
     for (const [index, section] of sidebarSections.entries()) {
       const { alt, desktop } = sidebarSectionShortcuts(index);
       const run = () => {
         set(navigateSidebar$, section);
         set(showChatSidebar$, signal);
       };
-      sectionBindings[alt] = { shouldHandle: canSwitch, run };
+      sectionBindings.push({ action: alt, shouldHandle: canSwitch, run });
       if (desktop) {
-        sectionBindings[desktop] = {
+        sectionBindings.push({
+          action: desktop,
           allowInEditableTarget: true,
           shouldHandle: (event) => {
             return canSwitch(event) && !sessionOwnsKeyboard(event);
           },
           run,
-        };
+        });
       }
     }
+    const canSwitchPanel = (event: KeyboardEvent) => {
+      return (
+        canSwitch(event) &&
+        !sessionOwnsKeyboard(event) &&
+        get(canToggleWorkspacePanel$)
+      );
+    };
     setupGlobalShortcut(
       {
-        ...sectionBindings,
+        numbered: sectionBindings,
         searchSidebar: {
           allowInEditableTarget: true,
           shouldHandle: canSwitch,
@@ -102,6 +111,20 @@ export const setupChatListShortcut$ = command(
             );
             search?.focus();
             search?.select();
+          },
+        },
+        switchToPreviousPanel: {
+          allowInEditableTarget: true,
+          shouldHandle: canSwitchPanel,
+          run: () => {
+            return set(switchPanelTab$, "prev", signal);
+          },
+        },
+        switchToNextPanel: {
+          allowInEditableTarget: true,
+          shouldHandle: canSwitchPanel,
+          run: () => {
+            return set(switchPanelTab$, "next", signal);
           },
         },
         toggleChatList: {

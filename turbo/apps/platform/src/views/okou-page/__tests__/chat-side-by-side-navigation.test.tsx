@@ -1,9 +1,9 @@
+import { serveArtifactDirectory } from "../../../mocks/artifact-snapshot.ts";
 import { mailUrl } from "./chat-capability-mail-test-helpers.ts";
 import { test, expect } from "vitest";
 import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -249,13 +249,17 @@ test("chat-navigation-artifact-sidebar-014 the resources dialog lists the releas
     "Earlier project notes",
   );
   mockArtifactConversation(context, { catalog: [] });
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    return respond(200, {
-      artifacts:
-        query.chatThreadId === NAVIGATION_ARTIFACT_THREAD_ID ? [item] : [other],
-      nextCursor: null,
-    });
-  });
+  serveArtifactDirectory(
+    context,
+    [
+      item,
+      {
+        ...other,
+        sourceChatThread: { id: crypto.randomUUID(), title: "Elsewhere" },
+      },
+    ],
+    NAVIGATION_ARTIFACT_THREAD_ID,
+  );
   await setupPage({ context, path: "/chats/" + NAVIGATION_ARTIFACT_THREAD_ID });
   click(await findAction("button", "Artifacts and chats"));
   const list = await screen.findByRole("dialog", {
