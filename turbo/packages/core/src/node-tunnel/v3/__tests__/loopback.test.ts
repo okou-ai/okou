@@ -35,7 +35,7 @@ function installBridge() {
     bufferedAmount = 0;
     frames: Uint8Array[] = [];
     onopen?: () => void;
-    onclose?: (event: Pick<CloseEvent, "wasClean">) => void;
+    onclose?: (event: Pick<CloseEvent, "wasClean" | "code" | "reason">) => void;
     onmessage?: (event: MessageEvent) => void;
     onerror?: () => void;
     onFull?: () => void;
@@ -49,6 +49,10 @@ function installBridge() {
 
     receive(data: ArrayBuffer | string) {
       this.onmessage?.(new MessageEvent("message", { data }));
+    }
+
+    peerClose(code = 1000, reason = "") {
+      this.onclose?.({ wasClean: true, code, reason });
     }
 
     send(value: string | Uint8Array) {
@@ -150,6 +154,51 @@ it.each([
     expect(Socket.control.tickets).toEqual(["fresh"]);
     expect(broken.tickets).toEqual(["test"]);
     link.close("done");
+  },
+);
+
+it.each(["ticket_invalid", "dial_timeout"])(
+  "surfaces the local dial failure %s through the control acquisition",
+  async (reason) => {
+    const { Socket, connect } = installBridge();
+    const signal = new AbortController().signal;
+    using probe = await probeBridge(signal);
+    Socket.control.replyToDial = false;
+    const pending = connect(probe, signal);
+    Socket.control.peerClose(4000, reason);
+    await expect(pending).rejects.toBeInstanceOf(LocalBridgeResponseError);
+    await expect(pending).rejects.toMatchObject({
+      code: reason,
+      message: `Local bridge dial failed (${reason})`,
+    });
+  },
+);
+
+it("keeps an authorization timeout received while awaiting the API grant", async () => {
+  const { Socket, grant } = installBridge();
+  using probe = await probeBridge();
+  Socket.control.peerClose(4000, "authorization_timeout");
+  await expect(probe.dial(grant)).rejects.toMatchObject({
+    code: "authorization_timeout",
+  });
+  expect(Socket.control.tickets).toEqual([]);
+});
+
+it.each([
+  [4000, "private peer text"],
+  [1000, "ticket_invalid"],
+] as const)(
+  "keeps an unrecognized close generic (%i)",
+  async (code, reason) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    Socket.control.replyToDial = false;
+    const pending = probe.dial(grant);
+    Socket.control.peerClose(code, reason);
+    await expect(pending).rejects.toMatchObject({
+      code: "internal",
+      message: "Local bridge closed before replying",
+    });
   },
 );
 
@@ -306,7 +355,7 @@ it("returns download credit while reading the response after an upload FIN", asy
     if (i === 7) expect(commands).toEqual([`ack:${id}`]);
   }
   data.receive(new ArrayBuffer(0));
-  data.onclose?.({ wasClean: true });
+  data.peerClose();
   expect((await reader.read()).done).toBe(true);
   expect(commands).toEqual([`ack:${id}`, `ack:${id}`]);
 });
@@ -352,7 +401,7 @@ it.each(["control", "data"] as const)(
   async (socket) => {
     const connection = await openStream();
     const reading = connection.stream.readable.getReader().read();
-    connection[socket].onclose?.({ wasClean: true });
+    connection[socket].peerClose();
     await expect(reading).rejects.toMatchObject({
       name: "NodeTunnelError",
       code: "internal",
