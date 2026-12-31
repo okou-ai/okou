@@ -9,7 +9,6 @@ import {
 } from "./workspace-sidebar-mode.ts";
 import {
   sidebarSection$,
-  togglePanelPin$,
   navigateSidebar$,
   detachedNavigateTo$,
 } from "../route.ts";
@@ -29,7 +28,6 @@ import {
 } from "../../lib/setup-global-shortcut.ts";
 import { shortcuts$ } from "./settings/user-preferences.ts";
 import {
-  canTogglePanelPin$,
   canToggleWorkspacePanel$,
   toggleWorkspacePanel$,
 } from "../chat-page/workspace-panel-shortcut.ts";
@@ -279,20 +277,6 @@ export const setupGlobalKeyboardShortcuts$ = command(
           },
           run: () => {
             return set(toggleWorkspacePanel$, signal);
-          },
-        },
-        togglePanelPin: {
-          allowInEditableTarget: true,
-          shouldHandle: (event) => {
-            return (
-              shouldHandleShortcutPress(event) &&
-              !(event.ctrlKey && event.getModifierState("AltGraph")) &&
-              !sessionOwnsKeyboard(event) &&
-              get(canTogglePanelPin$)
-            );
-          },
-          run: () => {
-            set(togglePanelPin$);
           },
         },
         newChat: {

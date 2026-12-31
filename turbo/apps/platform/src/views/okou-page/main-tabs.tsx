@@ -25,7 +25,7 @@ import {
   type MainTab,
   type MainTabSelection,
 } from "../../signals/chat-page/main-tabs.ts";
-import { WorkspaceTabs } from "./workspace-tabs.tsx";
+import { MainTabStrip } from "./main-tab-strip.tsx";
 
 interface NamedTab extends MainTab {
   readonly title: string;
@@ -121,8 +121,7 @@ function MultipleTabs({
   });
   return (
     <>
-      <WorkspaceTabs
-        placement="main"
+      <MainTabStrip
         tabs={tabs}
         activeId={selection.active.id}
         label={t(($) => {

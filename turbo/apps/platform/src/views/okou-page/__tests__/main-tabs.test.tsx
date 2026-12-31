@@ -107,10 +107,10 @@ test("A new tab opens Home and the next chat replaces just that tab", async () =
   expect(location.pathname).toBe(notesPath);
 });
 
-test("A Project survives a reload and closing Home restores the Project without moving the pinned panel", async () => {
+test("A Project survives a reload and closing Home restores the Project while the same chat stays open in the panel", async () => {
   const projectId = "77777777-0000-4000-8000-000000000031";
   const path = "/projects/" + projectId;
-  const panel = `?pnl_type=chat&pnl_threadId=${notes.id}&pnl_pinned=1`;
+  const panel = `?pnl_type=chat&pnl_threadId=${notes.id}`;
   const options = workspace(path + panel);
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
@@ -138,6 +138,9 @@ test("A Project survives a reload and closing Home restores the Project without 
   fireEvent.keyDown(await tab("Home"), { key: "Delete" });
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(path + panel);
+    expect(screen.getByTestId("chat-thread-sidebar-pane")).toHaveTextContent(
+      "Release notes",
+    );
     expect(screen.queryByRole("tablist", { name: "Main tabs" })).toBeNull();
   });
 });

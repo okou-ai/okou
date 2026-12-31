@@ -11,15 +11,14 @@ interface Owner {
 interface TabDatabase<T> extends DBSchema {
   tabs: {
     key: [string, string, string];
-    value: Owner & T & { opened: number };
+    value: Owner & T & { opened: number; lastActive?: number };
     indexes: { byWorkspace: [string, string] };
   };
 }
 
-export function createTabStore<T extends { readonly id: string }>(
-  name: string,
-  database: "panel_tabs" | "main_tabs",
-) {
+export function createTabStore<
+  T extends { readonly id: string; readonly opened?: number },
+>(name: string, database: "panel_tabs" | "main_tabs") {
   async function openTabStore() {
     const db = await observeClientOperation(
       { event_name: "indexeddb.open", database },
@@ -43,7 +42,7 @@ export function createTabStore<T extends { readonly id: string }>(
     };
   }
 
-  async function read({ userId, orgId }: Owner): Promise<T[]> {
+  async function read({ userId, orgId }: Owner) {
     using store = await openTabStore();
     return await runIndexedDbTransaction(
       {
@@ -83,12 +82,17 @@ export function createTabStore<T extends { readonly id: string }>(
           return;
         }
         const previous = await track(tx.store.get(key));
+        const opened = previous?.opened ?? tab.opened;
+        const time = now();
         await track(
           tx.store.put({
             ...tab,
             userId,
             orgId,
-            opened: previous?.opened ?? now(),
+            opened: opened ?? time,
+            // Only the panel picker uses recency. Undo restores the original slot.
+            ...(database === "panel_tabs" &&
+              opened !== undefined && { lastActive: time }),
           }),
         );
       },

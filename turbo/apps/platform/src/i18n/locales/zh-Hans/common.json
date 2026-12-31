@@ -82,8 +82,8 @@
       "sidebarTitle": "从侧边栏打开",
       "title": "在右侧打开"
     },
+    "panelTabClosed": "已关闭「{{title}}」",
     "panelTabs": "面板标签页",
-    "pinPanel": "固定面板",
     "pwaNavigation": {
       "back": "返回",
       "backToChats": "返回聊天列表",
@@ -122,7 +122,6 @@
         "switchToNextPanel": "下一个面板",
         "switchToPreviousPanel": "上一个面板",
         "togglePanel": "展开或折叠右侧面板",
-        "togglePanelPin": "固定 / 取消固定面板",
         "togglePin": "置顶 / 取消置顶聊天",
         "toggleSidebar": "显示 / 隐藏侧边栏"
       },
@@ -180,8 +179,7 @@
         "organizationFallback": "组织",
         "switch": "切换工作区"
       }
-    },
-    "unpinPanel": "取消固定面板"
+    }
   },
   "artifacts": {
     "access": {

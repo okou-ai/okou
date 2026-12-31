@@ -82,8 +82,8 @@
       "sidebarTitle": "साइडबार से खोलें",
       "title": "दाएँ पैनल में खोलें"
     },
+    "panelTabClosed": "{{title}} बंद किया गया",
     "panelTabs": "पैनल टैब",
-    "pinPanel": "पैनल पिन करें",
     "pwaNavigation": {
       "back": "पीछे",
       "backToChats": "चैट पर वापस जाएँ",
@@ -122,7 +122,6 @@
         "switchToNextPanel": "अगला पैनल",
         "switchToPreviousPanel": "पिछला पैनल",
         "togglePanel": "दायाँ पैनल दिखाएँ या छिपाएँ",
-        "togglePanelPin": "पैनल पिन / अनपिन करें",
         "togglePin": "चैट पिन / अनपिन करें",
         "toggleSidebar": "साइडबार टॉगल करें"
       },
@@ -180,8 +179,7 @@
         "organizationFallback": "संगठन",
         "switch": "वर्कस्पेस बदलें"
       }
-    },
-    "unpinPanel": "पैनल अनपिन करें"
+    }
   },
   "artifacts": {
     "access": {

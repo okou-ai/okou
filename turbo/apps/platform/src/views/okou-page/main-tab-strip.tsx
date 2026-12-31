@@ -10,7 +10,7 @@ import {
   TabsTrigger,
   cn,
 } from "@okouai/ui";
-import { Pin, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   focusAfterTabClose,
   revealViewTab$,
@@ -42,28 +42,20 @@ function dragHandlers(id: string, move: (from: string, to: string) => void) {
 
 function TabCloseButton({
   title,
-  pinned,
   selected,
   onClose,
 }: {
   readonly title: string;
-  readonly pinned: boolean | undefined;
   readonly selected: boolean;
   readonly onClose: (trigger: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
   return (
     <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
-      {pinned && (
-        <Pin
-          aria-hidden
-          className="pointer-events-none absolute size-3.5 justify-self-center fill-current text-muted-foreground group-focus-within/tab:hidden group-hover/tab:hidden pointer-coarse:hidden left-1"
-        />
-      )}
       <PanelAction
         className={cn(
           "size-6 text-muted-foreground hover:text-foreground",
-          (pinned || !selected) &&
+          !selected &&
             "pointer-fine:opacity-0 pointer-fine:group-hover/tab:opacity-100 pointer-fine:group-focus-within/tab:opacity-100",
         )}
         aria-label={t(
@@ -88,14 +80,12 @@ interface TabProps<T> {
   readonly label: string;
   readonly activate: (tab: T) => void;
   readonly close: (id: string, neighbor: T) => void;
-  readonly placement: "main" | "panel";
   readonly renderName: (tab: T) => ReactNode;
-  readonly pinned?: (tab: T) => boolean;
-  readonly move?: (from: string, to: string) => void;
+  readonly move: (from: string, to: string) => void;
   readonly activeTitle?: ReactNode;
 }
 
-export function WorkspaceTabs<
+export function MainTabStrip<
   T extends { readonly id: string; readonly title: string },
 >({
   tabs,
@@ -103,14 +93,11 @@ export function WorkspaceTabs<
   label,
   activate,
   close,
-  placement,
   renderName,
-  pinned: isPinned,
   move,
   activeTitle,
 }: TabProps<T>) {
   const reveal = useSet(revealViewTab$);
-  const main = placement === "main";
   return (
     <Tabs
       value={activeId}
@@ -122,11 +109,7 @@ export function WorkspaceTabs<
           activate(next);
         }
       }}
-      className={
-        main
-          ? "min-w-0 @max-[26rem]/chat-header:hidden"
-          : "shrink-0 border-b border-border bg-background px-2"
-      }
+      className="min-w-0 @max-[26rem]/chat-header:hidden"
     >
       {/* The Mac window's drag strip covers this row. Exclude the tabs. */}
       <ScrollArea.Root className="overflow-clip mac-control:[app-region:no-drag]">
@@ -142,21 +125,15 @@ export function WorkspaceTabs<
             >
               {tabs.map((tab, index) => {
                 const neighbor = tabs[index + 1] ?? tabs[index - 1];
-                const pinned = isPinned?.(tab);
                 const selected = tab.id === activeId;
                 return (
                   <div
                     key={tab.id}
                     ref={selected ? reveal : undefined}
-                    className={cn(
-                      "group/tab relative h-full shrink py-1.5",
-                      main
-                        ? "flex items-center min-w-0 max-w-72 @max-[35rem]/chat-header:max-w-40"
-                        : "min-w-24 max-w-48",
-                    )}
-                    {...(move && dragHandlers(tab.id, move))}
+                    className="group/tab relative flex h-full min-w-0 max-w-72 shrink items-center py-1.5 @max-[35rem]/chat-header:max-w-40"
+                    {...dragHandlers(tab.id, move)}
                     onAuxClick={(event) => {
-                      if (main && event.button === 1) {
+                      if (event.button === 1) {
                         close(tab.id, neighbor);
                       }
                     }}
@@ -164,8 +141,8 @@ export function WorkspaceTabs<
                     <TabsTrigger
                       value={tab.id}
                       data-tab-id={tab.id}
-                      title={main ? tab.title : undefined}
-                      aria-label={main ? tab.title : undefined}
+                      title={tab.title}
+                      aria-label={tab.title}
                       className={cn(
                         "w-full justify-start px-2 pr-8 text-[13px] before:absolute before:inset-0 focus-visible:ring-inset",
                         selected && activeTitle && "absolute inset-x-0 h-8",
@@ -189,7 +166,6 @@ export function WorkspaceTabs<
                     )}
                     <TabCloseButton
                       title={tab.title}
-                      pinned={pinned}
                       selected={selected}
                       onClose={(trigger) => {
                         focusAfterTabClose(tab.id, trigger);

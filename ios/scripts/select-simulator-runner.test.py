@@ -1546,8 +1546,8 @@ class WorkflowTests(unittest.TestCase):
         release = self.jobs("release-please.yml")
         select = release["select-ios-archive"]
         self.assertEqual(select["needs"], "detect-release-commit")
-        self.assertIn(
-            "needs.detect-release-commit.outputs.release == 'true'", select["if"]
+        self.assertEqual(
+            select["if"], "needs.detect-release-commit.outputs.target != ''"
         )
         archive = release["build-archive"]
         self.assertEqual(archive["needs"], "select-ios-archive")
