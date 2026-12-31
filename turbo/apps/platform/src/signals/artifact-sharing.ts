@@ -51,12 +51,9 @@ export interface ArtifactShareSource {
 export interface ArtifactShareStatus {
   readonly audienceRole?: ArtifactShareRole;
   readonly ownerUrl: string;
-  readonly shareId: string | null;
   readonly audience: ArtifactVisibilityValue;
   readonly organization: { readonly id: string; readonly name: string };
   readonly selectedTarget: ArtifactShareTarget | null;
-  readonly url: string | null;
-  readonly shortUrl: string | null;
 }
 
 function visibilityToShareStatus(
@@ -65,13 +62,10 @@ function visibilityToShareStatus(
 ): ArtifactShareStatus {
   return {
     ownerUrl: response.ownerUrl,
-    shareId: null,
     audience: response.visibility,
     audienceRole: response.audienceRole,
     organization: response.organization,
     selectedTarget: response.visibility === "private" ? null : target,
-    url: response.shareUrl,
-    shortUrl: response.shortUrl,
   };
 }
 

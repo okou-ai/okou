@@ -50,7 +50,6 @@ import { registerServiceWorker$ } from "../lib/push-notifications.ts";
 import { onDomEventFn, resetSignal } from "./utils.ts";
 import { setupVisualViewportKeyboardState } from "../lib/visual-viewport-keyboard.ts";
 import { refreshChatListLayout$ } from "./chat-page/chat-list-layout.ts";
-import "./pwa-install.ts";
 import { ROUTES } from "./route-paths.ts";
 
 import { setupGlobalMethod$ } from "./bootstrap/global-method.ts";

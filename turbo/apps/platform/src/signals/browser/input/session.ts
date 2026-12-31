@@ -833,7 +833,6 @@ function createSessionPointer(graph: SessionObservations) {
             deltaY: details.deltaY ?? 0,
           },
           pointerRun$,
-          undefined,
           data,
         );
       } else {
@@ -842,7 +841,6 @@ function createSessionPointer(graph: SessionObservations) {
           owner,
           pointerRun$,
           type === "mouseMoved" ? details : undefined,
-          undefined,
           data,
         );
       }
@@ -1026,7 +1024,7 @@ function createSessionKeyboard(graph: SessionObservations) {
       ) {
         set(invalidateClipboard$);
       }
-      set(queue.enqueue$, owner, keyRun$, undefined, undefined, key);
+      set(queue.enqueue$, owner, keyRun$, undefined, key);
     },
   );
   const selection$ = command(
@@ -1284,8 +1282,6 @@ export function createInputSession(
   const cleanup = createSessionCleanup(actions);
   const readiness = createSessionReadiness({ ...actions, ...cleanup });
   return {
-    sessionId,
-    geometry,
     available$: values.available$,
     owner$: values.owner$,
     error$: values.error$,
@@ -1293,7 +1289,12 @@ export function createInputSession(
     editing$: values.editing$,
     transition$: values.transition$,
     clipboardEpoch$: values.clipboardEpoch$,
-    ...cleanup,
+    revoke$: cleanup.revoke$,
+    suspend$: cleanup.suspend$,
+    suspendReceipt$: cleanup.suspendReceipt$,
+    drain$: cleanup.drain$,
+    settle$: cleanup.settle$,
+    retire$: cleanup.retire$,
     ...readiness,
     ...createSessionEvents(actions),
     ...createSessionPointer(observed),

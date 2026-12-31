@@ -326,10 +326,7 @@ export function isHostedSiteUrl(url: string): boolean {
   return hostedSitePublicSlug(parsed.hostname) !== null;
 }
 
-function hostedSiteAttachment(
-  url: string,
-  title?: string,
-): ChatAttachmentDescriptor | null {
+function hostedSiteAttachment(url: string): ChatAttachmentDescriptor | null {
   const host = browserHost();
   const baseUrl = host ? `https://${host}` : "https://relative.invalid";
   const parsed = tryParseUrl(url, baseUrl);
@@ -343,7 +340,7 @@ function hostedSiteAttachment(
   }
 
   return {
-    filename: title?.trim() || url,
+    filename: url,
     url,
     contentType: "text/html",
   };
@@ -365,22 +362,17 @@ export function isPreviewableChatUrl(url: string): boolean {
 
 export function previewAttachmentFromUrl(
   url: string,
-  title?: string,
 ): ChatAttachmentDescriptor {
   const filename = filenameFromUrl(url);
   const officialContentType = officialTemplatePreviewContentType(url);
   if (officialContentType) {
     return { filename, url, contentType: officialContentType };
   }
-  const hosted = hostedSiteAttachment(url, title);
+  const hosted = hostedSiteAttachment(url);
   if (hosted) {
     return hosted;
   }
 
-  const trimmedTitle = title?.trim();
-  if (trimmedTitle && /\.(?:html|htm)$/i.test(filename)) {
-    return { filename: trimmedTitle, url, contentType: "text/html" };
-  }
   return { filename, url };
 }
 

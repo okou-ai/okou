@@ -127,7 +127,6 @@ function createInputBinding(
   });
   return {
     target,
-    captured,
     owner$,
     focus$,
     blur$,

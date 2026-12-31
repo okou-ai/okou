@@ -1722,7 +1722,6 @@ function createPresentation(context: RuntimeState, graph: RuntimeGraph) {
       : null;
   });
   return {
-    display$,
     controls$,
     recovering$,
     streaming$,
