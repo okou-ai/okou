@@ -448,7 +448,6 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
                 artifactPosition.requestScrollToItem(0)
                 artifacts?.query(
                     artifactVisibleQuery,
-                    debounce = artifactVisibleQuery.keyword.isNotEmpty(),
                 )
             }
         }

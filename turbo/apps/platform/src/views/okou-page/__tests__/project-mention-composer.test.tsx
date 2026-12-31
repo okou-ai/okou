@@ -397,10 +397,8 @@ test("artifact suggestions wait for the first personal directory and use visible
       updatedAt: "2026-01-01T00:00:00.000Z",
     };
     return respond(200, {
-      userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
-      orgId: "chat-list-org-1156",
+      ...artifactSnapshot([]),
       throughSeq: 2,
-      more: false,
       reset: query.since === undefined,
       upserts:
         query.since === undefined

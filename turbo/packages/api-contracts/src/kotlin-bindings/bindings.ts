@@ -733,18 +733,6 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "artifacts",
-    name: "artifactFavorites",
-    response: "ArtifactFavorites",
-    route: artifactFavoritesContract.list,
-  },
-  {
-    domain: "artifacts",
-    name: "artifactFavoriteStatus",
-    response: "ArtifactFavoriteStatus",
-    route: artifactFavoritesContract.status,
-  },
-  {
-    domain: "artifacts",
     name: "resolveArtifactFavorite",
     response: "ArtifactFavoriteResolution",
     route: artifactFavoritesContract.resolve,
@@ -2481,18 +2469,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactDeleted",
     schema: artifactCatalogContract.delete.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactFavorites",
-    schema: artifactFavoritesContract.list.responses[200],
-    direction: "output",
-  },
-  {
-    domain: "artifacts",
-    name: "ArtifactFavoriteStatus",
-    schema: artifactFavoritesContract.status.responses[200],
     direction: "output",
   },
   {

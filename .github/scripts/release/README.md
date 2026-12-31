@@ -69,9 +69,9 @@ compatibility gate may still be needed between shared releases. The
 own [archive reader requirement](../../rollback-floors/registry-archive-reader).
 
 The [UserArtifact API requirement](../../rollback-floors/user-artifact-api)
-applies only to the API target. Every favorite change must advance the member's
-event cursor, including after a rollback. The write-only preparation in
-[#61671](https://github.com/okou-ai/okou/pull/61671) satisfies this requirement
-while clients still accept a directory response without favorites. Require a
-released replay-capable API before removing that client compatibility path.
+applies only to the API target. Web and Android request a favorites checkpoint
+alongside the personal directory. They require API 3.142.0 or later, starting
+with [#61763](https://github.com/okou-ai/okou/pull/61763). Earlier writers
+capture favorite changes but cannot serve the requested replay. Keep the
+older list and status endpoints available for installed clients and the CLI.
 Retire this check once the shared floor includes the required API.

@@ -28,7 +28,6 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     fun syncedFavoritesDropRemovedTargetsAndAcceptRemoteChangesInTheOpenWorkspace() {
         val api =
             installAndOpen(HUB, filter = "Favorites") {
-                syncFavorites = true
                 favoriteIds = setOf(checklist.id)
             }
         awaitText(api.checklist.title)
@@ -66,7 +65,7 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun ownerDeletionRequiresConfirmationAndKeepsTheUnavailableRelation() {
+    fun confirmedDeletionRefreshesTheOwnedRowsWithoutRemovingTheFavoriteRelation() {
         val api = installAndOpen(HUB) { favoriteIds = setOf(site.id) }
         actionsFor(api.site.title)
         clickAfter("Delete")
@@ -78,11 +77,9 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(api.removedCatalogIds.isEmpty())
         text("Delete").clickAndExpect { waitTextGone(api.site.title) }
         selectArtifactFilter("Favorites")
-        actionsFor("Unavailable")
-        assertMissing(api.site.title, "Delete")
-        clickAfter("Remove from favorites")
         awaitText("No favorites yet")
-        assertTrue(api.favoriteIds.isEmpty())
+        assertMissing(api.site.title, "Unavailable")
+        assertEquals(setOf(api.site.id), api.favoriteIds)
     }
 
     @Test
@@ -118,7 +115,7 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Delete artifact?")
         text("Delete").clickAndExpect { awaitText("Couldn’t delete artifact.") }
         assertTrue(api.removedCatalogIds.isEmpty())
-        text("Delete").assertIsEnabled().clickAndExpect { awaitText("Unavailable") }
+        text("Delete").assertIsEnabled().clickAndExpect { awaitText("No favorites yet") }
         assertArtifactFilterSelected("Favorites")
         assertMissing(api.checklist.title, "Delete artifact?")
         assertTrue(api.checklist.id in api.removedCatalogIds)

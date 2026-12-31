@@ -46,7 +46,6 @@ import {
 import { ArtifactCatalogRowActions } from "../artifacts-page/artifact-catalog-row-actions.tsx";
 import type { CatalogRow } from "../../signals/artifacts-page/create-artifact-catalog-signals.ts";
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { ArtifactFavoriteButton } from "./artifact-favorite-menu-item.tsx";
 import { ArtifactDeleteDialog } from "./artifact-deletion.tsx";
 import { useTranslation } from "react-i18next";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
@@ -435,7 +434,7 @@ function ArtifactRow({
   readonly selected: boolean;
   readonly open: (resource: DirectoryResource) => void;
 }) {
-  const covers = useLoadable(entry.batch.covers$);
+  const covers = useLoadable(entry.covers$);
   const cover =
     covers.state === "hasData" ? covers.data[artifact.id] : undefined;
   const kind = artifactGalleryKind(artifact);
@@ -524,23 +523,6 @@ function ArtifactRows() {
   const groups = new Map<string, ReactNode[]>();
   for (const entry of list.data.artifacts) {
     const { artifact } = entry;
-    if (!artifact) {
-      const unavailable = t(($) => {
-        return $.artifacts.favorites.unavailable;
-      });
-      const rows = groups.get("") ?? [];
-      rows.push(
-        <div
-          key={entry.id}
-          className="flex items-center justify-between gap-2 px-2 text-sm text-muted-foreground"
-        >
-          {unavailable}
-          <ArtifactFavoriteButton artifactId={entry.id} favorited />
-        </div>,
-      );
-      groups.set("", rows);
-      continue;
-    }
     const date = new Date(entry.favoritedAt ?? artifact.createdAt);
     const day = calendarDay(date, calendar);
     const period = artifactPeriod(day, today);

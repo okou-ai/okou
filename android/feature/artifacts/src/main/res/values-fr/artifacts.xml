@@ -19,7 +19,6 @@
     <string name="artifact_favorite">Ajouter aux favoris</string>
     <string name="artifact_unfavorite">Retirer des favoris</string>
     <string name="artifact_favorites_empty">Aucun favori pour le moment</string>
-    <string name="artifact_unavailable">Indisponible</string>
     <string name="artifact_actions">Actions sur l’artefact</string>
     <string name="artifact_actions_failed">Impossible de vérifier l’accès à l’artefact.</string>
     <string name="artifact_favorite_failed">Impossible de mettre à jour les favoris.</string>

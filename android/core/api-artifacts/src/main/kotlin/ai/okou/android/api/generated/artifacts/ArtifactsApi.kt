@@ -5,7 +5,6 @@ package ai.okou.android.api.generated.artifacts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -37,18 +36,6 @@ interface ArtifactsApi {
         @Header("Authorization") token: String,
         @Path("artifactId") `pathArtifactId`: String,
     ): Response<ArtifactDeleted>
-
-    @GET("/api/artifact-favorites")
-    suspend fun `artifactFavoritesWire`(
-        @Header("Authorization") token: String,
-        @QueryMap parameters: Map<String, String>,
-    ): Response<ArtifactFavorites>
-
-    @GET("/api/artifact-favorites/status")
-    suspend fun `artifactFavoriteStatus`(
-        @Header("Authorization") token: String,
-        @Query("artifactIds") `queryArtifactIds`: String,
-    ): Response<ArtifactFavoriteStatus>
 
     @GET("/api/artifact-favorites/resolve")
     suspend fun `resolveArtifactFavorite`(
@@ -152,60 +139,6 @@ fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ArtifactDetailQuery"
-    }
-    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
-}
-
-suspend fun ArtifactsApi.`artifactFavorites`(
-    token: String,
-    query: ArtifactFavoritesQuery,
-): Response<ArtifactFavorites> = `artifactFavoritesWire`(token, query.toQueryParameters())
-
-fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
-    val value = Json.encodeToJsonElement(ArtifactFavoritesQuery.serializer(), this) as JsonObject
-    require(
-        listOf(
-                (value.keys.all { it in setOf("limit", "cursor", "category", "keyword") } &&
-                    (!value.containsKey("limit") ||
-                        value["limit"].let { field ->
-                            (field is JsonPrimitive &&
-                                !field.isString &&
-                                field.doubleOrNull?.let {
-                                    it.isFinite() && it % 1.0 == 0.0 && it <= 50.0 && it > 0.0
-                                } == true)
-                        }) &&
-                    (!value.containsKey("cursor") ||
-                        value["cursor"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.codePointCount(0, field.content.length) <= 2048)
-                        }) &&
-                    (!value.containsKey("category") ||
-                        value["category"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content in
-                                    setOf(
-                                        "document",
-                                        "presentation",
-                                        "website",
-                                        "spreadsheet",
-                                        "image",
-                                        "video",
-                                        "audio",
-                                        "other",
-                                    ))
-                        }) &&
-                    (!value.containsKey("keyword") ||
-                        value["keyword"].let { field ->
-                            (field is JsonPrimitive &&
-                                field.isString &&
-                                field.content.codePointCount(0, field.content.length) in 1..256)
-                        })),
-            )
-            .count { it } == 1,
-    ) {
-        "Invalid ArtifactFavoritesQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

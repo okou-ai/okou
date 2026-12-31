@@ -4,6 +4,8 @@ import ai.okou.android.*
 import ai.okou.android.api.OkouJson
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import ai.okou.android.chat.*
 import android.graphics.Bitmap
@@ -47,13 +49,28 @@ private const val TEST_WEB_ORIGIN = "https://app.okou.ai"
 internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
     newFile(name).apply { writeText(content) }
 
-internal suspend fun ArtifactsTestApi.installDirectory(vararg rows: Pair<String, String>) {
+internal suspend fun ArtifactsTestApi.installDirectory(
+    vararg rows: Pair<String, String>,
+    favoriteIds: List<String> = emptyList(),
+) {
     val upserts = rows.map { (thread, artifact) ->
         OkouJson.decodeFromString<ArtifactSyncPageUpsertsItem>(
             """{"threadId":"$thread","artifact":$artifact}""",
         )
     }
-    artifacts.installDirectory(ArtifactSyncPage("me", "org", true, 1, false, upserts, emptyList()))
+    val favorites =
+        ArtifactSyncPageFavorites(
+            true,
+            favoriteIds.size.toLong(),
+            false,
+            favoriteIds.map {
+                ArtifactSyncPageFavoritesUpsertsItem(it, "2026-11-20T12:00:00.000000Z")
+            },
+            emptyList(),
+        )
+    artifacts.installDirectory(
+        ArtifactSyncPage("me", "org", true, 1, false, upserts, emptyList(), favorites),
+    )
 }
 
 internal fun directoryFile(thread: String, id: String) =

@@ -235,8 +235,18 @@ class OwnedArtifactDirectoryTest {
                 throughSeq = 5,
                 upserts = listOf(row("a", "other")),
                 deletes = listOf("b"),
+                favorites = ArtifactSyncPageFavorites(true, 0, false, emptyList(), emptyList()),
             )
+        // A pre-upgrade checkpoint still serves owned rows but cannot assert an empty collection.
+        val favorites = ArtifactQuery(ArtifactFilter.Favorites, "")
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            local.page(favorites, null, 1)
+        }
         val updated = delta.applyTo(first, "me", "org")
+        assertEquals(0, OwnedArtifactDirectory(updated).page(favorites, null, 1).items.size)
+        assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            delta.copy(throughSeq = 6, favorites = null).applyTo(updated, "me", "org")
+        }
         assertEquals(0, OwnedArtifactDirectory(updated).page(query, null, 1).items.size)
         assertThrows(ApiFailure.IncompatibleResponse::class.java) {
             delta.applyTo(first, "peer", "org")
