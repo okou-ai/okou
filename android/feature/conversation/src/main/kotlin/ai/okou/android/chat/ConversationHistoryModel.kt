@@ -716,12 +716,10 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            ConfirmedTimeline(
-                thread,
-                history,
-                projectHistory(history.checkpoint, allowCreditAdvice),
-                cost,
-            )
+            android.os.Trace.beginSection("entry:history")
+            val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
+            android.os.Trace.endSection()
+            ConfirmedTimeline(thread, history, transcript, cost)
         }
 
     private suspend fun readWithRetry(

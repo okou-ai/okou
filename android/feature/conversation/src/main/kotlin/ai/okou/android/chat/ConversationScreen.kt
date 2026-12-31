@@ -76,6 +76,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -1434,6 +1435,16 @@ fun ConversationRoute(
                                 contentWidth
                                     .fillMaxSize()
                                     .testTag("conversation")
+                                    .drawWithContent {
+                                        if (visibleTimeline.isEmpty()) drawContent()
+                                        else {
+                                            android.os.Trace.beginSection(
+                                                "entry:draw:${position.firstVisibleItemIndex}:${position.firstVisibleItemScrollOffset}",
+                                            )
+                                            drawContent()
+                                            android.os.Trace.endSection()
+                                        }
+                                    }
                                     .nestedScroll(scrollAhead)
                                     .focusRequester(timelineFocus)
                                     .focusProperties { canFocus = !showQueue }
@@ -1953,6 +1964,7 @@ internal fun conversationTimelineLayout(
     completion: ConversationCompletion?,
     summarizeRun: String?,
 ): ConversationTimelineLayout {
+    android.os.Trace.beginSection("entry:layout")
     val messages = content.asReversed()
     var completionIndex = -1
     var activityIndex = -1
@@ -1986,6 +1998,7 @@ internal fun conversationTimelineLayout(
                 add(activityIndex, activityRow)
             }
         }
+    android.os.Trace.endSection()
     return ConversationTimelineLayout(rows, completionIndex, activityIndex)
 }
 
@@ -2012,12 +2025,14 @@ fun runUsageAnchors(
     timeline: List<ConversationTimelineRow>,
     terminatedRuns: Set<String>,
 ): Map<Any, String> = buildMap {
+    android.os.Trace.beginSection("entry:usage")
     val anchored = hashSetOf<String>()
     for (row in timeline) {
         if (row is ConversationActivityRow) continue
         val run = row.turnActions?.runId ?: continue
         if (run in terminatedRuns && anchored.add(run)) put(row.key, run)
     }
+    android.os.Trace.endSection()
 }
 
 /** iOS marks the avatar of the newest answer; a prompt after it leaves none to animate. */
