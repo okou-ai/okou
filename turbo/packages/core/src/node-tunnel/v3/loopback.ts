@@ -126,13 +126,11 @@ async function socket(signal: AbortSignal) {
     };
   });
   function command(value: unknown) {
-    if (closed.aborted) return;
+    // The peer can start closing while the API grant is pending. Let its
+    // close event deliver the reason before ending the exchange.
+    if (closed.aborted || ws.readyState !== WebSocket.OPEN) return;
     const text = JSON.stringify(value);
-    if (
-      text.length > CHUNK ||
-      ws.readyState !== WebSocket.OPEN ||
-      ws.bufferedAmount > MAX_BUFFERED - CHUNK
-    ) {
+    if (text.length > CHUNK || ws.bufferedAmount > MAX_BUFFERED - CHUNK) {
       disconnect();
       return;
     }

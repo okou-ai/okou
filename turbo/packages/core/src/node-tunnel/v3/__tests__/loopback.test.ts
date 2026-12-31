@@ -24,6 +24,7 @@ function installBridge() {
 
   class Socket {
     static OPEN = 1;
+    static CLOSING = 2;
     static control: Socket;
     static data: Socket;
     static onStream?: () => void;
@@ -179,15 +180,22 @@ it.each([
   },
 );
 
-it("keeps an authorization timeout received while awaiting the API grant", async () => {
-  const { Socket, grant } = installBridge();
-  using probe = await probeBridge();
-  Socket.control.peerClose(4000, "authorization_timeout");
-  await expect(probe.dial(grant)).rejects.toMatchObject({
-    code: "authorization_timeout",
-  });
-  expect(Socket.control.tickets).toEqual([]);
-});
+it.each(["closing", "closed"])(
+  "keeps the authorization timeout when the socket is %s as the API grant arrives",
+  async (state) => {
+    const { Socket, grant } = installBridge();
+    using probe = await probeBridge();
+    const control = Socket.control;
+    control.readyState = Socket.CLOSING;
+    if (state === "closed") control.peerClose(4000, "authorization_timeout");
+    const pending = probe.dial(grant);
+    if (state === "closing") control.peerClose(4000, "authorization_timeout");
+    await expect(pending).rejects.toMatchObject({
+      code: "authorization_timeout",
+    });
+    expect(control.tickets).toEqual([]);
+  },
+);
 
 it.each([
   [4000, "private peer text"],
