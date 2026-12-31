@@ -25,7 +25,11 @@ internal suspend fun observeArtifactDirectory(
     val serializer = ArtifactSyncPage.serializer()
     val saved =
         cache.readArtifactDirectory(serializer)?.takeIf {
-            it.reset && !it.more && it.userId == identity.userId && it.orgId == identity.workspaceId
+            it.reset &&
+                !it.more &&
+                it.userId == identity.userId &&
+                it.orgId == identity.workspaceId &&
+                it.favorites?.let { favorites -> favorites.reset && !favorites.more } != false
         }
     if (saved != null && authorized()) {
         service.installDirectory(saved)
@@ -33,6 +37,7 @@ internal suspend fun observeArtifactDirectory(
     }
     merge(
             foreground.filter { it }.map { Unit },
+            service.favoriteChanges,
             changes.filter { it.resync || it.artifactDirectory }.map { Unit },
         )
         .conflate()

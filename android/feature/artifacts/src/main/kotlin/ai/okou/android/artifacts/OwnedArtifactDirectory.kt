@@ -4,6 +4,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPage
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavorites
+import ai.okou.android.api.generated.artifacts.ArtifactSyncPageFavoritesUpsertsItem
 import ai.okou.android.api.generated.artifacts.ArtifactSyncPageUpsertsItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,12 +32,40 @@ internal fun ArtifactSyncPage.applyTo(
     ) {
         throw ApiFailure.IncompatibleResponse()
     }
-    if (!reset && previous != null && previous.throughSeq == throughSeq) return previous
+    val relations = favorites?.applyTo(previous?.favorites)
+    if (!reset && previous != null && previous.throughSeq == throughSeq) {
+        return if (relations === previous.favorites) previous
+        else previous.copy(favorites = relations)
+    }
     val rows = linkedMapOf<String, ArtifactSyncPageUpsertsItem>()
     if (!reset) previous?.upserts?.associateByTo(rows) { it.id }
     deletes.forEach(rows::remove)
     upserts.associateByTo(rows) { it.id }
-    return copy(reset = true, upserts = rows.values.toList(), deletes = emptyList())
+    return copy(
+        reset = true,
+        more = false,
+        upserts = rows.values.toList(),
+        deletes = emptyList(),
+        favorites = relations,
+    )
+}
+
+private fun ArtifactSyncPageFavorites.applyTo(
+    previous: ArtifactSyncPageFavorites?,
+): ArtifactSyncPageFavorites {
+    if (throughSeq < 0 || (!reset && (previous == null || throughSeq < previous.throughSeq))) {
+        throw ApiFailure.IncompatibleResponse()
+    }
+    if (!reset && previous != null && throughSeq == previous.throughSeq) {
+        if (more || upserts.isNotEmpty() || deletes.isNotEmpty())
+            throw ApiFailure.IncompatibleResponse()
+        return previous
+    }
+    val rows = linkedMapOf<String, ArtifactSyncPageFavoritesUpsertsItem>()
+    if (!reset) previous?.upserts?.associateByTo(rows) { it.artifactId }
+    deletes.forEach(rows::remove)
+    upserts.associateByTo(rows) { it.artifactId }
+    return copy(reset = true, more = false, upserts = rows.values.toList(), deletes = emptyList())
 }
 
 private val ArtifactSyncPageUpsertsItem.id: String
@@ -97,6 +127,23 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
 
     private data class Entry(val item: ArtifactItem, val thread: String?, val createdAt: String)
 
+    val favoriteTimes = snapshot.favorites?.upserts?.associate { it.artifactId to it.createdAt }
+
+    // Unmatched ids (including shared and deleted artifacts) never supply a title or image.
+    // Compare the full stored precision before converting to display milliseconds.
+    private val favorites = favoriteTimes?.let { times ->
+        rows
+            .mapNotNull { row ->
+                val saved = times[row.item.id] ?: return@mapNotNull null
+                Entry(
+                    row.item.copy(favoritedAt = parseArtifactTimestamp(saved), isOwner = null),
+                    row.thread,
+                    saved,
+                )
+            }
+            .sortedWith(compareByDescending<Entry> { it.createdAt }.thenByDescending { it.item.id })
+    }
+
     private val covers = rows.associate { it.item.catalogImageIdentity to it.item.thumbnail }
 
     fun coverKey(item: ArtifactItem, url: String): String? {
@@ -145,10 +192,11 @@ internal class OwnedArtifactDirectory(val snapshot: ArtifactSyncPage) {
                 ArtifactFilter.Images -> ArtifactKind.Image
                 ArtifactFilter.Presentations -> ArtifactKind.Presentation
                 ArtifactFilter.Websites -> ArtifactKind.Website
-                ArtifactFilter.Favorites -> error("Favorites use the relationship API")
+                ArtifactFilter.Favorites -> null
             }
+        val source = if (query.filter == ArtifactFilter.Favorites) checkNotNull(favorites) else rows
         val matches =
-            rows
+            source
                 .asSequence()
                 .filter {
                     (query.chatThreadId == null || query.chatThreadId == it.thread) &&

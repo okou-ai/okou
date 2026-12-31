@@ -52,6 +52,44 @@ class ArtifactDirectoryReadTest {
     }
 
     @Test
+    fun readsStarsAndFavoritesLocallyAndCatchesUpWhileTheDirectoryIsUnchanged() = runTest {
+        ArtifactsTestApi().use { api ->
+            val id = "10000000-1000-4000-8000-000000000010"
+            val service = api.artifacts
+            val query = ArtifactQuery(ArtifactFilter.Favorites, "photo")
+            api.commandResponse = { request ->
+                val url = checkNotNull(request.requestUrl)
+                check(url.encodedPath == "/api/artifacts/sync")
+                val body =
+                    when (url.queryParameter("favoritesSince")) {
+                        "-1" ->
+                            """{"userId":"me","orgId":"org","reset":true,"more":false,"throughSeq":1,
+                        "upserts":[{"threadId":null,"artifact":{"id":"$id","kind":"file","title":"Photo",
+                        "thumbnail":null,"createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z"}}],
+                        "deletes":[],"favorites":{"reset":true,"more":false,"throughSeq":0,"upserts":[],"deletes":[]}}"""
+                        "0" ->
+                            """{"userId":"me","orgId":"org","reset":false,"more":false,"throughSeq":1,"upserts":[],"deletes":[],
+                        "favorites":{"reset":false,"more":true,"throughSeq":1,"upserts":[{"artifactId":"shared","createdAt":"2026-12-01T00:00:00.000000Z"}],"deletes":[]}}"""
+                        "1" ->
+                            """{"userId":"me","orgId":"org","reset":false,"more":false,"throughSeq":1,"upserts":[],"deletes":[],
+                        "favorites":{"reset":false,"more":false,"throughSeq":2,"upserts":[{"artifactId":"$id","createdAt":"2026-12-02T00:00:00.000000Z"}],"deletes":[]}}"""
+                        else -> error("Unexpected favorite cursor")
+                    }
+                MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+            }
+            service.refreshDirectory("me", "org")
+            assertEquals("Photo", service.page(ArtifactQuery(), null).items.single().title)
+            assertEquals(false, service.favoriteStatus(listOf(id))[id])
+            assertTrue(service.page(query, null).items.isEmpty())
+            assertEquals(1, api.server.requestCount)
+            service.refreshDirectory("me", "org")
+            assertEquals(true, service.favoriteStatus(listOf(id))[id])
+            assertEquals(id, service.page(query, null).items.single().id)
+            assertEquals(3, api.server.requestCount)
+        }
+    }
+
+    @Test
     fun coldFailureDoesNotChangeTheSelectedSource() = runTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts

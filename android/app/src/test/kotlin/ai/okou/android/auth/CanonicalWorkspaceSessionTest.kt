@@ -164,7 +164,7 @@ class CanonicalWorkspaceSessionTest {
         val catalog = server.requireRequest()
         val url = checkNotNull(catalog.requestUrl)
         assertEquals("/api/artifacts/sync", url.encodedPath)
-        assertNull(url.query)
+        assertEquals("favoritesSince=-1", url.query)
         val sessionId = checkNotNull(messages.getHeader("X-Client-Session-Id"))
         assertEquals(sessionId, catalog.getHeader("X-Client-Session-Id"))
     }
