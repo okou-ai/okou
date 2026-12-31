@@ -1,0 +1,193 @@
+diff --git b/android/core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt a/android/core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt
+index d30b7b0a3..7d2e5a3ae 100644
+--- b/android/core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt
++++ a/android/core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt
+@@ -5,0 +6 @@ import androidx.compose.animation.AnimatedContent
++import androidx.compose.animation.AnimatedContentTransitionScope
+@@ -16,0 +18,3 @@ import androidx.compose.animation.core.tween
++import androidx.compose.animation.slideInHorizontally
++import androidx.compose.animation.slideOutHorizontally
++import androidx.compose.animation.togetherWith
+@@ -112,0 +117,3 @@ private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S) {
++/** One page over another, whole: every settled push and pop moves on this. */
++private fun <T> pageSlide() = OkouMotion.page<T>()
++
+@@ -165,0 +173,2 @@ private class OkouNavLayerState<T : Any>(
++    var activeTransitionToKey: OkouSceneKey? = null
++    var activeTransitionDirection: WorkspacePageDirection? = null
+@@ -378,0 +388,2 @@ private class OkouDecoratedScene<T : Any>(
++                layerState.activeTransitionToKey = null
++                layerState.activeTransitionDirection = null
+@@ -437,3 +448 @@ private class OkouDecoratedScene<T : Any>(
+-        // Animate the signed distance from rest so a scene can change roles mid-flight.
+-        // Motion and decoration read the same value without placing the page on every frame.
+-        val standardSlideOffset =
++        val standardSlideAway: State<Float>? =
+@@ -442,2 +451,2 @@ private class OkouDecoratedScene<T : Any>(
+-                    transitionSpec = { OkouMotion.page() },
+-                    label = "standardSlideOffset",
++                    transitionSpec = { pageSlide() },
++                    label = "standardSlideOverAway",
+@@ -445,5 +454 @@ private class OkouDecoratedScene<T : Any>(
+-                    when {
+-                        state == EnterExitState.Visible -> 0f
+-                        standardSlideTop -> 1f
+-                        else -> -SlideOverUnderlayParallaxFraction
+-                    }
++                    if (state == EnterExitState.Visible) 0f else 1f
+@@ -474,7 +479 @@ private class OkouDecoratedScene<T : Any>(
+-            if (standardSlideOffset != null) {
+-                Modifier.graphicsLayer {
+-                    val sign = if (layerState.slideOverLeadingRightEdge) -1 else 1
+-                    translationX =
+-                        (size.width * standardSlideOffset.value * sign).roundToInt().toFloat()
+-                }
+-            } else if (predictiveUnderlayAway != null) {
++            if (predictiveUnderlayAway != null) {
+@@ -528,2 +527 @@ private class OkouDecoratedScene<T : Any>(
+-                // Keep live page content in its own layer while the shadow or scrim changes.
+-                standardSlideTop && standardSlideOffset != null ->
++                standardSlideTop && standardSlideAway != null ->
+@@ -531,11 +529,10 @@ private class OkouDecoratedScene<T : Any>(
+-                            val edgeShadow = slideOverEdgeShadowBrushes()
+-                            onDrawBehind {
+-                                drawRect(layerState.background)
+-                                val away = standardSlideOffset.value
+-                                if (away > 0.001f && away < 0.999f) {
+-                                    drawSlideOverEdgeShadow(
+-                                        brushes = edgeShadow,
+-                                        leadingRightEdge = layerState.slideOverLeadingRightEdge,
+-                                        alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
+-                                    )
+-                                }
++                        val edgeShadow = slideOverEdgeShadowBrushes()
++                        onDrawBehind {
++                            drawRect(layerState.background)
++                            val away = standardSlideAway.value
++                            if (away > 0.001f && away < 0.999f) {
++                                drawSlideOverEdgeShadow(
++                                    brushes = edgeShadow,
++                                    leadingRightEdge = layerState.slideOverLeadingRightEdge,
++                                    alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
++                                )
+@@ -544,2 +541,2 @@ private class OkouDecoratedScene<T : Any>(
+-                        .graphicsLayer()
+-                standardSlideUnderlay && standardSlideOffset != null ->
++                    }
++                standardSlideUnderlay && standardSlideAway != null ->
+@@ -547,6 +544,4 @@ private class OkouDecoratedScene<T : Any>(
+-                            drawContent()
+-                            val away =
+-                                -standardSlideOffset.value / SlideOverUnderlayParallaxFraction
+-                            if (away > 0f) {
+-                                drawRect(Color.Black.copy(alpha = SlideOverScrimMaxAlpha * away))
+-                            }
++                        drawContent()
++                        val scrimAlpha = SlideOverScrimMaxAlpha * standardSlideAway.value
++                        if (scrimAlpha > 0f) {
++                            drawRect(Color.Black.copy(alpha = scrimAlpha))
+@@ -554 +549 @@ private class OkouDecoratedScene<T : Any>(
+-                        .graphicsLayer()
++                    }
+@@ -642,0 +638,45 @@ fun resolveStackDirection(
++private fun resolveStandardContentTransform(
++    direction: WorkspacePageDirection?,
++    layoutDirection: LayoutDirection,
++    targetContentZIndex: Float,
++): ContentTransform {
++    if (direction == null) {
++        return ContentTransform(
++            targetContentEnter = EnterTransition.None,
++            initialContentExit = ExitTransition.None,
++            targetContentZIndex = targetContentZIndex,
++        )
++    }
++    val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
++    val transform =
++        if (direction == WorkspacePageDirection.Push) {
++            slideInHorizontally(
++                animationSpec = pageSlide(),
++            ) { fullWidth ->
++                fullWidth * rtlSign
++            } togetherWith
++                slideOutHorizontally(
++                    animationSpec = pageSlide(),
++                ) { fullWidth ->
++                    -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
++                }
++        } else {
++            slideInHorizontally(
++                animationSpec = pageSlide(),
++            ) { fullWidth ->
++                -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
++            } togetherWith
++                slideOutHorizontally(
++                    animationSpec = pageSlide(),
++                ) { fullWidth ->
++                    fullWidth * rtlSign
++                }
++        }
++    return ContentTransform(
++        targetContentEnter = transform.targetContentEnter,
++        initialContentExit = transform.initialContentExit,
++        targetContentZIndex = targetContentZIndex,
++        sizeTransform = transform.sizeTransform,
++    )
++}
++
+@@ -769,0 +810 @@ fun <T : Any> OkouNavDisplay(
++        layerState.activeTransitionToKey = currentSceneKey
+@@ -774,0 +816 @@ fun <T : Any> OkouNavDisplay(
++            layerState.activeTransitionDirection = null
+@@ -796,0 +839 @@ fun <T : Any> OkouNavDisplay(
++            layerState.activeTransitionDirection = resolvedDirection
+@@ -847,0 +891 @@ fun <T : Any> OkouNavDisplay(
++        layerState.activeTransitionDirection = null
+@@ -1036,4 +1080,18 @@ fun <T : Any> OkouNavDisplay(
+-    Box(modifier = modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+-        sceneTransition.AnimatedContent(
+-            modifier = Modifier.fillMaxSize(),
+-            transitionSpec = {
++    val resolveTransition: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform = {
++        val initialKey = initialState.rawSceneKey()
++        val targetKey = targetState.rawSceneKey()
++        val targetZ = layerState.zIndexFor(targetKey)
++        if (!animate || initialKey == targetKey) {
++            ContentTransform(
++                targetContentEnter = EnterTransition.None,
++                initialContentExit = ExitTransition.None,
++                targetContentZIndex = targetZ,
++            )
++        } else {
++            val predictiveTransition =
++                layerState.previewSceneKey == initialKey &&
++                    layerState.previewTargetSceneKey == targetKey &&
++                    (layerState.dragging ||
++                        layerState.previewCommitted ||
++                        layerState.previewCancelled)
++            if (predictiveTransition) {
+@@ -1043 +1101 @@ fun <T : Any> OkouNavDisplay(
+-                    targetContentZIndex = layerState.zIndexFor(targetState.rawSceneKey()),
++                    targetContentZIndex = targetZ,
+@@ -1045 +1103,20 @@ fun <T : Any> OkouNavDisplay(
+-            },
++            } else {
++                val direction =
++                    if (targetKey == layerState.activeTransitionToKey) {
++                        layerState.activeTransitionDirection
++                    } else {
++                        null
++                    }
++                resolveStandardContentTransform(
++                    direction = direction,
++                    layoutDirection = layerState.layoutDirection,
++                    targetContentZIndex = targetZ,
++                )
++            }
++        }
++    }
++
++    Box(modifier = modifier.clipToBounds(), contentAlignment = Alignment.Center) {
++        sceneTransition.AnimatedContent(
++            modifier = Modifier.fillMaxSize(),
++            transitionSpec = resolveTransition,
