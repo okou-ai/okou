@@ -412,6 +412,7 @@ jobs:
           android/core/push/build/test-results/testDebugUnitTest
           android/core/realtime/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
+          android/core/workspace-cache/build/test-results/testDebugUnitTest
       - name: Refresh Android unit-test dependencies in R2
         id: publish-gradle-test
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

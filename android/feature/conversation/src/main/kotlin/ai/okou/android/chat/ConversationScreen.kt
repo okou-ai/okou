@@ -439,15 +439,17 @@ fun ConversationRoute(
                     onDispose { runControlHost.publish(null, null) }
                 }
             }
+            val saved = transcript?.savedConversation?.takeIf { it.content === presentation }
             val incomingTimeline =
-                rememberConversationTimeline(
-                    content = content,
-                    activity = activity,
-                    activeMessage = activeMessage,
-                    replying = replying,
-                    completion = completion,
-                    summarizeRun = summarizeRun,
-                )
+                saved?.timeline
+                    ?: rememberConversationTimeline(
+                        content = content,
+                        activity = activity,
+                        activeMessage = activeMessage,
+                        replying = replying,
+                        completion = completion,
+                        summarizeRun = summarizeRun,
+                    )
             // A read behind content that is already there stays silent until it keeps failing.
             val syncFailing =
                 hasContent &&
@@ -711,6 +713,7 @@ fun ConversationRoute(
                         visibleTimeline = visibleTimeline,
                         terminatedRuns = terminatedRuns,
                         shareSelectionActive = shareSelectionActive,
+                        saved = saved,
                     )
                 val latestUsageAnchors by rememberUpdatedState(usageAnchors)
                 val lifecycle = LocalLifecycleOwner.current.lifecycle

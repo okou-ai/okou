@@ -490,7 +490,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Device ID or Sandbox Thread ID                                 |
+| `aud`            | Device ID or Sandbox Thread ID                                            |
 | `sub`            | Authorized subject, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
@@ -1410,7 +1410,7 @@ Devices via `?since=`. A host is added on its first live session and
 removed on its last exit or revocation. Older hosts must upgrade to report
 this bit. Discovery never probes the whole device directory.
 
-The host shares its session monitor with the Agent service. The API can
+The Node starts one Core event stream for discovery and all viewers. The API can
 observe whether a computer has any live sessions and when that changes.
 Session names, folders, tools and per-session status travel inside the
 iroh Control connection. Registration ignores legacy tool advertisements.
@@ -1452,26 +1452,30 @@ need to poll. Send `list` to check again after a manual installation.
 A final `agents` frame with `canInstall: true` allows a verified Web viewer
 to send `install` with an `agent` (`codex`, `claude` or `antigravity`).
 Older hosts omit this flag. CLI session access does not grant installation.
-The host runs one fixed installer at a time without a PTY or stdin.
+Independent streams may install concurrently. Each stream waits for its
+`installResult` before sending another request to install. The host runs
+the selected installer without a PTY or stdin.
 `installResult` contains `success` and the refreshed `agents` list.
 Disconnecting drops the running installer process group. The CLI handles
 authentication inside the session after the user starts it.
 
-A name identifies the current session on that computer. After a restart
-or name reuse, opening that name selects the current live session. The host
-resolves it to a local Core address before sharing a viewer. Core addresses such as `t1` and `t1b`
-(the twentieth terminal) are reserved and remain local to the host.
+A name identifies the current live session on a computer, including after
+a restart or name reuse. The host resolves the name to a local Core address
+on each attach. Addresses such as `t1` and `t1b` (the twentieth terminal)
+are reserved and remain local to the host.
 
-Send `start` (agent, name, cwd), `attach` (name), or `resume` (name) to open a
-viewer. Each authorized stream receives a `snapshot` with a fresh viewer id,
-name, cols and rows, followed by the visible grid and live terminal output.
-Viewers on one Node share an attachment to the same instance. Other Nodes
-and local CLI clients can attach and type at the same time. Use the current
-viewer id for `input` and `resize`. Each Node discards stale ids and queues
-accepted inputs in arrival order. Keystrokes from different viewers can
-interleave. Resizes apply to all viewers. Output and sizes use the terminal
-encoding. Disconnecting the last viewer on a Node closes that attachment
-and leaves the agent running. Only `stop` (name) requests termination.
+Send `start` (agent, name, cwd), `attach` (name), or
+`resume` (name) to open a viewer. Each authorized stream owns an independent
+Core attachment. A `snapshot` gives the fresh viewer id, name, cols, rows and
+initial byte count. On the Web the count is zero and Core paints the screen
+through live `output` frames. A CLI reader can consume the initial screen
+text by byte count and finish without waiting for live output.
+
+Use the current viewer id for `input` and `resize`. The Node discards stale
+ids and preserves input order within each stream. Keystrokes from different
+viewers can interleave. Core handles terminal resizing across attachments.
+Output and sizes use the terminal encoding. Disconnecting or detaching closes
+only that viewer's attachment. Only `stop` (name) requests termination.
 On `unavailable`, `detached`, or a lost reply, inspect the catalog before
 issuing any further mutation. Never replay keystrokes on reconnect.
 

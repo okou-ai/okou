@@ -12,6 +12,7 @@ android {
 dependencies {
     api(project(":core:auth"))
     api(project(":core:chat"))
+    api(project(":core:workspace-cache"))
     implementation(project(":core:database"))
     testFixturesApi(libs.sqlite.bundled)
     testFixturesImplementation(project(":core:database"))

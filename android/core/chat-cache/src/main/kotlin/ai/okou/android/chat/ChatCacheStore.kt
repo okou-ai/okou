@@ -8,6 +8,9 @@ import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.cache.AuthorizedSnapshotFile
+import ai.okou.android.cache.WorkspaceSnapshot
+import ai.okou.android.cache.ensureCacheDirectory
 import android.content.Context
 import android.database.SQLException
 import android.database.sqlite.SQLiteDatabaseCorruptException
@@ -108,7 +111,7 @@ internal constructor(
                         database
                             ?: run {
                                 if (!create && !retried && !file.exists()) return null
-                                directory.ensureChatCacheDirectory()
+                                directory.ensureCacheDirectory()
                                 createDatabase(file).also { database = it }
                             }
                     databaseUsers.update { it + 1 }
@@ -279,16 +282,24 @@ internal constructor(
         // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
-        private val unreadFile =
-            ChatSnapshotFile(directory, "$key-unread.json", "the unread snapshot")
-        private val computersFile =
-            ChatSnapshotFile(directory, "$key-computers.json", "the owned computer directory")
-        private val directoryFile =
-            ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
-        private val connectorsFile =
-            ChatSnapshotFile(directory, "$key-connectors.json", "the member connector directory")
-        private val workflowsFile =
-            ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
+
+        private fun snapshot(name: String, description: String) =
+            AuthorizedSnapshotFile(
+                directory,
+                "$key-$name.json",
+                description,
+                authorization,
+                ::checkCurrent,
+            )
+
+        private fun directorySnapshot(name: String, description: String) =
+            WorkspaceSnapshot(snapshot(name, description), dispatcher, directoryLock)
+
+        val computerDirectory = directorySnapshot("computers", "the owned computer directory")
+        val artifactDirectory = directorySnapshot("artifacts", "the owned artifact directory")
+        val connectorDirectory = directorySnapshot("connectors", "the member connector directory")
+        private val unreadFile = snapshot("unread", "the unread snapshot")
+        private val workflowsFile = snapshot("workflows", "workflow resources cache")
         private val readingFile = ReadingPositionFile(directory, key)
 
         // Confirmed lists compare this with their last persisted snapshot's epoch.
@@ -374,65 +385,9 @@ internal constructor(
                 }
             }
 
-        private fun <T> ChatSnapshotFile.readCurrent(serializer: KSerializer<T>): T? {
-            checkCurrent()
-            val record = read(serializer) ?: return null
-            checkCurrent()
-            return record.snapshot.takeIf { record.authorization == authorization }
-        }
-
-        private suspend fun <T> ChatSnapshotFile.writeCurrent(serializer: KSerializer<T>, data: T) {
-            checkCurrent()
-            write(serializer, AuthorizedSnapshot(authorization, data), ::checkCurrent)
-            if (!current()) delete()
-            checkCurrent()
-        }
-
-        suspend fun <T> readComputers(serializer: KSerializer<T>): T? =
-            withContext(dispatcher) {
-                directoryLock.withLock { computersFile.readCurrent(serializer) }
-            }
-
-        suspend fun <T> writeComputers(serializer: KSerializer<T>, data: T?) =
-            withContext(dispatcher) {
-                directoryLock.withLock {
-                    checkCurrent()
-                    if (data == null) computersFile.evict()
-                    else computersFile.writeCurrent(serializer, data)
-                }
-            }
-
-        suspend fun <T> readArtifactDirectory(serializer: KSerializer<T>): T? =
-            withContext(dispatcher) {
-                directoryLock.withLock { directoryFile.readCurrent(serializer) }
-            }
-
-        suspend fun <T> writeArtifactDirectory(serializer: KSerializer<T>, data: T?) =
-            withContext(dispatcher) {
-                directoryLock.withLock {
-                    checkCurrent()
-                    if (data == null) directoryFile.evict()
-                    else directoryFile.writeCurrent(serializer, data)
-                }
-            }
-
-        suspend fun <T> readConnectorDirectory(serializer: KSerializer<T>): T? =
-            withContext(dispatcher) {
-                directoryLock.withLock { connectorsFile.readCurrent(serializer) }
-            }
-
-        suspend fun <T> writeConnectorDirectory(serializer: KSerializer<T>, data: T?) =
-            withContext(dispatcher) {
-                directoryLock.withLock {
-                    checkCurrent()
-                    if (data == null) connectorsFile.evict()
-                    else connectorsFile.writeCurrent(serializer, data)
-                }
-            }
-
         suspend fun <T> readWorkflowResources(serializer: KSerializer<T>): T? =
             withContext(dispatcher) {
-                workflowsLock.withLock { workflowsFile.readCurrent(serializer) }
+                workflowsLock.withLock { workflowsFile.read(serializer) }
             }
 
         suspend fun <T> writeRelatedResources(
@@ -471,7 +426,7 @@ internal constructor(
             withContext(dispatcher) {
                 workflowsLock.withLock {
                     currentCoroutineContext().ensureActive()
-                    workflowsFile.writeCurrent(serializer, data)
+                    workflowsFile.write(serializer, data)
                 }
             }
         }
@@ -530,14 +485,14 @@ internal constructor(
 
         override suspend fun loadUnread(): CachedUnread? =
             withContext(dispatcher) {
-                unreadLock.withLock { unreadFile.readCurrent(CachedUnread.serializer()) }
+                unreadLock.withLock { unreadFile.read(CachedUnread.serializer()) }
             }
 
         override suspend fun saveUnread(snapshot: CachedUnread): Boolean =
             withContext(dispatcher) {
                 unreadLock.withLock {
                     try {
-                        unreadFile.writeCurrent(CachedUnread.serializer(), snapshot)
+                        unreadFile.write(CachedUnread.serializer(), snapshot)
                         true
                     } catch (_: IOException) {
                         Log.w("ChatCacheStore", "Could not update the unread snapshot")

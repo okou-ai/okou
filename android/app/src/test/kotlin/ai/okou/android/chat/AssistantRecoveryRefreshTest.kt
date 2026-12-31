@@ -339,6 +339,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
     private suspend fun TestScope.controlledRecovery(
         f: Fixture,
+        retryWhenActive: Flow<Boolean> = flowOf(true),
         beforeRead: suspend (Long) -> Unit,
     ): AssistantRecoveryModel {
         val models = f.recovery.service.userModels()
@@ -362,16 +363,39 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 f.auth::get,
                 { throw it },
                 StandardTestDispatcher(testScheduler),
+                retryWhenActive = retryWhenActive,
             ),
         )
     }
 
     @Test
-    fun inPlaceEventsKeepRetryAfterAndOneBudgetWithoutClearingThePanel() = recoveryTest { f ->
+    fun firstLoadKeepsRetryAfterAcrossForegroundPause() = recoveryTest { f ->
+        val foreground = MutableStateFlow(true)
+        val attempts = mutableListOf<Long>()
+        val recovery =
+            controlledRecovery(f, foreground) { time ->
+                attempts += time
+                throw httpError(429, retryAfter = 9)
+            }
+        runCurrent()
+        advanceAndRun(1_000)
+        runStep { foreground.value = false }
+        advanceAndRun(1_000)
+        runStep { foreground.value = true }
+        assertEquals(ChatReadPhase.Loading, recovery.uiState.value.phase)
+        recovery.onChatChanges(ChatChanges(resync = true))
+        advanceAndRun(30_000)
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertEquals(ChatReadPhase.Failed, recovery.uiState.value.phase)
+    }
+
+    @Test
+    fun eventsAndResumeShareOneRefreshBudgetWithoutClearingDetails() = recoveryTest { f ->
+        val foreground = MutableStateFlow(true)
         val attempts = mutableListOf<Long>()
         var limited = false
         val recovery =
-            controlledRecovery(f) { time ->
+            controlledRecovery(f, foreground) { time ->
                 if (limited) {
                     attempts += time
                     throw httpError(429, retryAfter = 9)
@@ -390,6 +414,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         assertTrue(recovery.generation > generation)
         assertEquals(initial, recovery.uiState.value)
         advanceAndRun(9_000)
+        runStep { foreground.value = false }
+        advanceAndRun(1_000)
+        runStep { foreground.value = true }
         assertEquals(initial, recovery.uiState.value)
         recovery.onChatChanges(ChatChanges(resync = true))
         advanceAndRun(30_000)
@@ -398,7 +425,47 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     }
 
     @Test
-    fun selectionReplacementAndHideCancelRecoveryBackoffImmediately() = recoveryTest { f ->
+    fun retryExpiringInBackgroundReadsOnlyOnReturn() = recoveryTest { f ->
+        val foreground = MutableStateFlow(true)
+        val attempts = mutableListOf<Long>()
+        val recovery =
+            controlledRecovery(f, foreground) { time ->
+                attempts += time
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+            }
+        runCurrent()
+        runStep { foreground.value = false }
+        advanceAndRun(10_000)
+        assertEquals(listOf(0L), attempts)
+        runStep { foreground.value = true }
+        assertEquals(listOf(0L, 10_000L), attempts)
+        assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
+    }
+
+    @Test
+    fun tierChangedWhilePausedReadsImmediatelyOnReturnWithoutTheOldRetry() = recoveryTest { f ->
+        val foreground = MutableStateFlow(true)
+        val attempts = mutableListOf<Long>()
+        val recovery =
+            controlledRecovery(f, foreground) { time ->
+                attempts += time
+                if (attempts.size == 1) throw httpError(429, retryAfter = 9)
+            }
+        runCurrent()
+        advanceAndRun(1_000)
+        runStep { foreground.value = false }
+        val thread = checkNotNull(f.history.uiState.value.thread)
+        runStep { f.history.open(thread.copy(serviceTier = null)) }
+        advanceAndRun(1_000)
+        assertEquals(listOf(0L), attempts)
+        runStep { foreground.value = true }
+        assertEquals(false, recovery.uiState.value.data?.selection?.priority)
+        advanceAndRun(10_000)
+        assertEquals(listOf(0L, 2_000L), attempts)
+    }
+
+    @Test
+    fun replacementReadsImmediatelyAndHiddenConversationSkipsRetry() = recoveryTest { f ->
         val attempts = mutableListOf<Long>()
         val recovery =
             controlledRecovery(f) { time ->

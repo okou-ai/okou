@@ -174,6 +174,11 @@ data class HistoryTranscript(
     val responseRunIds: Set<String> = emptySet(),
     val latestAssistantFailure: AssistantFailure? = null,
 ) {
+    // Only the display owner prepares rows. Recovery and failure queries also project history.
+    internal val savedConversation by lazy {
+        if (liveRunIds.isEmpty() && pendingInputIds.isEmpty()) SavedConversation(this) else null
+    }
+
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
     }

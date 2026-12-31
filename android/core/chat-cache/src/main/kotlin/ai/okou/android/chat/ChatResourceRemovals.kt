@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.OkouPersistenceJson
+import ai.okou.android.cache.ensureCacheDirectory
+import ai.okou.android.cache.replace
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -74,7 +76,7 @@ internal class ChatResourceRemovals(private val directory: File, private val dat
             return
         }
         try {
-            directory.ensureChatCacheDirectory()
+            directory.ensureCacheDirectory()
             val bytes = OkouPersistenceJson.encodeToString(value).encodeToByteArray()
             file.replace(bytes) {}
             if (!file.readFully().contentEquals(bytes))
