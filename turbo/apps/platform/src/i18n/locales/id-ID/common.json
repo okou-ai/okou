@@ -2041,7 +2041,7 @@
       "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
       "failed": "Belum dapat dipastikan apakah lampiran sudah terkirim. Periksa chat ini sebelum mencoba lagi.",
       "review": "Izin ini berlaku satu kali. Okou hanya dapat mengunduh lampiran di atas dari Gmail. Salinan pribadi hanya tersedia untuk proses berikutnya di chat ini, paling lama 24 jam.",
-      "submitted": "Lampiran dikirim untuk sekali pakai.",
+      "submitted": "Lampiran terkirim untuk satu proses.",
       "title": "Lampiran Gmail",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
