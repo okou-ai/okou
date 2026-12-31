@@ -15,7 +15,10 @@ use super::endpoint::{
 };
 use super::identity::{IrohIdentity, IrohTransportRegistration, RelayStatus};
 use super::server::{IrohServerHandle, spawn_server};
-use crate::node::context::{NodeContext, NodeKind};
+use crate::node::context::{NodeContext, NodeKind, SandboxStop};
+
+#[cfg(test)]
+mod tests;
 
 pub(crate) enum HostEvent {
     AddressChanged,
@@ -212,6 +215,10 @@ impl IrohHost {
     }
 
     pub(crate) async fn shutdown(self) {
+        // Only Run exit has an outer one-second deadline for draining handshakes.
+        if self.node.sandbox_stop() == Some(SandboxStop::RunExit) {
+            return self.shutdown_and_wait().await;
+        }
         self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;

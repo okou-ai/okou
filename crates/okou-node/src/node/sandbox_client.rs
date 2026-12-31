@@ -62,7 +62,7 @@ pub(super) async fn dial_v3(
         let listener = UnixListener::bind(&path).map_err(|_| "stream_socket")?;
         Ok::<_, &'static str>((endpoint, conn, dir, path, listener))
     };
-    let (endpoint, conn, _dir, path, listener) = tokio::select! {
+    let (endpoint, conn, dir, path, listener) = tokio::select! {
         _ = shutdown.cancelled() => return Ok(()),
         _ = control.read_u8() => return Ok(()),
         result = setup => match result {
@@ -96,6 +96,7 @@ pub(super) async fn dial_v3(
         _ = serve_local(&conn, listener, cancellations) => (),
     }
     conn.close(iroh::endpoint::VarInt::from_u32(0), b"client_closed");
+    drop(dir);
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.0.close()).await;
     Ok(())
 }

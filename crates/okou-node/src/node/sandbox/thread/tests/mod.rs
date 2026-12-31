@@ -45,6 +45,12 @@ fn token(run: Uuid, thread: Uuid) -> String {
     format!("vm0_sandbox_test.{payload}.proxy")
 }
 
+impl Services {
+    pub(in crate::node) fn for_test(run: Uuid, thread: Uuid) -> Arc<Self> {
+        Self::from_token(run, &token(run, thread)).unwrap()
+    }
+}
+
 #[tokio::test]
 async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
     use tokio::net::UnixStream;
@@ -116,7 +122,7 @@ async fn publishing_over_the_guest_socket_needs_no_api_or_renewal() {
 async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher() {
     let run = Uuid::new_v4();
     let thread = Uuid::new_v4();
-    let services = Services::from_token(run, &token(run, thread)).unwrap();
+    let services = Services::for_test(run, thread);
     let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Sandbox,
@@ -335,16 +341,31 @@ async fn tcp_grants_follow_live_ports_and_each_stream_stays_with_its_publisher()
     rejected(&readonly, "publication_stale").await;
     let pending = signed(&pair, &claims("svc:agent:context"));
     drop(context_owner);
+    let withdrawn = timeout(Duration::from_secs(3), d.connection().closed())
+        .await
+        .unwrap();
+    assert!(
+        matches!(withdrawn, iroh::endpoint::ConnectionError::ApplicationClosed(close)
+        if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"publication_withdrawn")
+    );
     rejected(&pending, "publication_unavailable").await;
     let mut wrong_run = claims("svc:agent:context");
     wrong_run["runId"] = json!(Uuid::new_v4());
     rejected(&signed(&pair, &wrong_run), "ticket_invalid").await;
     let _next_context = publish(&context_registration).unwrap();
     rejected(&pending, "publication_stale").await;
-    let _resumed = web(&signed(&pair, &claims("svc:agent:context")))
+    let resumed = web(&signed(&pair, &claims("svc:agent:context")))
         .await
         .unwrap();
     assert!(fresh.open_target(&tcp_open(port)).await.is_ok());
+    services.stop(SandboxStop::HostFailure);
+    let failed = timeout(Duration::from_secs(3), resumed.connection().closed())
+        .await
+        .unwrap();
+    assert!(
+        matches!(failed, iroh::endpoint::ConnectionError::ApplicationClosed(close)
+        if close.error_code.into_inner() == 0 && close.reason.as_ref() == b"link closed")
+    );
     ctx.shutdown();
     timeout(Duration::from_secs(3), fresh.connection().closed())
         .await
@@ -423,7 +444,7 @@ fn test_claims(scope: &str, exp: u64) -> TicketClaims {
 
 #[tokio::test]
 async fn serve_reports_distinct_errors_for_draining_expired_and_refused_targets() {
-    let pub_ctx = Services::from_token(Uuid::nil(), &token(Uuid::nil(), Uuid::new_v4())).unwrap();
+    let pub_ctx = Services::for_test(Uuid::nil(), Uuid::new_v4());
     let registration = Registration {
         ports: vec![],
         agent_port: None,

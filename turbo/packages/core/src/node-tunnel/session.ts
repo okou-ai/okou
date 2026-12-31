@@ -276,10 +276,20 @@ function handshakeClosed(
   return new NodeTunnelError("handshake_closed", `${event} ${stage}`);
 }
 
+function helloClose(cause: WasmCause | undefined) {
+  if (cause === "node_shutdown" || cause === "publication_withdrawn") {
+    return new NodeControlClosedError(cause, "hello");
+  }
+  return undefined;
+}
+
 function controlOpenError(error: unknown) {
   // WASM openBiStream can reject before waitClosed resolves.
   if (error instanceof Error) return error;
-  if (wasmCause("open_bi failed", error) === "peer_aborted") {
+  const cause = wasmCause("open_bi failed", error);
+  const closed = helloClose(cause);
+  if (closed) return closed;
+  if (cause === "peer_aborted") {
     return handshakeClosed(true, "while opening the control stream");
   }
   return new NodeTunnelError(
@@ -361,6 +371,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
         "handshake failed",
         "abort",
         this.link.openFailure ??
+          helloClose(cause) ??
           handshakeClosed(
             cause === "peer_aborted",
             "while opening the control stream",
@@ -403,9 +414,8 @@ class TunnelSessionImpl implements NodeTunnelSession {
     cause: WasmCause | undefined,
     source: { link: string } | { control: string },
   ) {
-    if (cause === "node_shutdown" || cause === "publication_withdrawn") {
-      return new NodeControlClosedError(cause, "hello");
-    }
+    const closed = helloClose(cause);
+    if (closed) return closed;
     if ("control" in source)
       return new NodeTunnelError("internal", source.control);
     return handshakeClosed(
