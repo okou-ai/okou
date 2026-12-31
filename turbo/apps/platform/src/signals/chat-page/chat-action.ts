@@ -112,16 +112,13 @@ type Review = { draft: MailDraftSignals } | { batch: MailDraftBatchSignals };
 
 function createActionSubscriptions(
   descriptor: ActionDescriptor,
-  { view$, subscribeDrive$ }: ReturnType<typeof createActionState>,
+  { view$, subscribeDrive$ }: ReturnType<typeof createActionResource>,
 ) {
   const mail$ = state<Review | null>(null);
   const prepare$ = command(async ({ get, set }, signal: AbortSignal) => {
     const view = await get(view$);
     signal.throwIfAborted();
-    if (
-      view?.status === "pending" &&
-      view.request.actionType === "drive.upload"
-    ) {
+    if (view?.status === "pending" && view.dialog.driveUpload) {
       set(subscribeDrive$, signal);
       return;
     }
@@ -220,13 +217,10 @@ function watchReturn(reload$: ReturnType<typeof state<number>>) {
     );
   });
 }
-function createActionState(descriptor: ActionDescriptor) {
+function createActionResource(descriptor: ActionDescriptor) {
   const { actionId } = descriptor;
   const params = { actionId };
   const saved$ = state<ChatActionView | null | undefined>(undefined);
-  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
-  const details$ = state<object | null>(null);
-  const changed$ = state(false);
   const reload$ = state(0);
   const view$ = computed(async (get) => {
     const saved = get(saved$);
@@ -267,21 +261,38 @@ function createActionState(descriptor: ActionDescriptor) {
   });
   return {
     view$,
-    saved$,
-    selected$,
-    details$,
-    changed$,
-    reload$,
     params,
     invalidate$,
     subscribeDrive$,
+    watchReturn$: watchReturn(reload$),
+    save$: command(({ set }, receipt: ChatActionView | null) => {
+      set(saved$, receipt);
+    }),
   };
 }
 
+function withReviewedPolicy(
+  view: ChatActionView,
+  decision: ChatActionDecision,
+): ChatActionDecision {
+  if (
+    decision.choice !== "approve" ||
+    view.request.actionType !== "remote.access"
+  ) {
+    return decision;
+  }
+  const option = view.dialog.actions.find((item) => {
+    return item.id === "approve";
+  });
+  return { ...decision, reviewedPolicy: option?.durations.join(",") };
+}
+
 export function createChatActionSignals(descriptor: ActionDescriptor) {
-  const action = createActionState(descriptor);
-  const { view$, saved$, selected$, details$, changed$, reload$, params } =
-    action;
+  const action = createActionResource(descriptor);
+  const { view$, params } = action;
+  const selected$ = state<ComputerAccessDuration | undefined>(undefined);
+  const details$ = state<object | null>(null);
+  const changed$ = state(false);
   const submit$ = command(
     async (
       { get, set },
@@ -306,23 +317,14 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
           return;
         }
       }
-      const review = decision.choice === "drive.review";
-      if (review) {
+      const review =
+        decision.choice === "respond" && Boolean(view.dialog.driveUpload);
+      if (review && view.dialog.driveProgress?.review) {
         set(details$, null);
       }
       const body = review
         ? await set(prepareDriveReview$, view, decision, signal)
-        : decision.choice === "approve" &&
-            view.request.actionType === "remote.access"
-          ? {
-              ...decision,
-              reviewedPolicy: view.dialog.actions
-                .find((item) => {
-                  return item.id === "approve";
-                })
-                ?.durations.join(","),
-            }
-          : decision;
+        : withReviewedPolicy(view, decision);
       signal.throwIfAborted();
       if (!body) {
         return;
@@ -343,7 +345,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         return;
       }
       if (response.status === 404) {
-        set(saved$, null);
+        set(action.save$, null);
         set(details$, null);
         return;
       }
@@ -351,20 +353,14 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
         set(action.invalidate$);
         set(changed$, true);
         set(selected$, undefined);
-        set(
-          details$,
-          view.request.actionType === "drive.upload" ? null : surface,
-        );
+        set(details$, view.dialog.driveUpload ? null : surface);
         return;
       }
       // A fast worker can publish the next receipt before the POST returns.
-      if (
-        view.request.actionType === "drive.upload" &&
-        response.body.status === "pending"
-      ) {
+      if (view.dialog.driveUpload && response.body.status === "pending") {
         set(action.invalidate$);
       } else {
-        set(saved$, validateAction(descriptor, response.body));
+        set(action.save$, validateAction(descriptor, response.body));
       }
       set(changed$, false);
       set(details$, null);
@@ -377,7 +373,7 @@ export function createChatActionSignals(descriptor: ActionDescriptor) {
     subscribeDrive$: action.subscribeDrive$,
     icon$: createApprovalIcon(view$),
     // A return to chat only triggers another authenticated read.
-    watchReturn$: watchReturn(reload$),
+    watchReturn$: action.watchReturn$,
     ...guardDecision(submit$),
     details$: computed((get) => {
       return get(details$);

@@ -1,3 +1,4 @@
+import { driveReply } from "../../signals/chat-page/drive-upload.ts";
 import type {
   ChatActionDecision,
   ChatActionDialog,
@@ -27,7 +28,6 @@ type CardProps = {
   readonly standalone: boolean;
   readonly view: ChatActionView;
   readonly batch: Batch;
-  readonly folderId: string;
   readonly pending: boolean;
   readonly open: boolean;
   readonly show: (open: boolean) => void;
@@ -56,7 +56,7 @@ function useBatchState({ view, batch, description, error }: CardProps) {
   const active =
     view.status === "pending" &&
     view.dialog.actions.some((action) => {
-      return action.id === (progress ? "drive.review" : "approve");
+      return action.id === "respond";
     });
   const title = t(($) => {
     return $.artifacts.googleDrive.upload;
@@ -177,8 +177,8 @@ function FileList({
 
 export function DriveUploadCard(props: CardProps) {
   const { t } = useTranslation();
-  const { standalone, view, batch, folderId, pending, open, show, decide } =
-    props;
+  const { standalone, view, batch, pending, open, show, decide } = props;
+  const { folderId } = batch;
   const { states, active, title, progress, notice, failed, label } =
     useBatchState(props);
   const folder = new URL(
@@ -274,14 +274,7 @@ export function DriveUploadCard(props: CardProps) {
                   disabled={pending}
                   pending={pending}
                   onClick={() => {
-                    decide(
-                      progress
-                        ? {
-                            choice: "drive.review",
-                            revision: progress.revision,
-                          }
-                        : { choice: "approve" },
-                    );
+                    decide(driveReply({ revision: progress?.revision ?? 0 }));
                   }}
                 >
                   {failed

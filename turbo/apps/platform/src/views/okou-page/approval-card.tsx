@@ -93,20 +93,16 @@ export function ApprovalCard({
       </div>
     );
   }
-  const drive =
-    view?.request.actionType === "drive.upload"
-      ? view.request.arguments
-      : undefined;
+  const drive = view?.dialog.driveUpload;
   const oauth = view?.request.actionType === "connector.authorize";
   return (
     <div className="@container w-full">
       <ChatActionCard data-testid="chat-action-card">
-        {drive && view?.dialog.driveUpload ? (
+        {drive && view ? (
           <DriveUploadCard
             standalone={!signals.threadId}
             view={view}
-            batch={view.dialog.driveUpload}
-            folderId={drive.folderId}
+            batch={drive}
             open={open}
             show={state.show}
             decide={decide}
@@ -312,7 +308,7 @@ function useApprovalView(signals: ChatActionSignals) {
     load.state === "loading" &&
     last.state === "hasData" &&
     last.data?.actionId === signals.actionId &&
-    last.data.request.actionType === "drive.upload"
+    last.data.dialog.driveUpload
   ) {
     return last;
   }

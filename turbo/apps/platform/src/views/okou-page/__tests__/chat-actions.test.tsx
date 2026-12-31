@@ -347,20 +347,20 @@ function driveUploadRequest(ready?: Promise<void>) {
   const view: ChatActionView = {
     ...request(),
     request: {
-      actionType: "drive.upload",
+      actionType: "mcp.elicitation",
       arguments: {
-        connectionId: crypto.randomUUID(),
-        folderId: "team-folder",
-        fileIds: [small, large],
+        elicitationId: id,
+        payload: { v: 1, confirmation: "member" },
       },
     },
     dialog: {
       title: "Upload to Google Drive",
       description: "owner@example.com",
       details: [],
-      actions: [{ id: "approve", durations: [] }, { id: "deny" }],
+      actions: [{ id: "respond" }, { id: "deny" }],
       reviewRequired: true,
       driveUpload: {
+        folderId: "team-folder",
         email: "owner@example.com",
         account: "google",
         memberConnectionId,
@@ -435,7 +435,12 @@ test("a Drive card preserves its frame and submits one decision across server pr
   await user.keyboard("{Escape}");
   await within(card).findByText(/Synced 2 files to Google Drive/u);
   expect(screen.getByTestId("chat-action-card")).toBe(card);
-  expect(writes).toStrictEqual([{ choice: "approve" }]);
+  expect(writes).toStrictEqual([
+    {
+      choice: "respond",
+      answer: { action: "accept", content: { revision: 0 } },
+    },
+  ]);
 });
 
 test("a standalone Drive review can cancel the entire selection without starting an upload", async () => {
@@ -488,7 +493,7 @@ test("reopening a paused standalone Drive action waits for the member to confirm
   const user = userEvent.setup();
   const { view, large, memberConnectionId } = driveUploadRequest();
   const writes: ChatActionDecision[] = [];
-  view.dialog.actions = [{ id: "drive.review" }];
+  view.dialog.actions = [{ id: "respond" }];
   view.dialog.driveProgress = {
     revision: 7,
     files: { [large]: "review" },
@@ -520,9 +525,11 @@ test("reopening a paused standalone Drive action waits for the member to confirm
   await screen.findByText("Details");
   expect(writes).toStrictEqual([
     {
-      choice: "drive.review",
-      revision: 7,
-      authorizedConnectionId: memberConnectionId,
+      choice: "respond",
+      answer: {
+        action: "accept",
+        content: { revision: 7, authorizedConnectionId: memberConnectionId },
+      },
     },
   ]);
 });

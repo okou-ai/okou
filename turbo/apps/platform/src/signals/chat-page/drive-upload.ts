@@ -2,13 +2,18 @@ import { command } from "ccstate";
 import type {
   ChatActionDecision,
   ChatActionView,
+  DriveReviewContent,
 } from "@okouai/api-contracts/validators/chat-actions";
 import { requestDriveReview$ } from "./drive-review.ts";
 
-type Review = Extract<ChatActionDecision, { choice: "drive.review" }>;
+type Review = Extract<ChatActionDecision, { choice: "respond" }>;
 
-// The server owns the batch and the paused file. A click can answer only
-// the challenge the member actually saw, or retry a failed preparation.
+export function driveReply(content: DriveReviewContent): Review {
+  return { choice: "respond", answer: { action: "accept", content } };
+}
+
+// The server owns the batch and any paused file. Confirm only the selection
+// or provider challenge the member actually saw.
 export const prepareDriveReview$ = command(
   async (
     { set },
@@ -21,23 +26,20 @@ export const prepareDriveReview$ = command(
       driveUpload: batch,
       actions,
     } = view.dialog;
+    const revision = progress?.revision ?? 0;
     if (
       !batch ||
-      !progress ||
-      progress.revision !== decision.revision ||
+      decision.answer.action !== "accept" ||
+      revision !== decision.answer.content.revision ||
       !actions.some((action) => {
-        return action.id === "drive.review";
+        return action.id === "respond";
       })
     ) {
       return;
     }
-    const review = progress.review;
-    const body: Review = {
-      choice: "drive.review",
-      revision: progress.revision,
-    };
+    const review = progress?.review;
     if (!review) {
-      return body;
+      return driveReply({ revision });
     }
     const filename = batch.files.find((file) => {
       return file.id === review.fileId;
@@ -50,10 +52,11 @@ export const prepareDriveReview$ = command(
       );
       signal.throwIfAborted();
       if (choice) {
-        return {
-          ...body,
-          answer: { requestId: review.approval.requestId, choice },
-        };
+        return driveReply({
+          revision,
+          requestId: review.approval.requestId,
+          choice,
+        });
       }
     } else if (review.oauth) {
       const consent = await set(
@@ -63,7 +66,7 @@ export const prepareDriveReview$ = command(
       );
       signal.throwIfAborted();
       if (consent) {
-        return { ...body, authorizedConnectionId: consent };
+        return driveReply({ revision, authorizedConnectionId: consent });
       }
     }
     return;

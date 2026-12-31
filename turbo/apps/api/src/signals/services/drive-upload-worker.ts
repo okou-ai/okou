@@ -307,7 +307,7 @@ const processClaim$ = command(
       if (
         current?.row.openedAt &&
         current.view.status === "pending" &&
-        current.view.request.actionType === "drive.upload" &&
+        current.row.actionType === "drive.upload" &&
         batch
       ) {
         const progress = driveProgressSchema.parse(job.checkpoint);

@@ -962,6 +962,25 @@ const currentDialog$ = command(
   },
 );
 
+// The action itself owns this member confirmation. Its ID stays distinct
+// from any subsequent Google challenge. Older native clients can open the
+// original review URL without parsing a provider form or sending approval.
+function visibleRequest(
+  request: ChatAction,
+  actionId: string,
+): ChatActionView["request"] {
+  if (request.actionType !== "drive.upload") {
+    return request;
+  }
+  return {
+    actionType: "mcp.elicitation",
+    arguments: {
+      elicitationId: actionId,
+      payload: { v: 1, confirmation: "member" },
+    },
+  };
+}
+
 export const loadChatAction$ = command(
   async (
     { get, set },
@@ -1027,7 +1046,7 @@ export const loadChatAction$ = command(
       row,
       view: {
         actionId: id,
-        request,
+        request: visibleRequest(request, id),
         schemaVersion: 1,
         threadId: row.chatThreadId,
         expiresAt: row.expiresAt.toISOString(),

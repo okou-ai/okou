@@ -1004,6 +1004,13 @@ test("large uploads require explicit ordinary OAuth consent bound to the same Go
   ]);
 });
 
+function driveReply(revision: number, fields: Record<string, string> = {}) {
+  return {
+    choice: "respond" as const,
+    answer: { action: "accept" as const, content: { revision, ...fields } },
+  };
+}
+
 async function driveCard() {
   const actor = bdd.user();
   const run = await runs.forActor(actor);
@@ -1078,7 +1085,44 @@ test("a Drive card binds the member, originals and folder, and never writes on i
     email: "workspace@example.test",
     files: [{ id: small, name: "plan.csv", resumable: false }],
   });
-  const body = { choice: "approve" as const };
+  // Clients with a generic approval dialog must open the full review.
+  expect(review.body.request).toStrictEqual({
+    actionType: "mcp.elicitation",
+    arguments: {
+      elicitationId: params.actionId,
+      payload: { v: 1, confirmation: "member" },
+    },
+  });
+  await accept(
+    actions.decide({
+      headers,
+      params,
+      body: { choice: "respond", answer: { action: "decline" } },
+    }),
+    [409],
+  );
+  expect(review.body.dialog.actions).toStrictEqual([
+    { id: "respond" },
+    { id: "deny" },
+  ]);
+  await accept(
+    actions.decide({ headers, params, body: { choice: "approve" } }),
+    [409],
+  );
+  await accept(
+    actions.decide({ headers, params, body: driveReply(0, { fileId: small }) }),
+    [409],
+  );
+  const body = driveReply(0);
+  await accept(actions.decide({ headers, params, body: driveReply(1) }), [409]);
+  await accept(
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0, { authorizedConnectionId: crypto.randomUUID() }),
+    }),
+    [409],
+  );
   await enable(false);
   await accept(actions.decide({ headers, params, body }), [404]);
   await enable(true);
@@ -1134,7 +1178,11 @@ test("a Drive card hands the entire batch to the server and resumes only the mat
     name: "large.csv",
   });
   const approved = await accept(
-    actions.decide({ headers, params, body: { choice: "approve" } }),
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    }),
     [200],
   );
   expect(approved.body).toMatchObject({
@@ -1160,11 +1208,7 @@ test("a Drive card hands the entire batch to the server and resumes only the mat
   const grant = await connectDrive(actor, "member", "google-drive", {
     subject: "workspace",
   });
-  const resume = {
-    choice: "drive.review" as const,
-    revision: review.revision,
-    authorizedConnectionId: grant,
-  };
+  const resume = driveReply(review.revision, { authorizedConnectionId: grant });
   await accept(actions.decide({ headers, params, body: resume }), [200]);
   await accept(actions.decide({ headers, params, body: resume }), [409]);
   await deliverUpload(params.actionId);
@@ -1185,11 +1229,7 @@ test("a Drive card hands the entire batch to the server and resumes only the mat
     name: "create_file",
     arguments: { parentId: "team-folder" },
   });
-  const answer = {
-    choice: "drive.review" as const,
-    revision: next.revision,
-    answer: { requestId, choice: "ALLOW_ONCE" },
-  };
+  const answer = driveReply(next.revision, { requestId, choice: "ALLOW_ONCE" });
   await accept(actions.decide({ headers, params, body: answer }), [200]);
   await deliverUpload(params.actionId);
   await deliverUpload(params.actionId);
@@ -1210,7 +1250,11 @@ test("a Drive card blocks an original replaced after approval with another of eq
   const params = await create([small]);
   const calls = driveProvider();
   await accept(
-    actions.decide({ headers, params, body: { choice: "approve" } }),
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    }),
     [200],
   );
   const target = storage.signedPuts[0];
@@ -1234,7 +1278,11 @@ test("a Drive card never replays an unconfirmed create after competing approvals
   const params = await create([small]);
   const calls = driveProvider({ malformed: true });
   const attempt = () => {
-    return actions.decide({ headers, params, body: { choice: "approve" } });
+    return actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    });
   };
   const responses = await Promise.all([attempt(), attempt()]);
   expect(
@@ -1269,7 +1317,11 @@ test("a Drive card completes multiple originals without a mounted browser or a s
   const params = await create(files);
   const rest = mockGoogleDriveArtifactUpload({ id: "video", name: "cut.mp4" });
   await accept(
-    actions.decide({ headers, params, body: { choice: "approve" } }),
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    }),
     [200],
   );
   expect(rest.bodies).toHaveLength(0);
@@ -1285,7 +1337,11 @@ test("a Drive card checks the selected account again if access is revoked after 
   const params = await create([small]);
   const calls = driveProvider();
   await accept(
-    actions.decide({ headers, params, body: { choice: "approve" } }),
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    }),
     [200],
   );
   await accept(
@@ -1329,7 +1385,11 @@ test("a Drive card retries a failed session setup only on a fresh member decisio
     },
   });
   await accept(
-    actions.decide({ headers, params, body: { choice: "approve" } }),
+    actions.decide({
+      headers,
+      params,
+      body: driveReply(0),
+    }),
     [200],
   );
   await deliverUpload(params.actionId);
@@ -1343,15 +1403,12 @@ test("a Drive card retries a failed session setup only on a fresh member decisio
   const rest = mockGoogleDriveArtifactUpload(saved);
   await deliverUpload(params.actionId);
   expect(rest.metadata).toHaveLength(0);
-  const retry = {
-    choice: "drive.review" as const,
-    revision: progress.revision,
-  };
+  const retry = driveReply(progress.revision);
   await accept(
     actions.decide({
       headers,
       params,
-      body: { ...retry, revision: retry.revision - 1 },
+      body: driveReply(progress.revision - 1),
     }),
     [409],
   );

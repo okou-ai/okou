@@ -8,6 +8,8 @@ import type {
 } from "@okouai/api-contracts/contracts/chat-actions";
 import {
   driveProgressSchema,
+  driveReviewContentSchema,
+  type DriveReviewContent as Review,
   type DriveProgress,
 } from "@okouai/api-contracts/validators/chat-actions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -38,7 +40,13 @@ import { uploadFingerprint } from "./google-drive-review.service";
 import { DRIVE_MCP, workspaceMcpOnly } from "./google-workspace-access";
 
 type Request = Extract<ChatAction, { actionType: "drive.upload" }>;
-type Review = Extract<ChatActionDecision, { choice: "drive.review" }>;
+type Response = Extract<ChatActionDecision, { choice: "respond" }>;
+function confirmedReview(response: Response) {
+  if (response.token || response.answer.action !== "accept") {
+    return;
+  }
+  return driveReviewContentSchema.safeParse(response.answer.content).data;
+}
 export const driveJob = {
   kind: "chat-drive-upload",
   handlerVersion: 1,
@@ -146,10 +154,13 @@ export const driveUploadDialog$ = command(
     return {
       title: "Upload to Google Drive",
       description: account.email,
-      actions: [{ id: "approve", durations: [] }, { id: "deny" }],
+      // Generic clients cannot display this file manifest. With no generic
+      // approve option, they open the original URL for the full review.
+      actions: [{ id: "respond" }, { id: "deny" }],
       reviewRequired: true,
       details: [],
       driveUpload: {
+        folderId: args.folderId,
         email: account.email,
         account: account.account,
         files,
@@ -203,7 +214,7 @@ export const currentDriveDialog$ = command(
     return {
       ...issued,
       driveProgress,
-      actions: review ? [{ id: "drive.review" }] : [],
+      actions: review ? [{ id: "respond" }] : [],
     };
   },
 );
@@ -247,26 +258,17 @@ function reviewTarget(
     return;
   }
   const review = progress.review;
-  if (review?.approval) {
-    if (
-      !decision.authorizedConnectionId &&
-      decision.answer?.requestId === review.approval.requestId
-    ) {
-      return review.fileId;
-    }
-    return;
+  if ("requestId" in decision) {
+    return review?.approval?.requestId === decision.requestId
+      ? review.fileId
+      : undefined;
   }
   if (review?.oauth) {
-    if (
-      !decision.answer &&
-      grant &&
-      decision.authorizedConnectionId === grant
-    ) {
-      return review.fileId;
-    }
-    return;
+    return grant && decision.authorizedConnectionId === grant
+      ? review.fileId
+      : undefined;
   }
-  if (decision.answer || decision.authorizedConnectionId) {
+  if (review || decision.authorizedConnectionId) {
     return;
   }
   return Object.keys(progress.files).find((id) => {
@@ -290,9 +292,10 @@ const resumeBatch$ = command(
       revision: progress.revision + 1,
       files: { ...progress.files, [fileId]: "queued" },
     };
-    const response = decision.answer
-      ? { answer: decision.answer }
-      : { authorizedConnectionId: decision.authorizedConnectionId };
+    const response =
+      "requestId" in decision
+        ? { answer: { choice: decision.choice, requestId: decision.requestId } }
+        : { authorizedConnectionId: decision.authorizedConnectionId };
     const changed = await set(writeDb$)
       .update(jobs)
       .set({
@@ -322,16 +325,20 @@ export const submitDriveUpload$ = command(
   async (
     { get, set },
     current: { row: ActionRow; view: ChatActionView },
-    decision: ChatActionDecision,
+    response: Response,
     signal: AbortSignal,
   ) => {
+    const decision = confirmedReview(response);
     const { row, view } = current;
-    const { request, dialog } = view;
+    const { dialog } = view;
     const batch = dialog.driveUpload;
     if (
+      !decision ||
       get(organizationAuthContext$).tokenType !== "session" ||
       !row.chatThreadId ||
-      request.actionType !== "drive.upload" ||
+      row.actionType !== "drive.upload" ||
+      !("connectionId" in row.arguments) ||
+      !row.arguments.connectionId ||
       !batch ||
       view.status !== "pending"
     ) {
@@ -340,7 +347,7 @@ export const submitDriveUpload$ = command(
     const account = await set(
       selectedDriveUploadAccount$,
       row,
-      request.arguments.connectionId,
+      row.arguments.connectionId,
       row.chatThreadId,
       signal,
     );
@@ -351,18 +358,21 @@ export const submitDriveUpload$ = command(
     ) {
       return false;
     }
-    const accepted =
-      decision.choice === "approve" && !row.openedAt
-        ? await set(approveBatch$, row, signal)
-        : decision.choice === "drive.review" &&
-          dialog.driveProgress &&
-          (await set(
-            resumeBatch$,
-            row,
-            dialog.driveProgress,
-            { decision, grant: account.memberConnectionId },
-            signal,
-          ));
+    // Revision zero is the immutable selection presented to the member.
+    // Only a later, matching checkpoint can accept an account or answer.
+    const accepted = row.openedAt
+      ? dialog.driveProgress &&
+        (await set(
+          resumeBatch$,
+          row,
+          dialog.driveProgress,
+          { decision, grant: account.memberConnectionId },
+          signal,
+        ))
+      : decision.revision === 0 &&
+        !("requestId" in decision) &&
+        !decision.authorizedConnectionId &&
+        (await set(approveBatch$, row, signal));
     if (!accepted) {
       return false;
     }

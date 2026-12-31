@@ -440,10 +440,7 @@ const decide$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (decision.choice === "open") {
     return set(openAction$, row, view, signal);
   }
-  if (
-    view.request.actionType === "drive.upload" &&
-    decision.choice !== "deny"
-  ) {
+  if (decision.choice === "respond" && row.actionType === "drive.upload") {
     const submitted = await set(submitDriveUpload$, current, decision, signal);
     signal.throwIfAborted();
     if (!submitted) {

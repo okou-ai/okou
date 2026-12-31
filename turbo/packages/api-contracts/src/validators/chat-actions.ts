@@ -10,6 +10,7 @@ import {
   object,
   string,
   uuid,
+  union,
   type infer as Infer,
   email,
 } from "zod";
@@ -31,11 +32,12 @@ import {
 } from "./drive-review";
 
 const id = uuid();
+const driveFolderId = string().regex(/^[a-zA-Z0-9_-]{1,256}$/u);
 const drive = object({
   actionType: literal("drive.upload"),
   arguments: object({
     connectionId: id,
-    folderId: string().regex(/^[a-zA-Z0-9_-]{1,256}$/u),
+    folderId: driveFolderId,
     fileIds: array(id)
       .min(1)
       .max(100)
@@ -54,6 +56,7 @@ const drive = object({
 // The member reviews a server snapshot. Only opaque file and folder IDs are
 // accepted from the Run and the browser cannot submit a different destination.
 const driveUpload = object({
+  folderId: driveFolderId,
   email: email(),
   account: string(),
   memberConnectionId: id.optional(),
@@ -67,6 +70,14 @@ const driveUpload = object({
     }),
   ).min(1),
 });
+// Drive member confirmations use the standard respond/accept envelope.
+// Only these flat fields belong to the reply. The server chooses the file.
+const revision = int().nonnegative();
+export const driveReviewContentSchema = union([
+  object({ revision, authorizedConnectionId: id.optional() }).strict(),
+  driveAnswerSchema.extend({ revision }).strict(),
+]);
+export type DriveReviewContent = Infer<typeof driveReviewContentSchema>;
 export const driveProgressSchema = object({
   revision: int().nonnegative(),
   files: record(
@@ -196,7 +207,7 @@ const reset = object({
   arguments: object({ accountId: id }).strict(),
 }).strict();
 
-export const chatActionSchema = discriminatedUnion("actionType", [
+const visibleRequest = discriminatedUnion("actionType", [
   remote,
   permission,
   account,
@@ -213,9 +224,15 @@ export const chatActionSchema = discriminatedUnion("actionType", [
   walletConnect,
   wallet,
   reset,
-  drive,
   trigger,
   attachment,
+]);
+
+// The Run can issue a Drive batch. Readers see a member confirmation with
+// optional, server-owned Drive details on the existing action view.
+export const chatActionSchema = discriminatedUnion("actionType", [
+  ...visibleRequest.options,
+  drive,
 ]);
 export type ChatAction = Infer<typeof chatActionSchema>;
 // Groups are a presentation of the server-verified scope. Decisions still
@@ -254,7 +271,6 @@ export const chatActionDialogSchema = object({
       object({ id: literal("open") }).strict(),
       object({ id: literal("respond") }).strict(),
       object({ id: literal("continue") }).strict(),
-      object({ id: literal("drive.review") }).strict(),
     ]),
   ),
 }).strict();
@@ -273,12 +289,6 @@ export const chatActionDecisionSchema = discriminatedUnion("choice", [
     token: id.optional(),
   }).strict(),
   object({ choice: literal("continue") }).strict(),
-  object({
-    choice: literal("drive.review"),
-    revision: int().nonnegative(),
-    authorizedConnectionId: id.optional(),
-    answer: driveAnswerSchema.optional(),
-  }).strict(),
 ]);
 export type ChatActionDecision = Infer<typeof chatActionDecisionSchema>;
 // Agent copy is an explanation of the task. The server always supplies the
@@ -324,7 +334,7 @@ export type CreateChatAction = Infer<typeof createSchema>;
 export const chatActionViewSchema = object({
   actionId: id,
   schemaVersion: literal(1),
-  request: chatActionSchema,
+  request: visibleRequest,
   threadId: id.nullable(),
   dialog: chatActionDialogSchema,
   status: zEnum([

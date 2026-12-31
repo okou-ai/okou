@@ -1,6 +1,5 @@
 import {
   chatActionsContract,
-  type ChatAction,
   type ChatActionDecision,
   type ChatActionView,
 } from "@okouai/api-contracts/contracts/chat-actions";
@@ -18,7 +17,7 @@ import { mockReview, reviewId, reviewView } from "./chat-action-fixture.ts";
 
 export const actionLink = "https://app.okou.ai/actions/" + reviewId;
 export function approval(
-  request: ChatAction,
+  request: ChatActionView["request"],
   dialog: Partial<ChatActionView["dialog"]>,
   id = reviewId,
 ) {

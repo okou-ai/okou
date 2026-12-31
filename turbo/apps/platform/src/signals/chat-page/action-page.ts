@@ -58,7 +58,7 @@ export const setupActionPage$ = command(
       return;
     }
     const request = view.status === "pending" ? view.request : undefined;
-    if (request?.actionType === "drive.upload") {
+    if (request && view.dialog.driveUpload) {
       set(signals.subscribeDrive$, signal);
     }
     let content: ReactNode = createElement(ApprovalCard, { signals });
@@ -75,7 +75,7 @@ export const setupActionPage$ = command(
       await set(setupDirectedConnectPage$, signal);
       return;
     }
-    if (request && view.threadId) {
+    if (request && view.threadId && !view.dialog.driveUpload) {
       content =
         set(
           threadReview$,
