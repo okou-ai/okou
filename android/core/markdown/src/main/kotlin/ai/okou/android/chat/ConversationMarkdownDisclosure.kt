@@ -6,6 +6,7 @@ import org.commonmark.ext.gfm.tables.internal.TableBlockParser
 import org.commonmark.internal.BlockStartImpl
 import org.commonmark.internal.DocumentBlockParser
 import org.commonmark.internal.HtmlBlockParser
+import org.commonmark.internal.IndentedCodeBlockParser
 import org.commonmark.internal.ListBlockParser
 import org.commonmark.internal.ParagraphParser
 import org.commonmark.node.AbstractVisitor
@@ -54,9 +55,9 @@ private val summaryTag = Regex("""<summary\s*>([^<]+)</summary\s*>""", RegexOpti
 private val closingTag = Regex("""</details\s*>""", RegexOption.IGNORE_CASE)
 
 // A bare opening tag in a literal block cannot start a section without a summary.
-private val wrapperStart =
+private val paragraphBreak =
     Regex(
-        """^ {0,3}(?:${openingTag.pattern}(?=<summary[\s>])|${closingTag.pattern}[ \t]*$)""",
+        """^[ \t]*$|^ {0,3}(?:${openingTag.pattern}(?=<summary[\s>])|${closingTag.pattern}[ \t]*$)""",
         disclosureTag.options + RegexOption.MULTILINE,
     )
 
@@ -101,7 +102,7 @@ internal class DisclosureBoundaries(private val source: String) {
         if (isSplit(start, line)) return ""
         if ('<' !in line) return line
         val column =
-            if (wrapperStart.matchesAt(source, start)) 0 else line.trailingCloser() ?: return line
+            if (paragraphBreak.matchesAt(source, start)) 0 else line.trailingCloser() ?: return line
         val offset = start + column
         consider(offset)
         return if (accepts(offset)) line.substring(0, column) else line
@@ -140,7 +141,8 @@ internal class DisclosureBoundaries(private val source: String) {
         return source.trailingCloser(address.inputIndex + address.length)
     }
 
-    fun nextWrapper(offset: Int): Int? = wrapperStart.find(source, offset)?.range?.first
+    fun paragraphEnd(offset: Int): Int =
+        paragraphBreak.find(source, offset)?.range?.first ?: source.length
 
     fun splitBefore(offset: Int) {
         splits.add(offset)
@@ -273,6 +275,14 @@ private fun MatchedBlockParser.withParser(parser: BlockParser) =
         override fun getMatchedBlockParser() = parser
     }
 
+// The context starts inside an established paragraph. In particular, a standalone
+// inline tag such as <kbd> must not restart it as a raw HTML block.
+internal val disclosureParagraphStart = BlockParserFactory { state, _ ->
+    if (state.line.sourceSpan?.lineIndex == 0)
+        BlockStart.of(ParagraphParser()).atIndex(state.nextNonSpaceIndex)
+    else BlockStart.none()
+}
+
 // Parser state is local to a pass. Only the boundary decisions survive a replay.
 internal class DisclosureBlockFactory(
     private val source: String,
@@ -280,8 +290,8 @@ internal class DisclosureBlockFactory(
 ) : BlockParserFactory {
     private val htmlBlocks = HtmlBlockParser.Factory()
     private var inlineHtmlThrough = -1
-    private var checkBeforeList = false
-    private val listClosers = mutableSetOf<Int>()
+    private var nextParagraph: Int? = null
+    private val paragraphClosers = mutableSetOf<Int>()
 
     // Only a real inline tag at the end of a top-level block can close the section.
     fun finishBlock(tag: HtmlInline): Boolean {
@@ -290,13 +300,13 @@ internal class DisclosureBlockFactory(
         val end = boundaries.inlineEnd(tag) ?: return false
         val line = block.sourceSpans.first { it.lineIndex == end.lineIndex }
         boundaries.confirm(end.inputIndex)
-        // Letter-led lines cannot start blocks. A list detected below still
-        // needs the explicit split so the replay sees an ordinary list start.
+        // Letter-led lines cannot start blocks. Keep the split when the next
+        // block needed a paragraph break so it starts the same way on replay.
         if (
             block is Paragraph &&
                 tag.next == null &&
                 Characters.isLetter(source, line.inputIndex) &&
-                end.inputIndex !in listClosers
+                end.inputIndex !in paragraphClosers
         ) {
             (tag.previous as? BareConversationLink)?.terminate()
             block.sourceSpans =
@@ -306,36 +316,44 @@ internal class DisclosureBlockFactory(
         return true
     }
 
-    // CommonMark normally disallows a list starting above 1 inside a paragraph.
-    // Discover it before pairing so its fences can own any example tags.
-    private fun orderedList(state: ParserState, matched: MatchedBlockParser): BlockStart? {
+    // Indented code and lists starting above 1 cannot interrupt a paragraph.
+    // Let them own their examples before pairing any tags on subsequent lines.
+    private fun afterParagraph(state: ParserState, matched: MatchedBlockParser): BlockStart? {
         val before = checkNotNull(state.line.sourceSpan).inputIndex
         val end = source.trailingCloser(before) ?: return BlockStart.none()
-        val root = matched.withParser(DocumentBlockParser())
-        val list = ListBlockParser.Factory().tryStart(state, root) ?: return BlockStart.none()
+        val next =
+            if (state.indent >= 4)
+                BlockStart.of(IndentedCodeBlockParser()).atColumn(state.column + 4)
+            else
+                ListBlockParser.Factory().tryStart(state, matched.withParser(DocumentBlockParser()))
+                    ?: return BlockStart.none()
         // A reference definition consumes all paragraph lines. In that case
         // there is no inline context that could turn the marker into code.
         val lines = matched.paragraphLines.lines
-        if (lines.isNotEmpty() && checkBeforeList) {
-            checkBeforeList = false
-            // With no later wrapper, the normal replay already handles the list.
-            val to = boundaries.nextWrapper(end) ?: return BlockStart.none()
-            findListClosers(checkNotNull(lines.first().sourceSpan).inputIndex, to)
+        if (lines.isNotEmpty()) {
+            val from = nextParagraph ?: return BlockStart.none()
+            if (end >= from) {
+                val to = boundaries.paragraphEnd(end)
+                findParagraphClosers(checkNotNull(lines.first().sourceSpan).inputIndex, to)
+                nextParagraph = to
+            }
+            if (end !in paragraphClosers) return BlockStart.none()
         }
-        if (lines.isNotEmpty() && end !in listClosers) return BlockStart.none()
         boundaries.consider(end)
-        return list
+        return next
     }
 
-    // Read each wrapper interval at most once, including the numbered line.
-    // A code span continuing onto it can make an apparent closer literal.
-    private fun findListClosers(from: Int, to: Int) {
-        val doc = parseDisclosureListContext(source.substring(from, to))
+    // Read through the continuation once. A code span may cross this line but
+    // cannot cross a blank line or another wrapper into a new paragraph.
+    private fun findParagraphClosers(from: Int, to: Int) {
+        val doc = parseDisclosureParagraph(source.substring(from, to))
         for (block in generateSequence(doc.firstChild) { it.next }) {
             if (block !is Paragraph) continue
             for (node in generateSequence(block.firstChild) { it.next }) {
                 if (node is HtmlInline && closingTag.matches(node.literal)) {
-                    node.sourceSpans.singleOrNull()?.let { listClosers.add(from + it.inputIndex) }
+                    node.sourceSpans.singleOrNull()?.let {
+                        paragraphClosers.add(from + it.inputIndex)
+                    }
                 }
             }
         }
@@ -379,9 +397,9 @@ internal class DisclosureBlockFactory(
                 state.index == 0 &&
                 matched is Paragraph &&
                 matched.parent is Document &&
-                line.content.getOrNull(start)?.isDigit() == true
+                (state.indent >= 4 || line.content.getOrNull(start)?.isDigit() == true)
         ) {
-            return orderedList(state, matchedBlockParser)
+            return afterParagraph(state, matchedBlockParser)
         }
         if (boundaries.isSplit(lineStart, line.content)) {
             val end = DisclosureLine(span, null, null, true, "<" + line.content)
@@ -419,7 +437,7 @@ internal class DisclosureBlockFactory(
         // original column and can continue the paragraph on subsequent lines.
         val hasTail = !closes && bodyStart < literal.length
         val startsBody = state.index == 0 && label != null && hasTail
-        if (state.index == 0) checkBeforeList = label != null && !closes
+        if (state.index == 0) nextParagraph = lineStart.takeIf { label != null && !closes }
         if (startsBody) boundaries.consider(lineStart)
         return BlockStart.of(
                 object : LiteralLineParser(node) {

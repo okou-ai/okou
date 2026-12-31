@@ -26,6 +26,7 @@ import org.commonmark.parser.PostProcessor
 import org.commonmark.parser.beta.InlineContentParser
 import org.commonmark.parser.beta.InlineContentParserFactory
 import org.commonmark.parser.beta.ParsedInline
+import org.commonmark.parser.block.BlockParserFactory
 import org.commonmark.text.Characters
 
 internal val conversationMarkdownStrikethroughExtension: Extension =
@@ -88,13 +89,13 @@ internal class CachedCjkMarkdownParsers(
     fun parse(
         source: String,
         links: ConversationMarkdownLinks? = null,
-        allowDisclosures: Boolean = true,
+        paragraphContext: Boolean = false,
     ): Node {
         val repairCjk = mayNeedCjkEmphasisRepair(source)
         val parseMath = supportMath && source.mayContainMarkdownMath()
         val parseHtml = normalizeInlineHtml && '<' in source
         val boundaries =
-            if (allowDisclosures && parseHtml && source.contains("<details", ignoreCase = true))
+            if (!paragraphContext && parseHtml && source.contains("<details", ignoreCase = true))
                 DisclosureBoundaries(source)
             else null
         val mathTableEscapes = parseMath && "\\|" in source
@@ -107,12 +108,12 @@ internal class CachedCjkMarkdownParsers(
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans
             }
-        fun parserFor(input: String, disclosures: DisclosureBlockFactory?) =
+        fun parserFor(input: String, factory: BlockParserFactory?) =
             when {
-                parseMath || links != null || checkLabels || disclosures != null ->
+                parseMath || links != null || checkLabels || factory != null ->
                     builder(spans, boundaries)
                         .apply {
-                            if (disclosures != null) customBlockParserFactory(disclosures)
+                            if (factory != null) customBlockParserFactory(factory)
                             if (parseMath) supportMath(input, boundaries)
                             if (checkLabels) inlineParserFactory(::FootnoteInlineParser)
                             if (links != null) customInlineContentParserFactory(links)
@@ -126,7 +127,8 @@ internal class CachedCjkMarkdownParsers(
 
         fun parseDocument(input: String): Node {
             val disclosures = boundaries?.let { DisclosureBlockFactory(input, it) }
-            val document = parserFor(input, disclosures).parse(input)
+            val factory = if (paragraphContext) disclosureParagraphStart else disclosures
+            val document = parserFor(input, factory).parse(input)
             if (spans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
                 fixTaskListSourceSpans(document, source)
             }
@@ -192,8 +194,8 @@ fun parseHistoryMarkdownDocument(source: String): Node = historyMarkdownParsers.
 fun parseCodeMarkdownDocument(source: String): Node = codeMarkdownParsers.parse(source)
 
 // Inspect the original paragraph without discovering disclosure boundaries recursively.
-internal fun parseDisclosureListContext(source: String): Node =
-    workspaceSearchMarkdownParsers.parse(source, allowDisclosures = false)
+internal fun parseDisclosureParagraph(source: String): Node =
+    workspaceSearchMarkdownParsers.parse(source, paragraphContext = true)
 
 fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
     workspaceSearchMarkdownParsers.parse(source)

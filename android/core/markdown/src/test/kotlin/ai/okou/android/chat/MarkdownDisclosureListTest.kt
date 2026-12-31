@@ -9,6 +9,48 @@ import org.junit.Test
 
 class MarkdownDisclosureListTest {
     @Test
+    fun anIndentedTableExampleAfterASectionStaysCode() {
+        val example = "File | Preview\n--- | ---\nAPK | ![Logo](app.png)"
+        val source =
+            "<details><summary>Build</summary>Ready</details>\n" +
+                example.prependIndent("    ") +
+                "\n" +
+                "<details><summary>Next | Log</summary>Done</details>\nAfter"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        assertEquals("$example\n", conversationMarkdownCode(source, "2")?.text)
+        assertTrue(document.markdownImages().none())
+        assertEquals("Next | Log", (document.markdownBlockAt("3") as MarkdownSummary).label.literal)
+        val offset = source.indexOf("After")
+        assertEquals("5", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+    }
+
+    @Test
+    fun inlineHtmlBeforeANumberedCodeExampleKeepsTheNextSection() {
+        val source =
+            "<details><summary>Key</summary>\n<kbd>\nEnter\n</kbd></details>\n" +
+                "2. ~~~html\n   <details>\n   ~~~\nKeep\n" +
+                "<details><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        assertEquals(1, (document.firstChild as MarkdownSummary).disclosure.bodySize)
+        assertEquals("<details>\n", conversationMarkdownCode(source, "2/0/0")?.text)
+        assertEquals("Keep", (document.markdownBlockAt("3")?.firstChild as Text).literal)
+        assertEquals("Next", (document.markdownBlockAt("4") as MarkdownSummary).label.literal)
+    }
+
+    @Test
+    fun anIndentedContinuationOfInlineCodeCannotChangeTheFollowingParagraph() {
+        val source =
+            "<details><summary>Key</summary>\n`First</details>\n    Last`\n\n" +
+                "<kbd>\nEnter\n</kbd></details>\n2. ~~~html\n   <details>\n   ~~~\n" +
+                "<details><summary>Next</summary>Ready</details>"
+        val document = parseHistoryMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        assertEquals(2, summary.disclosure.bodySize)
+        assertEquals("First</details> Last", (summary.next.firstChild as Code).literal)
+        assertEquals("Next", (document.markdownBlockAt("4") as MarkdownSummary).label.literal)
+    }
+
+    @Test
     fun aTagInIndentedCodeCannotAffectTheNextSectionOrItsFollowingList() {
         val source =
             "<details><summary>Example</summary>\nTag</details>\n    <details>\n\n" +
