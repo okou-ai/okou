@@ -36,7 +36,7 @@ test("review the exact account, quota windows and expiry before consuming a cred
   const { writes } = installApproval(context, reset);
   await chatWithActions(context, actionLink);
   const card = await approvalCard(title);
-  expect(card.queryByText("Allow")).toBeNull();
+  expect(card.queryByText("Use 1 reset credit")).toBeNull();
   await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
   for (const line of reset.dialog.details) {
@@ -83,9 +83,9 @@ test.each([
     await user.click(card.getByText("Review"));
     const modal = within(await screen.findByRole("dialog"));
     expect(writes).toStrictEqual([]);
-    await user.click(modal.getByText("Allow"));
+    await user.click(modal.getByText("Use 1 reset credit"));
     await card.findByText(receipt);
-    expect(card.queryByText("Allow")).toBeNull();
+    expect(card.queryByText("Use 1 reset credit")).toBeNull();
     expect(card.queryByText(/Task queued/u)).toBeNull();
     expect(writes).toStrictEqual([
       { params: { actionId: reviewId }, body: { choice: "approve" } },
@@ -111,7 +111,7 @@ test("an unavailable account cannot be reset or identified from a chat link", as
   mockReview(context, null);
   await chatWithActions(context, actionLink);
   const card = await approvalCard("Unable to load this request.");
-  expect(card.queryByText("Allow")).toBeNull();
+  expect(card.queryByText("Use 1 reset credit")).toBeNull();
   expect(screen.queryByText(accountId)).toBeNull();
 });
 
@@ -129,7 +129,7 @@ test("a reset awaiting provider confirmation never reports success or offers ano
   });
   await chatWithActions(context, actionLink);
   const card = await approvalCard(pending);
-  expect(card.queryByText("Allow")).toBeNull();
+  expect(card.queryByText("Use 1 reset credit")).toBeNull();
   expect(card.queryByText("Completed")).toBeNull();
   expect(card.queryByText("Codex usage reset")).toBeNull();
 });

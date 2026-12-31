@@ -1,6 +1,6 @@
 import { connectorMutation } from "./connector-mutation";
 import { pinGmailAutomations$ } from "./gmail-automation-account.service";
-import { publishCustomConnectorChanged$ } from "./connector-client-invalidation.service";
+import { publishConnectorAccountChanged$ } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
@@ -870,12 +870,8 @@ export const renameConnectorAccount$ = command(
         auditEventId:
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
-    if (updated && args.target.kind === "custom") {
-      await set(
-        publishCustomConnectorChanged$,
-        args,
-        args.target.customConnectorId,
-      );
+    if (updated) {
+      await set(publishConnectorAccountChanged$, args);
     }
     return updated?.updatedAt ?? null;
   },
@@ -1170,13 +1166,7 @@ const publishConnectorDefault$ = command(
     if (!updated?.updatedAt) {
       throw new Error("Connector default update returned no timestamp");
     }
-    if (args.target.kind === "custom") {
-      await set(
-        publishCustomConnectorChanged$,
-        args,
-        args.target.customConnectorId,
-      );
-    }
+    await set(publishConnectorAccountChanged$, args);
     return updated.updatedAt;
   },
 );

@@ -684,12 +684,9 @@ fun MailReviewPanel(
                 id?.let { allDraftReviews.value[it] } ?: MailDraftModel.DraftReviewState()
             }
         }
-    val deleteConfirmation = draftReview.deleteConfirmation
+    val draftConfirmation = draftReview.confirmation
     val attachment = draftReview.attachmentPreview
     val reconnect by model.reconnect.collectAsStateWithLifecycle()
-    val overlayBusy by
-        remember(model) { model.overlayOccupiedByOtherOwner }
-            .collectAsStateWithLifecycle(remember(model) { model.isOverlayOccupiedByOtherOwner() })
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
     if (activated) {
         DisposableEffect(model, reconnectDraftId) {
@@ -799,7 +796,12 @@ fun MailReviewPanel(
                                 label = if (deleting) deletingLabel else deleteLabel,
                                 onClick = {
                                     if (trash) model.delete(id, draft)
-                                    else model.openDeleteConfirmation(id, draft)
+                                    else
+                                        model.openDraftConfirmation(
+                                            id,
+                                            draft,
+                                            MailDraftModel.Write.Delete,
+                                        )
                                 },
                                 enabled = entry.canDelete && !rechecking,
                                 treatment = OkouActionTreatment.Outline,
@@ -809,7 +811,13 @@ fun MailReviewPanel(
                             )
                             OkouActionButton(
                                 label = if (sending) sendingLabel else sendLabel,
-                                onClick = { model.send(id, draft) },
+                                onClick = {
+                                    model.openDraftConfirmation(
+                                        id,
+                                        draft,
+                                        MailDraftModel.Write.Send,
+                                    )
+                                },
                                 enabled = entry.canSend && !rechecking,
                                 layoutLabels = listOf(sendLabel, sendingLabel),
                                 pending = sending,
@@ -970,7 +978,7 @@ fun MailReviewPanel(
                     pageReconnectRequired &&
                     model.canReconnect
             val pageReconnectEnabled =
-                !overlayBusy && reconnect?.let { it.draftId == detailId && !it.presented } != false
+                reconnect?.let { it.draftId == detailId && !it.presented } != false
             LaunchedWhenInteractive(
                 detailId,
                 pendingReconnectFocus,
@@ -1279,18 +1287,30 @@ fun MailReviewPanel(
             }
         }
     }
-    deleteConfirmation?.let { dialog ->
+    draftConfirmation?.let { dialog ->
         if (id != null) {
+            val sending = dialog.action == MailDraftModel.Write.Send
+            val allowed = if (sending) entry?.canSend else entry?.canDelete
             OkouConfirmationDialog(
-                title = stringResource(MailR.string.mail_review_delete_title),
-                confirm = stringResource(MailR.string.mail_review_discard),
-                onDismiss = { model.answerDeleteConfirmation(id, dialog, confirmed = false) },
-                onConfirm = { model.answerDeleteConfirmation(id, dialog, confirmed = true) },
-                destructive = true,
-                confirmEnabled =
-                    draftStatusAllowsWrite && entry?.canDelete == true && draft == dialog.draft,
+                title =
+                    if (sending)
+                        pluralStringResource(MailR.plurals.mail_review_batch_send_title, 1, 1)
+                    else stringResource(MailR.string.mail_review_delete_title),
+                confirm =
+                    if (sending) pluralStringResource(MailR.plurals.mail_review_send_count, 1, 1)
+                    else stringResource(MailR.string.mail_review_discard),
+                onDismiss = { model.answerDraftConfirmation(id, dialog, confirmed = false) },
+                onConfirm = { model.answerDraftConfirmation(id, dialog, confirmed = true) },
+                destructive = !sending,
+                confirmEnabled = draftStatusAllowsWrite && allowed == true && draft == dialog.draft,
             ) {
-                Text(stringResource(MailR.string.mail_review_delete_description))
+                if (sending) {
+                    val mail = dialog.draft
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(mail.subject)
+                        Text(mail.from + " → " + (mail.to + mail.cc + mail.bcc).joinToString(", "))
+                    }
+                } else Text(stringResource(MailR.string.mail_review_delete_description))
             }
         }
     }

@@ -2,7 +2,6 @@ import type { ChatAction } from "./chat-actions";
 import { v5 as uuidv5 } from "uuid";
 
 export const GMAIL_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
-export const GMAIL_ATTACHMENT_MAX_FILES = 10;
 
 // A receipt identifies a card across devices and transcript reloads. It is
 // never an authorization token, and cannot be used to read the files.

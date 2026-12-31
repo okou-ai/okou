@@ -141,7 +141,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
     description:
-      "Open chat images in a dialog or the sidebar and remember the last view.",
+      "Choose whether images in chat messages open in a dialog or the sidebar.",
     enabled: true,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
@@ -162,12 +162,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Read built-in connector accounts and permissions from a local directory.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.RemoteDeviceLocalSync]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show saved personal computers while the live directory is unavailable.",
     enabled: true,
   },
   [FeatureSwitchKey.ArtifactOpenInGoogleDrive]: {

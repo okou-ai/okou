@@ -226,7 +226,6 @@
       "markdownExportFailed": "Ekspor gagal. Pilih format untuk mencoba lagi.",
       "more": "Aksi artefak lainnya",
       "nextImage": "Artefak gambar berikutnya",
-      "openInSidebar": "Buka di bilah sisi",
       "openNewWindow": "Buka di jendela baru",
       "openSplitView": "Buka dalam tampilan terbagi",
       "previousImage": "Artefak gambar sebelumnya",
@@ -1392,9 +1391,12 @@
     "approval": {
       "allow": "Izinkan",
       "approved": "Disetujui",
+      "backToChat": "Kembali ke chat",
       "cancelled": "Dibatalkan",
       "changed": "Opsi berubah. Tinjau kembali.",
+      "checkStatus": "Periksa status",
       "completed": "Selesai",
+      "deferred": "Tidak ada file yang diminta. Anda dapat membuka tautan ini lagi.",
       "denied": "Ditolak",
       "deny": "Tolak",
       "details": "Detail",
@@ -1406,12 +1408,16 @@
       "devicesOffline": "Tidak ada akses yang diberikan · Luring",
       "devicesPartial": "Akses ke {{granted}} dari {{total}} perangkat diizinkan · Sisanya luring",
       "expired": "Kedaluwarsa",
-      "failed": "Gagal mengirim. Coba lagi.",
+      "linkReview": "Tinjau di Link",
       "loading": "Memuat…",
+      "notNow": "Nanti saja",
       "queued": "Tugas dalam antrean",
+      "resetCredit": "Gunakan 1 kredit reset",
       "review": "Tinjau",
+      "settings": "Buka pengaturan",
       "title": "Permintaan persetujuan",
-      "unavailable": "Permintaan tidak tersedia."
+      "unavailable": "Permintaan tidak tersedia.",
+      "uncertain": "Keputusan belum dikonfirmasi. Periksa status."
     },
     "attachments": {
       "attach": "Lampirkan",
@@ -2375,7 +2381,7 @@
       "refreshDraft": "Muat ulang draf",
       "refreshStatus": "Perbarui status",
       "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
-      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
+      "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa {{provider}} sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
         "bounced": "Dikembalikan",
@@ -2432,7 +2438,6 @@
       "allowFile": "Selalu izinkan untuk file ini",
       "allowRecipient": "Selalu izinkan untuk penerima ini",
       "allowTool": "Selalu izinkan alat ini",
-      "cancelled": "Dibatalkan",
       "connectorDenyTitle": "Blokir tindakan ini di {{connectorName}}?",
       "denied": "Ditolak",
       "deny": "Tolak",
@@ -3546,7 +3551,6 @@
       "apply": "Terapkan",
       "cancel": "Batal",
       "close": "Tutup",
-      "closeWindow": "Tutup jendela",
       "connect": "Hubungkan",
       "connecting": "Menghubungkan...",
       "create": "Buat",
@@ -3567,6 +3571,7 @@
     "authorizationWindow": {
       "blocked": "Jendela otorisasi tidak dapat dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.",
       "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "oauth": "OAuth",
       "open": "Buka {{connector}}",
       "source": {
         "agent": "Diminta oleh agen",
@@ -3578,13 +3583,12 @@
     },
     "callback": {
       "connected": "{{connector}} terhubung",
-      "connectedAs": "Terhubung sebagai {{username}}. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
-      "connectedDescription": "Akun Anda telah terhubung. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",
+      "connectedAs": "Terhubung sebagai {{username}}.",
+      "connectedDescription": "Akun Anda sudah terhubung.",
       "connecting": "Menghubungkan {{connector}}…",
       "connectingDescription": "Harap tunggu saat kami menyelesaikan koneksi akun Anda.",
       "customConnectorLabel": "Konektor kustom",
       "documentTitle": "Hubungkan {{connector}}",
-      "errorDescription": "{{error}} Tutup jendela ini dan coba lagi.",
       "errorFallback": "Terjadi kesalahan saat menghubungkan.",
       "failed": "Koneksi gagal",
       "failedTitle": "Tidak dapat menghubungkan {{connector}}",
@@ -3602,8 +3606,7 @@
       "nativeErrorDescription": "{{error}} Kembali ke Okou untuk mencoba lagi.",
       "oauthConfirm": "Lanjutkan hanya jika Anda meminta koneksi ini untuk {{workspace}} sebagai {{user}}.",
       "oauthRecovery": "Tautan mungkin kedaluwarsa. Periksa akun dan ruang kerja yang Anda gunakan saat memulai.",
-      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi.",
-      "success": "Terhubung"
+      "oauthReturn": "Buka aplikasi tempat Anda memulai untuk menyelesaikan koneksi."
     },
     "card": {
       "connectAria": "Hubungkan {{connector}}",
@@ -3907,8 +3910,10 @@
     "directed": {
       "connectDocumentTitle": "Hubungkan {{connector}}",
       "connected": "{{connector}} terhubung",
-      "needsConnector": "{{assistantName}} membutuhkan {{connector}} untuk melanjutkan",
-      "reconnecting": "Menyambungkan ulang..."
+      "reconnecting": "Menyambungkan ulang...",
+      "requestCancelled": "Permintaan koneksi dibatalkan",
+      "requestCompleted": "Permintaan koneksi selesai",
+      "requestExpired": "Permintaan koneksi kedaluwarsa"
     },
     "expiration": {
       "inDays_one": "Kedaluwarsa dalam {{count}} hari",
@@ -4270,12 +4275,9 @@
       }
     },
     "redirect": {
-      "back": "Kembali ke {{brandName}}",
       "errorDescription": "Kembali ke {{brandName}} dan coba sambungkan lagi.",
-      "errorStatus": "Tidak dapat memulai koneksi",
       "errorTitle": "Tidak dapat membuka {{connector}}",
       "mobileWarning": "Aplikasi {{connector}} mungkin tidak mendukung tautan OAuth ini. Selesaikan koneksi ini di aplikasi web {{brandName}} di komputer.",
-      "preparing": "Menyiapkan koneksi aman",
       "redirectDescription": "Anda akan melanjutkan ke {{connector}} untuk mengizinkan {{brandName}}.",
       "redirectTitle": "Mengarahkan ke {{connector}}…"
     },
@@ -6459,7 +6461,7 @@
         },
         "description": "Pilih default untuk chat baru dan cara pesan dikirim.",
         "imagePreview": {
-          "description": "Mengubah tampilan di bilah alat gambar juga akan memperbarui pengaturan ini.",
+          "description": "Pilih cara gambar dibuka saat Anda mengekliknya di pesan obrolan.",
           "dialog": "Kotak dialog",
           "sidebar": "Bilah sisi",
           "title": "Pratinjau gambar"

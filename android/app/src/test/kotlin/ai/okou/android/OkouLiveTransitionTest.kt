@@ -30,6 +30,54 @@ import org.robolectric.annotation.GraphicsMode
 internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     private val keyboardMode = testInputModeManager({ InputMode.Keyboard }) { true }
 
+    private val inbox =
+        ChatListUiState(
+            threads = listOf(testConfirmedChat()),
+            confirmedAt = 1L,
+            source = ChatListSource.Network,
+        )
+
+    @Test
+    fun backPreviewLeavesUndoFocusPendingUntilTheInboxOwnsInput() {
+        val undo = DirectoryReturnFocus()
+        renderNav(LocalInputModeManager provides keyboardMode) {
+            OkouTheme { TestChatListScreen(inbox, undoReturnFocus = undo) }
+        }
+        drag()
+        updateAndSettle { undo.returningFrom(CHAT_PERSONAL) }
+        onIdle { assertEquals(CHAT_PERSONAL, undo.pending?.rowKey) }
+        commitBack()
+        tag("chat_$CHAT_PERSONAL").assertIsFocused()
+        onIdle { assertNull(undo.pending) }
+    }
+
+    @Test
+    fun renameFocusWaitsForAnInteractiveInboxAndAnEnabledRow() {
+        val names = WorkspaceNamePresentation()
+        val target = WorkspaceRenameTarget.Chat(CHAT_PERSONAL, fromConversation = false)
+        var interactive by mutableStateOf(false)
+        var enabled by mutableStateOf(true)
+        renderStaticLayer("Inbox", { interactive }, useOkouTheme = true) {
+            CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
+                TestChatListScreen(inbox, names = names, chatActionsEnabled = enabled)
+            }
+        }
+        updateAndSettle {
+            names.manageChat(target, restoreFocus = true)
+            names.dismiss(checkNotNull(names.editor))
+        }
+        onIdle { assertEquals(target, names.focusReturn) }
+        updateAndSettle {
+            enabled = false
+            interactive = true
+        }
+        tag("chat_$CHAT_PERSONAL").assertIsNotEnabled()
+        onIdle { assertEquals(target, names.focusReturn) }
+        updateAndSettle { enabled = true }
+        tag("chat_$CHAT_PERSONAL").assertIsFocused()
+        onIdle { assertNull(names.focusReturn) }
+    }
+
     @Test
     fun inactiveCategoryReturnPreservesKeyboardFocusUntilInteractive() {
         val search = ChatSearchState().apply { requestTypeFocus() }

@@ -1,3 +1,13 @@
+import {
+  confirmMailAction,
+  action,
+  closeMail,
+  createChatCapabilityMailHelpers,
+  gmailDraft,
+  mailCard,
+  mailUrl,
+  openMail,
+} from "./chat-capability-mail-test-helpers.ts";
 import { mockReview } from "./chat-action-fixture.ts";
 import { now } from "../../../lib/time.ts";
 import { gmailTriggerId } from "@okouai/api-contracts/validators/gmail-trigger";
@@ -41,15 +51,6 @@ import {
   revokedInputEvent,
 } from "./chat-run-test-fixtures.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  action,
-  closeMail,
-  createChatCapabilityMailHelpers,
-  gmailDraft,
-  mailCard,
-  mailUrl,
-  openMail,
-} from "./chat-capability-mail-test-helpers.ts";
 
 const context = testContext();
 const { installCapabilityChat } = createChatCapabilityHelpers(context);
@@ -603,10 +604,12 @@ test("a Gmail fetch failure stays inline and cancelling makes no further request
   expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
   const group = screen.getByRole("group", { name: "Review permissions" });
   expect(group).toContainElement(approve);
-  const cancel = await findButton("Cancel");
+  const cancel = await findButton("Not now");
   expect(group).toContainElement(cancel);
   click(cancel);
-  const cancelled = await screen.findByText("Cancelled");
+  const cancelled = await screen.findByText(
+    "No files requested. You can reopen this link.",
+  );
   expect(cancelled).toHaveRole("status");
   expect(screen.getByText("Gmail attachments")).toBeInTheDocument();
   expect(screen.getByText("invoice #1.pdf")).toBeVisible();
@@ -956,6 +959,7 @@ async function sendForBounceCheck(
   const panel = await openMail("Open draft email: After sending");
   expect(checks).toStrictEqual([]);
   click(action("Send", panel));
+  await confirmMailAction();
   await within(panel).findByText("Sent");
   context.mocks.ably.triggerOnChannel(
     "user-org:test-user-123:org_default",

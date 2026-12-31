@@ -166,7 +166,6 @@ final class MailDraftBatchStore {
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
-  var isReviewLoading: Bool { snapshot(reviewLoadingValue) }
   var lastResult: MailDraftBatchResult? { snapshot(resultValue) }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 

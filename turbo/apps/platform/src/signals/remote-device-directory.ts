@@ -1,4 +1,3 @@
-import { remoteDeviceLocalSyncEnabled$ } from "./external/feature-switch.ts";
 import { syncComputers$, syncedComputers$ } from "./owned-computers.ts";
 import { command, computed, state } from "ccstate";
 import type {
@@ -61,13 +60,11 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
   if (!session) {
     return [];
   }
-  if (get(remoteDeviceLocalSyncEnabled$)) {
-    const directory = await get(syncedComputers$);
-    if (directory) {
-      return directory;
-    }
-    // APIs predating the optional live projection only return the change page.
+  const directory = await get(syncedComputers$);
+  if (directory) {
+    return directory;
   }
+  // API 3.142.0 can gate sync (404). Pre-live pages also need current grants.
   const { body } = await accept(
     get(apiClient$)(remoteDevicesContract).list(),
     [200],

@@ -9,7 +9,6 @@ import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 
 import type { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
-import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
 import type {
   createChatThreadScrollSignals,
@@ -72,7 +71,7 @@ export interface MessageListSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
-  readonly imageNavigation: ThreadImageNavigationSignals;
+  readonly imageGroupId$: Command<string | undefined, [string]>;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
   readonly subscribeBrowserSessions$: Command<void, [AbortSignal]>;
   readonly hasEvents$: Computed<boolean>;
@@ -165,7 +164,7 @@ export interface ChatPanelSignals {
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
-  readonly imageNavigation: ThreadImageNavigationSignals;
+  readonly imageGroupId$: Command<string | undefined, [string]>;
   readonly cardArtifactDetails: ReturnType<typeof createMessageArtifactDetails>;
 
   readonly hasEvents$: Computed<boolean>;

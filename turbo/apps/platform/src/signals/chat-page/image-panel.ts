@@ -110,8 +110,8 @@ export const readGallery$ = command(
   },
 );
 
-type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
-const gallery$ = state<Promise<Gallery> | null>(null);
+export type ImageGallery = Awaited<ReturnType<typeof readGallery$.write>>;
+const gallery$ = state<Promise<ImageGallery> | null>(null);
 export const imageGallery$ = computed((get) => {
   return get(gallery$);
 });
@@ -119,7 +119,7 @@ export const imageFullscreen$ = computed((get) => {
   return get(fullscreen$);
 });
 export function selectGalleryEntry(
-  images: Gallery | null | undefined,
+  images: ImageGallery | null | undefined,
   imageId: string,
 ) {
   const index =
@@ -130,8 +130,8 @@ export function selectGalleryEntry(
     current: images?.[index]?.ref,
     thumbnails:
       images && images.length > 1 && index >= 0 ? { images, index } : undefined,
-    previous: images?.[index - 1]?.id,
-    next: index < 0 ? undefined : images?.[index + 1]?.id,
+    previous: images?.[index - 1],
+    next: index < 0 ? undefined : images?.[index + 1],
   };
 }
 export type ImageGalleryThumbnails = NonNullable<

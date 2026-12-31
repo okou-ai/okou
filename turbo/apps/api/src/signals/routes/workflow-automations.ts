@@ -322,25 +322,28 @@ const confirmGmailTrigger$ = command(
     }
     const asSkills = await get(workflowAsSkills$);
     signal.throwIfAborted();
-    const complete = () => {
+    const complete = (mailbox?: string | null) => {
       return set(
         completeGmailAction$,
         card.action,
-        card.id,
         {
-          version: 1,
-          parts: [
-            {
-              type: "text",
-              text: `Gmail trigger ${card.id} was created. Verify with okou ${asSkills ? "skill" : "workflow"} automation show ${card.id}. Do not create another trigger.`,
-            },
-          ],
+          id: card.id,
+          message: {
+            version: 1,
+            parts: [
+              {
+                type: "text",
+                text: `Gmail trigger ${card.id} was created. The existing trigger is available via okou ${asSkills ? "skill" : "workflow"} automation show ${card.id}.`,
+              },
+            ],
+          },
+          trigger: { mailbox, name: card.preview.workflowName },
         },
         signal,
       );
     };
     if (card.preview.created) {
-      if (!(await complete())) {
+      if (!(await complete(card.preview.mailbox))) {
         return conflict("Cannot continue this chat");
       }
       return {
@@ -380,14 +383,16 @@ const confirmGmailTrigger$ = command(
     if (result.kind !== "ok") {
       return automationErrorResponse(result);
     }
-    if (result.summary.id !== card.id || !(await complete())) {
+    const confirmedMailbox =
+      mailbox ?? triggerMailboxAddress(mailboxes, gmailConnectionId);
+    if (result.summary.id !== card.id || !(await complete(confirmedMailbox))) {
       return conflict("Cannot continue this chat");
     }
     return {
       status: 201 as const,
       body: {
         id: result.summary.id,
-        mailbox: mailbox ?? triggerMailboxAddress(mailboxes, gmailConnectionId),
+        mailbox: confirmedMailbox,
       },
     };
   },

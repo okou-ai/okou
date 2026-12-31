@@ -103,7 +103,7 @@ test.each([
       expect(modal.getByText(line)).toBeInTheDocument();
     }
     expect(writes).toStrictEqual([]);
-    await user.click(modal.getByText("Review"));
+    await user.click(modal.getByText("Review on Link"));
     await waitFor(() => {
       expect(location.href).toBe(url);
     });
@@ -127,10 +127,10 @@ test.each([
   await chatWithActions(context, actionLink);
   const previous = location.href;
   const card = await approvalCard(view.dialog.title);
-  await user.click(card.getByText("Details"));
+  await user.click(card.getByText("Review"));
   const modal = within(await screen.findByRole("dialog"));
-  await user.click(modal.getByText("Review"));
-  await modal.findByText("Could not submit. Try again.");
+  await user.click(modal.getByText("Review on Link"));
+  await modal.findByText("Decision unconfirmed. Check the request status.");
   expect(location.href).toBe(previous);
 });
 test.each(["expired", "cancelled", "denied", "completed"] as const)(

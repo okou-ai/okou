@@ -1,4 +1,4 @@
-import { Ban, Check, CircleMinus, ShieldCheck, X } from "lucide-react";
+import { Ban, Check, ShieldCheck, X } from "lucide-react";
 import {
   cn,
   Button,
@@ -123,21 +123,6 @@ export function PermissionButtonGroup({
     >
       {children}
     </ButtonGroup>
-  );
-}
-
-export function PermissionCancelled() {
-  const { t } = useTranslation();
-  return (
-    <span
-      role="status"
-      className="inline-flex items-center gap-1.5 text-sm font-medium leading-5 text-muted-foreground"
-    >
-      <CircleMinus size={15} aria-hidden />
-      {t(($) => {
-        return $.chat.permissions.cancelled;
-      })}
-    </span>
   );
 }
 

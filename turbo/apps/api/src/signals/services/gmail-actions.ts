@@ -72,8 +72,15 @@ export const completeGmailAction$ = command(
   async (
     { set },
     row: ActionRow,
-    id: string,
-    message: UserMessageInputDocument,
+    {
+      id,
+      message,
+      trigger,
+    }: {
+      id: string;
+      message: UserMessageInputDocument;
+      trigger?: { name: string; mailbox?: string | null };
+    },
     signal: AbortSignal,
   ) => {
     if (row.outcome) {
@@ -90,10 +97,13 @@ export const completeGmailAction$ = command(
     if (!write) {
       return false;
     }
+    const facts = trigger
+      ? sql`jsonb_build_object('trigger',${JSON.stringify(trigger)}::jsonb)`
+      : undefined;
     const [result] = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(
-        sql`WITH claimed AS (${write.claim(sql`TRUE`)})${write.continuation} SELECT id FROM claimed`,
+        sql`WITH claimed AS (${write.claim(sql`TRUE`, facts)})${write.continuation} SELECT id FROM claimed`,
       ),
     );
     signal.throwIfAborted();

@@ -90,7 +90,7 @@ export const initializeDirectedConnectAccounts$ = command(
 type DirectedAction = Extract<
   ChatAction,
   { actionType: "connector.connect" }
->["arguments"];
+>["arguments"] & { threadId: string | null };
 const action$ = state<DirectedAction | null>(null);
 export const bindDirectedAction$ = command(
   ({ set }, action: DirectedAction, signal: AbortSignal) => {

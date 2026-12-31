@@ -67,8 +67,10 @@ public struct ChatActionView: Sendable, Decodable {
 
   public var isConnectorAuthorization: Bool { request.actionType == "connector.authorize" }
 
+  public var isSubscriptionReset: Bool { request.actionType == "subscription.reset" }
+
   public var allowsInlineApproval: Bool {
-    approval != nil && dialog.reviewRequired == false
+    approval != nil && dialog.reviewRequired == false && dialog.groups?.isEmpty != false
   }
 
   public var approval: Dialog.Option? {

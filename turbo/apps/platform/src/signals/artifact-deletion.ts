@@ -30,6 +30,10 @@ import {
   selectGalleryEntry,
 } from "./chat-page/image-panel.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
+import {
+  closeLightboxWithDialogExit$,
+  lightboxUrl$,
+} from "./okou-page/attachment-chips.ts";
 import { toolPanel$ } from "./chat-page/tool-panel.ts";
 import {
   detachedNavigateTo$,
@@ -82,6 +86,15 @@ export const ownedAttachment$ = computed(async (get) => {
   return id ? ownedArtifact(get(apiClient$), id) : null;
 });
 
+export const ownedDialogImage$ = computed(async (get) => {
+  const preview = get(lightboxUrl$);
+  if (!preview?.gallery || !preview.artifactReads) {
+    return null;
+  }
+  const id = (await get(preview.artifactReads.detail$))?.owner?.artifactId;
+  return id ? ownedArtifact(get(apiClient$), id) : null;
+});
+
 export const ownedSharedArtifact$ = computed(async (get) => {
   if (!get(authenticatedSessionKey$)) {
     return null;
@@ -108,7 +121,8 @@ export const ownedSharedArtifact$ = computed(async (get) => {
     : null;
 });
 
-export type ArtifactDeletionOrigin = "row" | "sidebar" | "page" | "workspace";
+export type ArtifactDeletionOrigin =
+  "row" | "sidebar" | "dialog" | "page" | "workspace";
 
 export type DeletionTarget = Pick<ArtifactSummary, "id" | "title" | "kind"> & {
   readonly origin: ArtifactDeletionOrigin;
@@ -174,6 +188,10 @@ export const deleteArtifact$ = command(
     );
     set(reloadCatalog$);
     set(reconcileDirectory$);
+    if (origin === "dialog") {
+      set(closeLightboxWithDialogExit$, pageSignal);
+      return;
+    }
     if (origin === "workspace") {
       if (get(panelSearchParams$).get("pnl_artifactId") === artifactId) {
         set(navigatePanel$, new URLSearchParams());

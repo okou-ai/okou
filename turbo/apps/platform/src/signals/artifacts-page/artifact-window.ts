@@ -8,7 +8,11 @@ import { uuid } from "zod";
 import { NotFoundPage } from "../../views/not-found-page.tsx";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { apiClient$ } from "../api-client.ts";
-import { imageLocation$, readGallery$ } from "../chat-page/image-panel.ts";
+import {
+  imageLocation$,
+  readGallery$,
+  type ImageLocation,
+} from "../chat-page/image-panel.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { updatePage$ } from "../react-router.ts";
@@ -20,6 +24,14 @@ import { readCatalogDetail } from "./create-artifact-catalog-signals.ts";
 
 export function fileWindowPath(id: string) {
   return uuid().safeParse(id).success ? artifactReferencePath(id) : undefined;
+}
+
+export function imageWindowPath(image: ImageLocation) {
+  return (
+    ROUTES.artifactWindow +
+    "?" +
+    panelParams({ type: "image", ...image }).toString()
+  );
 }
 
 // Only carry the selected identity into the new window. A private grant, the
@@ -39,11 +51,7 @@ export const artifactWindowHref$ = computed((get) => {
     }
   }
   if (image) {
-    return (
-      ROUTES.artifactWindow +
-      "?" +
-      panelParams({ type: "image", ...image }).toString()
-    );
+    return imageWindowPath(image);
   }
   const artifactId = artifactIdFromCatalogSearchParams(params);
   if (!artifactId) {

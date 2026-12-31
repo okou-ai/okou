@@ -56,7 +56,7 @@ function slackSource(row: ActionRow, context: SQL) {
 }
 
 export interface ActionWrite {
-  readonly claim: (guard: SQL) => SQL;
+  readonly claim: (guard: SQL, facts?: SQL) => SQL;
   readonly continuation: SQL;
 }
 
@@ -166,7 +166,7 @@ export const decisionWrite$ = command(
    )`;
     }
     return {
-      claim(resource) {
+      claim(resource, facts) {
         const completed =
           [
             "email.review",
@@ -174,7 +174,16 @@ export const decisionWrite$ = command(
             "connector.connect",
             "channel.connect",
           ].includes(row.actionType) && !denied;
-        const result = sql`resolved_at=${nowDate().toISOString()}::timestamptz,outcome=${denied ? "denied" : completed ? "completed" : "approved"},result=${JSON.stringify(completed ? { receipt: row.actionType === "email.review" ? "sent" : row.actionType === "wallet.approval" ? "approved" : "connected" } : decision)}::jsonb,continuation_event_id=${eventId}::uuid`;
+        const receipt =
+          row.actionType === "email.review"
+            ? "sent"
+            : row.actionType === "wallet.approval"
+              ? "approved"
+              : "connected";
+        const result = sql`resolved_at=${nowDate().toISOString()}::timestamptz,
+          outcome=${denied ? "denied" : completed ? "completed" : "approved"},
+          result=${JSON.stringify(completed ? { receipt } : decision)}::jsonb${facts ? sql` || ${facts}` : sql``},
+          continuation_event_id=${eventId}::uuid`;
         return sql`UPDATE ${actions} SET ${result}
    WHERE ${ownerCondition(row, row.id)} AND schema_version=1 AND expires_at>${nowDate().toISOString()}::timestamptz
    AND ${explicit ? sql`outcome IS NULL AND resume_on='explicit' AND continuation_event_id IS NULL` : sql`outcome IS NULL`}

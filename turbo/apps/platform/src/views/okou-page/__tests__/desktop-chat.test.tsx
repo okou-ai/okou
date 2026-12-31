@@ -283,7 +283,11 @@ test("legacy Desktop confirmation keeps its cookie partition and a blocked popup
   const popup = context.mocks.browser.authWindow();
   Object.defineProperty(popup, "location", { value: { href: "about:blank" } });
   context.mocks.browser.open(popup);
-  click(await findButton("Connect"));
+  await expect(findNamedLink("Return to Okou")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  click(await findButton("Reconnect"));
   await waitFor(() => {
     expect(popup.location.href).toBe(authorizationUrl);
   });
@@ -1181,7 +1185,7 @@ test("Mac chat menus can mark an unread chat read without opening it", async () 
   expect(location.pathname).toBe("/");
 });
 
-async function openMacImagePreview(show: DesktopMenu) {
+async function setupMacImage(show: DesktopMenu) {
   desktop(undefined, show);
   const fileId = "quay.png";
   mockAttachmentChat(context, {
@@ -1212,6 +1216,26 @@ async function openMacImagePreview(show: DesktopMenu) {
     });
   });
   await setupPage({ context, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  return { fileId, downloadUrl };
+}
+
+test("Mac Preview in Side Panel opens only this image in the panel and keeps Dialog for ordinary clicks", async () => {
+  context.mocks.data.userPreferences({ imagePreviewMode: "dialog" });
+  await setupMacImage(() => {
+    return Promise.resolve({ action: "preview" });
+  });
+  const image = await findNamedLink("Preview quay.png");
+  fireEvent.load(await within(image).findByRole("img", { name: "quay.png" }));
+  fireEvent.contextMenu(image);
+  const panel = await screen.findByTestId("artifact-sidebar");
+  await within(panel).findByRole("group", { name: "quay.png preview" });
+  click(image);
+  await screen.findByRole("dialog", { name: "quay.png preview" });
+  expect(panel).toBeInTheDocument();
+});
+
+async function openMacImagePreview(show: DesktopMenu) {
+  const { fileId, downloadUrl } = await setupMacImage(show);
   click(await findNamedLink("Preview quay.png"));
   const viewer = await screen.findByTestId("artifact-sidebar");
   return { viewer, fileId, downloadUrl };

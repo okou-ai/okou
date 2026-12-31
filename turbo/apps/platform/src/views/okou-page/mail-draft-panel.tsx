@@ -1,3 +1,4 @@
+import { MailConfirmation } from "./mail-confirmation.tsx";
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import { rootSignal$ } from "../../signals/root-signal.ts";
@@ -1644,26 +1645,44 @@ function MailSendAction({
     );
   }
   return (
-    <Button
-      key="send"
-      type="button"
-      size="sm"
-      className={mailSendClass(google || refresh !== null)}
+    <MailConfirmation
+      sending
+      draft={draft}
       disabled={!canWrite || !isMailDraftReady(draft)}
-      onClick={() => {
+      confirm={() => {
         detach(send(draft, rootSignal), Reason.DomCallback);
       }}
     >
-      {writing === "send" ? (
-        <Loader2 size={15} className="animate-spin" />
-      ) : (
-        <Send size={15} />
-      )}
-      {t(($) => {
-        return $.chat.actions.send;
-      })}
-    </Button>
+      <Button
+        key="send"
+        type="button"
+        size="sm"
+        className={mailSendClass(google || refresh !== null)}
+      >
+        {writing === "send" ? (
+          <Loader2 size={15} className="animate-spin" />
+        ) : (
+          <Send size={15} />
+        )}
+        {t(($) => {
+          return $.chat.actions.send;
+        })}
+      </Button>
+    </MailConfirmation>
   );
+}
+
+function useDraftAvailability(signals: MailDraftSignals, draft: MailDraft) {
+  const active = draft.status === "draft";
+  const outcome = useGet(signals.outcome$);
+  const writable = useLoadable(signals.writableDraft$);
+  const staleSend = useGet(signals.staleSend$);
+  const refresh = active && staleSend ? writable.state : null;
+  const unresolved = outcome === "unknown" && draft.status !== "sent";
+  const writing = useGet(signals.writing$);
+  const canWrite =
+    writing === null && writable.state === "hasData" && writable.data === draft;
+  return { active, refresh, unresolved, writing, canWrite };
 }
 
 function MailDraftActions({
@@ -1681,15 +1700,8 @@ function MailDraftActions({
   const rootSignal = useGet(rootSignal$);
   const deleteDraft = useSet(deleteDraft$ ?? deleteStandaloneMailDraft$);
   const approval = useGet(signals.approval$);
-  const active = draft.status === "draft";
-  const outcome = useGet(signals.outcome$);
-  const writable = useLoadable(signals.writableDraft$);
-  const staleSend = useGet(signals.staleSend$);
-  const refresh = active && staleSend ? writable.state : null;
-  const unresolved = outcome === "unknown" && draft.status !== "sent";
-  const writing = useGet(signals.writing$);
-  const canWrite =
-    writing === null && writable.state === "hasData" && writable.data === draft;
+  const { active, refresh, unresolved, writing, canWrite } =
+    useDraftAvailability(signals, draft);
   const reloadDraft = useSet(signals.reloadDraft$);
   const providerName = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const openInProvider = getMailDraftProviderUrl(draft);
@@ -1717,29 +1729,35 @@ function MailDraftActions({
     >
       {refresh && <GmailSendRefresh state={refresh} />}
       {active ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
+        <MailConfirmation
+          sending={false}
+          draft={draft}
           disabled={!canWrite}
-          className="text-destructive hover:text-destructive @max-[28rem]/mail-refresh:w-8 @max-[28rem]/mail-refresh:px-0"
-          onClick={onDelete}
+          confirm={onDelete}
         >
-          {writing === "delete" ? (
-            <Loader2 size={15} className="animate-spin" />
-          ) : (
-            <Trash size={15} />
-          )}
-          <span className="@max-[28rem]/mail-refresh:sr-only">
-            {draft.gmailReview
-              ? t(($) => {
-                  return $.chat.mail.gmailTrash;
-                })
-              : t(($) => {
-                  return $.chat.actions.delete;
-                })}
-          </span>
-        </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!canWrite}
+            className="text-destructive hover:text-destructive @max-[28rem]/mail-refresh:w-8 @max-[28rem]/mail-refresh:px-0"
+          >
+            {writing === "delete" ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : (
+              <Trash size={15} />
+            )}
+            <span className="@max-[28rem]/mail-refresh:sr-only">
+              {draft.gmailReview
+                ? t(($) => {
+                    return $.chat.mail.gmailTrash;
+                  })
+                : t(($) => {
+                    return $.chat.actions.delete;
+                  })}
+            </span>
+          </Button>
+        </MailConfirmation>
       ) : (
         <span />
       )}
@@ -1865,9 +1883,12 @@ function MailDraftDetail({
       <MailDraftDetails draft={draft} htmlBody={htmlBody} signals={signals} />
       {draft.status === "sending" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.sendingDescription;
-          })}
+          {t(
+            ($) => {
+              return $.chat.mail.sendingDescription;
+            },
+            { provider: draft.provider === "gmail" ? "Gmail" : "Outlook" },
+          )}
         </p>
       ) : draft.status === "queued" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">

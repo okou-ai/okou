@@ -226,7 +226,6 @@
       "markdownExportFailed": "Export fehlgeschlagen. Wähle ein Format aus, um es erneut zu versuchen.",
       "more": "Weitere Artefaktaktionen",
       "nextImage": "Nächstes Bildartefakt",
-      "openInSidebar": "In der Seitenleiste öffnen",
       "openNewWindow": "In neuem Fenster öffnen",
       "openSplitView": "In geteilter Ansicht öffnen",
       "previousImage": "Vorheriges Bildartefakt",
@@ -1392,9 +1391,12 @@
     "approval": {
       "allow": "Erlauben",
       "approved": "Erlaubt",
+      "backToChat": "Zurück zum Chat",
       "cancelled": "Abgebrochen",
       "changed": "Optionen geändert. Bitte erneut prüfen.",
+      "checkStatus": "Status prüfen",
       "completed": "Abgeschlossen",
+      "deferred": "Keine Dateien angefordert. Du kannst diesen Link erneut öffnen.",
       "denied": "Abgelehnt",
       "deny": "Ablehnen",
       "details": "Details",
@@ -1406,12 +1408,16 @@
       "devicesOffline": "Kein Zugriff gewährt · Offline",
       "devicesPartial": "Zugriff auf {{granted}} von {{total}} Geräten erlaubt · Rest offline",
       "expired": "Abgelaufen",
-      "failed": "Erneut versuchen.",
+      "linkReview": "Auf Link prüfen",
       "loading": "Wird geladen…",
+      "notNow": "Später",
       "queued": "Aufgabe eingereiht",
+      "resetCredit": "1 Zurücksetzung nutzen",
       "review": "Prüfen",
+      "settings": "Einstellungen öffnen",
       "title": "Anfrage",
-      "unavailable": "Anfrage nicht verfügbar."
+      "unavailable": "Anfrage nicht verfügbar.",
+      "uncertain": "Entscheidung unbestätigt. Prüfe den Status."
     },
     "attachments": {
       "attach": "Anhängen",
@@ -2388,7 +2394,7 @@
       "refreshDraft": "Entwurf aktualisieren",
       "refreshStatus": "Status aktualisieren",
       "reviewUnavailable": "Diese Überprüfung ist in diesem Arbeitsbereich nicht verfügbar.",
-      "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
+      "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie {{provider}}, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
         "bounced": "Unzustellbar",
@@ -2445,7 +2451,6 @@
       "allowFile": "Für diese Datei immer erlauben",
       "allowRecipient": "Für diesen Empfänger immer erlauben",
       "allowTool": "Dieses Tool immer erlauben",
-      "cancelled": "Abgebrochen",
       "connectorDenyTitle": "Diese Aktion in {{connectorName}} blockieren?",
       "denied": "Abgelehnt",
       "deny": "Ablehnen",
@@ -3563,7 +3568,6 @@
       "apply": "Anwenden",
       "cancel": "Abbrechen",
       "close": "Schließen",
-      "closeWindow": "Fenster schließen",
       "connect": "Verbinden",
       "connecting": "Verbinden...",
       "create": "Erstellen",
@@ -3584,6 +3588,7 @@
     "authorizationWindow": {
       "blocked": "Autorisierungsfenster konnte nicht geöffnet werden. Erlaube Pop-ups für diese Website und versuche es erneut.",
       "description": "{{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "oauth": "OAuth",
       "open": "{{connector}} öffnen",
       "source": {
         "agent": "Von einem Agenten angefordert",
@@ -3595,13 +3600,12 @@
     },
     "callback": {
       "connected": "{{connector}} verbunden",
-      "connectedAs": "Verbunden als {{username}}. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
-      "connectedDescription": "Ihr Konto wurde verbunden. Schließen Sie dieses Fenster und kehren Sie zur ursprünglichen Seite zurück, um fortzufahren.",
+      "connectedAs": "Als {{username}} verbunden.",
+      "connectedDescription": "Dein Konto ist jetzt verbunden.",
       "connecting": "Verbinden von {{connector}}…",
       "connectingDescription": "Bitte warten Sie, während wir die Verbindung Ihres Kontos abgeschlossen haben.",
       "customConnectorLabel": "Benutzerdefinierte Integration",
       "documentTitle": "Verbinden Sie {{connector}}",
-      "errorDescription": "{{error}} Schließen Sie dieses Fenster und versuchen Sie es erneut.",
       "errorFallback": "Beim Herstellen der Verbindung ist ein Fehler aufgetreten.",
       "failed": "Verbindung fehlgeschlagen",
       "failedTitle": "{{connector}} konnte nicht verbunden werden",
@@ -3619,8 +3623,7 @@
       "nativeErrorDescription": "{{error}} Kehre zu Okou zurück, um es erneut zu versuchen.",
       "oauthConfirm": "Fahre nur fort, wenn du diese Verbindung als {{user}} für {{workspace}} angefordert hast.",
       "oauthRecovery": "Der Link ist möglicherweise abgelaufen. Prüfe das ursprüngliche Konto und den Arbeitsbereich.",
-      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast.",
-      "success": "Verbunden"
+      "oauthReturn": "Öffne die App, in der du die Verbindung gestartet hast."
     },
     "card": {
       "connectAria": "Verbinden Sie {{connector}}",
@@ -3924,8 +3927,10 @@
     "directed": {
       "connectDocumentTitle": "Verbinden Sie {{connector}}",
       "connected": "{{connector}} verbunden",
-      "needsConnector": "{{assistantName}} benötigt {{connector}}, um fortzufahren",
-      "reconnecting": "Verbindung wird wieder hergestellt..."
+      "reconnecting": "Wird erneut verbunden …",
+      "requestCancelled": "Verbindungsanfrage abgebrochen",
+      "requestCompleted": "Verbindungsanfrage abgeschlossen",
+      "requestExpired": "Verbindungsanfrage abgelaufen"
     },
     "expiration": {
       "inDays_one": "Läuft in {{count}} Tag ab",
@@ -4287,12 +4292,9 @@
       }
     },
     "redirect": {
-      "back": "Zurück zu {{brandName}}",
       "errorDescription": "Kehren Sie zu {{brandName}} zurück und versuchen Sie erneut, eine Verbindung herzustellen.",
-      "errorStatus": "Die Verbindung kann nicht gestartet werden",
       "errorTitle": "{{connector}} konnte nicht geöffnet werden",
       "mobileWarning": "Die {{connector}}-App unterstützt diesen OAuth-Link möglicherweise nicht. Bitte schließen Sie diese Verbindung in der Web-App {{brandName}} auf einem Computer ab.",
-      "preparing": "Vorbereiten einer sicheren Verbindung",
       "redirectDescription": "Sie fahren mit {{connector}} fort, um {{brandName}} zu autorisieren.",
       "redirectTitle": "Weiterleitung zu {{connector}}…"
     },
@@ -6484,7 +6486,7 @@
         },
         "description": "Lege Standardeinstellungen für neue Chats und die Art des Nachrichtenversands fest.",
         "imagePreview": {
-          "description": "Wenn du die Ansicht in der Bildsymbolleiste änderst, wird diese Einstellung ebenfalls aktualisiert.",
+          "description": "Wähle, wie Bilder beim Anklicken in Chatnachrichten geöffnet werden.",
           "dialog": "Dialogfenster",
           "sidebar": "Seitenleiste",
           "title": "Bildvorschau"

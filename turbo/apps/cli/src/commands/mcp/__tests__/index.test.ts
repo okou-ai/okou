@@ -839,9 +839,30 @@ describe("okou mcp command", () => {
       file,
       "--json",
     ];
-    await mcpCommand.parseAsync([...command, "--input", JSON.stringify(input)]);
-    expect(bodies[0]).toMatchObject({ action: "call", arguments: args });
-    expect(bodies[1]).toMatchObject({ action: "confirm", arguments: args });
+    server.use(
+      http.get("*/api/feature-switches/enabled", () => {
+        return HttpResponse.json({ enabled: ["approvalPresentation"] });
+      }),
+    );
+    const presentation = { title: "Upload the weekly report" };
+    await mcpCommand.parseAsync([
+      ...command,
+      "--input",
+      JSON.stringify(input),
+      "--approval",
+      JSON.stringify(presentation),
+    ]);
+    expect(bodies[0]).toMatchObject({
+      action: "call",
+      arguments: args,
+      presentation,
+    });
+    expect(bodies[1]).toMatchObject({
+      action: "confirm",
+      arguments: args,
+      presentation,
+    });
+    expect(JSON.stringify(args)).not.toContain(presentation.title);
     expect(JSON.stringify(bodies)).not.toContain(file);
     expect(JSON.stringify(bodies).length).toBeLessThan(2000);
     expect(outputText(consoleLog)).toContain(

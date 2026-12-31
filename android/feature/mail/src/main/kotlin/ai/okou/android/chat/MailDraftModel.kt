@@ -23,9 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,10 +40,7 @@ private const val RecentBatchMissLimit = 64
 interface MailReconnectHost {
     data class Event(val authorizedSlug: String?, val authorizedConnectionId: String?)
 
-    val occupiedByOtherOwner: Flow<Boolean>
     val events: Flow<Event>
-    val isOccupiedByOtherOwner: Boolean
-    val isOwnedByMail: Boolean
     val canDismiss: Boolean
 
     fun tryAcquire(slug: String): Boolean
@@ -216,11 +211,6 @@ class MailDraftModel(
 ) {
     val canReconnect: Boolean
         get() = reconnectHost != null
-
-    val overlayOccupiedByOtherOwner: Flow<Boolean> =
-        reconnectHost?.occupiedByOtherOwner ?: flowOf(false)
-
-    fun isOverlayOccupiedByOtherOwner(): Boolean = reconnectHost?.isOccupiedByOtherOwner == true
 
     enum class Error {
         ReadFailed,
@@ -407,10 +397,10 @@ class MailDraftModel(
     )
 
     // A replacement dialog can show the same draft after access is restored.
-    class DeleteConfirmation(val draft: MailDraft)
+    class DraftConfirmation(val draft: MailDraft, val action: Write)
 
     data class DraftReviewState(
-        val deleteConfirmation: DeleteConfirmation? = null,
+        val confirmation: DraftConfirmation? = null,
         val attachmentPreview: MailDraftAttachment? = null,
     )
 
@@ -487,6 +477,7 @@ class MailDraftModel(
         val presented: Boolean = true,
     )
 
+    // A pending reconnect owns the connector until release, even while its sheet is hidden.
     private val reconnecting = MutableStateFlow<Reconnect?>(null)
     val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
@@ -562,9 +553,6 @@ class MailDraftModel(
             scope.launch {
                 reconnectHost.events.collect { event ->
                     val pending = reconnecting.value ?: return@collect
-                    if (!reconnectHost.isOwnedByMail) {
-                        return@collect
-                    }
                     val verified =
                         event.authorizedSlug != null &&
                             event.authorizedSlug == pending.slug &&
@@ -664,7 +652,7 @@ class MailDraftModel(
     fun closeReconnect(draftId: String): Boolean {
         if (reconnecting.value?.draftId != draftId) return true
         val host = checkNotNull(reconnectHost)
-        if (host.isOwnedByMail && !host.canDismiss) {
+        if (!host.canDismiss) {
             return false
         }
         clearReconnect(host)
@@ -966,23 +954,25 @@ class MailDraftModel(
     // A tap queued before the controls were disabled must still respect the batch check.
     private fun detailForAction(id: String) = mutable.value[id]?.takeUnless { isRechecking(id) }
 
-    internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
+    internal fun openDraftConfirmation(id: String, draft: MailDraft, action: Write) {
         val entry = detailForAction(id) ?: return
-        if (!entry.canDelete || entry.draft != draft) return
-        updateDraftReview(id) { it.copy(deleteConfirmation = DeleteConfirmation(draft)) }
+        if (entry.draft != draft || !(if (action == Write.Send) entry.canSend else entry.canDelete))
+            return
+        updateDraftReview(id) { it.copy(confirmation = DraftConfirmation(draft, action)) }
     }
 
-    internal fun answerDeleteConfirmation(
+    internal fun answerDraftConfirmation(
         id: String,
-        dialog: DeleteConfirmation,
+        dialog: DraftConfirmation,
         confirmed: Boolean,
     ) {
-        if (mutableDraftReviews.value[id]?.deleteConfirmation !== dialog) return
-        if (confirmed) delete(id, dialog.draft) else dismissDeleteConfirmation(id)
+        if (mutableDraftReviews.value[id]?.confirmation !== dialog) return
+        dismissDraftConfirmation(id)
+        if (confirmed) mutate(id, dialog.draft, sending = dialog.action == Write.Send)
     }
 
-    private fun dismissDeleteConfirmation(id: String) {
-        updateExistingDraftReview(id) { it.copy(deleteConfirmation = null) }
+    private fun dismissDraftConfirmation(id: String) {
+        updateExistingDraftReview(id) { it.copy(confirmation = null) }
     }
 
     internal fun openAttachmentPreview(id: String, attachment: MailDraftAttachment) {
@@ -1035,7 +1025,7 @@ class MailDraftModel(
         mutableDraftReviews.update { reviews ->
             val current = reviews[id] ?: DraftReviewState()
             val next = change(current)
-            if (next.deleteConfirmation == null && next.attachmentPreview == null) {
+            if (next.confirmation == null && next.attachmentPreview == null) {
                 if (id in reviews) reviews - id else reviews
             } else if (next == current && id in reviews) {
                 reviews
@@ -1052,7 +1042,7 @@ class MailDraftModel(
         mutableDraftReviews.update { reviews ->
             val current = reviews[id] ?: return@update reviews
             val next = change(current)
-            if (next.deleteConfirmation == null && next.attachmentPreview == null) reviews - id
+            if (next.confirmation == null && next.attachmentPreview == null) reviews - id
             else if (next == current) reviews else reviews + (id to next)
         }
     }
@@ -1610,8 +1600,8 @@ class MailDraftModel(
         // A late Gmail grant must not replace a conflicting header while the old body is visible.
         if (summary != null && changed(gmailReads[id]?.draft)) cancelGmailRead(id)
 
-        var retired = changed(mutableDraftReviews.value[id]?.deleteConfirmation?.draft)
-        if (retired) dismissDeleteConfirmation(id)
+        var retired = changed(mutableDraftReviews.value[id]?.confirmation?.draft)
+        if (retired) dismissDraftConfirmation(id)
         for ((batchId, review) in mutableBatchReviews.value) {
             val dialog = review.dialog as? MailBatchDialog.Confirmation ?: continue
             val expected = dialog.reviewed[id] ?: continue
@@ -2412,10 +2402,6 @@ class MailDraftModel(
         if (changed) refresh(id)
     }
 
-    // Approval cards can appear before any draft is opened. Share the same per-provider read.
-    fun observeProviderMark(provider: MailDraftProvider): Flow<MailProviderMark?> =
-        icons.map { it[provider] }.distinctUntilChanged().onStart { readProviderMark(provider) }
-
     private fun readProviderMark(provider: MailDraftProvider) {
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return
         scope.launch {
@@ -2582,7 +2568,7 @@ class MailDraftModel(
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
     internal fun delete(id: String, reviewed: MailDraft) {
-        dismissDeleteConfirmation(id)
+        dismissDraftConfirmation(id)
         mutate(id, reviewed, sending = false)
     }
 

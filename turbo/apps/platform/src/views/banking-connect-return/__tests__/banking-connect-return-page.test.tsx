@@ -18,8 +18,24 @@ test("banking-connect-return-page-002 confirms the bank connection on the clean 
       "/banking/connect/return/success",
     );
   });
-  expect(screen.getByText("Connected", { exact: true })).toBeInTheDocument();
-  expect(
-    screen.getByText("Close window", { selector: "button" }),
-  ).toBeEnabled();
+  expect(screen.getByText("Your account is connected.")).toBeInTheDocument();
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+});
+
+test("a failed bank connection lets the member return without opening the custom connector directory", async () => {
+  await setupPage({ context, path: "/banking/connect/return?reason=cancel" });
+  await screen.findByRole("heading", { name: "Couldn’t connect Bank account" });
+  await waitFor(() => {
+    expect(location.pathname + location.search).toBe(
+      "/banking/connect/return/error",
+    );
+  });
+  expect(screen.getByText("Return to Okou", { selector: "a" })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  expect(screen.queryByText("Reconnect", { selector: "a" })).toBeNull();
 });

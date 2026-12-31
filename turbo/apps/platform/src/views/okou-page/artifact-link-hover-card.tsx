@@ -1,7 +1,6 @@
 import { useAttachmentLink } from "./attachment-link.ts";
 import type { ComponentProps, ReactElement } from "react";
 import { Check, Download, ExternalLink, Eye, Link2 } from "lucide-react";
-import { rootSignal$ } from "../../signals/root-signal.ts";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -396,7 +395,6 @@ function ArtifactLinkHoverCardBody({
   readonly label?: string;
 }) {
   const viewSignal = useViewSignal();
-  const rootSignal = useGet(rootSignal$);
   const openArtifactPreview = useSet(openArtifactHoverCardPreview$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
   const downloadHoverCard = useSet(downloadArtifactHoverCard$);
@@ -436,7 +434,7 @@ function ArtifactLinkHoverCardBody({
 
   const handleOpenPreview = () => {
     detach(
-      openArtifactPreview(hoverCardKey, card, rootSignal, viewSignal),
+      openArtifactPreview(hoverCardKey, card, viewSignal),
       Reason.DomCallback,
     );
   };

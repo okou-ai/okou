@@ -1,7 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import { mockDeviceDirectory } from "../../../__tests__/computer-directory-fixture.ts";
 import { remoteDeviceSyncContract } from "@okouai/api-contracts/contracts/remote-device-sync";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { initSentry } from "../../../lib/sentry.ts";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
@@ -57,9 +56,6 @@ const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
 
 async function savePersonalComputer() {
   const resumed = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
-  });
   const path = "/connectors?scope=remote-control";
   const first = createTestRuntime(context, { preserveStorageOnDispose: true });
   const requests: (number | undefined)[] = [];
@@ -198,9 +194,6 @@ test.each(["readonly", "readwrite"] as const)(
 
 test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
   const pending = context.mocks.deferred<void>();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
-  });
   context.mocks.api(remoteDeviceSyncContract.read, ({ query, respond }) => {
     return respond(200, {
       userId: "test-user-123",

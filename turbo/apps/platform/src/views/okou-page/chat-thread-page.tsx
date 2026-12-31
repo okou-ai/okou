@@ -275,7 +275,7 @@ import {
   type SharedThreadSelectionPhase,
 } from "../../signals/chat-page/chat-thread-sharing.ts";
 
-import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import { openMessageAttachment$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type {
   ChatClipboardAttachment,
   ChatClipboardPayload,
@@ -6469,8 +6469,8 @@ function UserMessageContent({
             signals={signals}
             filename={filename}
             attachment
-            preview={() => {
-              onOpenMedia(entry, kind, "sidebar");
+            preview={(mode) => {
+              onOpenMedia(entry, kind, mode);
             }}
             onPreview={() => {
               onOpenMedia(entry, kind);
@@ -6862,6 +6862,7 @@ function UserMessageRow({
   const renderDocument = event.userMessageRenderDocument;
   const viewSignal = useViewSignal();
   const openPreview = useOpenAttachmentPreview();
+  const openMessage = useSet(openMessageAttachment$);
   const menu = useUserMessageMenu(thread, renderDocument, receipt);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -6926,16 +6927,17 @@ function UserMessageRow({
                     preview: signals,
                     shareAvailable: false,
                   };
-                  openPreview(
-                    kind === "image"
-                      ? {
-                          ...input,
-                          kind,
-                          sourceEventId: event.id,
-                          imagePreviewMode,
-                        }
-                      : { ...input, kind },
-                  );
+                  if (kind === "image") {
+                    detach(
+                      openMessage(
+                        { ...input, kind, eventId: event.id, imagePreviewMode },
+                        viewSignal,
+                      ),
+                      Reason.DomCallback,
+                    );
+                  } else {
+                    openPreview({ ...input, kind });
+                  }
                 }}
                 leading={<UserMessageDelivery eventId={event.id} />}
               />
@@ -7526,8 +7528,7 @@ function RelatedArtifactIcon({ kind }: { readonly kind: ArtifactKind }) {
 function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const viewSignal = useViewSignal();
   const { t } = useTranslation();
-  const rootSignal = useGet(rootSignal$);
-  const openArtifact = useSet(openMarkdownArtifact$);
+  const openArtifact = useSet(openMessageAttachment$);
   const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
     card.signals.previewSupported;
@@ -7602,10 +7603,7 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
           aria-label={label}
           data-chat-run-related-artifact-url={card.signals.url}
           onClick={() => {
-            detach(
-              openArtifact(card, rootSignal, viewSignal),
-              Reason.DomCallback,
-            );
+            detach(openArtifact(card, viewSignal), Reason.DomCallback);
           }}
         />
       }

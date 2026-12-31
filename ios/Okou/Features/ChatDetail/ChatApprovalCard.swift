@@ -18,17 +18,20 @@ struct ChatApprovalCard: View {
   private var status: String {
     if let errorMessage { return errorMessage }
     guard let view else { return String(localized: "Loading request…") }
-    if view.continued { return String(localized: "Chat continued") }
+    let decision: String
     switch view.status {
     case "pending": return view.dialog.description
-    case "approved": return String(localized: "Approved")
-    case "denied": return String(localized: "Denied")
-    case "expired": return String(localized: "Expired")
+    case "approved": decision = String(localized: "Approved", table: "Approval")
+    case "denied": decision = String(localized: "Denied")
+    case "expired": decision = String(localized: "Expired")
     case "completed":
-      return view.isConnectorAuthorization
-        ? String(localized: "Connected") : String(localized: "Completed")
-    default: return String(localized: "Cancelled")
+      decision =
+        view.isConnectorAuthorization
+        ? String(localized: "Connected") : String(localized: "Completed", table: "Approval")
+    default: decision = String(localized: "Cancelled", table: "Approval")
     }
+    guard view.continued else { return decision }
+    return decision + " · " + String(localized: "Task queued", table: "Approval")
   }
 
   @ViewBuilder private var connectorMark: some View {
@@ -53,19 +56,13 @@ struct ChatApprovalCard: View {
             batchID: id,
             approvals: approvals, loadsState: loadsState)
         }
-      } else if let view, view.isConnectorAuthorization {
-        if view.status == "pending" {
-          Link(destination: url) {
-            ChatCardSummary(
-              title: String(localized: "Connect account"), icon: connectorMark,
-              subtitle: nil, status: String(localized: "Connect"))
-          }
-          .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
-        } else {
+      } else if let view, view.isConnectorAuthorization, view.status == "pending" {
+        Link(destination: url) {
           ChatCardSummary(
             title: String(localized: "Connect account"), icon: connectorMark,
-            subtitle: nil, status: status, showsDisclosure: false)
+            subtitle: view.dialog.details.first, status: String(localized: "Connect"))
         }
+        .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
       } else {
         reviewButton
       }
@@ -73,7 +70,7 @@ struct ChatApprovalCard: View {
     .task(id: loadsState) { if loadsState { await refresh() } }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active, loadsState, !busy,
-        view?.status == "pending"
+        view == nil || view?.status == "pending"
       {
         Task { await refresh(onReturn: true) }
       }
@@ -100,14 +97,14 @@ struct ChatApprovalCard: View {
           presented = true
         } label: {
           ChatCardSummary(
-            title: view?.dialog.title ?? String(localized: "Approval request"),
+            title: view?.dialog.title ?? String(localized: "Approval request", table: "Approval"),
             icon: "shield-check", subtitle: nil, status: status)
         }
         .buttonStyle(.plain)
       }
     }
     .sheet(isPresented: $presented) {
-      OkouApprovalSheet(title: String(localized: "Approval request")) {
+      OkouApprovalSheet(title: String(localized: "Approval request", table: "Approval")) {
         if let view {
           Section {
             ChatCardHeader(title: view.dialog.title, icon: "shield-check") {
@@ -123,7 +120,12 @@ struct ChatApprovalCard: View {
         }
         if view?.status != "pending" || errorMessage != nil { Text(status) }
       } footer: {
-        if let view, view.status == "pending" {
+        if view == nil, errorMessage != nil {
+          Button(String(localized: "Check status")) {
+            errorMessage = nil
+            Task { await refresh() }
+          }
+        } else if let view, view.status == "pending" {
           if view.approval != nil {
             HStack(spacing: OkouSpace.sm) {
               if view.dialog.actions.contains(where: { $0.id == "deny" }) {
@@ -134,7 +136,7 @@ struct ChatApprovalCard: View {
             }
             .disabled(busy)
           } else {
-            Link("Review", destination: url)
+            Link(String(localized: "Review", table: "Approval"), destination: url)
           }
         }
       }
@@ -152,7 +154,9 @@ struct ChatApprovalCard: View {
         if busy {
           ProgressView()
         } else {
-          Text(allowLabel(duration))
+          Text(
+            view.isSubscriptionReset
+              ? String(localized: "Use 1 reset credit", table: "Approval") : allowLabel(duration))
         }
       }
       .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
@@ -187,10 +191,12 @@ struct ChatApprovalCard: View {
     do {
       let current = try await api.read()
       try Task.checkCancellation()
-      if onReturn && (busy || view?.status != "pending") { return }
+      if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
       errorMessage = nil
       view = current
-      selected = nil
+      if let selected, current.approval?.durations?.contains(selected) != true {
+        self.selected = nil
+      }
       icon = nil
       if current.isConnectorAuthorization, current.status == "pending" {
         let mark = try? await api.confirmationIcon(for: current)
@@ -198,9 +204,9 @@ struct ChatApprovalCard: View {
       }
     } catch {
       guard !Task.isCancelled else { return }
-      if onReturn && (busy || view?.status != "pending") { return }
+      if onReturn && (busy || (view != nil && view?.status != "pending")) { return }
       view = nil
-      errorMessage = String(localized: "Unable to load this request.")
+      errorMessage = String(localized: "Unable to load this request.", table: "Approval")
     }
   }
 
@@ -218,8 +224,9 @@ struct ChatApprovalCard: View {
         if view?.status == "pending" {
           errorMessage =
             (error as? APIClientError)?.statusCode == 409
-            ? String(localized: "Options changed. Review before approving.")
-            : String(localized: "Could not submit. Try again.")
+            ? String(localized: "Options changed. Review before approving.", table: "Approval")
+            : String(
+              localized: "Decision unconfirmed. Check the request status.", table: "Approval")
         }
       }
     }

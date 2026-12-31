@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.15.0](https://github.com/okou-ai/okou/compare/app-v1.14.1...app-v1.15.0) (2026-12-31)
+
+
+### Features
+
+* enable built-in connector sync and notify members after account changes ([#61773](https://github.com/okou-ai/okou/issues/61773)) ([4c656a0](https://github.com/okou-ai/okou/commit/4c656a025a90e96cf08668c6613b54f8d2992a07))
+
+
+### Bug Fixes
+
+* **app:** apply image preview preferences when opening chat images ([#61770](https://github.com/okou-ai/okou/issues/61770)) ([6ee250a](https://github.com/okou-ai/okou/commit/6ee250a54cb22416f8d178a61dfd08346f2f8af5))
+* **app:** keep feishu and lark bot settings in workspace channels ([#61780](https://github.com/okou-ai/okou/issues/61780)) ([b7f8318](https://github.com/okou-ai/okou/commit/b7f83188894fea7fc4e7622933968359551a345a))
+* **app:** keep sidebar tab labels whole at the default width ([#61784](https://github.com/okou-ai/okou/issues/61784)) ([18e747d](https://github.com/okou-ai/okou/commit/18e747d97ffbd2512500baa9d5016a0aad392663))
+* show verified approval scope and decision receipts across chat clients ([#61772](https://github.com/okou-ai/okou/issues/61772)) ([42acb04](https://github.com/okou-ai/okou/commit/42acb0434cc15fb177bab3254b8b29422fae1859))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.138.2
+    * @okouai/core bumped to 8.1079.0
+    * @okouai/ui bumped to 1.40.17
+
 ## [1.14.1](https://github.com/okou-ai/okou/compare/app-v1.14.0...app-v1.14.1) (2026-12-31)
 
 

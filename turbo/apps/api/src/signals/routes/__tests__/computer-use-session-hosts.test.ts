@@ -2916,10 +2916,10 @@ describe("Native Computer Use session authentication", () => {
             [200],
           );
           expect(review.body.dialog).toMatchObject({
-            title: "Allow control and network access on 2 devices?",
+            title: "Allow control and network forwarding on 2 devices?",
             description: "Check system usage",
-            details: ["Find the slow build", "Compare CPU and memory"],
-            reviewRequired: false,
+            details: ["Across chats"],
+            reviewRequired: true,
             groups: [
               {
                 type: "group",
@@ -2937,6 +2937,13 @@ describe("Native Computer Use session authentication", () => {
                 previewCount: 0,
                 items: [
                   { label: "Shared Linux", description: second.slice(0, 8) },
+                ],
+              },
+              {
+                title: "Agent · Task context",
+                items: [
+                  { label: "Find the slow build" },
+                  { label: "Compare CPU and memory" },
                 ],
               },
             ],
@@ -2965,6 +2972,21 @@ describe("Native Computer Use session authentication", () => {
             status: "approved",
             continued: true,
           });
+          expect(accepted.body.dialog.title).toBe(
+            online
+              ? "1 of 2 devices granted access"
+              : "All devices offline · No access granted",
+          );
+          expect(accepted.body.dialog.details[0]).toContain("1h");
+          const history = await accept(
+            client.get({
+              headers: sessionHeaders,
+              params,
+              query: { details: "grouped" },
+            }),
+            [200],
+          );
+          expect(history.body.dialog).toStrictEqual(accepted.body.dialog);
           await accept(approve(), [200]);
           const audit = setupApp({ context, routes: auditEventsRoutes })(
             auditEventsContract,

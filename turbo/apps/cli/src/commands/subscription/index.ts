@@ -217,7 +217,7 @@ const resetLinkCommand = new Command("reset-link")
           console.log(url);
           printLinkInstruction({
             endTurn: true,
-            note: "Opening it does not reset usage; the user must click Reset.",
+            note: "The link opens a review. A reset uses one credit only after the user confirms.",
           });
         }
       },

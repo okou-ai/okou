@@ -1,0 +1,1 @@
+ALTER TABLE "org_members_metadata" ALTER COLUMN "image_preview_mode" SET DEFAULT 'sidebar';

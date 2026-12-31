@@ -102,7 +102,7 @@ export function userPreferences({
       colorTheme: colorThemeSchema.nullable().parse(joined?.colorTheme ?? null),
       forYouCoverId: joined?.forYouCoverId ?? null,
       ...(joined?.layout ?? {
-        imagePreviewMode: "dialog",
+        imagePreviewMode: "sidebar",
         threadRecentsCollapsed: true,
         threadRecentsExpandedRows: 3,
       }),

@@ -300,6 +300,29 @@ const NOT_FOUND = Object.freeze({
 });
 
 describe("connector account lifecycle routes", () => {
+  it("notifies only the member after a built-in rename or default change", async () => {
+    const owner = newActor();
+    const first = await addOpenAiAccount(owner, `sk-${randomUUID()}`, "Work");
+    const second = await addOpenAiAccount(
+      owner,
+      `sk-${randomUUID()}`,
+      "Personal",
+    );
+    const notice = {
+      channel: `user-org:${owner.userId}:${owner.orgId}:member`,
+      payload: { connectorSlug: "openai" },
+    };
+    await rename(owner, OPENAI, second, "Renamed");
+    expect(
+      publishedChannelMessages(context.mocks, "connector:changed"),
+    ).toStrictEqual([notice, notice, notice]);
+    await setDefault(owner, OPENAI, second);
+    await rename(owner, GITHUB, first, "Wrong");
+    expect(
+      publishedChannelMessages(context.mocks, "connector:changed"),
+    ).toStrictEqual([notice, notice, notice, notice]);
+  });
+
   it("notifies only the account owner when a custom account changes", async () => {
     const owner = newActor();
     const connector = await createCustomConnector(

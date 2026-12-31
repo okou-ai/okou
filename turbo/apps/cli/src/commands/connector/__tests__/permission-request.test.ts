@@ -380,7 +380,9 @@ describe("okou connector permission-request command", () => {
       `You can allow the "${SLACK_READ_PERMISSION}" permission for your connector access`,
     );
     expect(logCalls).toContain("[Manage Slack permissions]");
-    expect(logCalls).toContain(actionPath);
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -394,7 +396,6 @@ describe("okou connector permission-request command", () => {
         },
       },
     ]);
-    expect(logCalls).not.toContain("expiresIn=");
     expect(logCalls).not.toContain("Requested duration:");
     expect(logCalls).not.toContain("admin approval");
     expect(logCalls).not.toContain("secret");
@@ -509,8 +510,9 @@ describe("okou connector permission-request command", () => {
     ]);
 
     const logCalls = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(permissionActionUrl(logCalls).pathname).toBe(actionPath);
-    expect(permissionActionUrl(logCalls).search).toBe("");
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -528,7 +530,6 @@ describe("okou connector permission-request command", () => {
     expect(logCalls).toContain("end the current turn");
     expect(logCalls).toContain("exact callback URL above verbatim");
     expect(logCalls).toContain("omitting any query parameters");
-    expect(logCalls).not.toContain("expiresIn=");
   });
 
   it.each(["a", "继", "😀"])(
@@ -660,7 +661,9 @@ describe("okou connector permission-request command", () => {
       "You can allow unknown endpoints for your connector access",
     );
     expect(logCalls).toContain("[Manage Cloudflare permissions]");
-    expect(logCalls).toContain(actionPath);
+    expect(permissionActionUrl(logCalls).href).toBe(
+      "https://app.okou.ai" + actionPath,
+    );
     expect(issuedActions).toEqual([
       {
         schemaVersion: 1,
@@ -672,7 +675,6 @@ describe("okou connector permission-request command", () => {
         },
       },
     ]);
-    expect(logCalls).not.toContain("expiresIn=");
   });
 
   it("uses the authenticated member for a standalone permission request", async () => {

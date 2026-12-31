@@ -357,6 +357,7 @@ export const runGmailForward$ = command(
           prompt,
         },
         signal,
+        request.presentation,
       );
     }
     return completedForward(result, input.messageId);

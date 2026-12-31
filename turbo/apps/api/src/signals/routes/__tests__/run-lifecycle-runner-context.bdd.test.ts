@@ -815,7 +815,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Run limit: 2 hours",
         "# Agent Tools",
         "okou --help",
-        "When it offers --approval",
         "okou <channel> --help",
         "slack, imessage",
         ", email",
@@ -1103,7 +1102,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.Banking]: true,
-        [FeatureSwitchKey.ApprovalPresentation]: false,
       });
 
       const launched = await setup.launchChatRun(setup.actor, {
@@ -1113,7 +1111,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const prompt = launched.execution.appendSystemPrompt ?? "";
       expect(prompt).toContain("okou banking --help");
       expect(prompt).toContain("Require account grant");
-      expect(prompt).not.toContain("When it offers --approval");
       expect(prompt).toContain("Never request pasted data");
     },
   );
