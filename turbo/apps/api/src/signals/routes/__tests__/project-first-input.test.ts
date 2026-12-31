@@ -267,7 +267,7 @@ test("the first run can discover the chosen project folder and only the original
     name: "Design",
   };
   const folder = {
-    connectionId: host.hostId,
+    deviceId: host.hostId,
     path: "/Users/alex/Design + 设计",
   };
   const request = submission({ ...project, ...folder });
@@ -321,12 +321,12 @@ test("a malformed binding or inaccessible computer leaves the first input unsubm
     name: "Private",
   };
   const request = submission(project);
-  const connectionId = host.hostId;
+  const deviceId = host.hostId;
   const path = "/private";
   for (const binding of [
-    { connectionId },
+    { deviceId },
     { path },
-    { connectionId, path: "bad\npath" },
+    { deviceId, path: "bad\npath" },
   ]) {
     await accept(
       firstInput(actor, {
@@ -339,7 +339,7 @@ test("a malformed binding or inaccessible computer leaves the first input unsubm
   const denied = await accept(
     firstInput(actor, {
       ...request,
-      destination: { ...project, connectionId, path },
+      destination: { ...project, deviceId, path },
     }),
     [404],
   );
@@ -591,7 +591,7 @@ test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corr
     kind: "new_project",
     projectId,
     name: "Recovered research",
-    connectionId: host.hostId,
+    deviceId: host.hostId,
     path: "/research",
   });
   const conflicts = [

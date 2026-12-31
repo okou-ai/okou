@@ -6,7 +6,7 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
   public let createdAt: Date
   public let updatedAt: Date
   public let sortOrder: String?
-  public let connectionId: UUID?
+  public let deviceId: UUID?
   public let path: String?
   let archived: Bool?
   public let lastArchivedAt: Date?
@@ -14,7 +14,7 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
 
   init(
     id: String, name: String, createdAt: Date, updatedAt: Date, sortOrder: String? = nil,
-    archived: Bool? = nil, lastArchivedAt: Date? = nil, connectionId: UUID? = nil,
+    archived: Bool? = nil, lastArchivedAt: Date? = nil, deviceId: UUID? = nil,
     path: String? = nil
   ) {
     self.id = id
@@ -22,10 +22,30 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
     self.createdAt = createdAt
     self.updatedAt = updatedAt
     self.sortOrder = sortOrder
-    self.connectionId = connectionId
+    self.deviceId = deviceId
     self.path = path
     self.archived = archived
     self.lastArchivedAt = lastArchivedAt
+  }
+
+  // Remove after old archive writers retire and cached project snapshots
+  // have been migrated or expired (#56083).
+  private enum PreviousKeys: String, CodingKey { case deviceId = "connectionId" }
+
+  public init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    let previous = try decoder.container(keyedBy: PreviousKeys.self)
+    try self.init(
+      id: fields.decode(String.self, forKey: .id),
+      name: fields.decode(String.self, forKey: .name),
+      createdAt: fields.decode(Date.self, forKey: .createdAt),
+      updatedAt: fields.decode(Date.self, forKey: .updatedAt),
+      sortOrder: fields.decodeIfPresent(String.self, forKey: .sortOrder),
+      archived: fields.decodeIfPresent(Bool.self, forKey: .archived),
+      lastArchivedAt: fields.decodeIfPresent(Date.self, forKey: .lastArchivedAt),
+      deviceId: fields.decodeIfPresent(UUID.self, forKey: .deviceId)
+        ?? previous.decodeIfPresent(UUID.self, forKey: .deviceId),
+      path: fields.decodeIfPresent(String.self, forKey: .path))
   }
 
   /// Match the server's byte ordering, including unranked historical snapshots.
@@ -47,22 +67,23 @@ public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
 
 /// The exact computer response is also part of the idempotent creation intent.
 public struct ChatProjectFolder: Sendable, Equatable {
-  public let connectionID: UUID
+  public let deviceID: UUID
   public let path: String
 
-  public init?(connectionID: UUID, path: String) {
+  public init?(deviceID: UUID, path: String) {
     guard ProjectFolderPath.canBind(path) else { return nil }
-    self.connectionID = connectionID
+    self.deviceID = deviceID
     self.path = path
   }
 
   public static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.connectionID == rhs.connectionID && ProjectFolderPath.equal(lhs.path, rhs.path)
+    lhs.deviceID == rhs.deviceID && ProjectFolderPath.equal(lhs.path, rhs.path)
   }
 }
 
 /// Canonical Project operations share the authenticated workspace transport.
 public struct ChatProjects: Sendable {
+  static let deviceFields = ["X-Okou-Device-Fields": "1"]
   private let client: APIClient
 
   public init(client: APIClient) { self.client = client }
@@ -77,13 +98,15 @@ public struct ChatProjects: Sendable {
       body: JSONEncoder().encode(
         CreateProject(
           id: eventID, eventId: eventID, name: name, fromThreadId: fromThreadID,
-          connectionId: folder?.connectionID.uuidString.lowercased(), path: folder?.path)))
+          deviceId: folder?.deviceID.uuidString.lowercased(), path: folder?.path)),
+      headers: Self.deviceFields)
   }
 
   public func rename(_ id: String, name: String, eventID: String) async throws -> ChatProject {
     try await client.request(
       "/api/projects/\(id)", method: "PATCH",
-      body: JSONEncoder().encode(RenameProject(eventId: eventID, name: name)))
+      body: JSONEncoder().encode(RenameProject(eventId: eventID, name: name)),
+      headers: Self.deviceFields)
   }
 
   public func setArchived(
@@ -91,7 +114,8 @@ public struct ChatProjects: Sendable {
   ) async throws -> ChatProject {
     try await client.request(
       "/api/projects/\(id)", method: "PATCH",
-      body: JSONEncoder().encode(ArchiveProject(eventId: eventID, archived: archived)))
+      body: JSONEncoder().encode(ArchiveProject(eventId: eventID, archived: archived)),
+      headers: Self.deviceFields)
   }
 
   private struct ArchiveProject: Encodable {
@@ -125,7 +149,7 @@ public struct ChatProjects: Sendable {
     let eventId: String
     let name: String
     let fromThreadId: String?
-    let connectionId: String?
+    let deviceId: String?
     let path: String?
   }
   private struct RenameProject: Encodable {

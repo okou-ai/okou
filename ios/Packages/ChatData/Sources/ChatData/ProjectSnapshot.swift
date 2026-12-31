@@ -37,7 +37,7 @@ struct ProjectSnapshot: Codable, Sendable {
           sortOrder: event.sortOrder ?? records[event.projectId]?.sortOrder,
           archived: event.archived ?? records[event.projectId]?.archived,
           lastArchivedAt: event.lastArchivedAt ?? records[event.projectId]?.lastArchivedAt,
-          connectionId: records[event.projectId]?.connectionId ?? event.connectionId,
+          deviceId: records[event.projectId]?.deviceId ?? event.deviceId,
           path: records[event.projectId]?.path ?? event.path)
       case .sortUpdated:
         guard let existing = records[event.projectId], let sortOrder = event.sortOrder else {
@@ -47,7 +47,7 @@ struct ProjectSnapshot: Codable, Sendable {
           id: existing.id, name: existing.name, createdAt: existing.createdAt,
           updatedAt: event.createdAt, sortOrder: sortOrder,
           archived: existing.archived, lastArchivedAt: existing.lastArchivedAt,
-          connectionId: existing.connectionId, path: existing.path)
+          deviceId: existing.deviceId, path: existing.path)
       }
       latestEventId = event.id
       latestSeqId = event.seqId
@@ -67,7 +67,7 @@ struct ProjectEvent: Decodable, Sendable {
   let kind: Kind
   let name: String?
   let sortOrder: String?
-  let connectionId: UUID?
+  let deviceId: UUID?
   let path: String?
   let archived: Bool?
   let lastArchivedAt: Date?

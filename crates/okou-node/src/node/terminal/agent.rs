@@ -62,8 +62,6 @@ enum Request {
     },
     Attach {
         name: String,
-        #[serde(rename = "instanceId")]
-        instance_id: Option<Uuid>,
     },
     Resume {
         name: String,
@@ -167,71 +165,17 @@ impl Tools {
             .collect())
     }
 
-    // Use the same private store and environment as the pinned kantutani
-    // executable. The helper verifies terminal ownership in its list call.
-    fn store(&self, name: &str) -> io::Result<PathBuf> {
-        if name.is_empty()
-            || name.len() > 32
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-        {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        let read = |key: &str| {
-            self.shell
-                .vars
-                .as_ref()
-                .and_then(|vars| vars.get(key))
-                .map(PathBuf::from)
-                .or_else(|| std::env::var_os(key).map(PathBuf::from))
-        };
-        let root = if let Some(p) = read("KANTUTANI_HOME") {
-            p
-        } else if let Some(p) = read("XDG_STATE_HOME") {
-            p.join("kantutani")
-        } else {
-            read("HOME")
-                .ok_or(io::ErrorKind::NotFound)?
-                .join(".local/state/kantutani")
-        };
-        if !root.is_absolute() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(root.join(name))
-    }
-
-    fn instance(&self, row: &Entry) -> io::Result<Uuid> {
-        #[derive(Deserialize)]
-        struct Identity {
-            instance: Uuid,
-            address: String,
-        }
-        let path = self.store(row.name.as_str().ok_or(io::ErrorKind::InvalidData)?)?;
-        let stored: Identity =
-            serde_json::from_reader(std::fs::File::open(path.join("session.json"))?)?;
-        if Some(&stored.address) != row.address.as_ref() {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(stored.instance)
-    }
-
-    async fn target(&self, name: &str) -> io::Result<(Uuid, String)> {
+    // Resolve the current Core address on each attach, including after name reuse.
+    async fn target(&self, name: &str) -> io::Result<String> {
         let row = self
             .sessions()
             .await?
             .into_iter()
             .find(|r| r.state != "ended" && r.name == name)
             .ok_or(io::ErrorKind::NotFound)?;
-        let instance = row.instance_id.ok_or(io::ErrorKind::InvalidData)?;
-        let address = row
-            .address
-            .filter(|a| {
-                a.strip_prefix('t')
-                    .is_some_and(|s| s.parse::<u64>().is_ok())
-            })
-            .ok_or(io::ErrorKind::InvalidData)?;
-        Ok((instance, address))
+        row.address
+            .filter(|a| local_address(a))
+            .ok_or_else(|| io::ErrorKind::InvalidData.into())
     }
 
     async fn sessions(&self) -> io::Result<Vec<Entry>> {
@@ -247,8 +191,7 @@ impl Tools {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown")
                 };
-                let mut row = Entry {
-                    instance_id: None,
+                Entry {
                     address: s["address"].as_str().map(str::to_owned),
                     name: s["name"].clone(),
                     agent: s["agent"].clone(),
@@ -257,22 +200,25 @@ impl Tools {
                     // Interactive Codex and Antigravity can open native history without an ID.
                     resumable: s["native_id"].is_string()
                         || matches!(s["agent"].as_str(), Some("codex" | "antigravity")),
-                };
-                // A session can exit or be replaced between list and the store read.
-                // Only publish an exact link when both refer to the same terminal.
-                if state != "ended" {
-                    row.instance_id = self.instance(&row).ok();
                 }
-                row
             })
             .collect())
     }
 }
 
+// Herdr Core 0.1.23 uses base 30 after a nonzero decimal digit.
+fn local_address(value: &str) -> bool {
+    let Some(id) = value.strip_prefix('t') else {
+        return false;
+    };
+    id.starts_with(|c: char| matches!(c, '1'..='9'))
+        && id
+            .bytes()
+            .all(|c| b"0123456789bcdfghjkmnpqrstvwxyz".contains(&c))
+}
+
 #[derive(Clone, PartialEq, Serialize)]
 struct Entry {
-    #[serde(rename = "instanceId", skip_serializing_if = "Option::is_none")]
-    instance_id: Option<Uuid>,
     #[serde(skip)]
     address: Option<String>,
     name: Value,
@@ -431,11 +377,8 @@ struct Viewer {
 }
 
 impl Tools {
-    async fn attach(&self, name: &str, expected: Option<Uuid>) -> io::Result<Viewer> {
-        let (instance, address) = self.target(name).await?;
-        if expected.is_some_and(|id| id != instance) {
-            return Err(io::ErrorKind::NotFound.into());
-        }
+    async fn attach(&self, name: &str) -> io::Result<Viewer> {
+        let address = self.target(name).await?;
         let mut cmd = self.helper("herdr-core");
         cmd.args(["attach", &address, "--history", "0"]);
         let (master, attachment) = spawn_pty(
@@ -566,8 +509,8 @@ async fn change_session(
             cmd.args(["--interactive", "--"]);
             (name, cmd)
         }
-        Request::Attach { name, instance_id } => {
-            let viewer = tools.attach(&name, instance_id).await?;
+        Request::Attach { name } => {
+            let viewer = tools.attach(&name).await?;
             return Ok(Some((name, viewer)));
         }
         Request::Stop { name } => {
@@ -580,7 +523,7 @@ async fn change_session(
     };
     cmd.arg(&name);
     run(cmd).await?;
-    let viewer = tools.attach(&name, None).await?;
+    let viewer = tools.attach(&name).await?;
     Ok(Some((name, viewer)))
 }
 
@@ -1008,7 +951,7 @@ esac
     }
 
     #[tokio::test]
-    async fn exact_attach_does_not_follow_a_reused_name() {
+    async fn resolve_live_names_to_local_core_addresses() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
         let root = dir.join("sessions");
@@ -1024,30 +967,14 @@ esac
             &dir.join("kantutani"),
             r#"#!/bin/sh
 test "$1" = list || exit 1
-echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","address":"t7"}]'
+echo '[{"name":"fix-login","agent":"codex","cwd":"/code/site","state":"live","address":"t1b"}]'
 "#,
         );
-        let old = Uuid::new_v4();
-        let current = Uuid::new_v4();
-        let record = root.join("fix-login/session.json");
-        fs::write(
-            &record,
-            json!({"instance":current,"address":"t7"}).to_string(),
-        )
-        .unwrap();
-        assert!(matches!(tools.attach("fix-login",Some(old)).await,
-            Err(error) if error.kind()==io::ErrorKind::NotFound));
-        assert_eq!(
-            tools.target("fix-login").await.unwrap(),
-            (current, "t7".to_string())
-        );
-        // A replacement between the list and the record read must fail closed.
-        fs::write(
-            &record,
-            json!({"instance":current,"address":"t8"}).to_string(),
-        )
-        .unwrap();
-        assert!(tools.target("fix-login").await.is_err());
+        assert_eq!(tools.target("fix-login").await.unwrap(), "t1b");
+        assert!(tools.target("absent").await.is_err());
+        for invalid in ["t", "t0", "t1a", "t1l", "box/t7", "--help", "name"] {
+            assert!(!local_address(invalid));
+        }
     }
 
     #[tokio::test]
@@ -1138,11 +1065,6 @@ case "$1" in
 esac"#,
         );
         fs::create_dir(dir.join("one")).unwrap();
-        fs::write(
-            dir.join("one/session.json"),
-            json!({"instance":Uuid::new_v4(),"address":"t1"}).to_string(),
-        )
-        .unwrap();
         let fifo = dir.join("herdr-core.events");
         nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
         let mut events = fs::OpenOptions::new()
@@ -1183,8 +1105,7 @@ exec cat "$KANTUTANI_HC.events"
             let list = receive(&mut client, "agents").await;
             assert_eq!(list["sessions"][0]["state"], "blocked");
             assert!(list["sessions"][0].get("address").is_none());
-            let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
-            let attach = json!({"type":"attach","name":"one","instanceId":instance});
+            let attach = json!({"type":"attach","name":"one"});
             write_json(&mut client, &attach).await.unwrap();
             let first = receive(&mut client, "snapshot").await;
             displayed(&mut client, "attached t1").await;
@@ -1305,19 +1226,10 @@ done
             .unwrap();
             let first = receive(&mut a, "snapshot").await;
             displayed(&mut a, "shared-ready").await;
-            // Devices opened by name. Home must join this same live instance.
-            let (instance, _) = tools.target("pair").await.unwrap();
-            let exact = tools.attach("pair", Some(instance)).await.unwrap();
-            assert!(matches!(tools.attach("pair",Some(Uuid::new_v4())).await,
-                Err(error) if error.kind()==io::ErrorKind::NotFound));
-            drop(exact);
-            // A separate Node can attach to the same Core terminal.
-            write_json(
-                &mut peer,
-                &json!({"type":"attach","name":"pair","instanceId":instance}),
-            )
-            .await
-            .unwrap();
+            // A separate Node can attach to the same Core terminal by name.
+            write_json(&mut peer, &json!({"type":"attach","name":"pair"}))
+                .await
+                .unwrap();
             let external = receive(&mut peer, "snapshot").await;
             let initial = displayed(&mut peer, "shared-ready").await;
             assert_eq!(external["bytes"], initial.len());
@@ -1363,12 +1275,9 @@ done
             // The one-shot CLI exits as soon as the host acknowledges input.
             let (mut once, stream) = tokio::io::duplex(65536);
             let send_once = async {
-                write_json(
-                    &mut once,
-                    &json!({"type":"attach","name":"pair","instanceId":instance}),
-                )
-                .await
-                .unwrap();
+                write_json(&mut once, &json!({"type":"attach","name":"pair"}))
+                    .await
+                    .unwrap();
                 let view = receive(&mut once, "snapshot").await;
                 displayed(&mut once, "seen-alone").await;
                 write_json(
@@ -1401,7 +1310,8 @@ done
                 _ = async {
                     tokio::join!(async {
                         let result = serve_client(server_a).await;
-                        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+                        // Dropping the viewer can interrupt either a status write or the input read.
+                        assert!(matches!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::BrokenPipe));
                         left.send(()).unwrap();
                     }, verify);
                 } => {}
@@ -1475,8 +1385,7 @@ while read -r line; do printf 'reply-%s\n' "$line"; done
                         json!({"type":"start","agent":agent,"name":"demo","cwd":"~"})
                     } else {
                         assert_eq!(list["sessions"][0]["name"], "demo");
-                        let instance = list["sessions"][0]["instanceId"].as_str().unwrap();
-                        json!({"type":"attach","name":"demo","instanceId":instance})
+                        json!({"type":"attach","name":"demo"})
                     };
                     write_json(&mut client, &request).await.unwrap();
                     let view = receive(&mut client, "snapshot").await;

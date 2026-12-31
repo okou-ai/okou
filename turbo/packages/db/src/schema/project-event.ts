@@ -47,7 +47,7 @@ export const projectEvents = pgTable(
     sortOrder: text("sort_order"),
     archived: boolean("archived"),
     lastArchivedAt: timestamp("last_archived_at"),
-    connectionId: uuid("connection_id"),
+    deviceId: uuid("connection_id"),
     path: text("path"),
     reorderTargetId: uuid("reorder_target_id"),
     reorderSide: text("reorder_side"),
@@ -64,7 +64,7 @@ export const projectEvents = pgTable(
       index("project_events_project_idx").on(table.projectId),
       check(
         "project_events_local_folder_pair_check",
-        sql`(${table.connectionId} IS NULL AND ${table.path} IS NULL) OR (${table.connectionId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
+        sql`(${table.deviceId} IS NULL AND ${table.path} IS NULL) OR (${table.deviceId} IS NOT NULL AND ${table.path} IS NOT NULL AND char_length(${table.path}) > 0)`,
       ),
     ];
   },

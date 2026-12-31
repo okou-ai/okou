@@ -44,21 +44,12 @@ interface Dialog {
 export type SessionAction = Exclude<AgentAction, { type: "list" | "install" }>;
 type Installation = { agent: Agent; status: "pending" | "failed" };
 
-function createSelection(standalone: boolean, catalog$: State<Catalog>) {
+function createSelection(standalone: boolean) {
   const params$ = standalone ? searchParams$ : panelRouteParams$;
   const key = standalone ? "session" : "pnl_agentSession";
-  const reference$ = computed((get) => {
-    return get(params$).get(standalone ? "agentRef" : "pnl_agentRef");
-  });
   const session$ = computed((get) => {
     if (!standalone && get(params$).get("pnl_tool") !== "agent") {
       return undefined;
-    }
-    const instance = get(reference$);
-    if (instance !== null) {
-      return get(catalog$).sessions.find((row) => {
-        return row.instanceId === instance && row.state !== "ended";
-      })?.name;
     }
     return get(params$).get(key) ?? undefined;
   });
@@ -67,7 +58,6 @@ function createSelection(standalone: boolean, catalog$: State<Catalog>) {
       return;
     }
     const params = new URLSearchParams(get(params$));
-    params.delete(standalone ? "agentRef" : "pnl_agentRef");
     if (name) {
       if (!standalone) {
         params.set("pnl_tool", "agent");
@@ -79,7 +69,7 @@ function createSelection(standalone: boolean, catalog$: State<Catalog>) {
     set(standalone ? replaceSearchParams$ : updatePanelSearchParams$, params);
   });
 
-  return { session$, select$, reference$ };
+  return { session$, select$ };
 }
 type Catalog = AgentCatalog & { latency?: number };
 
@@ -101,7 +91,8 @@ function sessionNameFromFolder(cwd: string) {
   if (!/[a-z0-9]/u.test(name)) {
     return "session";
   }
-  return /^[a-z]/u.test(name) && !/^t[0-9]+$/u.test(name)
+  return /^[a-z]/u.test(name) &&
+    !/^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/u.test(name)
     ? name
     : `session-${name}`.slice(0, maxSessionNameLength);
 }
@@ -257,10 +248,7 @@ export function createAgentPanel(
   projectCwd$?: Computed<string | undefined>,
 ) {
   const catalog$ = state<Catalog>({ sessions: [], agents: [] });
-  const { session$, select$, reference$ } = createSelection(
-    location === "standalone",
-    catalog$,
-  );
+  const { session$, select$ } = createSelection(location === "standalone");
   const phase$ = state<AgentPhase>("connecting");
   const input = createTerminalInput<AgentAction>();
   const screen$ = state<ReturnType<typeof createScreen> | null>(null);
@@ -277,7 +265,14 @@ export function createAgentPanel(
   const attach$ = command(({ get, set }) => {
     const { sessions } = get(catalog.view$);
     const requested = get(session$);
-    if (get(reference$) !== null && !requested) {
+    // A legacy standalone bookmark has no name and must not pick the
+    // first live terminal on this computer. Keep the guard until unnamed
+    // bookmarks are retired or migrated.
+    if (
+      location === "standalone" &&
+      !requested &&
+      get(searchParams$).has("agentRef")
+    ) {
       set(phase$, "unavailable");
       return;
     }
@@ -298,7 +293,6 @@ export function createAgentPanel(
     set(input.send$, {
       type: "attach",
       name: session.name,
-      instanceId: session.instanceId,
     });
   });
 
@@ -320,9 +314,7 @@ export function createAgentPanel(
   const clearSelection$ = command(
     ({ get, set }, phase: "empty" | "unavailable") => {
       set(phase$, phase);
-      if (get(reference$) === null) {
-        set(select$, undefined);
-      }
+      set(select$, undefined);
       if (get(dialog.dialog$)?.kind === "end") {
         set(dialog.showDialog$, null);
       }
@@ -359,7 +351,7 @@ export function createAgentPanel(
       };
     }),
     ...dialog,
-    sync$: agentSync(connection, phase$, session$, reference$, attach$),
+    sync$: agentSync(connection, phase$, session$, attach$),
     action$,
   });
 }
@@ -368,23 +360,21 @@ function agentSync(
   connection: ReturnType<typeof createTerminalStream>,
   phase$: State<AgentPhase>,
   session$: Computed<string | undefined>,
-  reference$: Computed<string | null>,
   attach$: Command<void, []>,
 ) {
   return command(
     (
       { get, set },
-      connectionId: string,
+      deviceId: string,
       selectionChanged: boolean,
       signal: AbortSignal,
       passive?: boolean,
     ) => {
       if (
         !get(connection.opened$) ||
-        (!passive && get(phase$) === "denied" && selectionChanged) ||
-        (selectionChanged && get(reference$) !== null)
+        (!passive && get(phase$) === "denied" && selectionChanged)
       ) {
-        set(connection.open$, connectionId, signal, passive);
+        set(connection.open$, deviceId, signal, passive);
         return;
       }
       const phase = get(phase$);

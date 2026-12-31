@@ -1,4 +1,5 @@
 import {
+  CLIENT_TYPE_APP,
   CLIENT_TYPE_DESKTOP,
   CLIENT_TYPE_IOS,
   CLIENT_TYPE_ANDROID,
@@ -53,7 +54,7 @@ export function isTransformableStatus(status: number): boolean {
 /**
  * Returns the response transforms to apply, in registry order, so that a
  * native build up to each transform's `maxVersion` receives the response shape
- * it was built against. Only `2xx` responses to exact `Desktop`, `iOS` or `Android`
+ * it was built against. Only `2xx` responses to exact `App`, `Desktop`, `iOS` or `Android`
  * requests with a stable `x.y.z` version are transformed; every other request
  * selects nothing.
  */
@@ -67,7 +68,8 @@ export function selectClientResponseTransforms({
   status,
 }: ClientResponseTransformRequest): readonly ClientResponseTransform[] {
   if (
-    (client !== CLIENT_TYPE_DESKTOP &&
+    (client !== CLIENT_TYPE_APP &&
+      client !== CLIENT_TYPE_DESKTOP &&
       client !== CLIENT_TYPE_IOS &&
       client !== CLIENT_TYPE_ANDROID) ||
     version === undefined ||
@@ -80,14 +82,10 @@ export function selectClientResponseTransforms({
     return [];
   }
 
+  const owner = client.toLowerCase();
   return transforms.filter((entry) => {
     if (
-      entry.client !==
-        (client === CLIENT_TYPE_IOS
-          ? "ios"
-          : client === CLIENT_TYPE_ANDROID
-            ? "android"
-            : "desktop") ||
+      entry.client !== owner ||
       entry.method !== method ||
       entry.path !== path ||
       entry.status !== status

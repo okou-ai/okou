@@ -62,7 +62,7 @@ public enum HostAuthorityFailure: Sendable {
 
 public struct RuntimeState: Sendable {
   public var status = "offline"
-  public var connectionId: String?
+  public var deviceId: String?
   public var lastError: String?
   public var authorityFailure: HostAuthorityFailure?
   public var updateRequired = false
@@ -355,7 +355,7 @@ public actor HostRuntime {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
-    await node.setConnectionId(connection.id)
+    await node.setDeviceId(connection.id)
     let requests = await node.startPresence(connection.channel, endpointId: connection.endpointId)
     presenceTask = Task {
       for await message in requests {
@@ -367,7 +367,7 @@ public actor HostRuntime {
       await node.setIrohRelays(relays, token: registration.irohRelayToken)
     }
     lastObservedState = advertisedFingerprint(advertised)
-    state.connectionId = connection.id
+    state.deviceId = connection.id
     state.status = "connecting"
     state.lastError = nil
     await publish()
@@ -424,7 +424,7 @@ public actor HostRuntime {
     }
     connection = nil
     state.status = "offline"
-    state.connectionId = nil
+    state.deviceId = nil
     state.accessState = nil
     await publish()
   }
@@ -815,7 +815,7 @@ public actor HostRuntime {
       guard running, acceptingCommands, generation == current else { return nil }
       guard (200..<300).contains(response.status) else { return nil }
       let directory = try response.decode(RemoteDeviceDirectory.self)
-      return RemoteDeviceAccessState.from(directory: directory, connectionId: connection.id)
+      return RemoteDeviceAccessState.from(directory: directory, deviceId: connection.id)
     } catch {
       // Remote access indicator sync is best-effort; never disrupt host liveness.
       return nil

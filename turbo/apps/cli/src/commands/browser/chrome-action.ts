@@ -1,3 +1,4 @@
+import { readDeviceTarget } from "@okouai/api-contracts/validators/device-id";
 import { open, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -36,7 +37,7 @@ const reply = object({
 });
 
 const payload = strictObject({
-  connectionId: uuid(),
+  deviceId: uuid(),
   profileId: uuid(),
   args: record(string(), unknown()).default({}),
   file: string().min(1).optional(),
@@ -71,13 +72,13 @@ async function receive(
 // The Chrome channel can only identify a download. Read the saved bytes
 // through the same computer's independently checked Control file service.
 async function readDownload(
-  connectionId: string,
+  deviceId: string,
   endpointId: string,
   download: SavedDownload,
   signal: AbortSignal,
 ) {
   const tunnel = await openCliTunnel({
-    connectionId,
+    deviceId,
     service: "control",
     services: ["svc:fs"],
   });
@@ -218,10 +219,10 @@ function parseRequest(op: string, request: unknown) {
     throw new Error(
       "Use okou browser use to bind the tab and agent-browser --session <session> for page operations. Use agent-browser plugin run okou capabilities.get for profile operations.",
     );
-  const parsed = payload.safeParse(request);
+  const parsed = payload.safeParse(readDeviceTarget(request));
   if (!parsed.success)
     throw new Error(
-      "Use --payload with an exact connectionId and profileId (UUIDs), optional args object, file or out. See agent-browser plugin run okou help.",
+      "Use --payload with an exact deviceId and profileId (UUIDs), optional args object, file or out. See agent-browser plugin run okou help.",
     );
   const { args, file, out } = parsed.data;
   if (
@@ -250,7 +251,7 @@ function parseRequest(op: string, request: unknown) {
 
 export async function performChromeAction(op: string, request: unknown) {
   const {
-    connectionId,
+    deviceId,
     profileId,
     args,
     file: source,
@@ -269,7 +270,7 @@ export async function performChromeAction(op: string, request: unknown) {
     }
     deadline.throwIfAborted();
     const tunnel = await openCliTunnel({
-      connectionId,
+      deviceId,
       service: "control",
       services: ["svc:chrome"],
     });
@@ -301,7 +302,7 @@ export async function performChromeAction(op: string, request: unknown) {
                 if (download.ref !== args.download)
                   throw new Error("Chrome download reference changed.");
                 return readDownload(
-                  connectionId,
+                  deviceId,
                   tunnel.session.welcome.endpointId,
                   download,
                   AbortSignal.any([deadline, abort.signal]),
@@ -310,7 +311,7 @@ export async function performChromeAction(op: string, request: unknown) {
             : undefined,
         );
         return {
-          connectionId,
+          deviceId,
           profileId,
           op,
           result:

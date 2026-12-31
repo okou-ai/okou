@@ -19,7 +19,7 @@ export const workspaces = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
-    connectionId: uuid("connection_id")
+    deviceId: uuid("connection_id")
       .references(
         () => {
           return computerUseHosts.id;
@@ -46,14 +46,14 @@ export const workspaces = pgTable(
       uniqueIndex("uq_workspaces_org_user_connection_path").on(
         table.orgId,
         table.userId,
-        table.connectionId,
+        table.deviceId,
         table.path,
       ),
       index("idx_workspaces_user_active_last_used")
         .on(table.orgId, table.userId, table.lastUsedAt.desc(), table.id.desc())
         .where(sql`${table.archivedAt} IS NULL`),
       index("idx_workspaces_connection_active")
-        .on(table.connectionId)
+        .on(table.deviceId)
         .where(sql`${table.archivedAt} IS NULL`),
       check(
         "workspaces_path_non_empty_check",

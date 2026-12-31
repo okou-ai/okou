@@ -29,12 +29,10 @@ const hostsListInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const hostReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { hostId: connectionId } = get(
-    pathParamsOf(computerUseHostsContract.get),
-  );
+  const { hostId: deviceId } = get(pathParamsOf(computerUseHostsContract.get));
   const host = await set(
     readComputerUseHost$,
-    { ...get(hostOwner$), connectionId },
+    { ...get(hostOwner$), deviceId },
     signal,
   );
   signal.throwIfAborted();

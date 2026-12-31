@@ -494,11 +494,7 @@ function useWorkspacePanel(): WorkspacePanel {
       open: true,
       fullscreen: nodeFullscreen,
       content: (
-        <RemoteNodeSidebar
-          key={JSON.stringify([node.deviceId, node.connectionId])}
-          target={node}
-          onClose={close}
-        />
+        <RemoteNodeSidebar key={node.deviceId} target={node} onClose={close} />
       ),
     };
   }

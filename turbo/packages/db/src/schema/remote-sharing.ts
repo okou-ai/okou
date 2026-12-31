@@ -17,7 +17,7 @@ import { computerUseHosts } from "./computer-use-host";
 export const remoteShares = pgTable(
   "remote_shares",
   {
-    connectionId: uuid("connection_id")
+    deviceId: uuid("connection_id")
       .primaryKey()
       .references(
         () => {
@@ -42,7 +42,7 @@ export const remoteShares = pgTable(
 export const remoteMemberGrants = pgTable(
   "remote_member_grants",
   {
-    connectionId: uuid("connection_id").notNull(),
+    deviceId: uuid("connection_id").notNull(),
     userId: text("user_id").notNull(),
     service: text("service")
       .$type<"exec" | "fs" | "forward" | "desktop">()
@@ -54,10 +54,10 @@ export const remoteMemberGrants = pgTable(
     return [
       foreignKey({
         name: "remote_member_grants_share_fk",
-        columns: [t.connectionId],
-        foreignColumns: [remoteShares.connectionId],
+        columns: [t.deviceId],
+        foreignColumns: [remoteShares.deviceId],
       }).onDelete("cascade"),
-      primaryKey({ columns: [t.connectionId, t.userId, t.service] }),
+      primaryKey({ columns: [t.deviceId, t.userId, t.service] }),
       check(
         "remote_member_service",
         sql`${t.service} IN ('exec','fs','forward','desktop')`,
@@ -75,7 +75,7 @@ export const remoteMemberGrants = pgTable(
 export const remoteMemberVersions = pgTable(
   "remote_member_versions",
   {
-    connectionId: uuid("connection_id").notNull(),
+    deviceId: uuid("connection_id").notNull(),
     userId: text("user_id").notNull(),
     memberId: uuid("member_id").defaultRandom().notNull(),
     control: integer("control").default(0).notNull(),
@@ -85,10 +85,10 @@ export const remoteMemberVersions = pgTable(
     return [
       foreignKey({
         name: "remote_member_versions_share_fk",
-        columns: [t.connectionId],
-        foreignColumns: [remoteShares.connectionId],
+        columns: [t.deviceId],
+        foreignColumns: [remoteShares.deviceId],
       }).onDelete("cascade"),
-      primaryKey({ columns: [t.connectionId, t.userId] }),
+      primaryKey({ columns: [t.deviceId, t.userId] }),
     ];
   },
 );
@@ -102,13 +102,13 @@ export const remotePipes = pgTable(
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
     ownerId: text("owner_id").notNull(),
-    connectionId: uuid("connection_id").notNull(),
+    deviceId: uuid("connection_id").notNull(),
     services: text("services").array().notNull(),
     expiresAt: timestamp("expires_at").notNull(),
   },
   (t) => {
     return [
-      index("remote_pipes_connection").on(t.connectionId, t.userId),
+      index("remote_pipes_connection").on(t.deviceId, t.userId),
       index("remote_pipes_member").on(t.orgId, t.userId),
       index("remote_pipes_expiry").on(t.expiresAt),
     ];

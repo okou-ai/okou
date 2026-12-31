@@ -44,10 +44,7 @@ export const nodeAccessVersion$ = command(
       .select(fields)
       .from(versions)
       .where(
-        and(
-          eq(versions.connectionId, host.id),
-          eq(versions.userId, actor.userId),
-        ),
+        and(eq(versions.deviceId, host.id), eq(versions.userId, actor.userId)),
       );
     signal.throwIfAborted();
     if (existing) {
@@ -60,7 +57,7 @@ export const nodeAccessVersion$ = command(
       .select(
         db
           .select({
-            connectionId: shares.connectionId,
+            deviceId: shares.deviceId,
             userId: sql`${actor.userId}::text`
               .mapWith(versions.userId)
               .as("user_id"),
@@ -82,7 +79,7 @@ export const nodeAccessVersion$ = command(
           .for("share", { of: shares }),
       )
       .onConflictDoUpdate({
-        target: [versions.connectionId, versions.userId],
+        target: [versions.deviceId, versions.userId],
         set: { userId: actor.userId },
       })
       .returning(fields);
@@ -92,14 +89,14 @@ export const nodeAccessVersion$ = command(
 );
 
 export const nodeMemberVersions$ = command(
-  async ({ get }, connectionId: string, signal: AbortSignal) => {
+  async ({ get }, deviceId: string, signal: AbortSignal) => {
     const rows = await get(db$)
       .select(fields)
       .from(versions)
-      .innerJoin(shares, eq(shares.connectionId, versions.connectionId))
+      .innerJoin(shares, eq(shares.deviceId, versions.deviceId))
       .where(
         and(
-          eq(versions.connectionId, connectionId),
+          eq(versions.deviceId, deviceId),
           or(
             eq(shares.organization, true),
             sql`${versions.userId} = ANY(${shares.members})`,

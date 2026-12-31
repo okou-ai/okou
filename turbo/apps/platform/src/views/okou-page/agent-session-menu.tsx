@@ -105,7 +105,7 @@ function AgentSessionGroup({
       {sessions.map((session) => {
         return (
           <DropdownMenuItem
-            key={session.instanceId}
+            key={session.key}
             onClick={() => {
               open(session);
             }}
@@ -119,7 +119,7 @@ function AgentSessionGroup({
       {!sessions.length && !offline && (
         <DropdownMenuItem
           onClick={() => {
-            panel(undefined, { type: "agent", connectionId: id });
+            panel(undefined, { type: "agent", deviceId: id });
           }}
         >
           <PanelRightOpen />

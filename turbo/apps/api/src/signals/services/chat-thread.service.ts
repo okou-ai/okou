@@ -451,7 +451,7 @@ function preparedOrdinaryThread(
     selectedModel: plan.values.selectedModel,
     modelSettings: read.modelSettings,
     codexServiceTier: args.codexServiceTier,
-    workspace: args.workspace ?? null,
+    workspace: plan.values.workspace,
     createdAt: read.at,
   });
   return {

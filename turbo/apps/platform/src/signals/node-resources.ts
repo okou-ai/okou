@@ -140,14 +140,14 @@ export function createResourceMonitor(location: "sidebar" | "standalone") {
   const viewer$ = state<ResourceViewer>(undefined);
   const resetViewer$ = resetSignal();
   const start$ = command(
-    async ({ get, set }, connectionId: string, parent: AbortSignal) => {
+    async ({ get, set }, deviceId: string, parent: AbortSignal) => {
       const devices = await get(remoteDeviceDirectory$);
       parent.throwIfAborted();
-      const { device } = terminalDevice(devices, connectionId);
+      const { device } = terminalDevice(devices, deviceId);
       if (!device?.supportsResources) {
         return;
       }
-      const id = location === "sidebar" ? device.id : connectionId;
+      const id = location === "sidebar" ? device.id : deviceId;
       const follow = () => {
         const signal = set(resetViewer$, parent);
         if (document.hidden) {

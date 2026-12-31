@@ -7,7 +7,7 @@ enum FixtureBodyFields {
   static func accepts(_ fields: Fields, method: String, path: String) -> Bool {
     switch (method, path) {
     case ("POST", "/api/projects"):
-      return (fields["connectionId"] == nil) == (fields["path"] == nil)
+      return (fields["deviceId"] == nil) == (fields["path"] == nil)
         && workspacePath(fields["path"])
     case ("PATCH", "/api/projects/:id"):
       return (fields["name"] == nil) != (fields["archived"] == nil)

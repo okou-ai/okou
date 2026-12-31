@@ -115,9 +115,7 @@ internal fun computerPage(browser: ProjectFolderBrowser, source: ProjectComputer
                                     ),
                                 )
                             }
-                            itemsIndexed(group, key = { _, it -> it.connectionId }) {
-                                index,
-                                computer ->
+                            itemsIndexed(group, key = { _, it -> it.deviceId }) { index, computer ->
                                 OkouGroupedItem(
                                     index,
                                     group.size,
@@ -135,7 +133,7 @@ internal fun computerPage(browser: ProjectFolderBrowser, source: ProjectComputer
                                             keyboard?.hide()
                                             browser.page =
                                                 ProjectFolderBrowser.Page(
-                                                    computer.connectionId,
+                                                    computer.deviceId,
                                                     computer.name,
                                                     null,
                                                 )
@@ -158,7 +156,7 @@ internal fun directoryPage(
     onComputerAccessLost: (String) -> Unit,
     back: () -> Unit,
 ): EditorPage {
-    val missing = source == null || source.removed(page.connectionId)
+    val missing = source == null || source.removed(page.deviceId)
     val read = if (missing) Read.Revoked else page.read
     val pending = page.request
     val ready = source?.devices != null
@@ -166,12 +164,12 @@ internal fun directoryPage(
         if (missing) {
             page.revoke()
         } else if (pending != null && ready) {
-            val result = source.list(page.connectionId, pending.path)
+            val result = source.list(page.deviceId, pending.path)
             ensureActive()
             page.complete(pending, result)
-            if (page.read == Read.Revoked) onComputerAccessLost(page.connectionId)
+            if (page.read == Read.Revoked) onComputerAccessLost(page.deviceId)
         }
-        if (page.read == Read.Revoked && editor.folder?.connectionId == page.connectionId) {
+        if (page.read == Read.Revoked && editor.folder?.deviceId == page.deviceId) {
             editor.revoked = true
         }
     }
@@ -187,8 +185,7 @@ internal fun directoryPage(
             page.open(input.text.toString())
         }
     }
-    val name =
-        source?.devices?.firstOrNull { it.connectionId == page.connectionId }?.name ?: page.name
+    val name = source?.devices?.firstOrNull { it.deviceId == page.deviceId }?.name ?: page.name
     return EditorPage(
         R.string.project_folder_choose,
         depth = 2,
@@ -216,7 +213,7 @@ internal fun directoryPage(
                     else if (enabled) {
                         page.selection?.let {
                             editor.selectFolder(
-                                ProjectFolder(page.connectionId, it.path, it.home, name),
+                                ProjectFolder(page.deviceId, it.path, it.home, name),
                             )
                         }
                     }

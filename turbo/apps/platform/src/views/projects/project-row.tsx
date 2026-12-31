@@ -183,7 +183,7 @@ interface ProjectMenuProps {
 type ProjectPopupProps = Pick<ProjectChatThreadListRow, "project" | "expanded">;
 
 export function ProjectMenuPopup({ row }: { row: ProjectChatThreadListRow }) {
-  if (row.project.connectionId && row.project.path) {
+  if (row.project.deviceId && row.project.path) {
     return <LocalProjectMenu project={row.project} expanded={row.expanded} />;
   }
   return <ProjectMenuContent project={row.project} expanded={row.expanded} />;
@@ -191,7 +191,7 @@ export function ProjectMenuPopup({ row }: { row: ProjectChatThreadListRow }) {
 
 function LocalProjectMenu(props: ProjectPopupProps) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const device = projectDevice(devices, props.project.connectionId);
+  const device = projectDevice(devices, props.project.deviceId);
   return <ProjectMenuContent {...props} device={device} />;
 }
 

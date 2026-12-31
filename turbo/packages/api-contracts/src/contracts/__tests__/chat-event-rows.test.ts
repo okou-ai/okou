@@ -387,7 +387,7 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
 
   it("keeps the text, quote and complete Agent references when a target is incomplete", () => {
     const deviceId = crypto.randomUUID();
-    const agent = { type: "agent_session", deviceId, sessionName: "home-2" };
+    const agent = { type: "agent_session", deviceId, name: "home-2" };
     const unnamed = {
       type: "local_agent",
       connectionId: deviceId,
@@ -411,7 +411,7 @@ describe("canonical row projection preserves the public ChatEvent contract", () 
               note: [
                 text,
                 unnamed,
-                { type: "agent_session", sessionName: "unknown" },
+                { type: "agent_session", name: "unknown" },
                 agent,
               ],
             },

@@ -10,13 +10,8 @@ export function ProjectIcon({
   readonly project: Project;
   readonly expanded?: boolean;
 }) {
-  if (project.connectionId && project.path) {
-    return (
-      <ProjectComputer
-        connectionId={project.connectionId}
-        title={project.path}
-      />
-    );
+  if (project.deviceId && project.path) {
+    return <ProjectComputer deviceId={project.deviceId} title={project.path} />;
   }
   const Icon = expanded ? FolderOpen : Folder;
   return <Icon size={16} className="opacity-70" />;

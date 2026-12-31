@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   array,
   boolean,
@@ -48,7 +49,7 @@ const workspaceResponseSchema = object({
 }).strict();
 
 const workspaceUpsertBodySchema = object({
-  connectionId: uuid(),
+  deviceId: uuid(),
   path: chatThreadWorkspacePathSchema,
   name: workspaceNameSchema.optional(),
 }).strict();
@@ -87,7 +88,7 @@ export const workspacesContract = c.router({
     method: "POST",
     path: "/api/workspaces",
     headers: authHeadersSchema,
-    body: workspaceUpsertBodySchema,
+    body: deviceRequest(workspaceUpsertBodySchema),
     responses: {
       200: workspaceResponseSchema,
       400: apiErrorSchema,

@@ -88,7 +88,6 @@ function servicePolicyChange(
     type: "remote_device",
     action: "device.access_changed",
     deviceId,
-    connectionId: deviceId,
     connectionKind: sql`saved.host_kind`,
     details: auditDetailsSql({
       displayName: sql`saved.display_name`,
@@ -108,7 +107,7 @@ function servicePolicyChange(
           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
         )
         FROM ${grants}
-        WHERE ${grants.connectionId}=owned.id AND ${grants.service} IN (VALUES ${selected})),
+        WHERE ${grants.deviceId}=owned.id AND ${grants.service} IN (VALUES ${selected})),
       owned.access_allowed AND
         (owned.access_expires_at IS NULL OR owned.access_expires_at > ${cutoff}),
       false)`;

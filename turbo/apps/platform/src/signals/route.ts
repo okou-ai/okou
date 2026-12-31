@@ -107,6 +107,17 @@ export function panelQuery(params: URLSearchParams) {
       return isPanelParam(key) && key !== "pnl_pinned";
     }),
   );
+  // Retire this conversion once saved tabs and links using the previous
+  // device key are migrated or expired.
+  const legacy = panel.get("pnl_connectionId");
+  if (panel.get("pnl_type") === "node" && legacy !== null) {
+    const id = panel.get("pnl_deviceId");
+    panel.delete("pnl_connectionId");
+    if (id !== null && id !== legacy) {
+      return "";
+    }
+    panel.set("pnl_deviceId", legacy);
+  }
   return panel.toString();
 }
 

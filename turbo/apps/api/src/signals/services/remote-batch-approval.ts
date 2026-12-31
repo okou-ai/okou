@@ -117,7 +117,6 @@ function batchWrite(
     type: "remote_device",
     action: "device.access_changed",
     deviceId: sql`d.id`,
-    connectionId: sql`d.id`,
     connectionKind: sql`d.host_kind`,
     details: auditDetailsSql({
       displayName: sql`d.display_name`,

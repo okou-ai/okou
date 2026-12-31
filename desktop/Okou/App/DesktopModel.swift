@@ -148,12 +148,12 @@ final class DesktopModel: ObservableObject {
     guard let identity = lastSessionIdentity, let org = identity.organizationId else { return nil }
     return "localHost.\(identity.userId).\(org)"
   }
-  var localConnectionId: String? {
-    runtime.connectionId ?? localConnectionKey.flatMap { preferences.string($0) }
+  var localDeviceId: String? {
+    runtime.deviceId ?? localConnectionKey.flatMap { preferences.string($0) }
   }
   var chatComputer: DesktopChat.Computer {
     DesktopChat.Computer(
-      name: deviceName, version: version, connectionId: localConnectionId,
+      name: deviceName, version: version, deviceId: localDeviceId,
       status: runtime.status, permissionsReady: permissionsReady, chromeAvailable: chromeAvailable,
       chromeProfiles: chromeProfiles.count, computersAvailable: computersAvailable,
       canCheckForUpdates: canCheckForUpdates, availableUpdateVersion: availableUpdateVersion,
@@ -277,7 +277,7 @@ final class DesktopModel: ObservableObject {
         let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
-        if let id = state.connectionId, let key = self.localConnectionKey,
+        if let id = state.deviceId, let key = self.localConnectionKey,
           self.preferences.string(key) != id
         {
           try? self.preferences.set(key, .string(id))

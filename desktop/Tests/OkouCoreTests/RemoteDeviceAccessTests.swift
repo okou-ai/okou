@@ -16,8 +16,8 @@ final class RemoteDeviceAccessTests: XCTestCase {
       """.utf8)
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: data)
     XCTAssertEqual(
-      RemoteDeviceAccessState.from(directory: directory, connectionId: "node")?.displayName, "Build")
-    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, connectionId: "phone"))
+      RemoteDeviceAccessState.from(directory: directory, deviceId: "node")?.displayName, "Build")
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "phone"))
   }
 
   func testFormatRemainingUsesCalmAdaptiveUnits() {
@@ -138,7 +138,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
       "services":[{"service":"exec","action":"ask","expiresAt":null}]}]}
       """
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
-    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, connectionId: "mac"))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, deviceId: "mac"))
     XCTAssertEqual(state.serviceOptions, [.ask, .hour, .day, .week, .twoWeeks, .deny])
     XCTAssertEqual(ServiceAccessOption.twoWeeks.requestBody(),
       .object(["service": .string("control"), "action": .string("allow"), "expiresIn": .string("14d")]))
@@ -154,7 +154,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
       "resourcePolicy":{"action":"allow","expiresAt":null}}]}
       """
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
-    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, connectionId: "mac"))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, deviceId: "mac"))
     let expiry = try XCTUnwrap(RemoteDeviceAccessState.parseISO8601("2030-01-01T00:00:00Z"))
     XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Access still active")
     XCTAssertEqual(state.accessLabel(at: expiry), "Access still active")
@@ -170,7 +170,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
       "resourcePolicy":{"action":"deny","expiresAt":null}}]}
       """
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
-    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, connectionId: "mac"))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, deviceId: "mac"))
     XCTAssertEqual(
       state.services,
       [
@@ -179,7 +179,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
       ])
   }
 
-  func testDirectoryLookupMatchesDesktopHostConnection() {
+  func testDirectoryLookupMatchesTheComputerByDeviceId() {
     let directory = RemoteDeviceDirectory(devices: [
       .init(
         id: "phone", displayName: "Pixel", accessAllowed: false, accessExpiresAt: nil,
@@ -191,22 +191,23 @@ final class RemoteDeviceAccessTests: XCTestCase {
         id: "dev-unknown", displayName: "box", accessAllowed: true, accessExpiresAt: nil,
         connections: [
           .init(
-            id: "host-1", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil)
+            id: "dev-unknown", kind: .init(rawValue: "unknown"), displayName: "box", lastSeenAt: nil)
         ]),
       .init(
         id: "dev-mac", displayName: "lisa", accessAllowed: true,
         accessExpiresAt: "2026-12-10T15:00:00.000Z",
         connections: [
           .init(
-            id: "host-1", kind: .desktop, displayName: "lisa", lastSeenAt: nil)
+            id: "dev-mac", kind: .desktop, displayName: "lisa", lastSeenAt: nil)
         ], services: [.init(service: .exec, action: .allow, expiresAt: "2026-12-10T15:00:00.000Z")]),
     ])
 
-    let found = RemoteDeviceAccessState.from(directory: directory, connectionId: "host-1")
+    let found = RemoteDeviceAccessState.from(directory: directory, deviceId: "dev-mac")
     XCTAssertEqual(found?.deviceId, "dev-mac")
     XCTAssertEqual(found?.displayName, "lisa")
     XCTAssertEqual(found?.services.first?.action, .allow)
-    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, connectionId: "phone"))
-    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, connectionId: "host-missing"))
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "phone"))
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "dev-unknown"))
+    XCTAssertNil(RemoteDeviceAccessState.from(directory: directory, deviceId: "host-missing"))
   }
 }

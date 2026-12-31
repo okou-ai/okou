@@ -1,3 +1,4 @@
+import { readDeviceTarget } from "./device-id";
 import {
   localAgentMentionSchema,
   localAgentTarget,
@@ -20,6 +21,7 @@ import {
   iso,
   literal,
   number,
+  preprocess,
   object,
   record,
   string,
@@ -107,9 +109,16 @@ export const chatThreadWorkspacePathSchema = string()
   }, "Workspace path must not contain control characters");
 
 export const chatThreadWorkspaceSchema = object({
-  connectionId: uuid(),
+  deviceId: uuid(),
   path: chatThreadWorkspacePathSchema,
 }).strict();
+
+// Rehydrate older R2 snapshots and cached events, discarding the wire alias.
+// Remove after old writers retire and those records are rewritten or expire.
+export const storedWorkspace = preprocess(
+  readDeviceTarget,
+  object(chatThreadWorkspaceSchema.shape),
+);
 
 export const chatThreadSnapshotProjectionSchema = object({
   id: uuid(),
@@ -137,7 +146,7 @@ export const chatThreadSnapshotProjectionSchema = object({
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
   /** Optional only while retained R2 snapshots predate workspace metadata. */
-  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  workspace: storedWorkspace.nullable().optional(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -184,7 +193,7 @@ const ordinaryChatThreadEventSchema = object({
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
   /** On created and sort_touched, carries the thread's Desktop workspace binding. */
-  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  workspace: storedWorkspace.nullable().optional(),
   /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
   /** Wire-compat only for installed mobile clients; always true from current API. */
@@ -750,8 +759,8 @@ function draftReference(
   key: string,
 ): zInfer<typeof draftNote> {
   if (part.type === "agent_session") {
-    sessions[key] = { deviceId: part.deviceId, sessionName: part.sessionName };
-    return { type: "text", text: `@${part.sessionName}` };
+    sessions[key] = { deviceId: part.deviceId, name: part.name };
+    return { type: "text", text: `@${part.name}` };
   }
   if (part.type !== "remote_device") return part;
   return {
@@ -893,7 +902,7 @@ export const composerDraftSchema = object({
         return (
           span?.type === "text" &&
           !span.remoteDeviceId &&
-          span.text === `@${target.sessionName}`
+          span.text === `@${target.name}`
         );
       });
     },

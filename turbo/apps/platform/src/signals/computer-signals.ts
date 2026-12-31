@@ -15,7 +15,7 @@ export type ComputerSharing = "shared" | "sharedWithMe";
  * one unreachable host cannot hide every other computer's presence.
  */
 export interface ComputerSignals {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly name$: Computed<Promise<string | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
@@ -44,24 +44,24 @@ const connections$ = computed(async (get) => {
   return entries;
 });
 
-function createComputerSignals(connectionId: string): ComputerSignals {
+function createComputerSignals(deviceId: string): ComputerSignals {
   const entry$ = computed(async (get) => {
-    return (await get(connections$)).get(connectionId);
+    return (await get(connections$)).get(deviceId);
   });
   // Shared hosts do not expose owner presence.
   const owned$ = computed(async (get) => {
     const entry = await get(entry$);
     return entry !== undefined && !entry.sharedWithMe;
   });
-  const host$ = createRemoteHostDetail(connectionId, owned$);
+  const host$ = createRemoteHostDetail(deviceId, owned$);
   return {
-    connectionId,
+    deviceId,
     host$,
     kind$: computed(async (get) => {
       const entry = await get(entry$);
       return (
         entry?.connections.find((connection) => {
-          return connection.id === connectionId;
+          return connection.id === deviceId;
         })?.kind ?? null
       );
     }),
@@ -88,20 +88,19 @@ export const noComputerHost$: Computed<Promise<ComputerUseHost | null>> =
 // Rows keep their signals across directory refreshes, and a computer that
 // leaves the directory releases its signals with it.
 function createComputerSignalsRegistry() {
-  let byConnectionId = new Map<string, ComputerSignals>();
+  let byDeviceId = new Map<string, ComputerSignals>();
   return {
     reconcile(
-      connectionIds: Iterable<string>,
+      deviceIds: Iterable<string>,
     ): ReadonlyMap<string, ComputerSignals> {
       const next = new Map<string, ComputerSignals>();
-      for (const connectionId of connectionIds) {
+      for (const deviceId of deviceIds) {
         next.set(
-          connectionId,
-          byConnectionId.get(connectionId) ??
-            createComputerSignals(connectionId),
+          deviceId,
+          byDeviceId.get(deviceId) ?? createComputerSignals(deviceId),
         );
       }
-      byConnectionId = next;
+      byDeviceId = next;
       return next;
     },
   };

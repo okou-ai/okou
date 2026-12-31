@@ -250,9 +250,7 @@ export function useOpenDevice() {
   return (resource: DirectoryResource) => {
     open(
       resource,
-      resource.type === "node" && resource.connectionId
-        ? tabs?.get(resource.connectionId)
-        : undefined,
+      resource.type === "node" ? tabs?.get(resource.deviceId) : undefined,
     );
   };
 }
@@ -306,18 +304,12 @@ function DeviceRow({
       selected={
         !collapsed &&
         params.get("pnl_type") === "node" &&
-        (params.has("pnl_deviceId")
-          ? params.get("pnl_deviceId") === device.id
-          : device.connections.some((connection) => {
-              return connection.id === params.get("pnl_connectionId");
-            }))
+        params.get("pnl_deviceId") === device.id
       }
       onClick={() => {
         open({
           type: "node",
           deviceId: device.id,
-          connectionId:
-            device.connections.length === 1 ? paired?.id : undefined,
         });
       }}
     />
@@ -621,8 +613,8 @@ function AgentRows() {
                 !collapsed &&
                 params.get("pnl_type") === "node" &&
                 params.get("pnl_tool") === "agent" &&
-                params.get("pnl_connectionId") === row.host &&
-                params.get("pnl_agentRef") === row.instanceId
+                params.get("pnl_deviceId") === row.deviceId &&
+                params.get("pnl_agentSession") === row.name
               }
               onClick={() => {
                 open(row);

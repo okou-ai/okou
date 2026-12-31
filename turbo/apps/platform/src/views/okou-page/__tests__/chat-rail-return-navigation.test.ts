@@ -56,7 +56,7 @@ const projectId = "77777777-0000-4000-8000-000000000031";
 const timestamp = "2026-06-02T11:30:00Z";
 const sideChatQuery = `?pnl_type=chat&pnl_threadId=${incident.id}`;
 
-function mockLaunchProject(folder?: { connectionId: string; path: string }) {
+function mockLaunchProject(folder?: { deviceId: string; path: string }) {
   context.mocks.api(projectsContract.snapshot, ({ respond }) => {
     return respond(200, {
       projects: [
@@ -74,19 +74,19 @@ function mockLaunchProject(folder?: { connectionId: string; path: string }) {
   });
 }
 
-const connectionId = "11111111-1111-4111-8111-111111111111";
+const deviceId = "11111111-1111-4111-8111-111111111111";
 function mockLocalProject() {
   mockDeviceDirectory(context, () => {
     return {
       devices: [
         {
-          id: connectionId,
+          id: deviceId,
           displayName: "Studio Mac",
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
-              id: connectionId,
+              id: deviceId,
               kind: "desktop",
               displayName: "Studio Mac",
               lastSeenAt: null,
@@ -97,7 +97,7 @@ function mockLocalProject() {
     };
   });
   mockLaunchProject({
-    connectionId,
+    deviceId,
     path: "/work/launch",
   });
 }
@@ -498,7 +498,7 @@ test.each([
     click(git);
     await findFastControl("button", "Launch", panel);
     expect(location.pathname + location.search).toBe(
-      `${path}?pnl_type=node&pnl_tool=project&pnl_connectionId=${connectionId}&pnl_projectId=${projectId}`,
+      `${path}?pnl_type=node&pnl_tool=project&pnl_deviceId=${deviceId}&pnl_projectId=${projectId}`,
     );
   },
 );

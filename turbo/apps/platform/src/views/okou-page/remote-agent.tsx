@@ -278,15 +278,15 @@ type SetupSignals = Pick<
 interface SetupProps {
   readonly onInstall?: () => void;
   readonly panel: SetupSignals;
-  readonly connectionId: string;
+  readonly deviceId: string;
 }
 
 interface AgentPanelProps {
   readonly panel: AgentSignals;
-  readonly connectionId: string;
+  readonly deviceId: string;
 }
 
-function WorkingFolder({ panel, connectionId }: SetupProps) {
+function WorkingFolder({ panel, deviceId }: SetupProps) {
   const { t } = useTranslation();
   const signal = useViewSignal();
   const cwd = useGet(panel.cwd$);
@@ -324,7 +324,7 @@ function WorkingFolder({ panel, connectionId }: SetupProps) {
         onOpenChange={(next, details) => {
           if (next) {
             detach(
-              selectDevice(connectionId, cwd || null, signal),
+              selectDevice(deviceId, cwd || null, signal),
               Reason.DomCallback,
             );
           } else if (pathEditing && details.reason === "escape-key") {
@@ -355,7 +355,7 @@ function WorkingFolder({ panel, connectionId }: SetupProps) {
           </DialogHeader>
           <DesktopFolderPicker
             browser={browser}
-            connectionId={connectionId}
+            deviceId={deviceId}
             onConfirm={setCwd}
           />
         </DialogContent>
@@ -364,16 +364,16 @@ function WorkingFolder({ panel, connectionId }: SetupProps) {
   );
 }
 
-function useComputerName(connectionId: string) {
+function useComputerName(deviceId: string) {
   const devices = useLastResolved(remoteDeviceDirectory$);
-  return terminalDevice(devices, connectionId).device?.displayName;
+  return terminalDevice(devices, deviceId).device?.displayName;
 }
 
 function NewSessionFields({
   agents,
   selected,
   panel,
-  connectionId,
+  deviceId,
   defaultName,
   onInstall,
 }: SetupProps & {
@@ -433,7 +433,7 @@ function NewSessionFields({
           </SelectContent>
         </Select>
       </div>
-      <WorkingFolder panel={panel} connectionId={connectionId} />
+      <WorkingFolder panel={panel} deviceId={deviceId} />
       <label className="grid gap-1.5 text-sm">
         {t(($) => {
           return $.localAgent.name;
@@ -443,7 +443,7 @@ function NewSessionFields({
           placeholder={defaultName}
           autoComplete="off"
           maxLength={32}
-          pattern="(?!t[0-9]+$)[a-z][a-z0-9_\-]{0,31}"
+          pattern="(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_\-]{0,31}"
           title={t(($) => {
             return $.localAgent.format;
           })}
@@ -458,7 +458,7 @@ function NewSessionFields({
   );
 }
 
-function SessionDialog({ panel, connectionId }: AgentPanelProps) {
+function SessionDialog({ panel, deviceId }: AgentPanelProps) {
   const { t } = useTranslation();
   const dialog = useGet(panel.dialog$);
   const { name } = useGet(panel.view$);
@@ -494,7 +494,7 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
             </DialogDescription>
           )}
         </DialogHeader>
-        <SessionForm panel={panel} connectionId={connectionId} />
+        <SessionForm panel={panel} deviceId={deviceId} />
       </DialogContent>
     </Dialog>
   );
@@ -502,7 +502,7 @@ function SessionDialog({ panel, connectionId }: AgentPanelProps) {
 
 export function SessionForm({
   panel,
-  connectionId,
+  deviceId,
   pending = false,
   failed = false,
   onInstall,
@@ -548,7 +548,7 @@ export function SessionForm({
             agents={agents}
             selected={selected}
             panel={panel}
-            connectionId={connectionId}
+            deviceId={deviceId}
             defaultName={defaultName}
             onInstall={onInstall}
           />
@@ -616,9 +616,9 @@ export function CheckAgents({ panel }: Pick<SetupProps, "panel">) {
   );
 }
 
-function AgentSetupPanel({ panel, connectionId }: AgentPanelProps) {
+function AgentSetupPanel({ panel, deviceId }: AgentPanelProps) {
   const { t } = useTranslation();
-  const computer = useComputerName(connectionId);
+  const computer = useComputerName(deviceId);
   return (
     <div className="m-auto w-full max-w-sm text-center">
       <h2 className="text-xl font-semibold tracking-tight">
@@ -747,7 +747,7 @@ export function AgentChoices({ panel }: Pick<SetupProps, "panel">) {
   );
 }
 
-export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
+export function AgentPanel({ panel, deviceId }: AgentPanelProps) {
   const { t } = useTranslation();
   const { phase, agents, canInstall, sessions } = useGet(panel.view$);
   const mount = useSet(panel.mount$);
@@ -797,7 +797,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
         <ScrollArea.Root className="min-h-0 min-w-0 flex-1">
           <ScrollArea.Viewport focusable={false} className="size-full">
             <ScrollArea.Content className="flex min-h-full flex-col p-4 text-sm">
-              <AgentSetupPanel panel={panel} connectionId={connectionId} />
+              <AgentSetupPanel panel={panel} deviceId={deviceId} />
             </ScrollArea.Content>
           </ScrollArea.Viewport>
           <ScrollBar />
@@ -827,7 +827,7 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    reconnect(connectionId, signal);
+                    reconnect(deviceId, signal);
                   }}
                 >
                   {t(($) => {
@@ -838,16 +838,12 @@ export function AgentPanel({ panel, connectionId }: AgentPanelProps) {
           </div>
         )
       )}
-      <SessionDialog panel={panel} connectionId={connectionId} />
+      <SessionDialog panel={panel} deviceId={deviceId} />
     </section>
   );
 }
 
-export function StandaloneAgent({
-  connectionId,
-}: {
-  readonly connectionId: string;
-}) {
+export function StandaloneAgent({ deviceId }: { readonly deviceId: string }) {
   const { t } = useTranslation();
   const close = useSet(closeRemotePanel$);
   const { sessions, name, agents, phase, latency } = useGet(
@@ -878,7 +874,7 @@ export function StandaloneAgent({
   return (
     <RemoteViewport label={title}>
       <StandaloneSessionHeader
-        connectionId={connectionId}
+        deviceId={deviceId}
         icon={
           <Bot
             size={16}
@@ -910,7 +906,7 @@ export function StandaloneAgent({
         options={<AgentActions panel={standaloneAgent} />}
         onClose={close}
       />
-      <AgentPanel panel={standaloneAgent} connectionId={connectionId} />
+      <AgentPanel panel={standaloneAgent} deviceId={deviceId} />
     </RemoteViewport>
   );
 }

@@ -478,12 +478,12 @@ extension DesktopController {
   private func present(_ request: DesktopChatRequest) {
     switch request.action {
     case .agent:
-      guard model.canShow(.computers), let id = request.connectionId, let name = request.agentName
+      guard model.canShow(.computers), let id = request.deviceId, let name = request.agentName
       else { return }
       chatViewer.open(id: id, mode: .agent(name), sessionId: nil, model: model)
     case .desktop, .terminal:
-      guard model.canShow(.computers), let id = request.connectionId,
-        request.action == .terminal || id != model.localConnectionId
+      guard model.canShow(.computers), let id = request.deviceId,
+        request.action == .terminal || id != model.localDeviceId
       else { return }
       chatViewer.open(
         id: id, mode: request.action == .desktop ? .desktop : .terminal,

@@ -356,7 +356,7 @@ function preparationSnapshotQuery(
       predecessorRunId: lastThreadRunMeta.lastRunId,
       lastSessionHash: chatThreadSessionHashes.sessionHash,
       titled: threadTitled,
-      hasWorkspace: sql`${isNotNull(projects.connectionId)}`.mapWith(
+      hasWorkspace: sql`${isNotNull(projects.deviceId)}`.mapWith(
         pgBooleanDecoder,
       ),
       currentProject: currentProjectColumns,
@@ -533,7 +533,7 @@ export function enqueuedChatPreparationFactsSql(
         'predecessorRunId', ${lastThreadRunMeta.lastRunId},
         'lastSessionHash', ${chatThreadSessionHashes.sessionHash},
         'titled', ${threadTitled},
-        'hasWorkspace', ${isNotNull(projects.connectionId)},
+        'hasWorkspace', ${isNotNull(projects.deviceId)},
         'promptHistory', ${threadPromptHistorySql()},
         'runnerCandidates', ${requestOwnedRunnerCandidatesSql(input.chatThreadId)},
         'isPlatformTaskThread', ${platformTaskThreadCondition({

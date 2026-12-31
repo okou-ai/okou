@@ -775,7 +775,7 @@ describe("shared-thread-artifacts", () => {
     const mention = {
       type: "agent_session",
       deviceId: randomUUID(),
-      sessionName: "private-build",
+      name: "private-build",
     } as const;
     const msg = await sendVisibleMessage(member, "Review", undefined, [
       mention,
@@ -786,7 +786,7 @@ describe("shared-thread-artifacts", () => {
       "@Agent\n\nThe user quoted this part of your reply:\n\n> Review\n\n@Agent",
     );
     expect(JSON.stringify(messages)).not.toContain(mention.deviceId);
-    expect(JSON.stringify(messages)).not.toContain(mention.sessionName);
+    expect(JSON.stringify(messages)).not.toContain(mention.name);
   });
 
   it(

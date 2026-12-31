@@ -5,14 +5,14 @@ import type { RemoteTransferDirection } from "./rsync-client";
 
 /** Keep local paths and file I/O in the initiating process, outside the persistent daemon. */
 export async function runFileTransfer(options: {
-  readonly connectionId: string;
+  readonly deviceId: string;
   readonly direction: RemoteTransferDirection;
   readonly local: string;
   readonly remote: string;
   readonly reason: string;
   readonly stats?: boolean;
 }): Promise<void> {
-  const socket = await ensureRemoteDaemon(options.connectionId, "fs");
+  const socket = await ensureRemoteDaemon(options.deviceId, "fs");
   const child = spawn(
     process.env.OKOU_NODE_BIN ?? "okou-node",
     [

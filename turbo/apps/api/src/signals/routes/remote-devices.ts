@@ -268,7 +268,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const row = await set(
     updateRemoteDevice$,
-    { userId: owner.userId, orgId: owner.orgId, connectionId: deviceId },
+    { userId: owner.userId, orgId: owner.orgId, deviceId },
     get(activeAgentRun$),
     { displayName: body.data.displayName, nameCustomized: true },
     signal,
@@ -312,7 +312,7 @@ export const notifyDesktopHostsAccessChanged$ = command(
       const target = {
         userId: input.owner.userId,
         orgId: input.owner.orgId,
-        connectionId: host.id,
+        deviceId: host.id,
         hostKind: host.hostKind,
         endpointId: host.endpointId,
       };
@@ -448,7 +448,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
-    connectionId: deleted.id,
+    deviceId: deleted.id,
     hostKind: deleted.hostKind,
     endpointId: deleted.endpointId,
   });
@@ -512,7 +512,7 @@ const sendComputerUpdate$ = command(
     const result = await settle(
       set(requestComputerUpdate$, {
         ...host,
-        connectionId: host.id,
+        deviceId: host.id,
         endpointId: host.irohTransport.endpointId,
       }),
       signal,

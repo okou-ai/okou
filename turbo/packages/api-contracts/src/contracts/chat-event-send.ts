@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   boolean,
   discriminatedUnion,
@@ -86,17 +87,19 @@ const firstInputDestinationSchema = discriminatedUnion("kind", [
     kind: literal("project"),
     projectId: uuid().toLowerCase(),
   }).strict(),
-  object({
-    kind: literal("new_project"),
-    projectId: uuid().toLowerCase(),
-    name: projectSchema.shape.name,
-    connectionId: uuid().toLowerCase().optional(),
-    path: chatThreadWorkspacePathSchema.optional(),
-  })
-    .strict()
-    .refine(({ connectionId, path }) => {
-      return (connectionId === undefined) === (path === undefined);
-    }, "Provide both connectionId and path, or neither"),
+  deviceRequest(
+    object({
+      kind: literal("new_project"),
+      projectId: uuid().toLowerCase(),
+      name: projectSchema.shape.name,
+      deviceId: uuid().toLowerCase().optional(),
+      path: chatThreadWorkspacePathSchema.optional(),
+    })
+      .strict()
+      .refine(({ deviceId, path }) => {
+        return (deviceId === undefined) === (path === undefined);
+      }, "Provide both deviceId and path, or neither"),
+  ),
 ]);
 export type ProjectFirstInputDestination = zInfer<
   typeof firstInputDestinationSchema

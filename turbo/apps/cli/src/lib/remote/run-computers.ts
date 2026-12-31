@@ -7,9 +7,9 @@ function directory(runId: string) {
   return "/tmp/okou-computers-" + uuid().parse(runId);
 }
 
-export async function recordComputer(runId: string, connectionId: string) {
+export async function recordComputer(runId: string, deviceId: string) {
   try {
-    await mkdir(directory(runId) + "/" + uuid().parse(connectionId), {
+    await mkdir(directory(runId) + "/" + uuid().parse(deviceId), {
       recursive: true,
       mode: 0o700,
     });

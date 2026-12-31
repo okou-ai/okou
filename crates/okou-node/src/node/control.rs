@@ -25,7 +25,7 @@ pub struct NodeCommandOptions {
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
     pub installation_id: Option<String>,
-    /// Development/interop only: fixed node ID instead of the Desktop-configured connection ID.
+    /// Development/interop only: fixed node ID instead of the Desktop-configured device ID.
     pub dev_node_id: Option<String>,
     /// Development/interop only: `{"keys":[...]}` file instead of fetching from the API.
     pub dev_ticket_keys: Option<PathBuf>,
@@ -37,7 +37,7 @@ enum ControlMessage {
     #[serde(rename_all = "camelCase")]
     Configure {
         #[serde(rename = "hostId")]
-        connection_id: Option<String>,
+        device_id: Option<String>,
         #[serde(default)]
         installation_id: Option<String>,
         workspaces: Vec<Workspace>,
@@ -226,17 +226,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         };
         match message {
             ControlMessage::Configure {
-                connection_id,
+                device_id,
                 installation_id: configured_install_id,
                 workspaces,
                 permissions,
                 iroh_relays,
                 iroh_relay_token,
             } => {
-                let enabled = connection_id.is_some()
+                let enabled = device_id.is_some()
                     && permissions.screen_recording
                     && permissions.accessibility;
-                if !enabled || ctx.node_id() != connection_id {
+                if !enabled || ctx.node_id() != device_id {
                     chrome.stop(&ctx);
                 }
                 ctx.native_screen.send_if_modified(|active| {
@@ -246,7 +246,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
-                        state.node_id = connection_id;
+                        state.node_id = device_id;
                     }
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);

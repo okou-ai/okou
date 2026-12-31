@@ -206,7 +206,7 @@ export const chatThreadHandlers = [
     return respond(200, {
       workspace: {
         id: "w0000000-0000-4000-a000-000000000001",
-        connectionId: body.connectionId,
+        deviceId: body.deviceId,
         path: body.path,
         name: body.name ?? segments[segments.length - 1] ?? body.path,
         skillsRevision: 0,

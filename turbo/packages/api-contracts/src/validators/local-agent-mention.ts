@@ -4,7 +4,9 @@ import { literal, object, string, uuid } from "zod";
 // Match the new-session form and exclude terminal addresses.
 export const localAgentTarget = object({
   deviceId: uuid(),
-  sessionName: string().regex(/^(?!t[0-9]+$)[a-z][a-z0-9_-]{0,31}$/),
+  name: string().regex(
+    /^(?!t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$)[a-z][a-z0-9_-]{0,31}$/,
+  ),
 }).strict();
 
 // A distinct part lets previous readers skip this reference without parsing

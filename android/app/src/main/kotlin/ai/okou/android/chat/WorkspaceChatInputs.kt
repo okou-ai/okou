@@ -195,7 +195,7 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
                 }
     }
 
-internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)
+internal fun ConfirmedProject.skillProject() = SkillProject(id, deviceId, path)
 
 // A cached Project may lack folder metadata. The skills endpoint determines availability.
 internal fun ChatListUiState.skillWorkspace(
@@ -299,7 +299,7 @@ internal fun composerWorkspaceFiles(
     ComposerWorkspaceFiles(
         resolveFolder = { projectId ->
             val project = projectDetail(projectId)
-            val host = project.connectionId
+            val host = project.deviceId
             val root = project.path
             if (
                 project.id == projectId && project.archived != true && host != null && root != null

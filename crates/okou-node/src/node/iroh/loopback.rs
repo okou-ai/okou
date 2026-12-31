@@ -71,8 +71,8 @@ async fn start_on(
                     Some(_) = tasks.join_next() => {}
                     accepted = listener.accept(), if tasks.len() < 2 * MAX_STREAMS => {
                         let Ok((tcp, _)) = accepted else { break };
-                        if let Some(connection_id) = ctx.node_id() {
-                            tasks.spawn(handle(tcp, connection_id, ctx.clone(), identity.clone(), sessions.clone()));
+                        if let Some(device_id) = ctx.node_id() {
+                            tasks.spawn(handle(tcp, device_id, ctx.clone(), identity.clone(), sessions.clone()));
                         }
                     }
                 }
@@ -150,7 +150,7 @@ async fn reject_dial(ws: &mut Socket, reason: &'static str) {
 async fn authorize(
     ws: &mut Socket,
     ctx: &NodeContext,
-    connection_id: &str,
+    device_id: &str,
     nonce: Uuid,
 ) -> Result<(iroh::Endpoint, iroh::EndpointAddr), &'static str> {
     // Dial only the signed target, never arbitrary URLs supplied by a web page.
@@ -167,7 +167,7 @@ async fn authorize(
     if claims.service != Some(Service::Control) {
         return Err("wrong_service");
     }
-    if ctx.node_id().as_deref() != Some(connection_id) {
+    if ctx.node_id().as_deref() != Some(device_id) {
         return Err("host_changed");
     }
     let target_id = claims
@@ -192,7 +192,7 @@ async fn authorize(
 
 async fn handle(
     tcp: TcpStream,
-    connection_id: String,
+    device_id: String,
     ctx: Arc<NodeContext>,
     identity: IrohIdentity,
     sessions: Sessions,
@@ -212,16 +212,16 @@ async fn handle(
     let revoke = ctx.session_token();
     let deadline = Instant::now() + HANDSHAKE;
     let nonce = Uuid::new_v4();
-    let proof = format!("okou-loopback-v3\n{connection_id}\n{challenge}\n{nonce}");
+    let proof = format!("okou-loopback-v3\n{device_id}\n{challenge}\n{nonce}");
     let signature = identity.secret_key().sign(proof.as_bytes());
     let reply = json!({
-        "hostId": connection_id, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
+        "hostId": device_id, "nonce": nonce, "signature": URL_SAFE_NO_PAD.encode(signature.to_bytes())
     });
     let Ok(Ok(())) = timeout_at(deadline, ws.send(Message::text(reply.to_string()))).await else {
         return;
     };
     let (endpoint, target) =
-        match timeout_at(deadline, authorize(&mut ws, &ctx, &connection_id, nonce)).await {
+        match timeout_at(deadline, authorize(&mut ws, &ctx, &device_id, nonce)).await {
             Ok(Ok(authorized)) => authorized,
             Ok(Err(reason)) => return reject_dial(&mut ws, reason).await,
             Err(_) => return reject_dial(&mut ws, "authorization_timeout").await,

@@ -25,7 +25,7 @@ export function DeviceReference({
 }: {
   readonly part:
     | Pick<DeviceChip, "deviceId" | "nameSnapshot" | "chromeProfiles">
-    | Pick<LocalAgentChip, "deviceId" | "sessionName">;
+    | Pick<LocalAgentChip, "deviceId" | "name">;
   readonly picker?: DeviceChip;
   readonly threadId: string | undefined;
   readonly onRemove?: () => void;
@@ -37,7 +37,7 @@ export function DeviceReference({
     return item.id === part.deviceId;
   });
   const connection = device?.connections[0];
-  const agent = "sessionName" in part;
+  const agent = "name" in part;
   const chip = (
     <span
       className={inlineReferenceVariants({
@@ -62,7 +62,7 @@ export function DeviceReference({
         />
       )}
       <span className="max-w-40 truncate">
-        {agent ? `@${part.sessionName}` : part.nameSnapshot}
+        {agent ? `@${part.name}` : part.nameSnapshot}
       </span>
       {agent && device && (
         <span className="max-w-28 truncate text-muted-foreground">
@@ -96,13 +96,11 @@ export function DeviceReference({
     <FolderDeviceMenu
       inline
       device={device}
-      connectionId={connection.id}
+      deviceId={connection.id}
       signals={access}
       threadId={threadId}
       chromeProfiles={
-        picker && (
-          <ChromeProfilePicker chip={picker} connectionId={connection.id} />
-        )
+        picker && <ChromeProfilePicker chip={picker} deviceId={connection.id} />
       }
       onRemove={onRemove}
     >

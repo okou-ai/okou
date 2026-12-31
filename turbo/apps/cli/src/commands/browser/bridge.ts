@@ -33,7 +33,7 @@ async function readPort(pipe: Readable): Promise<number> {
 }
 
 export async function launchBrowserBridge(chrome?: {
-  connectionId: string;
+  deviceId: string;
   profileId: string;
   tab: string;
   key: string;
@@ -48,7 +48,7 @@ export async function launchBrowserBridge(chrome?: {
           entry,
           "browser",
           "__chrome",
-          chrome.connectionId,
+          chrome.deviceId,
           chrome.profileId,
           chrome.tab,
           chrome.key,

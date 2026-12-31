@@ -85,7 +85,7 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
     return `project:${part.projectId}`;
   }
   if (part.type === "agent_session") {
-    return `agent_session:${part.deviceId}:${part.sessionName}`;
+    return `agent_session:${part.deviceId}:${part.name}`;
   }
   if (part.type === "remote_device") {
     return `remote_device:${part.deviceId}`;
@@ -273,7 +273,7 @@ function inlineReferencePart(node: ProseMirrorNode): UserMessagePart | null {
     const parsed = localAgentMentionSchema.safeParse({
       type: "agent_session",
       deviceId: node.attrs.deviceId,
-      sessionName: node.attrs.sessionName,
+      name: node.attrs.name,
     });
     return parsed.success ? parsed.data : null;
   }
@@ -939,7 +939,7 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
         return serializeChatThreadMention(part.threadId, part.titleSnapshot);
       }
       if (part.type === "agent_session") {
-        return `@${part.sessionName}`;
+        return `@${part.name}`;
       }
       if (part.type === "remote_device") {
         return `@${part.nameSnapshot}`;
@@ -1006,7 +1006,7 @@ function restoredInlineReference(
   if (part.type === "agent_session") {
     return {
       type: LOCAL_AGENT_MENTION_NODE_NAME,
-      attrs: { deviceId: part.deviceId, sessionName: part.sessionName },
+      attrs: { deviceId: part.deviceId, name: part.name },
     };
   }
   if (part.type === "remote_device") {
@@ -1185,7 +1185,7 @@ export function messageDocumentToPrompt(value: unknown): string | null {
     } else if (part.type === "artifact") {
       inlineText += part.titleSnapshot;
     } else if (part.type === "agent_session") {
-      inlineText += `@${part.sessionName}`;
+      inlineText += `@${part.name}`;
     } else if (part.type === "remote_device") {
       inlineText += `@${part.nameSnapshot}`;
     } else if (part.type === "project") {
@@ -1222,7 +1222,7 @@ function nonTextInlinePartDisplay(
     return part.titleSnapshot;
   }
   if (part.type === "agent_session") {
-    return `@${part.sessionName}`;
+    return `@${part.name}`;
   }
   if (part.type === "project" || part.type === "remote_device") {
     return part.nameSnapshot;

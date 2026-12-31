@@ -50,10 +50,7 @@ function DeviceOption({
       )}
       onClick={() => {
         if (connection && !offline && !current) {
-          select(
-            device.id,
-            device.connections.length === 1 ? connection.id : undefined,
-          );
+          select(device.id);
         }
       }}
     >

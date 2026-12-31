@@ -53,7 +53,7 @@ internal data class ProjectCreation(
     fun matches(name: String, fromThreadId: String?, folder: ProjectFolder?): Boolean =
         request.name == name &&
             request.fromThreadId == fromThreadId &&
-            folder.matchesBinding(request.connectionId, request.path)
+            folder.matchesBinding(request.deviceId, request.path)
 }
 
 internal data class ProjectRenameRejection(val projectId: String, val eventId: String)
@@ -452,7 +452,7 @@ internal class ProjectListOwner(
                         eventId = id,
                         name = name,
                         fromThreadId = fromThreadId,
-                        connectionId = folder?.connectionId,
+                        deviceId = folder?.deviceId,
                         path = folder?.path,
                     )
                 }
@@ -518,7 +518,7 @@ internal class ProjectListOwner(
                     }
                     if (error is ApiFailure.Http && error.status == 404) {
                         // A missing source chat and a revoked share both return 404.
-                        if (request.connectionId != null) refreshComputers?.invoke()
+                        if (request.deviceId != null) refreshComputers?.invoke()
                     } else if (error.isWorkspaceSessionFailure()) {
                         onFailure(error)
                     }

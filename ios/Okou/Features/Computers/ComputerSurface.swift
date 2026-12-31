@@ -299,7 +299,7 @@ final class ComputerStream: Identifiable {
     guard !closed else { return }
     frame = value
     if mode == .terminal, !value.current.isEmpty, let session {
-      resources?.viewer.recentTerminals[session.connectionID] = value.current
+      resources?.viewer.recentTerminals[session.deviceID] = value.current
     }
     if !value.canType { clipboard?.close() }
     if value.failure != nil { close() }
@@ -362,7 +362,7 @@ final class ComputerStream: Identifiable {
           if ComputerPicturePreview.enabled || ComputerPicturePreview.workspaceClient != nil {
             if let terminal {
               guard let resources else { throw CancellationError() }
-              try await terminal.run(resources.viewer.terminalPreview(for: session.connectionID))
+              try await terminal.run(resources.viewer.terminalPreview(for: session.deviceID))
             } else {
               try await preview()
             }
@@ -371,7 +371,7 @@ final class ComputerStream: Identifiable {
         #endif
         let data = try await authorize(in: view, request: .connect)
         let tunnel = ComputerTunnel(
-          offer: try ComputerOffer.parse(data, host: session.connectionID),
+          offer: try ComputerOffer.parse(data, host: session.deviceID),
           version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
             as? String ?? "ios",
           authorize: { id in

@@ -1,3 +1,4 @@
+import { projectDeviceTransforms } from "./device-workspace";
 import {
   chatThreadDraftArtifactTransforms,
   threadComposerDraftArtifactTransforms,
@@ -35,6 +36,7 @@ import type { ClientResponseTransform } from "./types";
 // Complete compatibility inventory for build-time checks. Runtime routes import
 // their own transforms directly and never load this aggregate registry.
 export const iosResponseTransforms: readonly ClientResponseTransform[] = [
+  ...projectDeviceTransforms,
   ...remoteDirectoryTransforms,
   ...imageModelPreferenceTransforms,
   ...modelListImagePreferenceTransforms,

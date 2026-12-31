@@ -90,7 +90,7 @@ private val ComposerDestinationPanelSaver =
                             add(selection.end.coerceIn(0, name.length))
                             add(field.overlongSubmission == field.normalizedName)
                             panel.editor.folder?.let {
-                                add(it.connectionId)
+                                add(it.deviceId)
                                 add(it.path)
                                 add(it.home)
                                 add(it.computerName)

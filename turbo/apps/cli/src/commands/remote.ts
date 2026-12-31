@@ -1,3 +1,5 @@
+import { LegacyDeviceOption } from "../lib/remote/device-option";
+import { readDeviceTarget } from "@okouai/api-contracts/validators/device-id";
 import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
 import { approvalOption } from "../lib/approval";
 import { requestChatAction } from "../lib/api/domains/chat-actions";
@@ -68,7 +70,7 @@ async function readDirectory(inspect?: string) {
       connection.id !== item.id
     ) {
       throw new Error(
-        "Remote device directory returned an invalid connection identity",
+        "Remote device directory returned an inconsistent device ID",
       );
     }
     const {
@@ -101,24 +103,24 @@ async function readDirectory(inspect?: string) {
   return { chatThreadId, connections };
 }
 
-type ResolvedConnection = Awaited<
+type ResolvedDevice = Awaited<
   ReturnType<typeof readDirectory>
 >["connections"][number];
 
-async function resolveConnection(
-  connectionId: string,
+async function resolveDevice(
+  deviceId: string,
   inspect = false,
-): Promise<ResolvedConnection> {
-  if (!uuid().safeParse(connectionId).success) {
+): Promise<ResolvedDevice> {
+  if (!uuid().safeParse(deviceId).success) {
     throw new Error(
-      "Invalid connection ID. Use an exact connection UUID from `okou remote list --json`.",
+      "Invalid device ID. Use an exact device UUID from `okou remote list --json`.",
     );
   }
   const { connections } = await readDirectory(
-    inspect ? connectionId.toLowerCase() : undefined,
+    inspect ? deviceId.toLowerCase() : undefined,
   );
   const match = connections.find((entry) => {
-    return entry.id === connectionId.toLowerCase();
+    return entry.id === deviceId.toLowerCase();
   });
   if (match) {
     if (!inspect && !(match.supportsTunnelV3 && match.serviceSessions))
@@ -128,12 +130,12 @@ async function resolveConnection(
     return match;
   }
   throw new Error(
-    `Connection ${connectionId} is unavailable. Run \`okou remote list --json\` to inspect authorized connections.`,
+    `Device ${deviceId} is unavailable. Run \`okou remote list --json\` to inspect authorized devices.`,
   );
 }
 
 async function updateComputer(id: string) {
-  const device = await resolveConnection(id, true);
+  const device = await resolveDevice(id, true);
   if (device.sharedWithMe) {
     throw new Error("Only the owner can update a Desktop or Node connection.");
   }
@@ -192,7 +194,7 @@ async function waitForComputerUpdate(
 ) {
   const deadline = Date.now() + 180_000;
   for (;;) {
-    const host = await resolveConnection(deviceId, true);
+    const host = await resolveDevice(deviceId, true);
     const version = host.software?.version;
     if (
       host.status === "online" &&
@@ -213,7 +215,7 @@ async function waitForComputerUpdate(
 }
 
 function approvalService(
-  device: ResolvedConnection,
+  device: ResolvedDevice,
   requested: ApprovalService | undefined,
 ) {
   if (!device.services) {
@@ -246,33 +248,33 @@ interface ApprovalOptions {
 
 async function readBatch(
   batchFile: string,
-  connections: readonly ResolvedConnection[],
+  connections: readonly ResolvedDevice[],
 ) {
   const input: unknown = JSON.parse(await readFile(batchFile, "utf8"));
   const rows = array(
     object({
-      connectionId: uuid(),
+      deviceId: uuid(),
       service: computerServiceSchema,
       reason: string().trim().min(1).max(500),
     }).strict(),
   )
     .min(1)
     .max(20)
-    .parse(input);
+    .parse(Array.isArray(input) ? input.map(readDeviceTarget) : input);
   return collectRequests(rows, connections);
 }
 
 function collectRequests(
   rows: readonly {
-    connectionId: string;
+    deviceId: string;
     service: ApprovalService;
     reason: string;
   }[],
-  connections: readonly ResolvedConnection[],
+  connections: readonly ResolvedDevice[],
 ) {
   const unique = new Map<string, RemoteBatchItem>();
   for (const row of rows) {
-    const id = row.connectionId.toLowerCase();
+    const id = row.deviceId.toLowerCase();
     const device = connections.find((d) => {
       return d.id === id;
     });
@@ -319,11 +321,11 @@ function validateAccessOptions(
       options.reason !== undefined)
   ) {
     throw new Error(
-      "Use --batch-file without a connection ID, --reason or --service.",
+      "Use --batch-file without a device ID, --reason or --service.",
     );
   }
   if (batchFile === undefined && (!deviceId || !options.reason))
-    throw new Error("Supply a connection ID and --reason, or --batch-file.");
+    throw new Error("Supply a device ID and --reason, or --batch-file.");
   return batchFile;
 }
 
@@ -338,7 +340,7 @@ async function requestAccess(
       ? collectRequests(
           [
             {
-              connectionId: uuid().parse(deviceId),
+              deviceId: uuid().parse(deviceId),
               service: computerServiceSchema
                 .or(remoteServiceSchema)
                 .parse(options.service ?? "control"),
@@ -378,7 +380,7 @@ async function requestAccess(
         actionId,
         items,
         ...(single
-          ? { connectionId: single.id, displayName: single.displayName }
+          ? { deviceId: single.id, displayName: single.displayName }
           : {}),
         authorizationUrl,
       }),
@@ -389,7 +391,7 @@ async function requestAccess(
   }
 }
 
-function describePermissions(device: ResolvedConnection) {
+function describePermissions(device: ResolvedDevice) {
   const { services, accessAllowed, accessExpiresAt, ...identity } = device;
   if (!services) return { ...identity, accessAllowed, accessExpiresAt };
   const time = Date.now();
@@ -403,7 +405,7 @@ function describePermissions(device: ResolvedConnection) {
   };
 }
 
-function displayAccess(device: ResolvedConnection) {
+function displayAccess(device: ResolvedDevice) {
   const current = describePermissions(device);
   if ("services" in current) {
     if (!current.services.length) return "Unavailable";
@@ -424,7 +426,7 @@ function displayAccess(device: ResolvedConnection) {
     : "Always";
 }
 
-function daemonService(connection: ResolvedConnection) {
+function daemonService(connection: ResolvedDevice) {
   const supportsResources =
     !connection.sharedWithMe &&
     (connection.services === undefined ||
@@ -438,7 +440,7 @@ function daemonService(connection: ResolvedConnection) {
   };
 }
 
-function describeConnection(device: ResolvedConnection) {
+function describeConnection(device: ResolvedDevice) {
   const { displayName, id, status, sharing } = device;
   const parts = [`${device.kind}: ${displayName} (${id})`];
   if (status) parts.push(status);
@@ -458,7 +460,7 @@ function describeConnection(device: ResolvedConnection) {
 }
 
 function assertDeviceAccess(
-  resolved: ResolvedConnection,
+  resolved: ResolvedDevice,
   service: "exec" | "transfer" | "fs" | "forward" | "resources",
 ): void {
   if (resolved.services) {
@@ -538,7 +540,7 @@ function parsePositiveInt(value: string, label: string): number {
 }
 
 interface PipeOptions {
-  readonly connectionId?: string;
+  readonly deviceId?: string;
   readonly threadId?: string;
   readonly service?: string;
   readonly reason: string;
@@ -646,7 +648,7 @@ export function createRemoteCommand(): Command {
   const remote = new Command("remote").description(
     "Run commands, transfer files, forward ports, and manage access on Remote Devices",
   );
-  const connectionIdHelp = "Exact connection ID from okou remote list --json";
+  const deviceIdHelp = "Exact device ID from okou remote list --json";
 
   remote
     .command("guide")
@@ -658,7 +660,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("list")
     .description(
-      "List connections available to this Run with status and sharing details",
+      "List devices available to this Run with status and sharing details",
     )
     .option("--json", "Print connection inventory as JSON")
     .action(
@@ -674,7 +676,7 @@ export function createRemoteCommand(): Command {
         }
         if (!connections.length) {
           console.log(
-            "No connections are available. Sign in to Okou Desktop or run `okou-node login` on the target computer.",
+            "No devices are available. Sign in to Okou Desktop or run `okou-node login` on the target computer.",
           );
           return;
         }
@@ -682,7 +684,7 @@ export function createRemoteCommand(): Command {
           console.log(describeConnection(device));
         }
         console.log(
-          "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
+          "Use --device-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
         );
       }),
     );
@@ -692,7 +694,8 @@ export function createRemoteCommand(): Command {
     .description(
       "Read a single machine resource snapshot from an authorized Desktop or Okou Node",
     )
-    .requiredOption("--connection-id <id>", connectionIdHelp)
+    .addOption(new LegacyDeviceOption())
+    .requiredOption("--device-id <id>", deviceIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Purpose of this resource check",
@@ -702,11 +705,11 @@ export function createRemoteCommand(): Command {
     .action(
       withErrorHandler(
         async (options: {
-          readonly connectionId: string;
+          readonly deviceId: string;
           readonly reason: string;
           readonly json?: boolean;
         }) => {
-          const resolved = await resolveConnection(options.connectionId);
+          const resolved = await resolveDevice(options.deviceId);
           assertDeviceAccess(resolved, "resources");
           assertCapability("computer-use:shell:write", "Remote resources");
           const snapshot = async () => {
@@ -732,11 +735,11 @@ export function createRemoteCommand(): Command {
   remote
     .command("show")
     .description("Show connection access, status and sharing when available")
-    .argument("<connection-id>")
+    .argument("<device-id>")
     .option("--json")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
-        const connection = await resolveConnection(id, true);
+        const connection = await resolveDevice(id, true);
         console.log(
           options.json
             ? JSON.stringify(describePermissions(connection))
@@ -753,7 +756,7 @@ export function createRemoteCommand(): Command {
     .description(
       "Update an owned Desktop or Node to the latest stable release and verify reconnection. Restarting Node can interrupt active sessions.",
     )
-    .argument("<connection-id>")
+    .argument("<device-id>")
     .option("--json", "Print the verified version as JSON")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
@@ -770,7 +773,7 @@ export function createRemoteCommand(): Command {
     );
   remote
     .command("rename")
-    .argument("<connection-id>")
+    .argument("<device-id>")
     .argument("<name>")
     .action(
       withErrorHandler(async (id: string, name: string) => {
@@ -789,7 +792,7 @@ export function createRemoteCommand(): Command {
     );
   remote
     .command("delete")
-    .argument("<connection-id>")
+    .argument("<device-id>")
     .action(
       withErrorHandler(async (id: string) => {
         const client = initClient(
@@ -810,7 +813,7 @@ export function createRemoteCommand(): Command {
     .description(
       "Ask the user to choose how long to allow Control or Network across chats",
     )
-    .argument("[connection-id]", connectionIdHelp)
+    .argument("[device-id]", deviceIdHelp)
     .option(
       "--service <service>",
       "control (default) for computer access or network for TCP forwarding only.",
@@ -826,14 +829,15 @@ export function createRemoteCommand(): Command {
     .option("--json", "Print the exact review URL as JSON")
     .option(
       "--batch-file <path>",
-      "JSON array of 1–20 {connectionId, service: control|network, reason} requests. One review and one callback.",
+      "JSON array of 1–20 {deviceId, service: control|network, reason} requests. One review and one callback.",
     )
     .action(withErrorHandler(requestAccess));
 
   remote
     .command("exec")
-    .description("Execute a command on a Desktop/Node connection")
-    .requiredOption("--connection-id <id>", connectionIdHelp)
+    .description("Execute a command on a Desktop/Node device")
+    .addOption(new LegacyDeviceOption())
+    .requiredOption("--device-id <id>", deviceIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -874,19 +878,19 @@ export function createRemoteCommand(): Command {
       "after",
       `
 For a thread workspace, use --cwd with its folder. The command runs as the real device user, outside sandbox isolation. Files do not sync automatically. Check conflicts before copying and exclude local dependencies, builds and secrets. Shell deletes bypass Trash. Stop remote servers separately after forwarding.
-Routes automatically by --connection-id (Desktop/Node over node tunnel).
+Routes automatically by --device-id (Desktop/Node over node tunnel).
 Wait for exit even when output is large. The device returns small text unchanged
 or a bounded excerpt with line numbers. Use grep on the reported device paths
 for details. Only --wait expiry moves the command to the background.
 --out streams raw bytes (default per stream: ${DEFAULT_TRANSFER_MAX_BYTES}).
-Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.json}.`,
+Jobs write to /tmp/okou-remote/<device-id>/<job-id>/{stdout,stderr,status.json}.`,
     )
     .action(
       withErrorHandler(
         async (
           command: string | undefined,
           options: {
-            readonly connectionId: string;
+            readonly deviceId: string;
             readonly reason: string;
             readonly stdin?: boolean;
             readonly cwd?: string;
@@ -915,11 +919,11 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             }
             resolvedCommand = command;
           }
-          const resolved = await resolveConnection(options.connectionId);
+          const resolved = await resolveDevice(options.deviceId);
           assertDeviceAccess(resolved, "exec");
           assertCapability("computer-use:shell:write", "Remote exec");
           const outcome = await runDesktopRemoteExec({
-            connectionId: resolved.id,
+            deviceId: resolved.id,
             ...daemonService(resolved),
             command: resolvedCommand,
             cwd: options.cwd,
@@ -948,9 +952,10 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         .description(
           native
             ? `${action} a file or directory via svc:fs to an exact path`
-            : `${action} a file or directory ${upload ? "to" : "from"} a Desktop/Node connection via rsync (requires exec and, on managed nodes, fs)`,
+            : `${action} a file or directory ${upload ? "to" : "from"} a Desktop/Node device via rsync (requires exec and, on managed nodes, fs)`,
         )
-        .requiredOption("--connection-id <id>", connectionIdHelp)
+        .addOption(new LegacyDeviceOption())
+        .requiredOption("--device-id <id>", deviceIdHelp)
         .requiredOption(
           "--reason <reason>",
           "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -976,16 +981,16 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             sourcePath: string,
             destinationPath: string,
             options: {
-              readonly connectionId: string;
+              readonly deviceId: string;
               readonly reason: string;
               readonly stats?: boolean;
             },
           ) => {
-            const resolved = await resolveConnection(options.connectionId);
+            const resolved = await resolveDevice(options.deviceId);
             assertDeviceAccess(resolved, native ? "fs" : "transfer");
             assertCapability("computer-use:shell:write", `Remote ${direction}`);
             const common = {
-              connectionId: resolved.id,
+              deviceId: resolved.id,
               direction,
               reason: options.reason,
             };
@@ -1014,7 +1019,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("pipe")
     .description(
-      "Forward a loopback port via --connection-id (Desktop/Node) or --thread-id (Sandbox port or agent)",
+      "Forward a loopback port via --device-id (Desktop/Node) or --thread-id (Sandbox port or agent)",
     )
     .option(
       "--thread-id <id>",
@@ -1024,7 +1029,8 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "--service <target>",
       "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher.",
     )
-    .option("--connection-id <id>", connectionIdHelp)
+    .addOption(new LegacyDeviceOption())
+    .option("--device-id <id>", deviceIdHelp)
     .requiredOption(
       "--reason <reason>",
       "Short description shown as the entry title in Desktop Logs (1–200 characters)",
@@ -1052,8 +1058,8 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           console.error(`okou remote pipe: ${message}`);
         };
         if (options.threadId !== undefined) {
-          if (options.connectionId !== undefined)
-            throw new Error("Choose either --thread-id or --connection-id.");
+          if (options.deviceId !== undefined)
+            throw new Error("Choose either --thread-id or --device-id.");
           if (options.remoteHost !== "127.0.0.1")
             throw new Error("Sandbox pipes only support 127.0.0.1.");
           if (!uuid().safeParse(options.threadId).success)
@@ -1072,9 +1078,9 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             options.reason,
           );
         }
-        if (!options.connectionId)
-          throw new Error("Specify --thread-id or --connection-id.");
-        const resolved = await resolveConnection(options.connectionId);
+        if (!options.deviceId)
+          throw new Error("Specify --thread-id or --device-id.");
+        const resolved = await resolveDevice(options.deviceId);
         assertDeviceAccess(resolved, "forward");
         assertCapability("computer-use:shell:write", "Remote pipe");
         await requestDaemon(
@@ -1246,11 +1252,11 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("__daemon", { hidden: true })
     .description("Internal detached tunnel daemon for a remote connection")
-    .argument("<connection-id>", connectionIdHelp)
+    .argument("<device-id>", deviceIdHelp)
     .argument("<service>", "Service session")
     .action(
-      withErrorHandler(async (connectionId: string, service: string) => {
-        await runRemoteDaemonProcess(connectionId, service);
+      withErrorHandler(async (deviceId: string, service: string) => {
+        await runRemoteDaemonProcess(deviceId, service);
       }),
     );
 

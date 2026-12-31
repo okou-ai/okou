@@ -1448,7 +1448,7 @@ internal class ChatComposerOwner(
         val entry = connection.editableDestination(target) ?: return
         if (
             entry.destinationUnavailable ||
-                !entry.sendDestination?.folder.matchesBinding(folder.connectionId, folder.path)
+                !entry.sendDestination?.folder.matchesBinding(folder.deviceId, folder.path)
         )
             return
         put(target.key, entry.copy(destinationUnavailable = true))
@@ -1684,7 +1684,7 @@ internal class ChatComposerOwner(
                                         SendRequestVariant4DestinationVariant3Kind.NEW_PROJECT,
                                         newProjectOperationId(store.wallMillis()),
                                         choice.projectName,
-                                        connectionId = choice.folder?.connectionId,
+                                        deviceId = choice.folder?.deviceId,
                                         path = choice.folder?.path,
                                     )
                                 choice.projectId != null ->

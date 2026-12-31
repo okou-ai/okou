@@ -9,7 +9,7 @@ import { testContext } from "../../test/cli-context";
 import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { daemonKey } from "../../lib/remote/daemon";
 import {
-  connectionDir,
+  deviceDir,
   daemonSocketPath,
   ensurePrivateDir,
 } from "../../lib/remote/paths";
@@ -17,12 +17,7 @@ import {
 const cli = testContext();
 const id = "c0000000-0000-4000-8000-000000000002";
 const url = "https://api.okou.ai";
-const options = [
-  "--connection-id",
-  id.toUpperCase(),
-  "--reason",
-  " File    copy ",
-];
+const options = ["--device-id", id.toUpperCase(), "--reason", " File    copy "];
 
 function directory(access: Record<string, unknown>) {
   cli.use(
@@ -67,7 +62,7 @@ async function helpers(exit = 0) {
   const sockets = [];
   for (const service of ["fs", "rsync"] as const) {
     const key = await daemonKey(id, service);
-    ensurePrivateDir(connectionDir(key));
+    ensurePrivateDir(deviceDir(key));
     const path = daemonSocketPath(key);
     const server = createServer((socket) => {
       socket.once("data", () => {

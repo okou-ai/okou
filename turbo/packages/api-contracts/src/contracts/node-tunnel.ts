@@ -1,3 +1,4 @@
+import { deviceRequest } from "../validators/device-id";
 import {
   array,
   boolean,
@@ -120,7 +121,7 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
   );
 
 const interactiveStream = object({
-  connectionId: uuid(),
+  deviceId: uuid(),
   sessionId: uuid(),
   operation: zEnum(["terminal", "desktop", "agent"]),
 }).strict();
@@ -215,7 +216,7 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/v3/authorize-stream",
     headers: authHeadersSchema,
-    body: interactiveStream,
+    body: deviceRequest(interactiveStream),
     responses: {
       200: object({ id: uuid(), ticket: string().min(1) }),
       ...tunnelErrors,
@@ -229,7 +230,9 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/pair-stream",
     headers: authHeadersSchema,
-    body: interactiveStream.extend({ transport: literal("iroh") }),
+    body: deviceRequest(
+      interactiveStream.extend({ transport: literal("iroh") }),
+    ),
     responses: {
       200: object({ pairId: uuid(), pairingKey: pairingKeySchema }),
       ...tunnelErrors,
@@ -248,11 +251,13 @@ export const nodeTunnelContract = initContract().router({
       renewEndpoint: irohEndpointIdSchema.optional(),
     }),
     headers: authHeadersSchema,
-    body: object({
-      bridge: loopbackChallengeSchema.optional(),
-      connectionId: uuid(),
-      services: nodeTunnelServicesSchema,
-    }).strict(),
+    body: deviceRequest(
+      object({
+        bridge: loopbackChallengeSchema.optional(),
+        deviceId: uuid(),
+        services: nodeTunnelServicesSchema,
+      }).strict(),
+    ),
     responses: {
       200: nodeTunnelV3ConnectResponseSchema,
       400: apiErrorSchema,

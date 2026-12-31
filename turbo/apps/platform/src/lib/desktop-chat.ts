@@ -20,7 +20,7 @@ export interface DesktopComputer {
   readonly settings?: MacSettings;
   readonly name: string;
   readonly version: string;
-  readonly connectionId?: string;
+  readonly deviceId?: string;
   readonly status: string;
   readonly permissionsReady: boolean;
   readonly chromeAvailable: boolean;
@@ -74,9 +74,9 @@ export interface DesktopComputerBridge {
   readonly open: (
     ...request:
       | [action: MacPanel]
-      | [action: "agent", connectionId: string, name: string]
-      | [action: "terminal" | "desktop", connectionId: string]
-      | [action: "terminal", connectionId: string, sessionId: string]
+      | [action: "agent", deviceId: string, name: string]
+      | [action: "terminal" | "desktop", deviceId: string]
+      | [action: "terminal", deviceId: string, sessionId: string]
   ) => void;
 }
 

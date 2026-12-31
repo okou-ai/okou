@@ -90,7 +90,7 @@ const agentSuggestions$ = computed((get) => {
       kind: "local_agent" as const,
       id: row.key,
       title: row.name,
-      deviceId: row.host,
+      deviceId: row.deviceId,
       computer: row.computer,
       provider: agentNames[row.agent],
       searchText: agentSearchText(row),

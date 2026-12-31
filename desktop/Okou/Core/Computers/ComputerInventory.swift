@@ -106,7 +106,7 @@ public final class ComputerInventory {
           if !list.contains(where: { $0.id == selection }) {
             selection = ComputerDirectory(list, presence: presence, query: "").selected(nil)?.id
           }
-          let owned = Set(list.filter { !$0.shared }.map { $0.connection.id })
+          let owned = Set(list.filter { !$0.shared }.map { $0.id })
           presence = presence.filter { owned.contains($0.key) }
           nextCheck = nextCheck.filter { owned.contains($0.key) }
           ready = true
@@ -142,7 +142,7 @@ public final class ComputerInventory {
     let requested = computers.filter {
       !$0.shared && ($0.id == selection || targets.contains($0.id))
     }
-    let ids = Set(requested.map { $0.connection.id })
+    let ids = Set(requested.map { $0.id })
     guard ids != targetIDs else { return }
     targetIDs = ids
     presenceTask?.cancel()
@@ -153,7 +153,7 @@ public final class ComputerInventory {
       do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
       while !Task.isCancelled {
         let now = ContinuousClock.now
-        let due = requested.filter { (nextCheck[$0.connection.id] ?? now) <= now }
+        let due = requested.filter { (nextCheck[$0.id] ?? now) <= now }
         if !due.isEmpty {
           checking = true
           await check(due, client: client)
@@ -171,7 +171,7 @@ public final class ComputerInventory {
       var remaining = due.makeIterator()
       func checkNext() {
         guard !Task.isCancelled, let computer = remaining.next() else { return }
-        group.addTask { (computer.connection.id, try? await client.presence(computer)) }
+        group.addTask { (computer.id, try? await client.presence(computer)) }
       }
       for _ in 0..<4 { checkNext() }
       for await (id, state) in group {

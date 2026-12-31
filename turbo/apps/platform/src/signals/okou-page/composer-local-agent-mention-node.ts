@@ -10,7 +10,7 @@ export interface LocalAgentChip extends Pick<
   DeviceChip,
   "key" | "host" | "deviceId" | "remove$"
 > {
-  readonly sessionName: string;
+  readonly name: string;
 }
 
 export function createLocalAgentMentionNode(runtime: {
@@ -20,7 +20,7 @@ export function createLocalAgentMentionNode(runtime: {
   return createInlineMentionNode({
     name: LOCAL_AGENT_MENTION_NODE_NAME,
     addAttributes() {
-      return { deviceId: { default: "" }, sessionName: { default: "" } };
+      return { deviceId: { default: "" }, name: { default: "" } };
     },
     parseHTML() {
       return [
@@ -28,13 +28,13 @@ export function createLocalAgentMentionNode(runtime: {
           tag: "span[data-local-agent-mention]",
           getAttrs(element) {
             const deviceId = element.dataset.deviceId;
-            const sessionName = element.dataset.localAgentMention;
+            const name = element.dataset.localAgentMention;
             return localAgentMentionSchema.safeParse({
               type: "agent_session",
               deviceId,
-              sessionName,
+              name,
             }).success
-              ? { deviceId, sessionName }
+              ? { deviceId, name }
               : false;
           },
         },
@@ -44,14 +44,14 @@ export function createLocalAgentMentionNode(runtime: {
       return [
         "span",
         {
-          "data-local-agent-mention": node.attrs.sessionName,
+          "data-local-agent-mention": node.attrs.name,
           "data-device-id": node.attrs.deviceId,
         },
-        `@${String(node.attrs.sessionName)}`,
+        `@${String(node.attrs.name)}`,
       ];
     },
     renderText({ node }) {
-      return `@${String(node.attrs.sessionName)}`;
+      return `@${String(node.attrs.name)}`;
     },
     addNodeView() {
       return (props) => {

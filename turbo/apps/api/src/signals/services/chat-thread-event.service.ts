@@ -1,3 +1,4 @@
+import { readWorkspace } from "./thread-workspace-storage";
 import { db$ } from "../external/db";
 
 import {
@@ -7,7 +8,6 @@ import {
 import { and, asc, eq, gt, lte, notExists, sql } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { SelectResultFields } from "drizzle-orm/query-builders/select.types";
-import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import type {
   ChatThreadEvent,
   ChatThreadServiceTier,
@@ -145,7 +145,7 @@ function toApiChatThreadEvent(row: ChatThreadEventRow): ChatThreadEvent {
       ...event,
       kind: "created",
       projectId: row.projectId,
-      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+      workspace: readWorkspace(row.workspace),
     };
   }
   if (row.kind === "project_updated") {
@@ -155,7 +155,7 @@ function toApiChatThreadEvent(row: ChatThreadEventRow): ChatThreadEvent {
     return {
       ...event,
       kind: "sort_touched",
-      workspace: chatThreadWorkspaceSchema.nullable().parse(row.workspace),
+      workspace: readWorkspace(row.workspace),
     };
   }
   return {

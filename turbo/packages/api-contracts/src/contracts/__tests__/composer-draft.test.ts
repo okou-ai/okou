@@ -57,7 +57,7 @@ describe("composer draft contract", () => {
   it("round trips named local Agent references in a draft and its feedback", () => {
     const target = {
       deviceId: crypto.randomUUID(),
-      sessionName: "home-2",
+      name: "home-2",
     };
     const other = { ...target, deviceId: crypto.randomUUID() };
     const span = { type: "text", text: "@home-2" };
@@ -90,7 +90,7 @@ describe("composer draft contract", () => {
     expect(
       composerDraftResponseSchema.safeParse({
         ...draft,
-        draftAgentSessions: { "2.0": { ...other, sessionName: "other" } },
+        draftAgentSessions: { "2.0": { ...other, name: "other" } },
       }).success,
     ).toBe(false);
   });

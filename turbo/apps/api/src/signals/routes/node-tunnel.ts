@@ -98,7 +98,7 @@ const hostUnsupported = Object.freeze({
 type NodeAccess =
   | {
       readonly status: "allowed";
-      readonly connectionId: string;
+      readonly deviceId: string;
       readonly hostKind: ComputerUseHostKind;
       readonly ownerId: string;
       readonly managed: boolean;
@@ -122,7 +122,7 @@ const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
 const resolveNodeAccess$ = command(
   async (
     { get, set },
-    connectionId: string,
+    deviceId: string,
     signal: AbortSignal,
     services: readonly RemoteService[],
     options:
@@ -145,7 +145,7 @@ const resolveNodeAccess$ = command(
             resolveBrowserNodeAccess$,
             {
               ...params,
-              connectionId,
+              deviceId,
               terminal:
                 options.kind === "grant" && options.operation !== "desktop",
             },
@@ -161,7 +161,7 @@ const resolveNodeAccess$ = command(
                 credentialActive: get(activeAgentRun$),
                 chrome,
                 service: options.service,
-                connectionId: connectionId.toLowerCase(),
+                deviceId: deviceId.toLowerCase(),
               },
               signal,
             )
@@ -184,7 +184,7 @@ const resolveNodeAccess$ = command(
     }
     return {
       status: "allowed",
-      connectionId: access.connectionId,
+      deviceId: access.deviceId,
       hostKind: access.hostKind,
       ownerId: access.ownerId,
       managed: access.managed,
@@ -292,7 +292,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     return undefined;
   }
   const { bridge } = body.data;
-  const { hostId: connectionId } = bridge;
+  const { hostId: deviceId } = bridge;
   const auth = get(organizationAuthContext$);
   if (
     auth.tokenType !== "session" ||
@@ -305,7 +305,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
     .from(computerUseHosts)
     .where(
       and(
-        eq(computerUseHosts.id, connectionId),
+        eq(computerUseHosts.id, deviceId),
         ne(computerUseHosts.hostKind, "android"),
         eq(computerUseHosts.orgId, auth.orgId),
         eq(computerUseHosts.userId, auth.userId),
@@ -317,7 +317,7 @@ const verifiedBridgeNonce$ = computed(async (get) => {
   }
   const valid = verifyEd25519Hex(
     local.transport.endpointId,
-    `okou-loopback-v3\n${connectionId}\n${bridge.challenge}\n${bridge.nonce}`,
+    `okou-loopback-v3\n${deviceId}\n${bridge.challenge}\n${bridge.nonce}`,
     bridge.signature,
   );
   return valid ? bridge.nonce : null;
@@ -405,7 +405,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const auth = get(organizationAuthContext$);
-  if (!("connectionId" in body.data)) {
+  if (!("deviceId" in body.data)) {
     return deviceAccessRequired;
   }
   const { service, renewEndpoint } = get(queryOf(nodeTunnelContract.connectV3));
@@ -428,7 +428,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const access = await set(
     resolveNodeAccess$,
-    body.data.connectionId,
+    body.data.deviceId,
     signal,
     mapNodeTunnelServices(body.data.services),
     { kind: renewEndpoint ? "renew" : "dial", service, chrome },
@@ -459,7 +459,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   const { ticket, ticketExp } = signNodeTicket({
-    nodeId: access.connectionId,
+    nodeId: access.deviceId,
     hostKind: access.hostKind,
     orgId: auth.orgId,
     userId: auth.userId,
@@ -489,7 +489,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       ticketExp,
       bridgeNonce,
       target: {
-        nodeId: access.connectionId,
+        nodeId: access.deviceId,
         endpointId: targetEndpointId,
         ...routes,
       },
@@ -508,7 +508,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const { connectionId, operation, sessionId } = body.data;
+  const { deviceId, operation, sessionId } = body.data;
   const terminal = operation !== "desktop";
   const auth = get(organizationAuthContext$);
   // Audit each interactive grant at issuance.
@@ -527,8 +527,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
           : status === 403 || status === 404
             ? "denied"
             : "failure",
-      deviceId: connectionId,
-      connectionId,
+      deviceId,
       connectionKind,
       details: auditDetailsSql({
         operation: terminal ? "terminal" : "remote_desktop",
@@ -550,7 +549,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const access = await set(
     resolveNodeAccess$,
-    connectionId,
+    deviceId,
     signal,
     [terminal ? "exec" : "desktop"],
     { kind: "grant", operation },
@@ -568,7 +567,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     return hostUnsupported;
   }
   const grant = signStreamGrant({
-    nodeId: access.connectionId,
+    nodeId: access.deviceId,
     hostKind: access.hostKind,
     orgId: auth.orgId,
     userId: auth.userId,

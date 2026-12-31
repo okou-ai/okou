@@ -96,7 +96,7 @@ def transfer(args, engine, direction, src, dst, env):
     if native:
         command.append("__fs")
     command.extend([direction, str(src) if native else f"{src}/", str(dst),
-                    "--connection-id", args.connection_id, "--reason", "Git tree benchmark"])
+                    "--device-id", args.device_id, "--reason", "Git tree benchmark"])
     if native:
         command.append("--stats")
     # wait4 includes the packaged CLI and its foreground descendants only.
@@ -193,7 +193,7 @@ def benchmark(args, scratch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--connection-id", required=True)
+    parser.add_argument("--device-id", required=True)
     parser.add_argument("--cli", default="okou")
     parser.add_argument("--sample", choices=["small", "full", "archive"], required=True)
     parser.add_argument("--runs", type=int, default=1)

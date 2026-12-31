@@ -446,7 +446,7 @@ test("older Mac chat opens local controls in personal settings before registrati
   expect(
     queryFastControl("button", "Install…", region),
   ).not.toBeInTheDocument();
-  update({ permissionsReady: true, status: "online", connectionId: localId });
+  update({ permissionsReady: true, status: "online", deviceId: localId });
   click(await findFastControl("button", "Install…", region));
   expect(open).toHaveBeenLastCalledWith("chrome");
   update({ permissionsReady: true, chromeAvailable: false, status: "offline" });
@@ -564,7 +564,7 @@ function connectedMac(profiles = [workProfile()]) {
     supportsInWindowSettings: true,
     status: "online",
     permissionsReady: true,
-    connectionId: localId,
+    deviceId: localId,
     settings: { ...macSettings(), profiles },
   });
 }
@@ -711,7 +711,7 @@ test("Computer use offers only workspace durations and targets this Mac's direct
     supportsInWindowSettings: true,
     status: "online",
     permissionsReady: true,
-    connectionId: localId,
+    deviceId: localId,
     access: "Ask every time",
     settings: macSettings(),
   });
@@ -818,7 +818,7 @@ test("a browser opening a local Mac settings link stays in personal preferences"
 test("older Mac clients list this Mac but only offer viewers for other devices", async () => {
   const { open, update } = computerWindow();
   await setupPage({ context, path: "/" });
-  update({ permissionsReady: true, status: "online", connectionId: localId });
+  update({ permissionsReady: true, status: "online", deviceId: localId });
   click(await findFastControl("link", "Devices"));
   await screen.findByRole("heading", { name: "Remote devices" });
   const devices = within(
@@ -835,7 +835,7 @@ test("older Mac clients list this Mac but only offer viewers for other devices",
   update({
     computersAvailable: false,
     chromeAvailable: false,
-    connectionId: localId,
+    deviceId: localId,
   });
   await waitFor(() => {
     expect(devices.queryByLabelText("Terminal")).not.toBeInTheDocument();
@@ -845,7 +845,7 @@ test("older Mac clients list this Mac but only offer viewers for other devices",
 
 function thisMacWindow() {
   return computerWindow({
-    connectionId: localId,
+    deviceId: localId,
     permissionsReady: true,
     status: "online",
     supportsLocalTerminal: true,
@@ -870,7 +870,7 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${localId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${localId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
@@ -928,7 +928,7 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${deviceId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_deviceId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
@@ -960,7 +960,7 @@ test.each([
     });
     await setupPage({
       context,
-      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_connectionId=${deviceId}`,
+      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_deviceId=${deviceId}`,
     });
     const button = await findFastControl("button", label);
     expect(verifySession).not.toHaveBeenCalled();

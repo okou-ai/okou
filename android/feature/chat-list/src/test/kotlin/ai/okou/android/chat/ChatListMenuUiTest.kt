@@ -62,7 +62,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         val folder = ProjectFolder("studio", "/home/Atlas", "/home", "Studio")
         val editor =
             ProjectCreationEditor(false, initialName = "Field notes", initialFolder = folder)
-        val laptop = studio.copy(connectionId = "laptop", name = "Laptop")
+        val laptop = studio.copy(deviceId = "laptop", name = "Laptop")
         var devices by mutableStateOf<List<ProjectComputer>?>(null)
         var lost: ProjectFolder? = null
         compose.setOkouContent {
@@ -122,7 +122,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             devices(),
             failed = false,
             retry = {},
-            removed = { id -> devices().none { it.connectionId == id } },
+            removed = { id -> devices().none { it.deviceId == id } },
         ) { _, _ ->
             error("Unexpected folder read")
         }
@@ -232,7 +232,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 val request = writes.single()
                 assertEquals("private", request.name)
                 assertNull(request.fromThreadId)
-                assertNull(request.connectionId)
+                assertNull(request.deviceId)
                 assertNull(request.path)
             }
         } finally {

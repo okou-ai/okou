@@ -423,9 +423,9 @@ describe("project reference admission through chat send", () => {
     const first = {
       type: "agent_session" as const,
       deviceId,
-      sessionName: "home-2",
+      name: "home-2",
     };
-    const second = { ...first, sessionName: "review-3" };
+    const second = { ...first, name: "review-3" };
     const sent = await accept(
       chatEventsClient.send({
         headers: sessionHeaders(actor),
@@ -452,16 +452,16 @@ describe("project reference admission through chat send", () => {
     const execution = await runs.nextReceivedExecution(runnerGroup);
     cleanup.track(execution.runId, execution.sandboxToken);
     expect(execution.prompt).toContain(
-      `Check [Local Agent deviceId=${deviceId} sessionName=${first.sessionName}]`,
+      `Check [Local Agent deviceId=${deviceId} name=${first.name}]`,
     );
     expect(execution.prompt).toContain(
-      `Compare with [Local Agent deviceId=${deviceId} sessionName=${second.sessionName}]`,
+      `Compare with [Local Agent deviceId=${deviceId} name=${second.name}]`,
     );
     expect(execution.prompt).toContain("okou remote show <deviceId>");
     expect(execution.prompt).toContain(
-      "okou remote exec --connection-id <deviceId>",
+      "okou remote exec --device-id <deviceId>",
     );
-    expect(execution.prompt).toContain("kantutani read <sessionName>");
+    expect(execution.prompt).toContain("kantutani read <name>");
 
     const followup = { ...first, deviceId: randomUUID() };
     await accept(
@@ -485,10 +485,10 @@ describe("project reference admission through chat send", () => {
       execution.runId,
     );
     expect(input?.prompt).toContain(
-      `deviceId=${followup.deviceId} sessionName=${followup.sessionName}`,
+      `deviceId=${followup.deviceId} name=${followup.name}`,
     );
     expect(input?.prompt).toContain("okou remote exec");
-    expect(input?.prompt).not.toContain(second.sessionName);
+    expect(input?.prompt).not.toContain(second.name);
   });
 
   it("passes selected computer and workspace references without exposing live device metadata", async () => {

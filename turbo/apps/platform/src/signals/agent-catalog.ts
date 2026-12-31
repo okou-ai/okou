@@ -13,10 +13,10 @@ import { folderBasename } from "./projects/project-path.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onDomEventFn, resetSignal, detach, Reason } from "./utils.ts";
 import { reverify$ } from "./reverification.ts";
-import { navigatePanel$ } from "./route.ts";
+import { navigatePanel$, panelSearchParams$ } from "./route.ts";
+import { panelParams } from "./chat-page/panel-location.ts";
 
 type AgentSummary = {
-  instanceId: string;
   name: string;
   agent: AgentCatalog["agents"][number];
   state: string;
@@ -28,7 +28,7 @@ type Host = {
   reading: readonly AgentSummary[] | "subscribing" | "disconnected" | "verify";
 };
 type HostRow = AgentSummary & {
-  host: string;
+  deviceId: string;
   computer: string;
   key: string;
 };
@@ -133,9 +133,9 @@ export function catalogRows(h: Host) {
   return sessions.map((s) => {
     return {
       ...s,
-      host: h.id,
+      deviceId: h.id,
       computer: h.name,
-      key: h.id + "/" + s.instanceId,
+      key: h.id + "/" + s.name,
     };
   });
 }
@@ -160,8 +160,7 @@ function matchesAgent(row: HostRow, search: string) {
   return agentSearchText(row).includes(search);
 }
 
-// Search decrypted fields in memory. Never include a session or folder
-// name in the workspace URL, browser history or an API request.
+// Search text and decrypted folder labels stay in memory.
 const sidebarQuery$ = state("");
 export const agentSearch$ = computed((get) => {
   return get(sidebarQuery$);
@@ -217,14 +216,16 @@ export type HomeDirectory = NonNullable<
 >;
 
 export const openCatalogSession$ = command(
-  ({ set }, row: Pick<HostRow, "host" | "instanceId">) => {
+  ({ get, set }, row: Pick<HostRow, "deviceId" | "name">) => {
+    const current = get(panelSearchParams$);
     set(
       navigatePanel$,
-      new URLSearchParams({
-        pnl_type: "node",
-        pnl_tool: "agent",
-        pnl_connectionId: row.host,
-        pnl_agentRef: row.instanceId,
+      panelParams({
+        type: "node",
+        deviceId: row.deviceId,
+        threadId: current.get("pnl_threadId") ?? undefined,
+        tool: "agent",
+        agentSession: row.name,
       }),
     );
   },
@@ -234,18 +235,12 @@ export function catalogHosts(device: RemoteDirectoryDevice) {
   if (device.sharedWithMe) {
     return [];
   }
-  return device.connections
-    .filter((c) => {
-      return c.supportsTerminal && c.supportsAgent;
-    })
-    .map((c) => {
-      return {
-        id: c.id,
-        connection: c,
-        name:
-          device.connections.length > 1 ? c.displayName : device.displayName,
-      };
-    });
+  const connection = device.connections.find((c) => {
+    return c.id === device.id && c.supportsTerminal && c.supportsAgent;
+  });
+  return connection
+    ? [{ id: device.id, name: device.displayName, connection }]
+    : [];
 }
 
 // One list subscription per active computer, sharing the regular Control
@@ -288,22 +283,19 @@ const readComputer$ = command(
       const frame = await channel.receive();
       signal.throwIfAborted();
       if (frame.type === "agents") {
-        rows = frame.sessions.flatMap(
-          ({ name, agent, state, cwd, instanceId }) => {
-            if (state === "ended" || !instanceId) {
-              return [];
-            }
-            return [
-              {
-                name,
-                agent,
-                state,
-                instanceId,
-                folderLabel: folderBasename(cwd),
-              },
-            ];
-          },
-        );
+        rows = frame.sessions.flatMap(({ name, agent, state, cwd }) => {
+          if (state === "ended") {
+            return [];
+          }
+          return [
+            {
+              name,
+              agent,
+              state,
+              folderLabel: folderBasename(cwd),
+            },
+          ];
+        });
       } else if (frame.type === "agentStatus") {
         rows = rows.map((row) => {
           return row.name === frame.name ? { ...row, state: frame.state } : row;

@@ -79,8 +79,6 @@ function NewDeviceItem({ device }: { readonly device: RemoteDirectoryDevice }) {
         open({
           type: "node",
           deviceId: device.id,
-          connectionId:
-            device.connections.length === 1 ? connection?.id : undefined,
         });
       }}
     >

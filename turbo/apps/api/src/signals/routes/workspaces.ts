@@ -46,7 +46,7 @@ const upsertWorkspaceRoute$ = command(
       {
         orgId: auth.orgId,
         userId: auth.userId,
-        connectionId: body.data.connectionId,
+        deviceId: body.data.deviceId,
         path: body.data.path,
         ...(body.data.name !== undefined ? { name: body.data.name } : {}),
       },

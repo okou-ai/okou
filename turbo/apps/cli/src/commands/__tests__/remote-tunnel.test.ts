@@ -22,7 +22,7 @@ import { serveRemoteDaemon } from "../../lib/remote/daemon";
 import { openCliTunnel } from "../../lib/remote/tunnel";
 const cli = testContext();
 
-async function echoNode(connectionId: string, resources = false) {
+async function echoNode(deviceId: string, resources = false) {
   vi.stubEnv("TMPDIR", await cli.directory());
   const service = resources ? "control" : "network";
   const runId = randomUUID();
@@ -87,11 +87,11 @@ async function echoNode(connectionId: string, resources = false) {
     return node.close();
   };
   const tunnel = await openCliTunnel({
-    connectionId,
+    deviceId,
     service,
     services: resources ? ["svc:resources"] : ["tcp"],
   });
-  const daemon = await serveRemoteDaemon(connectionId, tunnel, service);
+  const daemon = await serveRemoteDaemon(deviceId, tunnel, service);
   onTestFinished(async () => {
     tunnel.close("done");
     await daemon.close();
@@ -106,7 +106,7 @@ describe("remote resources", () => {
     const result = await cli.runCli([
       "remote",
       "resources",
-      "--connection-id",
+      "--device-id",
       id,
       "--reason",
       "Check available memory",
@@ -115,7 +115,7 @@ describe("remote resources", () => {
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ cores: 16 });
     expect(node.issued).toEqual([
-      { connectionId: id, services: ["svc:resources"] },
+      { deviceId: id, services: ["svc:resources"] },
     ]);
   });
   it("respects the resources denial even if other access is active", async () => {
@@ -123,7 +123,7 @@ describe("remote resources", () => {
     const result = await cli.runCli([
       "remote",
       "resources",
-      "--connection-id",
+      "--device-id",
       id,
       "--reason",
       "Check available memory",
@@ -137,7 +137,7 @@ describe("node tunnel forwarding", () => {
     const id = desktop(cli);
     const node = await echoNode(id);
     const result = await forward(cli, id, 8080, node.close);
-    expect(node.issued).toEqual([{ connectionId: id, services: ["tcp"] }]);
+    expect(node.issued).toEqual([{ deviceId: id, services: ["tcp"] }]);
     expect(node.streams).toEqual([
       {
         target: "svc:network",
@@ -161,7 +161,7 @@ describe("node tunnel forwarding", () => {
       const id = desktop(cli);
       const node = await echoNode(id);
       const result = await forward(cli, id, 80, node.close, host);
-      expect(node.issued).toEqual([{ connectionId: id, services: ["tcp"] }]);
+      expect(node.issued).toEqual([{ deviceId: id, services: ["tcp"] }]);
       expect(node.streams).toMatchObject([
         { target: "svc:network", operation: "tcp", address: `${address}:80` },
       ]);
@@ -205,7 +205,7 @@ describe("node tunnel forwarding", () => {
       );
       await expect(
         openCliTunnel({
-          connectionId: id,
+          deviceId: id,
           services: ["tcp"],
           service: "network",
         }),
