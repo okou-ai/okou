@@ -167,8 +167,9 @@ In Android chat replies, show the summary of a complete top-level
 `<details>` section as a button with a leading `chevron-right`. Turn it down
 when open and announce `Collapsed` or `Expanded`. Start closed unless the
 opening tag has `open`. Tapping the summary toggles only its own Markdown
-body. Keep the choice when scrolling away and back. Leave incomplete or
-ambiguous sections readable and code examples literal.
+body. Keep the choice when scrolling away and back. Single-line sections
+support inline Markdown. Treat tags inside code and escaped tags as literal
+text. Leave incomplete or ambiguous sections readable.
 
 [Copy reply](conversation.md#reply-actions) and
 [Find messages](conversation.md#find-messages) include the summary and full

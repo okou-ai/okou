@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import org.commonmark.node.Document
 import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.Text
@@ -31,9 +32,16 @@ private const val ClosingTag = """</details\s*>"""
 // A header may share a line with the opener, or with a whole single-line section.
 private val disclosureLine =
     Regex(
-        """(?:($OpeningTag)\s*)?(?:$SummaryTag(?:([^<]*)$ClosingTag)?)?|$ClosingTag""",
+        """(?:($OpeningTag)\s*)?(?:$SummaryTag(?:(.*)$ClosingTag)?)?|$ClosingTag""",
         RegexOption.IGNORE_CASE,
     )
+
+private val disclosureTag = Regex("""</?(?:details|summary)(?=[\s/>])""", RegexOption.IGNORE_CASE)
+private val compactCloser = Regex(ClosingTag, RegexOption.IGNORE_CASE)
+
+private fun Node.containsDisclosureTag(): Boolean =
+    if (this is HtmlInline) disclosureTag.matchesAt(literal, 0)
+    else generateSequence(firstChild) { it.next }.any { it.containsDisclosureTag() }
 
 // Remain literal HTML until both ends and a label have been found at document level.
 private class DisclosureLine(val opening: Boolean?, val label: Text?) : HtmlBlock() {
@@ -70,12 +78,15 @@ internal object DisclosureBlockFactory : BlockParserFactory {
                     override fun parseInlines(inlineParser: InlineParser) {
                         val range = groups[4]?.range ?: return
                         if (node.parent !is Document) return
-                        val body = line.substring(start + range.first, start + range.last + 1)
-                        // Keep the paragraph in the tree for CJK emphasis processing.
+                        // Let CommonMark distinguish the closer from escaped text and code.
+                        // Only the body contributes to the paragraph's source span.
+                        val tail = line.substring(start + range.first, start + literal.length)
                         val paragraph = Paragraph()
                         node.appendChild(paragraph)
-                        body.sourceSpan?.let(paragraph::addSourceSpan)
-                        inlineParser.parse(SourceLines.of(body), paragraph)
+                        line.sourceSpan
+                            ?.subSpan(start + range.first, start + range.last + 1)
+                            ?.let(paragraph::addSourceSpan)
+                        inlineParser.parse(SourceLines.of(tail), paragraph)
                     }
                 },
             )
@@ -120,6 +131,13 @@ internal fun Node.resolveDisclosures() {
         val start = opener ?: continue
         val title = header ?: continue
         val label = title.label?.takeIf { it.literal.isNotBlank() } ?: continue
+        if (compact != null) {
+            val closer = compact.lastChild as? HtmlInline ?: continue
+            if (!compactCloser.matches(closer.literal)) continue
+            closer.unlink()
+            if (compact.containsDisclosureTag()) continue
+            (compact.lastChild as? BareConversationLink)?.terminate()
+        }
         val disclosure =
             MarkdownDisclosure(checkNotNull(start.opening), if (compact == null) bodySize else 1)
         val summary = MarkdownSummary(label, disclosure)

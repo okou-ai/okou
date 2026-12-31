@@ -111,6 +111,16 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     }
 
     @Test
+    fun aCompactCloserTerminatesTheStreamingAddressAndStaysOutOfCopy() {
+        val url = "https://example.com/check"
+        val source = "<details open><summary>Check</summary>$url</details>\nNext"
+        renderMarkdown(source, "reply", links = recordingLinks(), requireUrlTerminator = true)
+        val address = text(url).annotatedText()
+        assertEquals(1, address.getLinkAnnotations(0, address.length).size)
+        assertEquals("Check\n\n$url\n\nNext", conversationMarkdownForCopy(source, "Image"))
+    }
+
+    @Test
     fun streamingClosedStrikethroughBareUrlPromotesImmediatelyWhileOpenTailWaits() {
         val source = "~~https://example.com/done~~\n\n~~https://example.com/pending"
         val links = recordingLinks()

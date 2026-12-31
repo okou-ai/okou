@@ -39,6 +39,19 @@ class MarkdownDisclosureTest {
     }
 
     @Test
+    fun compactMarkdownKeepsComparisonsAndClosingTagsInsideCode() {
+        val source = "<details><summary>Check</summary>3 < 5 and `</details>`</details>\n**After**"
+        val document = parseWorkspaceSearchMarkdownDocument(source)
+        val summary = document.firstChild as MarkdownSummary
+        val body = summary.next
+        assertEquals("3 < 5 and ", (body.firstChild as Text).literal)
+        assertEquals("</details>", (body.lastChild as Code).literal)
+        assertTrue(body.next.firstChild is StrongEmphasis)
+        val offset = source.indexOf("After")
+        assertEquals("2", document.workspaceSearchReadingBlock(offset until offset + 5)?.first)
+    }
+
+    @Test
     fun nestedExamplesStayLiteralAndTheNextTopLevelSectionStillFolds() {
         val source =
             "<details>\n<summary>Outer</summary>\n" +
@@ -65,6 +78,10 @@ class MarkdownDisclosureTest {
                 "<details>\nNo label\n</details>",
                 start + start + "Nested\n</details>\n</details>",
                 start + "<summary>Extra</summary>\nLast\n</details>",
+                "<details><summary>Check</summary>Example \\</details>",
+                "<details><summary>Check</summary>Example <!DOCTYPE html</details>",
+                "<details><summary>Check</summary><summary>Extra</summary>Last</details>",
+                "<details><summary>Check</summary>One</details>Two</details>",
             )) {
             val document = parseHistoryMarkdownDocument(source)
             assertTrue(source, document.firstChild is HtmlBlock)
