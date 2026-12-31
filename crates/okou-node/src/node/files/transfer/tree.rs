@@ -37,6 +37,8 @@ use crate::node::{
     ticket::SCOPE_FS,
 };
 
+const MAX_REUSE_WORKERS: usize = 4;
+
 const MAX_POOL_FDS: usize = 512;
 #[cfg(target_os = "linux")]
 const PER_TRANSFER_DIRECTORIES: usize = 18;
@@ -300,7 +302,7 @@ impl ReuseBudget {
         {
             return 1;
         }
-        self.0.min(4).min(item_count)
+        self.0.min(MAX_REUSE_WORKERS).min(item_count)
     }
 }
 

@@ -805,10 +805,9 @@ struct ReuseWorkerScratch {
 struct BlockScratch {
     budget: ReuseBudget,
     raw: Vec<u8>,
-    reuse_raw: Vec<u8>,
-    compressed: Vec<u8>,
-    delta: delta::DeltaScratch,
-    worker_scratches: Vec<ReuseWorkerScratch>,
+    primary: ReuseWorkerScratch,
+    // The first helper's output doubles as compression scratch after assembly.
+    helpers: [ReuseWorkerScratch; super::MAX_REUSE_WORKERS - 1],
     compressor: Option<zstd::bulk::Compressor<'static>>,
     decompressor: Option<zstd::bulk::Decompressor<'static>>,
 }
@@ -825,22 +824,62 @@ struct PackedInput {
 }
 
 impl PackedInput {
-    async fn read(batch: Vec<BatchFile>, size: u64, mut raw: Vec<u8>) -> files::Result<Self> {
+    async fn read(
+        batch: Vec<BatchFile>,
+        size: u64,
+        mut raw: Vec<u8>,
+        budget: ReuseBudget,
+    ) -> files::Result<Self> {
         native::run_change(move |cancelled| {
             block::ensure_scratch_len(&mut raw, size as usize);
-            let mut remaining = raw.as_mut_slice();
-            let mut digests = Vec::with_capacity(batch.len());
-            for entry in &batch {
-                native::check_active(cancelled)?;
-                let item = &entry.item;
-                let (mut file, _) = open_verified(CWD, &item.path, item.version)?;
-                let (src, rest) = remaining.split_at_mut(item.version.size as usize);
-                std::io::Read::read_exact(&mut file, src)?;
-                if entry.reuse {
-                    digests.push(delta::sha256_bytes(src));
+            let read = |entries: &[BatchFile], mut buf: &mut [u8]| -> files::Result<Vec<_>> {
+                let mut digests = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    native::check_active(cancelled)?;
+                    let item = &entry.item;
+                    let (mut file, _) = open_verified(CWD, &item.path, item.version)?;
+                    let (src, rest) = buf.split_at_mut(item.version.size as usize);
+                    std::io::Read::read_exact(&mut file, src)?;
+                    if entry.reuse {
+                        digests.push(delta::sha256_bytes(src));
+                    }
+                    buf = rest;
                 }
-                remaining = rest;
-            }
+                Ok(digests)
+            };
+            let (workers, _lease) = FD_POOL.reuse_workers(budget.cpu_workers(batch.len(), size));
+            let digests = if workers == 1 {
+                read(&batch, &mut raw)?
+            } else {
+                // Fill disjoint slices of the same prefetched batch. Join in file
+                // order so only reuse entries consume a digest and a signature.
+                let ranges = partition_by_weight(&batch, workers, |file| file.item.version.size);
+                let mut remaining = raw.as_mut_slice();
+                let mut shards = Vec::with_capacity(workers);
+                for range in ranges {
+                    let entries = &batch[range];
+                    let len = entries.iter().map(|e| e.item.version.size as usize).sum();
+                    let (buf, rest) = remaining.split_at_mut(len);
+                    remaining = rest;
+                    shards.push((entries, buf));
+                }
+                let mut shards = shards.into_iter();
+                let (first, buf) = shards
+                    .next()
+                    .ok_or_else(|| Error::Internal("Missing source shard".into()))?;
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = shards
+                        .map(|(entries, buf)| scope.spawn(move || read(entries, buf)))
+                        .collect();
+                    let mut digests = read(first, buf)?;
+                    for handle in handles {
+                        digests.extend(handle.join().map_err(|_| {
+                            Error::Internal("Source read worker panicked".into())
+                        })??);
+                    }
+                    Ok::<_, Error>(digests)
+                })?
+            };
             Ok(Self {
                 batch,
                 raw,
@@ -919,7 +958,13 @@ impl Block {
                 scratch,
             ));
         }
-        let input = PackedInput::read(batch, size, std::mem::take(&mut scratch.raw)).await?;
+        let input = PackedInput::read(
+            batch,
+            size,
+            std::mem::take(&mut scratch.raw),
+            scratch.budget,
+        )
+        .await?;
         Self::prepare_reuse_packed(input, sigs, size, scratch).await
     }
 
@@ -964,7 +1009,7 @@ impl Block {
                 None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
             };
             let payload = if let Some(encoded) =
-                block::compress_into(compressor, data, &mut scratch.compressed)?
+                block::compress_into(compressor, data, &mut scratch.helpers[0].out)?
             {
                 encoded
             } else {
@@ -998,25 +1043,28 @@ impl Block {
         mut scratch: BlockScratch,
     ) -> Result<(Self, BlockScratch), TransferError> {
         fn encode_shard(
-            entries: Vec<PackedEntry<'_>>,
-            delta_scratch: &mut delta::DeltaScratch,
-            out: &mut Vec<u8>,
-        ) -> Result<Vec<CopyItem>, TransferError> {
-            let mut items = Vec::with_capacity(entries.len());
+            entries: &mut [PackedEntry<'_>],
+            worker: &mut ReuseWorkerScratch,
+            out_limit: usize,
+        ) -> Result<(), TransferError> {
+            let ReuseWorkerScratch {
+                delta: delta_scratch,
+                out,
+            } = worker;
+            out.clear();
             for PackedEntry { item, src, reuse } in entries {
-                if let Some((sig, digest)) = reuse {
-                    delta::encode_packed(src, sig, Some(digest), delta_scratch, out)?;
+                if let Some((sig, digest)) = reuse.take() {
+                    delta::PackedReuse::new(src, sig, Some(digest))
+                        .encode_into(delta_scratch, out, out_limit)?;
                 } else {
-                    block::reserve_bounded(out, src.len(), delta::MAX_PACKED_REUSE_RAW);
+                    block::reserve_bounded(out, src.len(), out_limit);
                     out.extend_from_slice(src);
                 }
-                items.push(item);
             }
-            Ok(items)
+            Ok(())
         }
 
         let (items, raw_len, wire, scratch) = tokio::task::spawn_blocking(move || {
-            scratch.reuse_raw.clear();
             scratch.raw = input.raw;
             let mut remaining = scratch.raw.as_slice();
             let mut sigs_iter = sigs.into_iter().zip(input.digests);
@@ -1039,83 +1087,79 @@ impl Block {
                     reuse,
                 });
             }
-            let (workers, lease) =
-                FD_POOL.reuse_workers(scratch.budget.cpu_workers(paired.len(), size));
-            let items = if workers == 1 {
-                encode_shard(paired, &mut scratch.delta, &mut scratch.reuse_raw)?
+            let workers = scratch.budget.cpu_workers(paired.len(), size);
+            if workers == 1 {
+                encode_shard(
+                    &mut paired,
+                    &mut scratch.primary,
+                    delta::MAX_PACKED_REUSE_RAW,
+                )?;
             } else {
                 let ranges = partition_by_weight(&paired, workers, |entry| entry.item.version.size);
-                let mut chunks: Vec<Vec<PackedEntry<'_>>> = Vec::with_capacity(ranges.len());
-                let mut iter = paired.into_iter();
-                for range in &ranges {
-                    chunks.push(iter.by_ref().take(range.len()).collect());
+                let mut remaining = paired.as_mut_slice();
+                let mut shards = Vec::with_capacity(workers);
+                for range in ranges {
+                    let (entries, tail) = remaining.split_at_mut(range.len());
+                    remaining = tail;
+                    let limit: usize = entries
+                        .iter()
+                        .map(|entry| entry.src.len() + delta::PACKED_ENTRY_OVERHEAD)
+                        .sum();
+                    shards.push((entries, limit));
                 }
-                let mut chunks_iter = chunks.into_iter();
-                let first_chunk = chunks_iter.next().unwrap_or_default();
-                let rest_chunks: Vec<_> = chunks_iter.collect();
-                let needed_workers = rest_chunks.len();
-                if scratch.worker_scratches.len() < needed_workers {
-                    scratch
-                        .worker_scratches
-                        .resize_with(needed_workers, ReuseWorkerScratch::default);
+                let mut shards = shards.into_iter();
+                let (first, _) = shards
+                    .next()
+                    .ok_or_else(|| Error::Internal("Missing sender shard".into()))?;
+                // Assign the largest remaining shard to the compression buffer.
+                // Only the scratch references move, never the files or wire order.
+                let mut helpers = scratch.helpers.each_mut();
+                let helper_count = shards.len();
+                if let Some((largest, _)) = shards
+                    .as_slice()
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|(_, (_, limit))| *limit)
+                {
+                    helpers.swap(0, largest);
                 }
-                let mut worker_pool = std::mem::take(&mut scratch.worker_scratches);
-                let (first_res, rest_res) = std::thread::scope(|scope| {
-                    let handles: Vec<_> = rest_chunks
-                        .into_iter()
-                        .zip(worker_pool.drain(..needed_workers))
-                        .map(|(chunk, mut worker)| {
-                            scope.spawn(move || {
-                                worker.out.clear();
-                                let items =
-                                    encode_shard(chunk, &mut worker.delta, &mut worker.out)?;
-                                Ok::<_, TransferError>((items, worker))
-                            })
-                        })
-                        .collect();
-                    let first_res =
-                        encode_shard(first_chunk, &mut scratch.delta, &mut scratch.reuse_raw);
-                    let rest_res: Vec<_> = handles
-                        .into_iter()
-                        .map(|handle| {
-                            handle.join().map_err(|_| {
-                                TransferError::Io(io::Error::other("Packed reuse worker panicked"))
-                            })?
-                        })
-                        .collect();
-                    (first_res, rest_res)
-                });
-                let mut items = first_res?;
-                for res in rest_res {
-                    let (shard_items, worker) = res?;
-                    items.extend(shard_items);
-                    block::reserve_bounded(
-                        &mut scratch.reuse_raw,
-                        worker.out.len(),
-                        delta::MAX_PACKED_REUSE_RAW,
-                    );
-                    scratch.reuse_raw.extend_from_slice(&worker.out);
-                    worker_pool.push(worker);
+                std::thread::scope(|scope| {
+                    let mut handles = Vec::with_capacity(helper_count);
+                    for ((entries, limit), helper) in shards.zip(&mut helpers) {
+                        handles.push(scope.spawn(move || encode_shard(entries, helper, limit)));
+                    }
+                    let mut result =
+                        encode_shard(first, &mut scratch.primary, delta::MAX_PACKED_REUSE_RAW);
+                    for handle in handles {
+                        result = result.and(handle.join().map_err(|_| {
+                            TransferError::Io(io::Error::other("Packed reuse worker panicked"))
+                        })?);
+                    }
+                    result
+                })?;
+                let out = &mut scratch.primary.out;
+                for helper in helpers.into_iter().take(helper_count) {
+                    block::reserve_bounded(out, helper.out.len(), delta::MAX_PACKED_REUSE_RAW);
+                    out.extend_from_slice(&helper.out);
                 }
-                scratch.worker_scratches = worker_pool;
-                items
-            };
-            drop(lease);
-            let raw_len = scratch.reuse_raw.len();
+            }
+            let items = paired.into_iter().map(|entry| entry.item).collect();
+            let raw = &mut scratch.primary.out;
+            let raw_len = raw.len();
             let wire = if raw_len >= 128 {
                 let compressor = match &mut scratch.compressor {
                     Some(compressor) => compressor,
                     None => scratch.compressor.insert(zstd::bulk::Compressor::new(-1)?),
                 };
                 if let Some(encoded) =
-                    block::compress_into(compressor, &scratch.reuse_raw, &mut scratch.compressed)?
+                    block::compress_into(compressor, raw, &mut scratch.helpers[0].out)?
                 {
                     encoded
                 } else {
-                    std::mem::take(&mut scratch.reuse_raw)
+                    std::mem::take(raw)
                 }
             } else {
-                scratch.reuse_raw.clone()
+                raw.clone()
             };
             Ok::<_, TransferError>((items, raw_len as u32, wire, scratch))
         })
@@ -1360,7 +1404,12 @@ async fn commit_then_reuse<W: AsyncWrite + Unpin>(
     tokio::pin!(transmit);
     // Read and hash at most one packed batch while the peer prepares its signatures.
     // Defer a local read error until the previous commit's outcome is known.
-    let load = PackedInput::read(next_files, next_size, std::mem::take(&mut scratch.raw));
+    let load = PackedInput::read(
+        next_files,
+        next_size,
+        std::mem::take(&mut scratch.raw),
+        scratch.budget,
+    );
     tokio::pin!(load);
     let mut loaded = None;
     let (mut writer, raw_sigs) = {
@@ -1697,6 +1746,99 @@ pub(super) async fn tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn packed_sender_bounds_buffers_when_the_large_file_changes_shards() {
+        let root = tempfile::tempdir().unwrap();
+        let cap = block::MAX_BYTES as usize;
+        let small = cap / 16;
+        let pair = cap - small;
+        let quartet = cap - 3 * small;
+        let mut scratch = BlockScratch {
+            budget: ReuseBudget(4),
+            ..Default::default()
+        };
+        // Move the large file between helpers, including a copy-only shard.
+        for batch in [
+            &[(small, true), (pair, true)][..],
+            &[(pair, true), (small, true)],
+            &[
+                (small, true),
+                (small, false),
+                (small, true),
+                (quartet, true),
+            ],
+            &[
+                (small, true),
+                (small, false),
+                (quartet, true),
+                (small, true),
+            ],
+            &[(cap, true)],
+        ] {
+            let mut files = Vec::new();
+            let mut sigs = Vec::new();
+            for (index, &(size, reuse)) in batch.iter().enumerate() {
+                let path = root.path().join(index.to_string());
+                fs::write(&path, vec![index as u8; size]).unwrap();
+                let version = FileVersion::from(&fs::metadata(&path).unwrap());
+                if reuse {
+                    sigs.push(delta::Signature::missing());
+                }
+                files.push(BatchFile {
+                    item: CopyItem { path, version },
+                    reuse,
+                });
+            }
+            let input = PackedInput::read(
+                files,
+                block::MAX_BYTES,
+                std::mem::take(&mut scratch.raw),
+                scratch.budget,
+            )
+            .await
+            .unwrap();
+            let mut digests = input.digests.iter();
+            for (index, &(len, reuse)) in batch.iter().enumerate() {
+                if reuse {
+                    let expected = delta::sha256_bytes(&vec![index as u8; len]);
+                    assert_eq!(digests.next(), Some(&expected));
+                }
+            }
+            assert!(digests.next().is_none());
+            let (block, next) = Block::prepare_reuse_packed(input, sigs, block::MAX_BYTES, scratch)
+                .await
+                .unwrap();
+            scratch = next;
+            assert!(scratch.raw.capacity() <= cap);
+            let BlockData::Packed(mut data) = block.data else {
+                panic!("expected a packed frame");
+            };
+            let raw_len = data.get_u32() as usize;
+            let wire_len = data.get_u32() as usize;
+            let raw = zstd::bulk::decompress(&data.copy_to_bytes(wire_len), raw_len).unwrap();
+            let mut entries = raw.as_slice();
+            for (index, &(size, reuse)) in batch.iter().enumerate() {
+                if reuse {
+                    assert_eq!(entries.get_u8(), delta::PACKED_LITERAL);
+                }
+                let (body, rest) = entries.split_at(size);
+                assert!(body.iter().all(|&b| b == index as u8));
+                entries = rest;
+            }
+            assert!(entries.is_empty());
+        }
+        let extra: usize = scratch
+            .helpers
+            .iter()
+            .skip(1)
+            .map(|worker| worker.out.capacity())
+            .sum();
+        assert!(
+            extra <= delta::MAX_PACKED_REUSE_RAW,
+            "retained {extra} extra encoded bytes"
+        );
+    }
 
     #[test]
     fn verify_window_dir_rejects_non_directory_even_with_matching_version() {
