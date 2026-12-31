@@ -1,4 +1,4 @@
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
@@ -477,12 +477,12 @@ test("Returning home restores the guide after reloading Channels with a retained
   ).resolves.toBeInTheDocument();
 });
 
-test("A retained guide leaves the shortcut alone on Channels", async () => {
+test("A retained guide leaves the shortcut alone on a skill page", async () => {
   await openChatWorkspace([release], "/", true);
   click(await findFastControl("button", "Toggle right panel"));
   await screen.findByRole("heading", { name: "Open from the sidebar" });
   click(await findFastControl("button", pinLabel));
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceSkill(context, "Chat list user");
   const user = userEvent.setup();
   await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
   expect(location.search).toBe("?pnl_type=start&pnl_pinned=1");
@@ -835,7 +835,7 @@ test("leaving chat and returning from Workflows clears the panel by default", as
 });
 
 test.each([true, false])(
-  "Returning from Channels remembers a side chat toggled in place from open=%s",
+  "Returning from a skill page remembers a side chat toggled in place from open=%s",
   async (open) => {
     const path = "/chats/" + release.id;
     const split = path + pinnedChatQuery;
@@ -851,7 +851,7 @@ test.each([true, false])(
       expect(location.pathname + location.search).toBe(expected);
     });
     expect(primary).toBeInTheDocument();
-    await openWorkspaceChannels("Chat list user");
+    await openWorkspaceSkill(context, "Chat list user");
     click(await findFastControl("link", "Release plan"));
     await waitFor(() => {
       expect(location.pathname + location.search).toBe(expected);
@@ -859,10 +859,10 @@ test.each([true, false])(
   },
 );
 
-test("Unpinning in Channels also clears the pin when returning to chat", async () => {
+test("Unpinning on a skill page also clears the pin when returning to chat", async () => {
   const path = "/chats/" + release.id;
   await openChatWorkspace([release, incident], path + pinnedChatQuery, true);
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceSkill(context, "Chat list user");
   const pin = await findFastControl("button", pinLabel);
   expect(pin).toHaveAttribute("aria-pressed", "true");
   click(pin);
@@ -882,7 +882,7 @@ test("Workspace navigation keeps the pinned side chat on the last thread and at 
     true,
   );
 
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceSkill(context, "Chat list user");
   click(await findFastControl("link", "Release plan"));
   await expect(
     screen.findByText("Release plan", {
@@ -893,7 +893,7 @@ test("Workspace navigation keeps the pinned side chat on the last thread and at 
     expectedReturn,
   );
   await startNewChat(home);
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceSkill(context, "Chat list user");
   await startNewChat(home);
   await expect(
     screen.findByText("Incident notes", {
@@ -917,7 +917,7 @@ test("Cmd+Shift+O closes the side chat when going home by default", async () => 
   });
 });
 
-test("Cmd+Shift+O from Channels starts a new chat without losing the side chat or the list filter", async () => {
+test("Cmd+Shift+O from a skill page starts a new chat without losing the side chat or the list filter", async () => {
   context.mocks.browser.userAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X)");
   const splitChat = `/chats/${release.id}${pinnedChatQuery}`;
   await openChatWorkspace([release, incident, archived], splitChat, true);
@@ -927,10 +927,10 @@ test("Cmd+Shift+O from Channels starts a new chat without losing the side chat o
     expect(sidebarThreadTitles()).toContain("Archived context");
   });
 
-  await openWorkspaceChannels("Chat list user");
+  const skillPath = await openWorkspaceSkill(context, "Chat list user");
   const shortcut = newChatKey();
   fireEvent.keyDown(document, { ...shortcut, repeat: true });
-  expect(location.pathname).toBe("/works");
+  expect(location.pathname).toBe(skillPath);
   fireEvent.keyDown(document, shortcut);
   await waitFor(() => {
     expect(location.pathname + location.search).toBe(`/${pinnedChatQuery}`);
@@ -944,12 +944,12 @@ test("Cmd+Shift+O from Channels starts a new chat without losing the side chat o
   await expect(findComposerEditor()).resolves.toBeInTheDocument();
 });
 
-test("Starting a new chat from Channels keeps the project queue pinned", async () => {
+test("Starting a new chat from a skill page keeps the project queue pinned", async () => {
   const projectPath = `/projects/${projectId}`;
   const queue = "?pnl_type=queue&pnl_pinned=1";
   mockLaunchProject();
   await openChatWorkspace([release], projectPath + queue, true);
-  await openWorkspaceChannels("Chat list user");
+  await openWorkspaceSkill(context, "Chat list user");
   await startNewChat("/" + queue);
   await expect(findFastControl("button", pinLabel)).resolves.toHaveAttribute(
     "aria-pressed",

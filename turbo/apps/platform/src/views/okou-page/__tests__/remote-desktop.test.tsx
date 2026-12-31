@@ -1,4 +1,4 @@
-import { openWorkspaceChannels } from "./sidebar-account-test-helpers.ts";
+import { openWorkspaceSkill } from "./sidebar-account-test-helpers.ts";
 import {
   CipherSuite,
   DhkemP256HkdfSha256,
@@ -4134,7 +4134,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
       shell,
     );
   });
-  await openWorkspaceChannels();
+  await openWorkspaceSkill(context);
   expect(screen.getByLabelText("Terminal input")).toBe(input);
   expect(new URLSearchParams(location.search).get("pnl_sessionId")).toBe(shell);
   click(await findFastControl("button", label));
@@ -4151,7 +4151,7 @@ test("the terminal keeps its selected shell across pages until unpinned", async 
     expect(location.pathname + location.search).toBe("/" + unpinned);
   });
   expect(screen.getByLabelText("Terminal input")).toBeInTheDocument();
-  await openWorkspaceChannels();
+  await openWorkspaceSkill(context);
   expect(location.search).toBe("?sb_type=devices");
   expect(screen.queryByLabelText("Terminal input")).toBeNull();
 });
