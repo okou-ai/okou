@@ -184,7 +184,10 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     val original = model.readyWorkspace()
                     val originalCards = requireNotNull(original.actionCards).trackIn(trackedScopes)
                     val actions = requireNotNull(originalCards.codexResets)
-                    actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
+                    actions.reset(
+                        codexResetRequest,
+                        requireNotNull(actions.readAccount().readyReview),
+                    )
                     submissionStarted.await()
 
                     runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }

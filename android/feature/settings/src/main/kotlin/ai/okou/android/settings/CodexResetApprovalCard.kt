@@ -105,7 +105,7 @@ private fun ResetEligibility.note(): ActionStatusNote? =
 fun CodexResetApprovalCard(
     entry: Entry,
     focusRequester: FocusRequester,
-    onReview: (ModelAccountSubscription) -> Unit,
+    onReview: (CodexResetModel.Review) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -145,7 +145,7 @@ fun CodexResetApprovalCard(
                 }
                 val idleLabel = stringResource(action.label)
                 val pendingLabel = stringResource(action.pendingLabel)
-                val reviewed = entry.reviewableAccount
+                val reviewed = entry.readyReview
                 val retry = entry.phase == Phase.RetryApply
                 ConversationApprovalActions {
                     OkouActionButton(

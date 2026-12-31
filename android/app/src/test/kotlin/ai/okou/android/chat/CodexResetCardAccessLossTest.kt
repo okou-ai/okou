@@ -34,7 +34,65 @@ import org.robolectric.annotation.Config
 internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
     @Test
     @KeyboardInput
-    fun changingIdentityDisablesConfirmationAndCancelReturnsFocusToTheCard() =
+    fun changingIdentityClosesConfirmationAndRestoringItRequiresFreshReview() =
+        checkRetiredConfirmation(credits = 1, email = "different@example.test")
+
+    @Test
+    @KeyboardInput
+    fun exhaustingCreditsClosesConfirmationAndRestoringThemRequiresFreshReview() =
+        checkRetiredConfirmation(credits = 0, email = resetIdentity)
+
+    private fun checkRetiredConfirmation(credits: Int, email: String) =
+        withResetFixture { fixture ->
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            val response = AtomicReference(subscriptionResponse(credits = 1))
+            val writes = AtomicInteger()
+            fixture.stubResetApi(onRead = { response.get() }) {
+                writes.incrementAndGet()
+                """{"outcome":"reset"}""".toJsonResponse()
+            }
+            renderResetCard(fixture, invalidations = changes)
+            val card = hasTestTag("conversation_codex_reset") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(card, 10_000)
+            node(card).focusAndClick()
+            tapInReset("Reset usage")
+            val confirmation = "This uses one reset credit for $resetIdentity."
+            compose.waitForCardText(confirmation)
+
+            fun refresh(count: Int, identity: String) {
+                onIdle {
+                    response.set(subscriptionResponse(credits = count, email = identity))
+                    check(changes.tryEmit(Unit))
+                }
+                waitIdle("Subscription refreshed for $identity with $count credits") {
+                    val entry = modelEntry()
+                    val account = entry?.account
+                    entry?.phase == Phase.Ready &&
+                        account?.accountEmail == identity &&
+                        account.subscriptionResetCredits == count.toLong()
+                }
+            }
+
+            refresh(credits, email)
+            compose.waitUntilDoesNotExist(isDialog(), 10_000)
+            node(card).assertIsFocused()
+
+            refresh(1, resetIdentity)
+            node(isDialog()).assertDoesNotExist()
+            assertEquals(0, writes.get())
+            tapInReset("Reset usage")
+            compose.waitForCardText(confirmation)
+            compose.tapCardAction("Reset usage", fromDialog = true)
+            compose.waitUntilAtLeastOneExists(
+                hasText("Subscription usage window reset.", substring = true),
+                10_000,
+            )
+            assertEquals(1, writes.get())
+        }
+
+    @Test
+    @KeyboardInput
+    fun positiveCreditChangeKeepsConfirmationAndCancelReturnsFocusToTheCard() =
         withResetFixture { fixture ->
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val response = AtomicReference(subscriptionResponse(credits = 1))
@@ -48,18 +106,16 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
             node(confirm).assertIsEnabled()
 
-            val updated = "different@example.test"
             onIdle {
-                response.set(subscriptionResponse(credits = 1, email = updated))
+                response.set(subscriptionResponse(credits = 2))
                 check(changes.tryEmit(Unit))
             }
-            compose.waitUntilAtLeastOneExists(hasText(updated, substring = true), 10_000)
-            node(confirm).assertIsNotEnabled()
+            waitIdle("Updated reset credits") {
+                modelEntry()?.account?.subscriptionResetCredits == 2L
+            }
+            node(confirm).assertIsEnabled()
             compose.tapCardAction("Cancel", fromDialog = true)
             node(card).assertIsFocused()
-            tapInReset("Reset usage")
-            compose.waitForCardText("This uses one reset credit for $updated.")
-            node(confirm).assertIsEnabled()
         }
 
     @Test
