@@ -15,10 +15,7 @@ import { useGet, useSet } from "ccstate-react";
 import { ChevronDown, Edit, FolderPlus, Monitor, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { shortcuts$ } from "../../signals/okou-page/settings/user-preferences.ts";
-import {
-  macWorkspaceTitlebar$,
-  workspaceNewChatOptions$,
-} from "../../signals/okou-page/nav.ts";
+import { workspaceNewChatOptions$ } from "../../signals/okou-page/nav.ts";
 import { changeConnectorPickerOpen$ } from "../../signals/okou-page/workspace-connector-picker.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -28,7 +25,6 @@ import { AddNodeDialogContent } from "./computer-use-download-dialog.tsx";
 
 export function WorkspaceCreateMenu() {
   const { t } = useTranslation();
-  const titlebar = useGet(macWorkspaceTitlebar$);
   const options = useGet(workspaceNewChatOptions$);
   const openProject = useSet(openProjectEditor$);
   const changePickerOpen = useSet(changeConnectorPickerOpen$);
@@ -38,12 +34,7 @@ export function WorkspaceCreateMenu() {
   });
 
   return (
-    <div
-      className={cn(
-        "flex shrink-0 items-center rounded-lg border",
-        titlebar ? "border-transparent" : "border-border bg-card",
-      )}
-    >
+    <div className="flex shrink-0 items-center">
       <ShortcutTooltipGroup
         items={[
           {
@@ -61,7 +52,6 @@ export function WorkspaceCreateMenu() {
                     iconSize: "md",
                   }),
                   "w-9",
-                  !titlebar && "rounded-r-none text-foreground",
                 )}
               >
                 <Edit aria-hidden />
@@ -70,9 +60,6 @@ export function WorkspaceCreateMenu() {
           },
         ]}
       />
-      <span
-        className={cn("h-4 border-l border-divider", titlebar && "invisible")}
-      />
       <Dialog>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -80,8 +67,8 @@ export function WorkspaceCreateMenu() {
               <Button
                 variant="quiet"
                 size="icon-sm"
-                className={cn("w-6", !titlebar && "rounded-l-none")}
-                highlightWhenOpen={titlebar}
+                className="w-6"
+                highlightWhenOpen
                 aria-label={t(($) => {
                   return $.appShell.sidebar.workspace.createMenu;
                 })}

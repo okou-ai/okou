@@ -7,6 +7,7 @@ import {
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import {
   chatListThread,
@@ -194,6 +195,30 @@ test("A title query reveals its conversation age and a nonmatching query shows t
   for (const [title] of entries) {
     expect(within(dialog).queryByText(title)).toBeNull();
   }
+});
+
+test("In a browser the workspace sidebar shows invitations and switches organizations from the account menu", async () => {
+  await directory(
+    context,
+    () => {
+      return Promise.resolve();
+    },
+    { workspaceMode: true },
+  );
+  const account = await findFastControl("button", "Taylor");
+  expect(screen.queryByLabelText("Switch workspace")).toBeNull();
+  await within(account).findByTestId("pending-invitations-badge");
+  click(account);
+  const workspace = await findFastControl("menuitem", "Switch workspace");
+  expect(workspace).toHaveTextContent(acme.name);
+  click(workspace);
+  await screen.findByText(invited.name);
+  click(await findFastControl("menuitem", design.name));
+  await waitFor(() => {
+    expect(mockedClerk.setActive).toHaveBeenCalledWith({
+      organization: design.id,
+    });
+  });
 });
 
 test("org-switcher-002 Workspaces with placeholder logos show the default texture with their initial in the switcher", async () => {
