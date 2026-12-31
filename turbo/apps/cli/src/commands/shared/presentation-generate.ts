@@ -31,7 +31,10 @@ import {
 } from "./artifact-visibility";
 
 const FORMAT_PARAMETER_GUIDANCE =
-  "The CLI output format is the requested delivery format, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, select the matching package with --format. Do not query or update saved preferences.";
+  "The CLI output format is the requested delivery format, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, pass the resolved format with --format. Do not query or update saved preferences.";
+
+const TEMPLATE_SELECTION_GUIDANCE =
+  "If the user asks for a deck without a template, skip template selection and package downloads. Design it from scratch in the requested format. Otherwise, use the requested template or read the source and choose a built-in template by tone, audience fit, and visual preferences.";
 
 type PresentationRunbookPackage = ReturnType<
   typeof listPresentationRunbookPackages
@@ -128,12 +131,24 @@ Output:
 
 Notes:
   - Authenticates via OKOU_TOKEN
-  - Without --template, the agent reads the source and selects a built-in template by tone, audience fit, and visual preferences
+  - ${TEMPLATE_SELECTION_GUIDANCE}
   - --format selects the delivery format; HTML is the default
   - For --format html, author and check HTML, then deliver it with okou host
   - For --format pptx, use native PPTX when available. With an explicitly selected HTML-only built-in template, author and host HTML first and ask whether to convert it to PPTX; on confirmation, convert with okou presentation convert and visually verify rendered slides with okou presentation screenshot before uploading.
   - Deliver one format unless the user requests multiple formats
   - Use --format pptx --help to see the native PPTX package catalog
+
+## Slide design (only when creating or redesigning slides)
+
+Read this guide once per deck. Follow the user's brief and any selected template.
+
+Sum up the takeaway in one sentence. Give each slide one job, such as showing a gap or explaining a turning point. For live talks, show the evidence and let the speaker explain it. For standalone decks, include the conclusion and define key measures.
+
+Find a visual idea in the material that draws people in on the cover and clarifies the hardest slide. Make abstract ideas visible through actions or relationships. Show scale by grouping parts into a whole. Use placement and connections to show sequence, cause, or containment.
+
+Guide the eye from the main point to its evidence with size, contrast, and whitespace. Label items directly. Align comparable values side by side using the same units, periods, and baselines. Keep axes, positions, and color meanings consistent across comparisons. Vary layout or density when the question changes.
+
+Use the existing preview to check focus, overlaps, and awkward line breaks, especially in Chinese. What does the graphic say without its title? Check that numbers, areas, and arrows support the same claims as the source. Deliver the finished deck without extra variants or a separate review pass.
 
 Delivery:
 ${PRESENTATION_DELIVERY_INSTRUCTION}
@@ -235,7 +250,7 @@ ${formatPresentationTemplateListing(templates)}`;
           [
             "# Okou generate presentation",
             "",
-            "Select a built-in presentation template from the catalog below, then use its authoring workflow.",
+            TEMPLATE_SELECTION_GUIDANCE,
             "",
             "## User Prompt",
             prompt,
@@ -252,7 +267,7 @@ ${formatPresentationTemplateListing(templates)}`;
             "- Identify the audience, intended outcome, essential evidence, desired tone and visual preferences. Preserve the requested page count, language, brand requirements and output format.",
             "- Distinguish content sources from visual references and explicitly required templates. An uploaded PDF is not automatically a style reference; its file type or topic alone does not determine the template.",
             "",
-            "## Select a Template",
+            "## When Using a Template",
             "- Honor an explicitly selected or named template. When revising an existing deck, retain its established style unless the user asks to change it.",
             "- Otherwise choose one template from the catalog based only on tone, audience fit, and visual preferences. All templates support the same content capabilities; do not rank them by charts, tables, diagrams, images, language, fonts, or content capacity.",
             "- The scenarios in each description are examples, not subject restrictions. The same source may suit different templates for different audiences or purposes; do not select by template name alone.",
@@ -272,9 +287,11 @@ ${formatPresentationTemplateListing(templates)}`;
             `- Pull only the selected package once: \`okou resource pull <Package from the catalog> --dir ${resourceDir}\`.`,
             "- Read SKILL.md in the source directory printed by the pull command fully, then read the workflow instructions it references. Follow that package's authoring, layout and verification workflow, using its listed default color system unless the request specifies another supported palette.",
             "- Use the source understanding above in the selected workflow; do not restart source preparation unnecessarily. Preserve the requested slide count and substantive content rather than copying the reference deck's sample story, wording, metrics, imagery or page count.",
+            "",
+            "## Author the Slides",
             outputFormat === "html"
               ? PRESENTATION_STATIC_HTML_INSTRUCTION
-              : "- Author the deck natively as PPTX using the selected package's workflow; keep slide content editable instead of authoring HTML and converting it. If the package is unavailable, report the failure instead of substituting an HTML package.",
+              : "- Author an editable native PPTX. If a selected package is unavailable, report the failure instead of substituting an HTML package.",
             ...presentationImageInstructions(
               isPaidToolEnabled("image-generation"),
             ),

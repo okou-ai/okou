@@ -23,8 +23,6 @@ describe("FeatureSwitchKey", () => {
 
 describe("isFeatureEnabled", () => {
   it.each([
-    FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    FeatureSwitchKey.GoogleSlidesOAuthRemediation,
     FeatureSwitchKey.GoogleDocsOAuthRemediation,
     FeatureSwitchKey.GoogleSheetsOAuthRemediation,
   ])("keeps %s off for staff until explicitly enabled", (key) => {
@@ -38,12 +36,6 @@ describe("isFeatureEnabled", () => {
       ...staff,
       overrides: { [key]: true },
     });
-    expect(states[FeatureSwitchKey.GoogleDriveOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleDriveOAuthRemediation,
-    );
-    expect(states[FeatureSwitchKey.GoogleSlidesOAuthRemediation]).toBe(
-      key === FeatureSwitchKey.GoogleSlidesOAuthRemediation,
-    );
     expect(states[FeatureSwitchKey.GoogleDocsOAuthRemediation]).toBe(
       key === FeatureSwitchKey.GoogleDocsOAuthRemediation,
     );
@@ -71,6 +63,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RemoteDeviceLocalSync,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ArtifactOpenInGoogleDrive,
+    FeatureSwitchKey.ArtifactMentionRanking,
     FeatureSwitchKey.ImageModelGuidance,
     FeatureSwitchKey.DesktopWebChat,
     FeatureSwitchKey.DesktopComputers,
@@ -99,6 +92,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.GooglePostmasterConnector, "released"],
     [FeatureSwitchKey.ImagePreviewMode, "released"],
     [FeatureSwitchKey.QwenImage35, "released"],
+    [FeatureSwitchKey.ChallengeTemplates, "released"],
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.LocalCodingAgents, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
@@ -121,10 +115,8 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.UsageSubscriptionTokens,
-    FeatureSwitchKey.ChallengeTemplates,
-  ])("keeps %s opt-in for all workspaces", (key) => {
+  it("keeps subscription usage tokens opt-in for all workspaces", () => {
+    const key = FeatureSwitchKey.UsageSubscriptionTokens;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     for (const orgId of ["external-org", "org_3ANttyrbWYJk6JKRSTRLEsbsDLe"]) {
       expect(getAllFeatureStates({ orgId })[key]).toBe(false);

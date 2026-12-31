@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { isDeepStrictEqual } from "node:util";
 import { mcpElicitationInvocationSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { decryptPersistentSecretValue } from "./crypto.utils";
@@ -34,6 +37,11 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { activeAgentRun$ } from "../auth/remote";
+import {
+  addApprovalContext,
+  remoteDetails,
+  permissionGroups,
+} from "./chat-action-groups";
 import { readRemoteDeviceDirectory$ } from "./remote-device-directory";
 import { computerAccessPolicy$ } from "./computer-access-limit";
 import { readPersonalSubscriptions$ } from "./personal-subscription-read";
@@ -56,7 +64,7 @@ function approval(
     title,
     description,
     details,
-    reviewRequired: reviewRequired || details.length > 1,
+    reviewRequired,
     actions: [{ id: "approve", durations }, { id: "deny" }],
   };
 }
@@ -71,6 +79,7 @@ const remoteAccessDialog$ = command(
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "remote.access" }>,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<ChatActionDialog | undefined> => {
     const directory = await set(
       readRemoteDeviceDirectory$,
@@ -79,6 +88,7 @@ const remoteAccessDialog$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const devices = new Map<string, (typeof directory)[number]>();
     const details: string[] = [];
     const items = request.arguments.items;
     let title = "Allow device access?";
@@ -97,6 +107,10 @@ const remoteAccessDialog$ = command(
       ) {
         return;
       }
+      if (grouped) {
+        devices.set(device.id, device);
+        continue;
+      }
       const name = item.service === "control" ? "Control" : "Network";
       if (items.length === 1) {
         title = `Allow ${name} on ${device.displayName}?`;
@@ -107,6 +121,13 @@ const remoteAccessDialog$ = command(
     }
     const { durations } = await get(computerAccessPolicy$);
     signal.throwIfAborted();
+    if (grouped) {
+      const scope = remoteDetails(items, devices);
+      return {
+        ...approval(scope.title, scope.description, [], durations),
+        groups: scope.groups,
+      };
+    }
     return approval(
       title,
       items.length === 1
@@ -114,6 +135,7 @@ const remoteAccessDialog$ = command(
         : `${items.length} device permissions`,
       details,
       durations,
+      items.length > 1,
     );
   },
 );
@@ -124,6 +146,7 @@ const connectorPermissionDialog$ = command(
     owner: ActionOwner,
     request: Extract<ChatAction, { actionType: "connector.permission" }>,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<ChatActionDialog | undefined> => {
     if (!(await set(checkPermissions$, owner, request, signal))) {
       return;
@@ -131,14 +154,18 @@ const connectorPermissionDialog$ = command(
     const details = request.arguments.items.map((i) => {
       return `${i.connectorSlug} · ${i.permission}`;
     });
-    return approval(
-      details.length === 1
-        ? `Allow ${details[0]}?`
-        : "Allow connector permissions?",
+    const batch = request.arguments.items.length > 1;
+    const dialog = approval(
+      !batch ? `Allow ${details[0]}?` : "Allow connector permissions?",
       "Applies across all chats and accounts for each connector.",
-      details,
+      grouped && batch ? [] : details,
       memberDurations,
+      batch,
     );
+    if (grouped && batch) {
+      dialog.groups = permissionGroups(request.arguments.items);
+    }
+    return dialog;
   },
 );
 
@@ -440,15 +467,34 @@ function threadDialog(
     { actionType: "gmail.attachment" | "gmail.trigger" | "wallet.connect" }
   >,
   threadId: string | null,
+  grouped?: boolean,
 ): ChatActionDialog | undefined {
   switch (request.actionType) {
     case "gmail.attachment": {
-      return threadId
-        ? review(
-            "Review Gmail attachments",
-            request.arguments.filenames.join(", "),
-          )
-        : undefined;
+      if (!threadId) {
+        return;
+      }
+      const { filenames, sender } = request.arguments;
+      if (!grouped) {
+        return review("Review Gmail attachments", filenames.join(", "));
+      }
+      return {
+        ...review("Review Gmail attachments", "From " + sender),
+        groups: [
+          {
+            type: "group",
+            title:
+              filenames.length === 1
+                ? "1 attachment"
+                : filenames.length + " attachments",
+            icon: "file",
+            previewCount: 4,
+            items: filenames.map((label) => {
+              return { label };
+            }),
+          },
+        ],
+      };
     }
     case "gmail.trigger": {
       return threadId
@@ -477,15 +523,15 @@ export const actionDialog$ = command(
     { set },
     owner: ActionOwner,
     request: ChatAction,
-    threadId: string | null,
+    { threadId, grouped }: { threadId: string | null; grouped?: boolean },
     signal: AbortSignal,
   ): ChatActionDialog | undefined | Promise<ChatActionDialog | undefined> => {
     switch (request.actionType) {
       case "remote.access": {
-        return set(remoteAccessDialog$, owner, request, signal);
+        return set(remoteAccessDialog$, owner, request, signal, grouped);
       }
       case "connector.permission": {
-        return set(connectorPermissionDialog$, owner, request, signal);
+        return set(connectorPermissionDialog$, owner, request, signal, grouped);
       }
       case "connector.account": {
         return set(connectorAccountDialog$, owner, request, signal);
@@ -538,7 +584,7 @@ export const actionDialog$ = command(
       case "gmail.attachment":
       case "gmail.trigger":
       case "wallet.connect": {
-        return threadDialog(request, threadId);
+        return threadDialog(request, threadId, grouped);
       }
       case "wallet.approval": {
         return set(walletApprovalDialog$, owner, request, threadId, signal);
@@ -597,6 +643,7 @@ function continuationPlan(
     source.chatThreadId &&
     request.actionType !== "subscription.reset" &&
     (input.resumePrompt ||
+      request.actionType === "remote.access" ||
       request.actionType === "browser.authorize" ||
       request.actionType === "bank.access");
   const mode = spend
@@ -680,13 +727,29 @@ export const issueChatAction$ = command(
       actionDialog$,
       owner,
       request,
-      source.chatThreadId,
+      { threadId: source.chatThreadId },
       signal,
     );
     signal.throwIfAborted();
     if (!dialog) {
       return;
     }
+    // Older APIs validate the issued dialog strictly. Keep agent-authored
+    // context separate from the snapshot used to authorize this request.
+    const presentation =
+      input.presentation &&
+      source.chatThreadId &&
+      isFeatureEnabled(
+        FeatureSwitchKey.ApprovalPresentation,
+        await set(
+          loadUserFeatureSwitchContext$,
+          owner.orgId,
+          owner.userId,
+          signal,
+        ),
+      )
+        ? input.presentation
+        : null;
     const { resume, mode } = continuationPlan(source, input, spend);
     const scope = source.chatThreadId
       ? sql`EXISTS (${sourceQuery({ ...source, ...owner })})`
@@ -709,8 +772,8 @@ export const issueChatAction$ = command(
     const [row] = parseRawRows(
       object({ id: uuid() }),
       await set(writeDb$).execute(sql`
- INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,resume_on,resume_prompt,created_at,expires_at)
- SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
+ INSERT INTO ${actions} (id,org_id,user_id,chat_thread_id,source_input_event_id,action_type,arguments,dialog,presentation,resume_on,resume_prompt,created_at,expires_at)
+ SELECT coalesce(${spend?.id ?? identity ?? null}::uuid,gen_random_uuid()),${owner.orgId},${owner.userId},${source.chatThreadId}::uuid,${source.sourceInputEventId}::uuid,${request.actionType},${JSON.stringify(request.arguments)}::jsonb,${JSON.stringify(dialog)}::jsonb,${presentation ? JSON.stringify(presentation) : null}::jsonb,${mode},${resume ? (input.resumePrompt ?? null) : null},${created}::timestamptz,coalesce(${spend?.expiresAt ?? null}::timestamptz,${created}::timestamptz+${ttl}::int*interval '1 hour')
  WHERE ${active} AND ${scope} ON CONFLICT (id) ${conflict} RETURNING id`),
     );
     signal.throwIfAborted();
@@ -833,13 +896,6 @@ function applyCurrentPolicy(
       return;
     }
   }
-  if (
-    status === "pending" &&
-    row.resumePrompt &&
-    request.actionType !== "mcp.elicitation"
-  ) {
-    dialog.details.push("Continue after approval: " + row.resumePrompt);
-  }
   if (status !== "pending") {
     if (
       request.actionType === "subscription.reset" &&
@@ -865,6 +921,7 @@ export const loadChatAction$ = command(
     owner: ActionOwner,
     id: string,
     signal: AbortSignal,
+    grouped?: boolean,
   ): Promise<{ row: ActionRow; view: ChatActionView } | undefined> => {
     const [row] = await get(db$)
       .select()
@@ -906,7 +963,13 @@ export const loadChatAction$ = command(
       row.outcome ?? (row.expiresAt.getTime() <= now() ? "expired" : "pending");
     const dialog =
       status === "pending"
-        ? await set(actionDialog$, owner, request, row.chatThreadId, signal)
+        ? await set(
+            actionDialog$,
+            owner,
+            request,
+            { threadId: row.chatThreadId, grouped },
+            signal,
+          )
         : issued;
     signal.throwIfAborted();
     if (!dialog) {
@@ -914,6 +977,9 @@ export const loadChatAction$ = command(
     }
     if (!applyCurrentPolicy(status, row, request, issued, dialog)) {
       return;
+    }
+    if (grouped && status === "pending" && row.presentation !== null) {
+      addApprovalContext(dialog, row.presentation);
     }
     return {
       row,

@@ -1,3 +1,5 @@
+import { setupWorkflowDetail$ } from "../workflows-page/workflow-detail-page-setup.ts";
+import { workflowPanelId$ } from "../workflows-page/workflows-signals.ts";
 import { isPanel } from "../panel-routes.ts";
 import { workspaceModeEnabled$ } from "../external/feature-switch.ts";
 import { nodePanel, syncNodePanel$ } from "../remote-node.ts";
@@ -60,6 +62,9 @@ const currentPanel$ = computed((get) => {
   ) {
     return null;
   }
+  if (id === "skill" && !get(workflowPanelId$)) {
+    return null;
+  }
   if (id === "start" && !get(panelStartOpen$)) {
     return null;
   }
@@ -116,6 +121,10 @@ const setupPanel$ = command(
     }
     if (get(hasToolLocation$)) {
       await set(setupToolPanel$, signal);
+      return;
+    }
+    if (kind === "skill") {
+      await set(setupWorkflowDetail$, signal);
       return;
     }
     if (kind === "queue") {

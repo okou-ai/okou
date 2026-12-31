@@ -1,3 +1,5 @@
+import type { ApprovalPresentation } from "@okouai/api-contracts/contracts/chat-actions";
+import { approvalOption } from "../../lib/approval";
 import { requestChatAction } from "../../lib/api/domains/chat-actions";
 import { Command } from "commander";
 
@@ -23,6 +25,7 @@ Web chat delivery:
   })
   .addCommand(
     new Command("request-attachments")
+      .addOption(approvalOption("gmail.attachment"))
       .description(
         "Request one-time access to specific files from one Gmail message",
       )
@@ -33,21 +36,26 @@ Web chat delivery:
       .option("--json")
       .action(
         async (options: {
+          approval?: ApprovalPresentation;
           connectionId: string;
           messageId: string;
           from: string;
           file: string[];
           json?: boolean;
         }) => {
-          const url = await requestChatAction({
-            actionType: "gmail.attachment",
-            arguments: {
-              connectionId: options.connectionId,
-              messageId: options.messageId,
-              sender: options.from,
-              filenames: options.file,
+          const url = await requestChatAction(
+            {
+              actionType: "gmail.attachment",
+              arguments: {
+                connectionId: options.connectionId,
+                messageId: options.messageId,
+                sender: options.from,
+                filenames: options.file,
+              },
             },
-          });
+            undefined,
+            options.approval,
+          );
           console.log(options.json ? JSON.stringify({ url }) : url);
         },
       ),

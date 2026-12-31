@@ -3085,6 +3085,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
       <ChatPageLayout
+        divided
         header={<ChatThreadHeader thread={thread} />}
         footer={<ChatThreadBottomBar thread={thread} />}
       >
@@ -6809,7 +6810,22 @@ function useUserMessageMenu(
   };
 }
 
-function PagedUserMessage({
+// A server continuation can consist entirely of context for the agent.
+function isAgentContextOnly(event: EnrichedChatEvent) {
+  const parts = event.userMessageRenderDocument?.document.parts;
+  return (
+    parts?.length &&
+    parts.every((part) => {
+      return part.type === "additional_info" || part.type === "model";
+    })
+  );
+}
+
+function PagedUserMessage(props: Parameters<typeof UserMessageRow>[0]) {
+  return isAgentContextOnly(props.event) ? null : <UserMessageRow {...props} />;
+}
+
+function UserMessageRow({
   event,
   thread,
   stackedOnPrevious = false,

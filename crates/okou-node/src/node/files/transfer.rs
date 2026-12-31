@@ -29,9 +29,9 @@ use crate::node::{
 pub(super) const REUSE: HeaderName = HeaderName::from_static("okou-reuse");
 pub(super) const SHA256: HeaderValue = HeaderValue::from_static("sha256");
 
-/// Reuse an existing local file as a random-access delta basis only when both
-/// endpoints negotiated `Okou-Reuse: sha256`, the destination is writable and
-/// readable, and the adaptive cost gate passes. Sequential-only storage
+/// Reuse an existing local file as a whole-file or block delta basis only when
+/// both endpoints negotiated `Okou-Reuse: sha256`, the destination is writable
+/// and readable, and the adaptive cost gate passes. Sequential-only storage
 /// backends (such as Android SAF) omit `Okou-Reuse` and stream full files
 /// without scanning existing contents.
 pub(super) fn can_reuse_basis(source_size: u64, existing: Option<&Stat>) -> bool {

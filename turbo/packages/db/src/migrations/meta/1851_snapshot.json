@@ -1,5 +1,5 @@
 {
-  "id": "a76dc9bd-ce95-4672-ac2a-dda01f00a04a",
+  "id": "0f284f8b-43d4-4ea9-b066-0b05a62fff73",
   "prevId": "55bfbd56-c2d0-4779-b526-1600c4834f84",
   "version": "7",
   "dialect": "postgresql",
@@ -5415,6 +5415,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "presentation": {
+          "name": "presentation",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "resume_on": {
           "name": "resume_on",
@@ -21778,51 +21784,6 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mcp_attribution": {
-      "name": "mcp_attribution",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stage": {
-          "name": "stage",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id_hash": {
-          "name": "client_id_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "mcp_attribution_user_id_stage_pk": {
-          "name": "mcp_attribution_user_id_stage_pk",
-          "columns": [
-            "user_id",
-            "stage"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

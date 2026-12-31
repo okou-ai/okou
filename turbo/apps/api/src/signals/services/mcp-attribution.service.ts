@@ -53,7 +53,11 @@ async function clientLabel(clientId: string, signal: AbortSignal) {
     ),
   );
   signal.throwIfAborted();
-  const normalized = name.ok ? name.value?.trim().toLowerCase() : undefined;
+  // A failed lookup cannot tell us that this was a different client.
+  if (!name.ok || name.value === undefined) {
+    return "Unresolved";
+  }
+  const normalized = name.value.trim().toLowerCase();
   return (
     ["Claude Code", "Claude", "Cursor", "Codex"].find((label) => {
       return label.toLowerCase() === normalized;

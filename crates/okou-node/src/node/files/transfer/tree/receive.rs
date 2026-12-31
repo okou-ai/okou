@@ -1748,6 +1748,7 @@ impl Prepared {
         stats: &mut Stats,
         stack_dirs: &[Arc<DeferredDir>],
         decoder: &mut block::Decoder,
+        sig_compressor: &mut Option<zstd::bulk::Compressor<'static>>,
     ) -> Result<(), TransferError> {
         let caches = ctx.caches;
         let directory_limit = ctx.directory_limit;
@@ -1775,9 +1776,15 @@ impl Prepared {
                     stream::scan_while_connected(io, stream::destination_digest(path, existing))
                         .await?;
                 // A missing or unreadable basis requires a staged copy.
+                // Whole-second comparison already proved the bytes differ, so `< MIN_DELTA_BYTES`
+                // files skip whole-file reuse and stream directly via Plan::Copy.
                 *decision = if local == Some(hash) {
                     Plan::Skip
-                } else if local.is_some() && ctx.allow_reuse && can_reuse_basis(size, existing) {
+                } else if local.is_some()
+                    && ctx.allow_reuse
+                    && size >= delta::MIN_DELTA_BYTES
+                    && can_reuse_basis(size, existing)
+                {
                     Plan::Reuse
                 } else {
                     Plan::Copy
@@ -1821,12 +1828,14 @@ impl Prepared {
                     .existing
                     .ok_or(Error::BadRequest("Missing reuse basis"))?;
                 let sig_path = file.path.clone();
+                let include_whole_digest = file.size == old.st_size as u64;
                 let (basis, sig, raw_sig) = stream::scan_while_connected(io, async {
                     native::run_change(move |cancelled| match open_basis_sync(&sig_path, &old)? {
                         Some(mut basis) => {
                             let sig = delta::Signature::from_reader(
                                 &mut basis,
                                 old.st_size as u64,
+                                include_whole_digest,
                                 cancelled,
                             )?;
                             verify_version(&old, &basis.metadata()?)?;
@@ -1835,7 +1844,7 @@ impl Prepared {
                             Ok((Some(basis), sig, raw))
                         }
                         None => {
-                            let sig = delta::Signature::empty();
+                            let sig = delta::Signature::missing();
                             let mut raw = Vec::new();
                             sig.encode_into(&mut raw);
                             Ok((None, sig, raw))
@@ -1845,22 +1854,39 @@ impl Prepared {
                     .map_err(TransferError::from)
                 })
                 .await?;
-                delta::write_signature_frame(io, &raw_sig).await?;
-                let (mut stage, deferred_parent, deferred_target) =
-                    stage_single_file(&file, fits_single, open_dirs).await?;
-                let (payload, basis) =
-                    delta::apply_stream(io, &mut stage, &sig, basis, file.size).await?;
+                delta::write_signature_frame(io, &raw_sig, sig_compressor).await?;
+                let allow_in_place = old.st_nlink == 1;
+                let file_ref = &file;
+                let (payload, basis, outcome) = delta::apply_stream(
+                    io,
+                    || async {
+                        let (stage, _, _) =
+                            stage_single_file(file_ref, fits_single, open_dirs).await?;
+                        Ok(stage)
+                    },
+                    &sig,
+                    basis,
+                    file.size,
+                    allow_in_place,
+                )
+                .await?;
                 stats.payload_bytes += payload;
                 if let Some(basis_file) = basis {
                     let meta = tokio::fs::File::from_std(basis_file).metadata().await?;
                     verify_version(&old, &meta)?;
                 }
-                Pending::Single(
-                    Box::new(stage),
-                    file.attrs,
-                    deferred_parent,
-                    deferred_target,
-                )
+                match outcome {
+                    delta::StreamOutcome::Unchanged => {
+                        Pending::TouchSingle(Box::new(file), fits_single)
+                    }
+                    delta::StreamOutcome::Written(stage) => {
+                        let deferred_parent = match file.parent {
+                            FileParent::RootParent(_) => None,
+                            FileParent::Dir(parent) => Some(parent),
+                        };
+                        Pending::Single(stage, file.attrs, deferred_parent, false)
+                    }
+                }
             } else if has_reuse {
                 let mut basis_specs = Vec::new();
                 for file in &batch {
@@ -1868,26 +1894,27 @@ impl Prepared {
                         let old = file
                             .existing
                             .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                        basis_specs.push((file.path.clone(), old));
+                        basis_specs.push((file.path.clone(), old, file.size));
                     }
                 }
                 let (sigs, raw_sigs) = stream::scan_while_connected(io, async {
                     native::run_change(move |cancelled| {
                         let mut sigs = Vec::with_capacity(basis_specs.len());
                         let mut raw_sigs = Vec::new();
-                        for (path, old) in basis_specs {
+                        for (path, old, source_size) in basis_specs {
                             native::check_active(cancelled)?;
                             let sig = match open_basis_sync(&path, &old)? {
                                 Some(mut basis) => {
                                     let sig = delta::Signature::from_reader(
                                         &mut basis,
                                         old.st_size as u64,
+                                        source_size == old.st_size as u64,
                                         cancelled,
                                     )?;
                                     verify_version(&old, &basis.metadata()?)?;
                                     sig
                                 }
-                                None => delta::Signature::empty(),
+                                None => delta::Signature::missing(),
                             };
                             sig.encode_into(&mut raw_sigs);
                             sigs.push(sig);
@@ -1898,7 +1925,7 @@ impl Prepared {
                     .map_err(TransferError::from)
                 })
                 .await?;
-                delta::write_signature_frame(io, &raw_sigs).await?;
+                delta::write_signature_frame(io, &raw_sigs, sig_compressor).await?;
 
                 let raw_len = io.read_u32().await? as usize;
                 let wire_len = io.read_u32().await? as usize;
@@ -1909,66 +1936,167 @@ impl Prepared {
                 {
                     return Err(Error::BadRequest("Invalid packed reuse batch length").into());
                 }
-                let mut wire = vec![0u8; wire_len];
-                io.read_exact(&mut wire).await?;
+                decoder
+                    .read_wire(io, wire_len, delta::MAX_PACKED_REUSE_RAW)
+                    .await?;
                 stats.payload_bytes += wire_len as u64;
 
-                let files = native::run_change(move |cancelled| {
-                    let decoded = if wire_len == raw_len {
-                        wire
+                let mut scratch = std::mem::take(decoder);
+                let (ops, scratch) = native::run_change(move |cancelled| {
+                    let decoded_buf;
+                    let mut cursor = if wire_len == raw_len {
+                        scratch.wire_slice(wire_len).ok_or_else(|| {
+                            io::Error::other("Wire transfer block buffer unavailable")
+                        })?
                     } else {
-                        let bytes = zstd::bulk::decompress(&wire, raw_len)?;
-                        if bytes.len() != raw_len {
+                        decoded_buf = scratch.decompress_wire(wire_len, raw_len)?;
+                        if decoded_buf.len() != raw_len {
                             return Err(Error::BadRequest("Incorrect packed reuse batch length"));
                         }
-                        bytes
+                        decoded_buf.as_slice()
                     };
-                    let mut cursor = decoded.as_slice();
                     let mut sigs_iter = sigs.into_iter();
-                    let mut files = Vec::with_capacity(batch.len());
-                    for file in batch {
+                    let batch_cap = size as usize;
+                    let mut batch_buf = Vec::new();
+                    let mut writes = Vec::with_capacity(batch.len());
+                    for file in &batch {
                         native::check_active(cancelled)?;
                         if file.reuse {
                             let sig = sigs_iter
                                 .next()
                                 .ok_or_else(|| Error::Internal("Missing batch signature".into()))?;
-                            let op_len =
-                                delta::read_u32_be(delta::take_bytes(&mut cursor, 4)?, 0)? as usize;
-                            let ops = delta::take_bytes(&mut cursor, op_len)?;
-                            let digest_slice = delta::take_bytes(&mut cursor, delta::DIGEST_LEN)?;
-                            let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
-                                .try_into()
-                                .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
-                            let (rebuilt, basis) = delta::apply_buffered(
-                                ops,
-                                &sig,
-                                || {
+                            let tag = delta::take_bytes(&mut cursor, 1)?
+                                .first()
+                                .copied()
+                                .ok_or(Error::BadRequest("Truncated packed reuse tag"))?;
+                            match tag {
+                                delta::PACKED_UNCHANGED => {
+                                    if sig.whole_digest().is_none() || sig.basis_size() != file.size
+                                    {
+                                        return Err(Error::BadRequest(
+                                            "Unexpected unchanged tag without matching basis digest",
+                                        ));
+                                    }
                                     let old = file
                                         .existing
-                                        .as_ref()
                                         .ok_or(Error::BadRequest("Missing reuse basis"))?;
-                                    open_basis_sync(&file.path, old)?
-                                        .ok_or(Error::PreconditionFailed(Conflict::VersionMismatch))
-                                },
-                                file.size,
-                                &expected_digest,
-                            )?;
-                            if let (Some(basis), Some(old)) = (basis, file.existing.as_ref()) {
-                                verify_version(old, &basis.metadata()?)?;
+                                    if old.st_nlink == 1 {
+                                        writes.push(false);
+                                    } else {
+                                        // Hardlinked destination (st_nlink > 1): read verified basis
+                                        // and replace with a new staged inode so external hardlinks
+                                        // remain isolated.
+                                        let mut basis = open_basis_sync(&file.path, &old)?.ok_or(
+                                            Error::PreconditionFailed(Conflict::VersionMismatch),
+                                        )?;
+                                        let len = usize::try_from(file.size).map_err(|_| {
+                                            Error::BadRequest("Invalid target file size")
+                                        })?;
+                                        block::reserve_bounded(&mut batch_buf, len, batch_cap);
+                                        let start = batch_buf.len();
+                                        batch_buf.resize(start + len, 0);
+                                        let dst = batch_buf.get_mut(start..).ok_or_else(|| {
+                                            Error::Internal(
+                                                "Packed reuse output buffer unavailable".into(),
+                                            )
+                                        })?;
+                                        std::io::Read::read_exact(&mut basis, dst)?;
+                                        verify_version(&old, &basis.metadata()?)?;
+                                        writes.push(true);
+                                    }
+                                }
+                                delta::PACKED_DELTA => {
+                                    if !sig.is_blocks() {
+                                        return Err(Error::BadRequest(
+                                            "Unexpected packed delta for non-block signature",
+                                        ));
+                                    }
+                                    let op_len =
+                                        delta::read_u32_be(delta::take_bytes(&mut cursor, 4)?, 0)?
+                                            as usize;
+                                    let delta_ops = delta::take_bytes(&mut cursor, op_len)?;
+                                    let digest_slice =
+                                        delta::take_bytes(&mut cursor, delta::DIGEST_LEN)?;
+                                    let expected_digest: [u8; delta::DIGEST_LEN] = digest_slice
+                                        .try_into()
+                                        .map_err(|_| Error::BadRequest("Truncated delta digest"))?;
+                                    let len = usize::try_from(file.size).map_err(|_| {
+                                        Error::BadRequest("Invalid target file size")
+                                    })?;
+                                    block::reserve_bounded(&mut batch_buf, len, batch_cap);
+                                    let basis = delta::apply_buffered_into(
+                                        delta_ops,
+                                        &sig,
+                                        || {
+                                            let old = file
+                                                .existing
+                                                .as_ref()
+                                                .ok_or(Error::BadRequest("Missing reuse basis"))?;
+                                            open_basis_sync(&file.path, old)?.ok_or(
+                                                Error::PreconditionFailed(
+                                                    Conflict::VersionMismatch,
+                                                ),
+                                            )
+                                        },
+                                        file.size,
+                                        &expected_digest,
+                                        &mut batch_buf,
+                                    )?;
+                                    if let (Some(basis), Some(old)) =
+                                        (basis, file.existing.as_ref())
+                                    {
+                                        verify_version(old, &basis.metadata()?)?;
+                                    }
+                                    writes.push(true);
+                                }
+                                delta::PACKED_LITERAL => {
+                                    if sig.is_blocks() {
+                                        return Err(Error::BadRequest(
+                                            "Unexpected packed literal for block signature",
+                                        ));
+                                    }
+                                    let len = usize::try_from(file.size).map_err(|_| {
+                                        Error::BadRequest("Invalid target file size")
+                                    })?;
+                                    let raw = delta::take_bytes(&mut cursor, len)?;
+                                    block::reserve_bounded(&mut batch_buf, len, batch_cap);
+                                    batch_buf.extend_from_slice(raw);
+                                    writes.push(true);
+                                }
+                                _ => {
+                                    return Err(Error::BadRequest("Unknown packed reuse entry tag"));
+                                }
                             }
-                            files.push((file, Bytes::from(rebuilt)));
                         } else {
-                            let raw = delta::take_bytes(&mut cursor, file.size as usize)?;
-                            files.push((file, Bytes::copy_from_slice(raw)));
+                            let len = usize::try_from(file.size)
+                                .map_err(|_| Error::BadRequest("Invalid target file size"))?;
+                            let raw = delta::take_bytes(&mut cursor, len)?;
+                            block::reserve_bounded(&mut batch_buf, len, batch_cap);
+                            batch_buf.extend_from_slice(raw);
+                            writes.push(true);
                         }
                     }
                     if !cursor.is_empty() {
                         return Err(Error::BadRequest("Trailing bytes in packed reuse batch"));
                     }
-                    Ok(files)
+                    let mut data = Bytes::from(batch_buf);
+                    let ops = batch
+                        .into_iter()
+                        .zip(writes)
+                        .map(|(file, write)| {
+                            if write {
+                                let bytes = data.split_to(file.size as usize);
+                                BufferedOp::Write(file, bytes)
+                            } else {
+                                BufferedOp::Touch(file)
+                            }
+                        })
+                        .collect();
+                    Ok((ops, scratch))
                 })
                 .await?;
-                Pending::Buffered(files)
+                *decoder = scratch;
+                Pending::Buffered(ops)
             } else if count == 1 && !block::packed(size) && (fits_single || size > super::MAX_BYTES)
             {
                 let file = batch
@@ -1994,7 +2122,7 @@ impl Prepared {
                     .into_iter()
                     .map(|file| {
                         let bytes = data.split_to(file.size as usize);
-                        (file, bytes)
+                        BufferedOp::Write(file, bytes)
                     })
                     .collect();
                 Pending::Buffered(files)
@@ -2063,9 +2191,23 @@ impl Prepared {
     }
 }
 
+enum BufferedOp {
+    Write(CopyFile, Bytes),
+    Touch(CopyFile),
+}
+
+impl BufferedOp {
+    fn file(&self) -> &CopyFile {
+        match self {
+            Self::Write(file, _) | Self::Touch(file) => file,
+        }
+    }
+}
+
 enum Pending {
     Single(Box<Upload>, FileAttributes, Option<Arc<DeferredDir>>, bool),
-    Buffered(Vec<(CopyFile, Bytes)>),
+    TouchSingle(Box<CopyFile>, bool),
+    Buffered(Vec<BufferedOp>),
 }
 
 // A lone low-limit receiver can borrow the second receiver's headroom
@@ -2105,6 +2247,35 @@ impl Pending {
                 }
                 return Ok(());
             }
+            Self::TouchSingle(file, fits_single) => {
+                let open = open_dirs.clone();
+                native::run_change(move |cancelled| {
+                    let file = *file;
+                    let (directory, deferred_parent) = match file.parent {
+                        FileParent::RootParent(directory) => (directory, None),
+                        FileParent::Dir(parent) => {
+                            let directory = if fits_single {
+                                parent.materialize(cancelled, &open)?
+                            } else {
+                                parent.open_leaf_existing(cancelled, &open)?
+                            };
+                            (directory, Some(parent))
+                        }
+                    };
+                    let dest = Destination {
+                        path: file.path,
+                        existing: file.existing,
+                        directory,
+                    };
+                    dest.update_mtime(file.attrs.modified, cancelled)?;
+                    if let Some(parent) = deferred_parent {
+                        parent.complete_file_op(cancelled, &open)?;
+                    }
+                    Ok(())
+                })
+                .await?;
+                return Ok(());
+            }
             Self::Buffered(files) => VecDeque::from(files),
         };
         if remaining.is_empty() {
@@ -2128,8 +2299,8 @@ impl Pending {
                 let mut wave = Vec::new();
                 let mut wave_dirs = HashSet::new();
                 let mut max_empty_depth = 0usize;
-                while let Some((file, _)) = remaining.front() {
-                    let (added, empty_depth) = match &file.parent {
+                while let Some(op) = remaining.front() {
+                    let (added, empty_depth) = match &op.file().parent {
                         FileParent::RootParent(_) => (Vec::new(), 0),
                         FileParent::Dir(parent) => (
                             parent.unopened_chain(&wave_dirs),
@@ -2153,7 +2324,8 @@ impl Pending {
             };
 
             struct PreparedWave {
-                files: Vec<native::BufferedFile>,
+                writes: Vec<native::BufferedFile>,
+                touches: Vec<native::TouchFile>,
                 completed_parents: Vec<Arc<DeferredDir>>,
                 creation_mask: Option<Mode>,
                 #[cfg(target_os = "macos")]
@@ -2162,13 +2334,15 @@ impl Pending {
 
             let open = open_dirs.clone();
             let PreparedWave {
-                files,
+                writes,
+                touches,
                 completed_parents,
                 creation_mask,
                 #[cfg(target_os = "macos")]
                 sync_dirs,
             } = native::run_change(move |cancelled| {
-                let mut files = Vec::with_capacity(wave.len());
+                let mut writes = Vec::new();
+                let mut touches = Vec::new();
                 let mut completed_parents = Vec::new();
                 #[cfg(target_os = "macos")]
                 let mut new_mode_union = Mode::empty();
@@ -2180,7 +2354,11 @@ impl Pending {
                 let mut seen_devs = HashSet::new();
                 #[cfg(target_os = "macos")]
                 let mut sync_dirs = Vec::new();
-                for (file, bytes) in wave {
+                for op in wave {
+                    let (file, bytes) = match op {
+                        BufferedOp::Write(file, bytes) => (file, Some(bytes)),
+                        BufferedOp::Touch(file) => (file, None),
+                    };
                     let directory = match file.parent {
                         FileParent::RootParent(directory) => directory,
                         FileParent::Dir(parent) => {
@@ -2189,26 +2367,30 @@ impl Pending {
                             directory
                         }
                     };
-                    #[cfg(target_os = "macos")]
-                    {
-                        if file.existing.is_none() {
-                            new_mode_union |= file.attrs.mode;
-                            if probe_dir.is_none() {
-                                probe_dir = Some(directory.clone());
-                            }
-                        }
-                        if seen_dirs.insert(Arc::as_ptr(&directory))
-                            && seen_devs.insert(directory.dev())
-                        {
-                            sync_dirs.push(directory.clone());
-                        }
-                    }
                     let dest = Destination {
                         path: file.path,
                         existing: file.existing,
                         directory,
                     };
-                    files.push((dest, file.attrs, bytes));
+                    if let Some(bytes) = bytes {
+                        #[cfg(target_os = "macos")]
+                        {
+                            if dest.existing.is_none() {
+                                new_mode_union |= file.attrs.mode;
+                                if probe_dir.is_none() {
+                                    probe_dir = Some(dest.directory.clone());
+                                }
+                            }
+                            if seen_dirs.insert(Arc::as_ptr(&dest.directory))
+                                && seen_devs.insert(dest.directory.dev())
+                            {
+                                sync_dirs.push(dest.directory.clone());
+                            }
+                        }
+                        writes.push((dest, file.attrs, bytes));
+                    } else {
+                        touches.push((dest, file.attrs.modified));
+                    }
                 }
                 #[cfg(target_os = "macos")]
                 let creation_mask = match probe_dir {
@@ -2218,7 +2400,8 @@ impl Pending {
                 #[cfg(not(target_os = "macos"))]
                 let creation_mask = None;
                 Ok(PreparedWave {
-                    files,
+                    writes,
+                    touches,
                     completed_parents,
                     creation_mask,
                     #[cfg(target_os = "macos")]
@@ -2227,46 +2410,58 @@ impl Pending {
             })
             .await?;
 
-            // Group Linux files for writeback across new, overwritten, and mixed waves.
-            // Charge the whole group against the open-file budget, even while some of
-            // its syncs are still pending.
-            let group_size = if cfg!(target_os = "linux") {
-                WRITEBACK_GROUP.min(publications)
-            } else {
-                1
-            };
-            let workers = files
-                .len()
-                .div_ceil(group_size)
-                .min(publications / group_size);
-            // Stop assigning work on the first failure and settle active groups.
-            let queue = Arc::new(Mutex::new(VecDeque::from(files)));
-            let jobs = (0..workers).map(|_| {
-                let queue = queue.clone();
-                native::run_change(move |cancelled| {
-                    let mut group = Vec::with_capacity(group_size);
-                    loop {
-                        {
-                            let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
-                            if queue.is_empty() {
-                                return Ok(());
+            if !writes.is_empty() {
+                // Group Linux files for writeback across new, overwritten, and mixed waves.
+                // Charge the whole group against the open-file budget, even while some of
+                // its syncs are still pending.
+                #[cfg(target_os = "macos")]
+                const MACOS_PUBLISH_WORKERS: usize = 8;
+
+                let group_size = if cfg!(target_os = "linux") {
+                    WRITEBACK_GROUP.min(publications)
+                } else {
+                    1
+                };
+                let max_workers = publications / group_size;
+                #[cfg(target_os = "macos")]
+                let max_workers = max_workers.min(MACOS_PUBLISH_WORKERS);
+                let workers = writes.len().div_ceil(group_size).min(max_workers);
+                // Stop assigning work on the first failure and settle active groups.
+                let queue = Arc::new(Mutex::new(VecDeque::from(writes)));
+                let jobs = (0..workers).map(|_| {
+                    let queue = queue.clone();
+                    native::run_change(move |cancelled| {
+                        let mut group = Vec::with_capacity(group_size);
+                        loop {
+                            {
+                                let mut queue = queue.lock().unwrap_or_else(|err| err.into_inner());
+                                if queue.is_empty() {
+                                    return Ok(());
+                                }
+                                let count = group_size.min(queue.len());
+                                group.extend(queue.drain(..count));
                             }
-                            let count = group_size.min(queue.len());
-                            group.extend(queue.drain(..count));
+                            if let Err(error) =
+                                native::publish_group(group.drain(..), creation_mask, cancelled)
+                            {
+                                queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
+                                return Err(error);
+                            }
                         }
-                        if let Err(error) =
-                            native::publish_group(group.drain(..), creation_mask, cancelled)
-                        {
-                            queue.lock().unwrap_or_else(|err| err.into_inner()).clear();
-                            return Err(error);
-                        }
-                    }
+                    })
+                });
+                join_all(jobs)
+                    .await
+                    .into_iter()
+                    .collect::<files::Result<()>>()?;
+            }
+
+            if !touches.is_empty() {
+                native::run_change(move |cancelled| {
+                    native::touch_group(touches.into_iter(), cancelled)
                 })
-            });
-            join_all(jobs)
-                .await
-                .into_iter()
-                .collect::<files::Result<()>>()?;
+                .await?;
+            }
 
             // Flush each destination APFS/macOS volume once per wave before releasing
             // pinned directory handles or acknowledging the commit.
@@ -2416,6 +2611,7 @@ async fn receive(
     };
     let mut stats = Stats::default();
     let mut decoder = block::Decoder::default();
+    let mut sig_compressor = None;
     let mut manifest_decoder = ManifestDecoder::new()?;
     loop {
         let mut total = 0;
@@ -2492,7 +2688,14 @@ async fn receive(
         let stack_dirs: Vec<Arc<DeferredDir>> =
             tree.stack.iter().map(|entry| entry.dir.clone()).collect();
         prepared
-            .transfer(io, &ctx, &mut stats, &stack_dirs, &mut decoder)
+            .transfer(
+                io,
+                &ctx,
+                &mut stats,
+                &stack_dirs,
+                &mut decoder,
+                &mut sig_compressor,
+            )
             .await?;
         if tree.stack.is_empty() {
             stream::final_receipt(io).await;

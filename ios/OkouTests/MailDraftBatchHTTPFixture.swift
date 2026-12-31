@@ -117,16 +117,12 @@ final class MailDraftBatchHTTPFixture: Sendable {
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
               """)
         }
-        if matchesChatRequest(request, method: "GET", path: "/api/chat/actions/\(Self.actionID)") {
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/chat/actions/\(Self.actionID)",
+          query: ["details": "grouped"])
+        {
           value.requests.append(request)
-          return ChatHTTPResponse(
-            body: """
-              {"schemaVersion":1,"actionId":"\(Self.actionID)","threadId":"\(Self.threadID)",
-               "request":{"actionType":"email.review","arguments":{"batchId":"\(Self.batchID)"}},
-               "status":"pending","continued":false,"expiresAt":"2099-01-01T00:00:00Z",
-               "dialog":{"title":"Review email drafts","reviewRequired":true,
-               "description":"Review the recipients","details":[],"actions":[]}}
-              """)
+          return Self.actionResponse()
         }
         if let id = Self.requestedBatchReviewID(request) {
           value.requests.append(request)
@@ -200,6 +196,17 @@ final class MailDraftBatchHTTPFixture: Sendable {
       await beforeResponse(request, response)
       return response
     }
+  }
+
+  private static func actionResponse() -> ChatHTTPResponse {
+    ChatHTTPResponse(
+      body: """
+        {"schemaVersion":1,"actionId":"\(Self.actionID)","threadId":"\(Self.threadID)",
+         "request":{"actionType":"email.review","arguments":{"batchId":"\(Self.batchID)"}},
+         "status":"pending","continued":false,"expiresAt":"2099-01-01T00:00:00Z",
+         "dialog":{"title":"Review email drafts","reviewRequired":true,
+         "description":"Review the recipients","details":[],"actions":[]}}
+        """)
   }
 
   private static func readOrDiscard(

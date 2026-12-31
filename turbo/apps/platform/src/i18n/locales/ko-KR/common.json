@@ -104,8 +104,10 @@
         "collapseProject": "프로젝트 접기",
         "expandProject": "프로젝트 펼치기",
         "newChat": "새 채팅",
+        "nextSidebarItem": "사이드바에서 다음 항목 선택",
         "nextThread": "다음 스레드",
         "openFirstThread": "첫 번째 스레드 열기",
+        "previousSidebarItem": "사이드바에서 이전 항목 선택",
         "previousThread": "이전 스레드",
         "renameChat": "채팅 이름 변경",
         "scrollBottom": "맨 아래로 스크롤",
@@ -1645,7 +1647,7 @@
       },
       "capabilities": "Okou로 할 수 있는 일",
       "create": {
-        "challengeTemplates": "공모전 템플릿",
+        "campaign": "캠페인",
         "description": "아이디어를 바로 공유할 수 있는 결과물로 만드세요.",
         "documentFormats": "문서 · PDF · 스프레드시트",
         "title": "만들기"

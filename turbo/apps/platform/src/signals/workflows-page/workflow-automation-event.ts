@@ -7,10 +7,13 @@ import { accept } from "../../lib/accept.ts";
 import { automationEventDestination } from "../../lib/automation-event-location.ts";
 import { apiClient$ } from "../api-client.ts";
 import { clerk$, currentOrgInfo$ } from "../auth.ts";
-import { pathname$, searchParams$ } from "../route.ts";
+import { pathname$, searchParams$, panelSearchParams$ } from "../route.ts";
 import { onRef } from "../utils.ts";
 import { workflowReloadVersion$ } from "./workflow-reload.ts";
-import { currentWorkflowDetail$ } from "./workflows-signals.ts";
+import {
+  currentWorkflowDetail$,
+  workflowPanelId$,
+} from "./workflows-signals.ts";
 
 export const revealAutomationEventLoadingRef$ = onRef(
   command(async (_context, element: HTMLElement, signal: AbortSignal) => {
@@ -24,7 +27,10 @@ export const revealAutomationEventLoadingRef$ = onRef(
 export const automationEventTarget$ = computed((get) => {
   return automationEventDestination(
     get(pathname$),
-    get(searchParams$).toString(),
+    (get(workflowPanelId$)
+      ? get(panelSearchParams$)
+      : get(searchParams$)
+    ).toString(),
   );
 });
 

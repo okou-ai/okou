@@ -105,8 +105,10 @@
         "collapseProject": "Contraer proyecto",
         "expandProject": "Expandir proyecto",
         "newChat": "Nuevo chat",
+        "nextSidebarItem": "Seleccionar el siguiente elemento de la barra lateral",
         "nextThread": "Siguiente hilo",
         "openFirstThread": "Abrir primer hilo",
+        "previousSidebarItem": "Seleccionar el elemento anterior de la barra lateral",
         "previousThread": "Hilo anterior",
         "renameChat": "Renombrar chat",
         "scrollBottom": "Desplázate hasta abajo",
@@ -1658,7 +1660,7 @@
       },
       "capabilities": "¿Qué puede hacer Okou?",
       "create": {
-        "challengeTemplates": "Plantillas de concursos",
+        "campaign": "Campaña",
         "description": "Convierte tu idea en algo que puedas compartir.",
         "documentFormats": "Documento · PDF · Hoja de cálculo",
         "title": "Crear"

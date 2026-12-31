@@ -104,8 +104,10 @@
         "collapseProject": "Collapse Project",
         "expandProject": "Expand Project",
         "newChat": "New chat",
+        "nextSidebarItem": "Select next sidebar item",
         "nextThread": "Next thread",
         "openFirstThread": "Open first thread",
+        "previousSidebarItem": "Select previous sidebar item",
         "previousThread": "Previous thread",
         "renameChat": "Rename chat",
         "scrollBottom": "Scroll to bottom",
@@ -1647,7 +1649,7 @@
       },
       "capabilities": "Explore Okou capabilities",
       "create": {
-        "challengeTemplates": "Challenge templates",
+        "campaign": "Campaign",
         "description": "From your first idea to something ready to share.",
         "documentFormats": "Doc · PDF · Sheet",
         "title": "Create"

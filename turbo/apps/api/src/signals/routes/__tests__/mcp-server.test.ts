@@ -608,6 +608,29 @@ describe("MCP first authorization attribution", () => {
     expect(JSON.stringify(events)).not.toContain("mcp_test_client");
   });
 
+  it.each([
+    ["Clerk cannot answer", 503],
+    ["only a different client matches", 200],
+  ] as const)("records an unresolved client when %s", async (_, status) => {
+    enableClerkMcp();
+    const identity = await member();
+    const events = postHogEvents();
+    await returnFromSignup("mcp_test_client");
+    server.use(
+      http.get("https://api.clerk.com/v1/oauth_applications", () => {
+        return status === 503
+          ? new HttpResponse(null, { status })
+          : HttpResponse.json({
+              data: [{ client_id: "different_client", name: "Cursor" }],
+            });
+      }),
+    );
+    await accept(listTools(accessToken(identity)), [200]);
+    expect(events).toMatchObject([
+      { properties: { client: "Unresolved", is_new_user: true } },
+    ]);
+  });
+
   it("uses an exact dynamic client match for a returning user and preserves MCP on a capture failure", async () => {
     enableClerkMcp();
     const identity = await member();

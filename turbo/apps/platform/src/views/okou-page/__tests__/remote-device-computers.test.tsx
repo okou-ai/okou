@@ -22,13 +22,22 @@ import {
   remoteDevicesContract,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   createMessageExperienceHelpers,
   findFastControl,
@@ -45,7 +54,97 @@ const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
 const { mockResourceHost } = createRemoteDeviceApprovalHelpers(context);
 
-test("saved computers are read-only until the live directory confirms membership", async () => {
+test("personal titles survive a restart, replay renames, and require a current connection", async () => {
+  const resumed = context.mocks.deferred<void>();
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });
+  });
+  const path = "/connectors?scope=remote-control";
+  const first = createTestRuntime(context, { preserveStorageOnDispose: true });
+  const requests: (number | undefined)[] = [];
+  const host = {
+    id: deviceId,
+    hostKind: "desktop" as const,
+    osVersion: "macOS",
+    appVersion: "2.0.0",
+    supportedCapabilities: [],
+  };
+  const connection = {
+    id: deviceId,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    ownerAccess: true,
+    connections: [
+      {
+        id: deviceId,
+        kind: "desktop" as const,
+        supportsTerminal: true,
+        lastSeenAt: null,
+      },
+    ],
+  };
+  const shared = {
+    id: runId,
+    displayName: "Team Mac",
+    sharedWithMe: true,
+    connections: [
+      {
+        id: runId,
+        kind: "standalone" as const,
+        displayName: "Team Mac",
+        lastSeenAt: null,
+      },
+    ],
+    accessAllowed: false,
+    accessExpiresAt: null,
+  };
+  mockResourceHost();
+  context.mocks.api(
+    remoteDeviceSyncContract.read,
+    async ({ query, respond }) => {
+      requests.push(query.since);
+      expect(query.live).toBe("1");
+      if (query.since === 1) {
+        await resumed.promise;
+      }
+      const removed = query.since === 2;
+      return respond(200, {
+        userId: "test-user-123",
+        orgId: "org_default",
+        throughSeq: (query.since ?? 0) + 1,
+        reset: query.since === undefined,
+        more: false,
+        deletes: removed ? [deviceId] : [],
+        upserts: removed
+          ? []
+          : [
+              {
+                ...host,
+                displayName: query.since ? "Office Mac" : "Studio Mac",
+              },
+            ],
+        live: { owned: [connection], shared: removed ? [shared] : [] },
+      });
+    },
+  );
+  await setupPage({ context: first, path });
+  await findFastControl("link", /Studio Mac.*Online/);
+  first.dispose();
+  cleanup();
+
+  await setupPage({ context, path });
+  const saved = await screen.findByText("Studio Mac");
+  expect(saved.closest("a,button")).toBeNull();
+  resumed.resolve();
+  await findFastControl("link", /Office Mac.*Online/);
+  fireEvent(window, new Event("online"));
+  click(await findFastControl("tab", /Shared with me\s*1/));
+  await screen.findByText("Team Mac");
+  expect(screen.queryByText("Office Mac")).not.toBeInTheDocument();
+  expect(requests).toStrictEqual([undefined, 1, 2]);
+});
+
+test("a pre-live API keeps saved computers read-only until the legacy directory confirms membership", async () => {
   const pending = context.mocks.deferred<void>();
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, { enabled: [FeatureSwitchKey.RemoteDeviceLocalSync] });

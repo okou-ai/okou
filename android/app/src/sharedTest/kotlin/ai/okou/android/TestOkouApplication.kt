@@ -37,6 +37,11 @@ internal const val TEST_APP_VERSION = "1.2.3"
 
 internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
 
+// Keep foreground sync offline in tests without an API fixture.
+internal val offlineWorkspaceTokens = WorkspaceTokenProvider {
+    throw ApiFailure.Network(IOException("No API fixture"))
+}
+
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
 
@@ -329,13 +334,12 @@ open class TestOkouApplication : OkouApplication() {
         val fixture = chatService
         val backend =
             fixture
-                ?: run {
-                    // Keep foreground sync offline in shell tests without an API fixture.
-                    val offline = WorkspaceTokenProvider {
-                        throw ApiFailure.Network(IOException("No API fixture"))
-                    }
-                    CanonicalWorkspaceSession(identity, offline, { this }, installedVersion.name)
-                }
+                ?: CanonicalWorkspaceSession(
+                    identity,
+                    offlineWorkspaceTokens,
+                    { this },
+                    installedVersion.name,
+                )
         val remoteSettings = settingsService ?: fixture?.settings
         val recovery =
             recoveryService

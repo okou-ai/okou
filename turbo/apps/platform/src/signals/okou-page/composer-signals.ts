@@ -406,6 +406,8 @@ function composerWorkflowSignals(
 function composerSuggestionSignals(
   composer: WorkflowComposerSignals,
   workspaceFiles: ReturnType<typeof createComposerWorkspaceFileSuggestions>,
+  activeProject$: Computed<Project | null>,
+  threadId: string | undefined,
 ): ComposerSuggestionSignals {
   const computers$ = createComputerSuggestions(
     composer.activeChatThreadSuggestionRange$,
@@ -455,6 +457,8 @@ function composerSuggestionSignals(
     computers$,
     artifacts$: createArtifactSuggestions(
       composer.activeChatThreadSuggestionRange$,
+      activeProject$,
+      threadId,
     ),
     selectedSuggestionIndex$: composer.selectedSuggestionIndex$,
     setSelectedSuggestionIndex$: composer.setSelectedSuggestionIndex$,
@@ -670,7 +674,12 @@ export function createComposerSignals(
     voice,
     feedback: workflowComposer.feedback,
     workflow: composerWorkflowSignals(workflowComposer, localProject$),
-    suggestion: composerSuggestionSignals(workflowComposer, workspaceFiles),
+    suggestion: composerSuggestionSignals(
+      workflowComposer,
+      workspaceFiles,
+      activeProject$,
+      options.threadId,
+    ),
     draft: draftSignals,
     model: {
       ...ui.model,
@@ -1126,10 +1135,11 @@ function createComposerSubmissionSignals(
         return;
       }
       // An empty recording must never send the text already in the editor.
-      const clipId = await set(voice.run$, "finish-voice", viewSignal);
-      if (!clipId) {
+      const result = await set(voice.run$, "finish-voice", viewSignal);
+      if (result?.status !== "delivered") {
         return;
       }
+      const { clipId } = result;
       // The recording must leave the tray before the normal composer can send.
       const [action, modelAvailable] = await Promise.all([
         get(primaryAction.primaryAction$),

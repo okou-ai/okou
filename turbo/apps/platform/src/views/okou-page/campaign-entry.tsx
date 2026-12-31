@@ -13,24 +13,26 @@ import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 
-export function ChallengeTemplateEntry() {
+export function CampaignEntry({
+  className,
+}: {
+  readonly className: string | undefined;
+}) {
   const switches = useLastResolved(featureSwitches$);
+  const { t } = useTranslation();
+  const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   if (switches?.[FeatureSwitchKey.ChallengeTemplates] !== true) {
     return null;
   }
-  return <ChallengeTemplateDialog />;
-}
-
-function ChallengeTemplateDialog() {
-  const { t } = useTranslation();
-  const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   const title = t(($) => {
-    return $.chat.capabilityHome.create.challengeTemplates;
+    return $.chat.capabilityHome.create.campaign;
   });
 
   return (
     <Dialog disablePointerDismissal>
-      <DialogTrigger render={<Button variant="neutral" size="sm" />}>
+      <DialogTrigger
+        render={<Button className={className} variant="neutral" size="sm" />}
+      >
         {title}
       </DialogTrigger>
       <DialogContent

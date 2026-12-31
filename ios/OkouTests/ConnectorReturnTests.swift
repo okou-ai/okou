@@ -62,10 +62,38 @@ final class ConnectorReturnTests: XCTestCase {
     XCTAssertEqual(labeled, url)
   }
 
+  func testGroupedApprovalRespectsRequiredReview() async throws {
+    let id = try XCTUnwrap(UUID(uuidString: API.threadID))
+    for required in [true, false] {
+      let http = ChatHTTPFixture.api { request in
+        guard
+          matchesChatRequest(
+            request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+            query: ["details": "grouped"])
+        else { throw URLError(.unsupportedURL) }
+        return .init(
+          body: """
+            {"actionId":"\(API.threadID)","schemaVersion":1,"status":"pending","continued":false,
+             "request":{"actionType":"remote.access"},
+             "dialog":{"title":"Access","description":"Inspect","details":[],"reviewRequired":\(required),
+               "groups":[{"type":"group","title":"Machines","previewCount":0,"items":[{"label":"Mac"}]}],
+               "actions":[{"id":"approve","durations":["1h"]}]}}
+            """)
+      }
+      let api = ChatActionClient(client: http.client, id: id, threadID: storeThreadID)
+      let view = try await api.read()
+      XCTAssertEqual(view.allowsInlineApproval, !required)
+      XCTAssertEqual(view.dialog.groups?.first?.items.first?.label, "Mac")
+    }
+  }
+
   func testConfirmationIconsReadOnlyTheAuthenticatedActionsTarget() async throws {
     let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
     let http = ChatHTTPFixture.api { request in
-      if matchesChatRequest(request, method: "GET", path: "/api/chat/actions/\(API.threadID)") {
+      if matchesChatRequest(
+        request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+        query: ["details": "grouped"])
+      {
         return .init(
           body: """
             {"actionId":"\(API.threadID)","schemaVersion":1,"status":"pending","continued":false,
@@ -95,7 +123,10 @@ final class ConnectorReturnTests: XCTestCase {
     let actionID = try XCTUnwrap(UUID(uuidString: API.threadID))
     for status in ["pending", "expired"] {
       let http = ChatHTTPFixture.api { request in
-        if matchesChatRequest(request, method: "GET", path: "/api/chat/actions/\(API.threadID)") {
+        if matchesChatRequest(
+          request, method: "GET", path: "/api/chat/actions/\(API.threadID)",
+          query: ["details": "grouped"])
+        {
           return .init(
             body: """
               {"actionId":"\(API.threadID)","schemaVersion":1,"status":"\(status)","continued":false,

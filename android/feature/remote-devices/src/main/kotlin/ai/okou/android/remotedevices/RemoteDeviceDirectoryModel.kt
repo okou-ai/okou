@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class RemoteDeviceReadFailure {
@@ -212,18 +214,12 @@ class RemoteDeviceDirectoryModel(
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
     private val onDirectoryMutated: () -> Unit = {},
     internal val phone: ThisPhone? = null,
+    private val readDirectory: suspend ((List<SavedComputer>) -> Unit) -> List<RemoteDeviceItem> = {
+        service.listDevices()
+    },
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
-    private val syncRevision = MutableStateFlow(0L)
-    val computerRefreshes = syncRevision.asStateFlow()
-
-    suspend fun readComputerChanges(since: Long?) = service.syncComputers(since)
-
-    fun showSavedComputers(rows: List<SavedComputer>) {
-        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
-    }
-
     val uiState = mutableState.asStateFlow()
     internal var editor by mutableStateOf<ComputerEditor?>(null)
         private set
@@ -245,6 +241,24 @@ class RemoteDeviceDirectoryModel(
     private val selectedDeviceId: String?
         get() = if (selectedRoute == ThisPhoneId) phone?.link?.value?.linkedId else selectedRoute
 
+    // The picker can outlive the screen. Never advance the same member cursor
+    // from two overlapping reads.
+    private val directoryLock = Mutex()
+
+    suspend fun listForMentions(): List<RemoteDeviceItem> = directoryLock.withLock {
+        if (!authorized()) throw CancellationException()
+        val directory = mutableState.value
+        if (
+            directory.directoryConfirmedAt.isFreshMemorySnapshot() &&
+                directory.directoryFailure == null
+        ) {
+            directory.devices?.let {
+                return@withLock it
+            }
+        }
+        readDirectory {}
+    }
+
     private val directoryRead =
         CoalescedRead<List<RemoteDeviceItem>>(
             scope = viewModelScope,
@@ -252,7 +266,11 @@ class RemoteDeviceDirectoryModel(
             onStart = ::markDirectoryRefreshStarted,
             read = {
                 invalidationVersionAtReadStart = directoryInvalidationVersion
-                service.listDevices()
+                directoryLock.withLock {
+                    readDirectory { rows ->
+                        if (authorized()) mutableState.update { it.copy(savedComputers = rows) }
+                    }
+                }
             },
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
@@ -1213,7 +1231,6 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
-        syncRevision.update { it + 1 }
         if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)

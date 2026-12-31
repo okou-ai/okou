@@ -1,5 +1,7 @@
 import { i18n } from "../../i18n/index.ts";
 import { command, computed, state } from "ccstate";
+import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
+import { automationEventTarget$ } from "../workflows-page/workflow-automation-event.ts";
 import { currentWorkspaceIdentity$ } from "../auth.ts";
 import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-instance.ts";
 import {
@@ -25,7 +27,7 @@ import {
 import { panelCollapsed$, panelSession$ } from "./panel-location.ts";
 import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 
-function tabId(params: URLSearchParams) {
+export function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
@@ -46,7 +48,7 @@ const activePanelTab$ = computed((get) => {
   const query = new URLSearchParams(params);
   query.delete("pnl_fullscreen");
   query.delete("pnl_collapsed");
-  return { id: tabId(params), icon, query: query.toString() };
+  return { id: panelTabId(params), icon, query: query.toString() };
 });
 
 // The tab strip can still be showing the last saved rows when the user
@@ -61,6 +63,9 @@ function panelLabel(type: PanelType) {
       return $.remoteDevices.usage.computer;
     }
     switch (type) {
+      case "skill": {
+        return $.workflows.common.workflow;
+      }
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
@@ -110,9 +115,20 @@ function panelLabel(type: PanelType) {
   });
 }
 
+const workflowTitle$ = computed(async (get) => {
+  if (get(automationEventTarget$)) {
+    return undefined;
+  }
+  const detail = await get(currentWorkflowDetail$);
+  return detail?.displayName ?? detail?.name;
+});
+
 const panelTitle$ = computed(async (get) => {
   const params = get(panelRouter.searchParams$);
   const type = params.get("pnl_type");
+  if (type === "skill") {
+    return get(workflowTitle$);
+  }
   if (type === "artifact") {
     const tools = get(toolPanel$);
     return (
@@ -237,7 +253,7 @@ export const beforePanelChange$ = command(
     if (!active) {
       return;
     }
-    const leaving = tabId(next) !== active.id;
+    const leaving = panelTabId(next) !== active.id;
     const folded = get(panelCollapsed$);
     const folding = !leaving && !folded && next.get("pnl_collapsed") === "1";
     if (!leaving && !folding) {

@@ -33,8 +33,6 @@ export function workspaceMcpOnly(
 export function googleAgentAccess(context: FeatureSwitchContext) {
   return {
     workspaceMcpOnly: workspaceMcpOnly(context),
-    driveMcpOnly: workspaceMcpOnly(context, DRIVE_MCP),
-    slidesMcpOnly: workspaceMcpOnly(context, SLIDES_MCP),
     docsMcpOnly: workspaceMcpOnly(context, "google-docs"),
     sheetsMcpOnly: workspaceMcpOnly(context, "google-sheets"),
   };
@@ -44,13 +42,11 @@ export function hasLegacyWorkspaceSkill(slug: string) {
   return workspaceReplacements.has(slug);
 }
 
-// The old Drive skill serves both Drive and Slides. Preserve it while either
-// service still needs HTTP. Enforce the individual routes at the firewall.
 export function hidesLegacyWorkspaceSkill(
   slug: string,
   access: ReturnType<typeof googleAgentAccess>,
 ) {
-  if (slug === "gmail") {
+  if (slug === "gmail" || slug === "google-drive") {
     return access.workspaceMcpOnly;
   }
   if (slug === "google-docs") {
@@ -59,7 +55,7 @@ export function hidesLegacyWorkspaceSkill(
   if (slug === "google-sheets") {
     return access.sheetsMcpOnly;
   }
-  return slug === "google-drive" && access.driveMcpOnly && access.slidesMcpOnly;
+  return false;
 }
 
 export function isLegacyFileConnector(slug: string) {
@@ -68,35 +64,6 @@ export function isLegacyFileConnector(slug: string) {
     slug === "google-docs" ||
     slug === "google-sheets"
   );
-}
-
-export function blocksLegacyFileRoute(
-  context: FeatureSwitchContext,
-  slug: string,
-  matched?: { readonly connectorSlug?: string; readonly base?: string },
-) {
-  if (slug !== "google-drive") {
-    return workspaceMcpOnly(context, slug);
-  }
-  // Only a matching, known catalog base can select the remaining HTTP service.
-  const base =
-    matched?.connectorSlug === "google-drive" ? matched.base : undefined;
-  switch (base) {
-    case "https://slides.googleapis.com": {
-      return workspaceMcpOnly(context, SLIDES_MCP);
-    }
-    case "https://www.googleapis.com/drive":
-    case "https://www.googleapis.com/upload/drive":
-    case "https://www.googleapis.com/resumable/upload/drive": {
-      return workspaceMcpOnly(context, DRIVE_MCP);
-    }
-    default: {
-      return (
-        workspaceMcpOnly(context, DRIVE_MCP) ||
-        workspaceMcpOnly(context, SLIDES_MCP)
-      );
-    }
-  }
 }
 
 // The Docs and Sheets collectors also list recent Drive files before sampling

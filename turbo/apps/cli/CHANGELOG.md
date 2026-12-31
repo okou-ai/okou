@@ -1,5 +1,37 @@
 # Changelog
 
+## [11.77.1](https://github.com/okou-ai/okou/compare/cli-v11.77.0...cli-v11.77.1) (2026-12-31)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.134.1
+    * @okouai/core bumped to 8.1074.0
+    * @okouai/pi-agent-runtime bumped to 1.59.116
+
+## [11.77.0](https://github.com/okou-ai/okou/compare/cli-v11.76.0...cli-v11.77.0) (2026-12-31)
+
+
+### Features
+
+* group approval details and submit approvals inline across clients ([#61666](https://github.com/okou-ai/okou/issues/61666)) ([eded9de](https://github.com/okou-ai/okou/commit/eded9de5d29251b107090e995306eaff4792d149))
+
+
+### Bug Fixes
+
+* **cli:** put slide design guidance in presentation help ([#61444](https://github.com/okou-ai/okou/issues/61444)) ([6cd91e9](https://github.com/okou-ai/okou/commit/6cd91e99346fce461a03d4d61609c72142ce6ad8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.134.0
+    * @okouai/core bumped to 8.1073.0
+    * @okouai/pi-agent-runtime bumped to 1.59.115
+
 ## [11.76.0](https://github.com/okou-ai/okou/compare/cli-v11.75.1...cli-v11.76.0) (2026-12-31)
 
 
