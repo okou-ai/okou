@@ -158,6 +158,7 @@ internal class ComputerSessionHostContinuityTest {
                 (model.viewer.page.value as ComputerViewerState.Active).attempt,
             )
             compose.onNode(hasText("Mac Studio") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            compose.assertSessionWindowAllowsCapture()
             compose.onNodeWithText("Reconnect").assertDoesNotExist()
 
             // Genuine ON_PAUSE immediately disconnects active sessions to explicit Recovery.

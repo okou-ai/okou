@@ -9,6 +9,7 @@ import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.ComputersDirectoryState
 import android.content.ClipData
 import android.os.PersistableBundle
+import android.view.WindowManager.LayoutParams
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -27,11 +28,19 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = dark, content = content) }
+
+internal fun ComposeContentTestRule.assertSessionWindowAllowsCapture() {
+    runOnIdle {
+        val window = checkNotNull(ShadowDialog.getLatestDialog()?.window)
+        assertEquals(0, window.attributes.flags and LayoutParams.FLAG_SECURE)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -355,6 +364,7 @@ internal class ComputerToolsUiTest {
             ResolutionSheet(CaptureLimit.FullHd, supported, {}) { selected = it }
         }
         compose.onNodeWithText("1080p").assertIsSelected()
+        compose.assertSessionWindowAllowsCapture()
         compose.onNodeWithText("4K").assertDoesNotExist()
         compose.onNodeWithText("1440p").performClick()
         compose.runOnIdle { assertEquals(CaptureLimit.Qhd, selected) }
