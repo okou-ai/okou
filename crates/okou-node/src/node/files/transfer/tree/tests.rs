@@ -1982,6 +1982,22 @@ fn uneven_packed_files_keep_nonempty_ordered_shards() {
 }
 
 #[test]
+fn a_small_tail_does_not_put_two_large_files_on_one_worker() {
+    for workers in 2..=4 {
+        let mut sizes = vec![1536 * 1024; workers];
+        sizes[1] = 2 * 1024 * 1024;
+        sizes.push(4096);
+        let ranges = partition_by_weight(&sizes, workers, |size| *size);
+        let heaviest = ranges
+            .iter()
+            .map(|range| sizes[range.clone()].iter().sum::<u64>())
+            .max()
+            .unwrap();
+        assert!(heaviest <= 2 * 1024 * 1024 + 4096, "{ranges:?}");
+    }
+}
+
+#[test]
 fn data_batches_split_by_byte_budget_and_isolate_large_files() {
     let batches = data_batches(vec![MAX_BYTES, 0, 1, MAX_BYTES + 1, 0], |size| *size);
     assert_eq!(

@@ -306,42 +306,57 @@ impl ReuseBudget {
     }
 }
 
-/// Split `items` into up to `workers` non-empty contiguous ranges balanced by
-/// byte weight plus a per-item fixed overhead so mixed small/large batches
-/// utilize cores evenly while preserving exact traversal order.
+/// Minimize the heaviest contiguous shard while keeping files in traversal order.
+/// Each file has a fixed cost in addition to its bytes.
 fn partition_by_weight<T>(
     items: &[T],
     workers: usize,
     weight: impl Fn(&T) -> u64,
 ) -> Vec<std::ops::Range<usize>> {
     const FIXED_ITEM_WEIGHT: u64 = 4096;
-    if workers <= 1 || items.len() <= 1 {
+    let workers = workers.min(items.len());
+    if workers <= 1 {
         return std::iter::once(0..items.len()).collect();
     }
-    let total: u64 = items
-        .iter()
-        .map(|item| weight(item).saturating_add(FIXED_ITEM_WEIGHT))
-        .sum();
-    let target = (total / workers as u64).max(1);
+
+    let mut prefix = Vec::with_capacity(items.len());
+    let mut total = 0;
+    let mut largest = 0;
+    for item in items {
+        let w = weight(item) + FIXED_ITEM_WEIGHT;
+        total += w;
+        prefix.push(total);
+        largest = largest.max(w);
+    }
+
+    // Try the ideal load first, then binary search for the smallest feasible
+    // limit. Packing each shard greedily leaves the least work for the rest.
+    let mut low = largest.max(total.div_ceil(workers as u64));
+    let mut high = total;
+    let mut limit = low;
     let mut ranges = Vec::with_capacity(workers);
-    let mut start = 0usize;
-    let mut acc = 0u64;
-    for (idx, item) in items.iter().enumerate() {
-        acc = acc.saturating_add(weight(item).saturating_add(FIXED_ITEM_WEIGHT));
-        let remaining_workers = workers.saturating_sub(ranges.len() + 1);
-        let remaining_items = items.len().saturating_sub(idx + 1);
-        // Leave at least one item for each remaining worker even when a
-        // heavy tail puts the target out of reach for the current range.
-        if remaining_workers > 0 && (acc >= target || remaining_items == remaining_workers) {
-            ranges.push(start..idx + 1);
-            start = idx + 1;
-            acc = 0;
+    loop {
+        ranges.clear();
+        let mut start = 0;
+        for remaining in (0..workers).rev() {
+            // Prefix sums let us find each cut without rescanning the batch.
+            let (done, rest) = prefix.split_at(start);
+            let base = done.last().copied().unwrap_or(0);
+            let count = rest.partition_point(|&end| end - base <= limit);
+            // Leave at least one file for each remaining worker.
+            let end = (start + count).min(items.len() - remaining);
+            ranges.push(start..end);
+            start = end;
         }
+        if start < items.len() {
+            low = limit + 1;
+        } else if limit == low {
+            return ranges;
+        } else {
+            high = limit;
+        }
+        limit = low + (high - low) / 2;
     }
-    if start < items.len() {
-        ranges.push(start..items.len());
-    }
-    ranges
 }
 
 #[derive(Default, Debug, Serialize)]
