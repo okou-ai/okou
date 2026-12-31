@@ -340,7 +340,8 @@ private struct ChatSearchContent: View {
     case "image", "avatar": "image"
     default:
       ChatArtifact(
-        source: .file(item.id), filename: item.sourceUrl.flatMap { URL(string: $0)?.lastPathComponent } ?? ""
+        source: .file(item.id),
+        filename: item.sourceUrl.flatMap { URL(string: $0)?.lastPathComponent } ?? ""
       ).symbol
     }
   }
@@ -359,11 +360,11 @@ private struct ChatSearchContent: View {
       if let url = page?.url { openURL(url) }
       return
     }
+    let isWebPresentation = item.kind == "presentation" && parsed.kind == .html
     viewer.open(
       ChatArtifact(
         source: parsed.source, filename: parsed.filename, contentType: parsed.contentType,
-        artifactKind: item.kind == "presentation" && parsed.kind == .html ? "presentation-html" : nil,
-        title: item.title))
+        artifactKind: isWebPresentation ? "presentation-html" : nil, title: item.title))
   }
 
   /// The page's empty state where a scope has nothing to show yet.
