@@ -248,7 +248,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @KeyboardInput
     fun personalInstructionsReturnsFocusInTheModeActiveWhenSettingsRegainsWindowFocus() {
         InstructionsApiFixture().use { instructions ->
-            app.instructionsService = instructions.service
+            app.instructionsService = instructions.service.personalInstructions
             var windowFocused by mutableStateOf(true)
             withSettingsSession(windowFocused = { windowFocused }) { focus, setMode, _, _ ->
                 val label = "Personal instructions"
