@@ -7,6 +7,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,6 +23,7 @@ import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +50,11 @@ sealed interface MarkdownDemand {
         override val offset = 0
     }
 
+    // An older message can expose the beginning without needing the measured tail.
+    data class Top(val height: Int) : MarkdownDemand {
+        override val offset = 0
+    }
+
     data class Full(override val offset: Int) : MarkdownDemand
 
     // Fill one screen beyond what is visible. Refill when less than half remains.
@@ -58,7 +65,8 @@ sealed interface MarkdownDemand {
 
 fun (() -> MarkdownDemand).expandMarkdownWhen(requested: () -> Boolean): () -> MarkdownDemand = {
     val demand = this()
-    if (demand is MarkdownDemand.Viewport && requested()) MarkdownDemand.Full(demand.offset)
+    if ((demand is MarkdownDemand.Viewport || demand is MarkdownDemand.Top) && requested())
+        MarkdownDemand.Full(demand.offset)
     else demand
 }
 
@@ -157,6 +165,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
     private lateinit var layout: Remeasurement
     private var needsMore: ((Int) -> Boolean)? = null
     private var trailing by mutableStateOf<Int?>(null)
+    var trimPass by mutableIntStateOf(0)
     var first = 0
 
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
@@ -168,8 +177,15 @@ internal class MeasuredBlocks : RemeasurementModifier {
         // Actions and artifact cards can account for part of the list offset.
         // Until the Markdown itself clips at the bottom we cannot skip any of it.
         val visible = node.boundsInRoot()
-        if (visible.isEmpty) return
-        val below = (node.positionInRoot().y + node.size.height - visible.bottom).roundToInt()
+        // A hit in an earlier step can push the whole answer below the viewport.
+        // The root gives a conservative bottom edge even when clipping erased both bounds.
+        val bottom =
+            if (visible.isEmpty) node.findRootCoordinates().size.height.toFloat()
+            else visible.bottom
+        val below =
+            (node.positionInRoot().y + node.size.height - bottom)
+                .roundToInt()
+                .coerceAtMost(node.size.height)
         trailing = if (below > 0) (demand.offset - below).coerceAtLeast(0) else null
     }
 
@@ -179,7 +195,11 @@ internal class MeasuredBlocks : RemeasurementModifier {
         return (request.offset - inset).coerceAtLeast(0)
     }
 
-    fun observeDemand(tops: List<Int>, skipped: Int, demand: () -> MarkdownDemand) {
+    fun observeDemand(
+        tops: List<Int>,
+        skipped: Int,
+        demand: () -> MarkdownDemand,
+    ): MarkdownDemand? {
         val bottom = tops[skipped]
         val height = tops.last()
         val beforeFirst = tops.getOrNull(tops.lastIndex - 1) ?: 0
@@ -189,6 +209,10 @@ internal class MeasuredBlocks : RemeasurementModifier {
         val outside = { request: MarkdownDemand, advance: Int ->
             when (request) {
                 MarkdownDemand.Pinned -> false
+                is MarkdownDemand.Top ->
+                    first > 0 ||
+                        skipped > 0 && height - bottom < request.height + maxOf(0, -advance) ||
+                        height - afterLast > request.height * 3
                 is MarkdownDemand.Full -> first > 0 || skipped > 0
                 is MarkdownDemand.Viewport -> {
                     val below = belowViewport(request)
@@ -204,7 +228,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
         needsMore = { advance -> outside(demand(), advance) }
         // A jump can leave a larger-than-needed window until the next pass. Another
         // jump or an explicit expansion must still invalidate that pass.
-        derivedStateOf { demand().takeIf { outside(it, 0) } }.value
+        return derivedStateOf { demand().takeIf { outside(it, 0) } }.value
     }
 
     fun extendIfNeeded(advance: Int) {
@@ -264,11 +288,17 @@ internal fun MarkdownLayout(
         val advance = scroll?.advance ?: 0
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         val placeables = mutableListOf<Placeable>()
-        val below = Snapshot.withoutReadObservation { measured.belowViewport(request) }
-        // Keep a screen below the viewport, including the destination of a fling.
+        // Leave one screen beyond the visible content, including the destination of a fling.
         val limit =
-            if (request is MarkdownDemand.Viewport) below + minOf(0, advance) - request.height
-            else 0
+            when (request) {
+                is MarkdownDemand.Top ->
+                    heights.tops.last() - request.height * 2 + minOf(0, advance)
+                is MarkdownDemand.Viewport -> {
+                    val below = Snapshot.withoutReadObservation { measured.belowViewport(request) }
+                    below - request.height + minOf(0, advance)
+                }
+                else -> 0
+            }
         val previous = heights.start(blocks, embeds.media, constraints.maxWidth, request, limit)
         val tops = heights.tops
         var height = tops.last()
@@ -312,20 +342,22 @@ internal fun MarkdownLayout(
             }
             tops.add(height)
         }
-        // Unplaced slots stay composed until the next measure. After a jump, resize or
-        // batch update, release them even if the reader stops here. A normal append
-        // only measures the final frame marker and needs no second pass.
-        val trimAfterPlacement = if (measuredBelow > 1) mutableStateOf(false) else null
-        trimAfterPlacement?.value
         val skipped = heights.skipped
         measured.first = blocks.size - tops.lastIndex
-        measured.observeDemand(tops, skipped, demand)
+        val pending = measured.observeDemand(tops, skipped, demand)
+        // A jump or new parse may have measured a distant tail to locate the beginning.
+        // Release those slots even if scrolling stops. The signal must survive the
+        // snapshot that measures and places a new reply in the same pass.
+        val trimAfterPlacement =
+            if (measuredBelow > 1 || pending is MarkdownDemand.Top && advance == 0)
+                measured.trimPass + 1
+            else null
         // Keep the timeline's final-frame spacing while the last table or code is offscreen.
         val lines: Map<AlignmentLine, Int> =
             if (skipped > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to height)
             else emptyMap()
         layout(constraints.constrainWidth(width), constraints.constrainHeight(height), lines) {
-            trimAfterPlacement?.value = true
+            if (trimAfterPlacement != null) measured.trimPass = trimAfterPlacement
             var top = 0
             for (index in placeables.indices.reversed()) {
                 val child = placeables[index]

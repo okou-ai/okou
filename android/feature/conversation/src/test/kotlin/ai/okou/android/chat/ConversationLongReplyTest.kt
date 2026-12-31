@@ -30,6 +30,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         highlight: ConversationFindHighlight? = null,
         links: ConversationLinkActions? = null,
         olderRowHeight: Dp = 16.dp,
+        bottomPadding: Dp = 0.dp,
     ) {
         CompositionLocalProvider(LocalInputModeManager provides input) {
             BoxWithConstraints(Modifier.width(320.dp).height(280.dp)) {
@@ -39,6 +40,7 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
                     Modifier.nestedScroll(scrollAhead),
                     state = position,
                     reverseLayout = true,
+                    contentPadding = PaddingValues(bottom = bottomPadding),
                 ) {
                     item { Spacer(Modifier.height(16.dp)) }
                     item(key = entry.key) {
@@ -174,6 +176,36 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         val point = link.textLayoutResult().getBoundingBox(1).center
         link.performTouchInput { click(point) }
         onIdle { assertTrue(opened) }
+    }
+
+    @Test
+    fun crossingIntoTheOlderMessageKeepsTheDistantTailRecycled() {
+        val entry = ConversationMessage(testReply(mixedReply(6)))
+        val position = LazyListState(1)
+        compose.setOkouContent {
+            Timeline(entry, position, olderRowHeight = 480.dp, bottomPadding = ScrollUnderBar)
+        }
+        val gap = onIdle { position.layoutInfo.viewportSize.height / 2 }
+        onIdle { position.requestScrollToItem(2, -gap) }
+        val first = text("Section 6.", substring = true)
+        val before = first.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val end = text("End of reply")
+        end.assertDoesNotExist()
+
+        // The reply still occupies the bottom padding after the first item changes.
+        onIdle { position.dispatchRawDelta(gap.toFloat()) }
+        onIdle {
+            assertEquals(2, position.firstVisibleItemIndex)
+            assertTrue(position.layoutInfo.visibleItemsInfo.any { it.key == entry.key })
+        }
+        end.assertDoesNotExist()
+        onIdle { inputMode = InputMode.Keyboard }
+        end.assertExists()
+        onIdle { inputMode = InputMode.Touch }
+        end.assertDoesNotExist()
+        onIdle { position.dispatchRawDelta(-gap.toFloat()) }
+        assertEquals(before, first.assertIsDisplayed().getUnclippedBoundsInRoot())
+        end.assertDoesNotExist()
     }
 
     @Test
@@ -373,8 +405,9 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
     }
 
     @Test
-    fun findingAFoldedStepUsesTheFinalHeightOfTheTurnBeforeScrolling() {
-        val step = testReply("Earlier step", id = "step")
+    fun findingAFoldedStepUsesTheFullHeightThenReleasesTheOffscreenAnswer() {
+        val details = (1..20).joinToString("\n\n") { "Detail $it" }
+        val step = testReply("Earlier step\n\n$details", id = "step")
         val entry =
             ConversationMessage(
                 results = listOf(testReply(mixedReply(6))),
@@ -384,19 +417,22 @@ internal class ConversationLongReplyTest : ContentComposeFixture() {
         val position = LazyListState(1)
         fun turnHeight() = position.layoutInfo.visibleItemsInfo.single { it.key == entry.key }.size
         var heightAtReveal = 0
+        val target = ConversationFindTarget(step.id, "0")
         val highlight =
             ConversationFindHighlight(
-                ConversationFindTarget(step.id, "0"),
+                target,
                 { hit ->
                     heightAtReveal = turnHeight()
                     val top = (position.layoutInfo.viewportSize.height - hit.size.height) / 2f
                     position.scrollBy(top - hit.positionInRoot().y)
+                    target.finishPositioning()
                 },
             )
         compose.setOkouContent { Timeline(entry, position, highlight) }
-        waitIdle { heightAtReveal > 0 }
+        waitIdle { target.positioned }
         text("Earlier step").assertIsDisplayed()
         text("Item 6.0").assertExists()
+        text("End of reply").assertDoesNotExist()
         onIdle { assertEquals(heightAtReveal, turnHeight()) }
     }
 

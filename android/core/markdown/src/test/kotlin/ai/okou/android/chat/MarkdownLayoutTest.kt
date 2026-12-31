@@ -149,6 +149,36 @@ class MarkdownLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun updatingAReplyAtTheTopReleasesTheMeasuredTailWithoutAnotherScroll() {
+        fun lines(count: Int) = markdownBlocks((1..count).joinToString("\n\n") { "Line $it" })
+        var blocks by mutableStateOf(lines(64))
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 160.dp.roundToPx() }
+                LazyColumn(Modifier.height(160.dp)) {
+                    item {
+                        MarkdownBlocks(
+                            blocks,
+                            MaterialTheme.typography.bodyLarge,
+                            "reply",
+                            measureFromEnd = { MarkdownDemand.Top(height) },
+                        )
+                    }
+                }
+            }
+        }
+        val first = compose.onNodeWithText("Line 1")
+        val before = first.assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.onNodeWithText("Line 64").assertDoesNotExist()
+        for (count in listOf(104, 32)) {
+            compose.runOnIdle { blocks = lines(count) }
+            assertEquals(before, first.assertIsDisplayed().getUnclippedBoundsInRoot())
+            compose.onNodeWithText("Line $count").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun jumpingBackAndResizingAtDepthPreserveTheVisibleLines() {
         val position = LazyListState()
         val original = (1..64).joinToString("\n\n") { "Line $it" }

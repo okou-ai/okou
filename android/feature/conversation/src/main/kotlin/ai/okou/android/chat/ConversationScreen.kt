@@ -2134,8 +2134,8 @@ internal fun LazyListState.replyMarkdownDemand(
         if (row?.topAnchorOffset == firstVisibleItemScrollOffset && !showsTopOf(row))
             return MarkdownDemand.Pinned
     }
-    // Coming from an older message exposes the top first.
-    if (first > itemIndex) return MarkdownDemand.Full(0)
+    // The reply can still be in the bottom padding after an older row becomes first.
+    if (first > itemIndex) return MarkdownDemand.Top(viewportHeight)
     val offset = if (first == itemIndex) firstVisibleItemScrollOffset.coerceAtLeast(0) else 0
     return MarkdownDemand.Viewport(viewportHeight, offset)
 }
