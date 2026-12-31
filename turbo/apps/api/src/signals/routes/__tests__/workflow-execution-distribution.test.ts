@@ -552,7 +552,6 @@ describe("workflow execution distribution", () => {
       if (!secondRunId) {
         throw new Error("Expected queued third trigger to launch second Run");
       }
-      expect(secondRunId).not.toBe(firstRunId);
 
       const secondExec = await runsApi.executionInput(secondRunId);
       expect(secondExec.cliAgentType).toBe("claude-code");

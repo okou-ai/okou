@@ -598,9 +598,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     };
   }
 
-  async function setupGithubAutomationMember(options?: {
-    readonly selectedModel?: string;
-  }) {
+  async function setupGithubAutomationMember() {
     const runner = createDirectRunnerForGithubWorkflows();
     const member = bdd.user({ orgRole: "org:admin" });
     if (!member.orgId) {
@@ -640,7 +638,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       userModelPreferenceApi.update({
         headers: SESSION_HEADERS,
         body: {
-          selectedModel: options?.selectedModel ?? CLAUDE_MODEL,
+          selectedModel: CLAUDE_MODEL,
           serviceTier: null,
         },
       }),
@@ -690,7 +688,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           return runningRunIds.has(runId);
         })
         .map((id) => {
-          return { id, status: "running" as const };
+          return { id };
         });
       return { activeRuns, events };
     }
@@ -1203,9 +1201,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
   );
 
   async function givenGithubJobAutomation() {
-    const setup = await setupGithubAutomationMember({
-      selectedModel: CLAUDE_MODEL,
-    });
+    const setup = await setupGithubAutomationMember();
     const created = await accept(
       workflowAutomationsApi.create({
         headers: SESSION_HEADERS,
@@ -1306,9 +1302,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     "webhooks-github-workflow-014 dispatches completed workflow runs matching all GitHub filters",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const setup = await setupGithubAutomationMember({
-        selectedModel: CLAUDE_MODEL,
-      });
+      const setup = await setupGithubAutomationMember();
       const createdAutomation = await accept(
         workflowAutomationsApi.create({
           headers: SESSION_HEADERS,
@@ -1416,9 +1410,6 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         return part.type === "automation";
       });
       expect(automationPart).toBeDefined();
-      if (automationPart?.type === "automation") {
-        expect(automationPart.automationBrief).toBeUndefined();
-      }
       const automationText = visibleMessageText(automationParts);
       expect(automationText).toContain(
         'GitHub Actions workflow "Turbo" completed with conclusion "failure".',

@@ -315,7 +315,6 @@ function mockStandardLinkOAuth(
     readonly initialScope?: string;
     readonly includeSourceActions?: boolean;
     readonly refreshedAccessToken?: string;
-    readonly refreshedRefreshToken?: string;
     readonly refreshedScope?: string;
     readonly onExchange?: (form: URLSearchParams) => void;
     readonly onRefresh?: (form: URLSearchParams) => Response | undefined;
@@ -334,8 +333,7 @@ function mockStandardLinkOAuth(
         }
         return HttpResponse.json({
           access_token: options.refreshedAccessToken ?? "link-refreshed-access",
-          refresh_token:
-            options.refreshedRefreshToken ?? "link-refreshed-refresh",
+          refresh_token: "link-refreshed-refresh",
           expires_in: 3600,
           scope: options.refreshedScope ?? FULL_GRANT_SCOPE,
           ...(sourceActions ? { authorization_details: sourceActions } : {}),
@@ -372,22 +370,18 @@ async function startInteractiveWalletRun(
     optionalEnvironmentNames: LINK_ENV_NAMES,
   });
   const chat = createChatFilesBddApi(context);
-  const started = await owned.run(async () => {
+  const execution = await owned.run(async () => {
     const sent = await chat.sendAndLaunch(owned.actor, {
       model: owned.model,
       prompt: "Help me complete this Link wallet action",
     });
-    const execution = await owned.executionInput(sent.runId);
-    return { ...sent, execution };
+    return await owned.executionInput(sent.runId);
   });
   return {
-    owned,
     actor: owned.actor,
     orgId: requireOrgId(owned.actor),
-    runId: started.runId,
-    threadId: started.threadId,
     runHeaders: {
-      authorization: `Bearer ${okouTokenFromExecution(started.execution)}`,
+      authorization: `Bearer ${okouTokenFromExecution(execution)}`,
     },
   };
 }
@@ -406,14 +400,13 @@ async function connectWalletViaRun(
     started.body.url,
   );
   const state = extractOAuthState(target);
-  const completed = await accept(
+  await accept(
     clients.callback.callback({
       headers: sessionHeadersFor(actor),
       query: { state, code: "link-auth-code" },
     }),
     [200],
   );
-  return { url: target, state, completed: completed.body };
 }
 
 describe("Link wallet Run flows", () => {

@@ -27,15 +27,9 @@ const publicTextUrl = /^https:\/\/a\.okou\.io\/[A-Za-z0-9_-]{10}\.txt$/;
 const publicPdfUrl = /^https:\/\/a\.okou\.io\/[A-Za-z0-9_-]{10}\.pdf$/;
 const publicPdfKey = /^artifacts\/[A-Za-z0-9_-]{10}\.pdf$/;
 
-interface StorageList {
-  readonly path: string;
-  readonly prefix: string | null;
-}
-
 interface StoragePut {
   readonly path: string;
   readonly body: string;
-  readonly contentType: string | null;
 }
 
 interface MultipartInit {
@@ -64,7 +58,7 @@ function recordStorage() {
   context.mocks.s3.useRealUploads.mockReturnValue(true);
 
   const writtenPaths = new Set<string>();
-  const lists: StorageList[] = [];
+  const lists: string[] = [];
   const puts: StoragePut[] = [];
   const multipartInits: MultipartInit[] = [];
   const signedPuts: SignedPut[] = [];
@@ -76,10 +70,7 @@ function recordStorage() {
       if (url.searchParams.get("list-type") !== "2") {
         return new HttpResponse(null, { status: 405 });
       }
-      lists.push({
-        path: decodeURIComponent(url.pathname),
-        prefix: url.searchParams.get("prefix"),
-      });
+      lists.push(request.url);
       return HttpResponse.xml(
         '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated></ListBucketResult>',
       );
@@ -101,7 +92,6 @@ function recordStorage() {
       puts.push({
         path,
         body: new TextDecoder().decode(bytes),
-        contentType: request.headers.get("content-type"),
       });
       return new HttpResponse(null, { headers: { etag } });
     }),

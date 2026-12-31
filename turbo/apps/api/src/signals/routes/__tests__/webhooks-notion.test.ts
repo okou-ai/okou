@@ -205,7 +205,6 @@ async function setupNotionChatAutomation(
   accountCount: number,
   options: {
     readonly defaultPosition?: "first" | "last";
-    readonly enableAccountAccessSwitch?: boolean;
     readonly pageTokenRules?: Readonly<Record<string, readonly string[]>>;
   } = {},
 ) {
@@ -489,9 +488,7 @@ describe("POST /api/webhooks/notion", () => {
   });
 
   it("webhooks-notion-010 (1/2) keeps Notion listening on the first account when a denied account becomes default", async () => {
-    const { accountIds, automationId } = await setupNotionChatAutomation(2, {
-      enableAccountAccessSwitch: true,
-    });
+    const { accountIds, automationId } = await setupNotionChatAutomation(2);
     const [firstAccount, secondAccount] = accountIds;
     if (!firstAccount || !secondAccount) {
       throw new Error("Expected two Notion accounts");
@@ -519,9 +516,7 @@ describe("POST /api/webhooks/notion", () => {
   });
 
   it("webhooks-notion-010 (2/2) moves Notion listening to the default account once its policy becomes allow-always", async () => {
-    const { accountIds, automationId } = await setupNotionChatAutomation(2, {
-      enableAccountAccessSwitch: true,
-    });
+    const { accountIds, automationId } = await setupNotionChatAutomation(2);
     const [, secondAccount] = accountIds;
     if (!secondAccount) {
       throw new Error("Expected second Notion account");

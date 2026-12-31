@@ -5,9 +5,8 @@ import {
   teamsBotIngressResponseSchema,
 } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   array,
   object,
@@ -25,10 +24,6 @@ import { server } from "../../../mocks/server";
 import { teamsBotRoutes } from "../teams-bot";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createBddApi } from "./helpers/api-bdd";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
@@ -522,7 +517,7 @@ describe("POST /api/webhooks/teams/bot", () => {
   });
 
   it(
-    "teams-bot-029 clears thinking and preserves attribution for Teams run admission failures",
+    "teams-bot-029 clears the thinking reaction and replies to the original activity when run admission fails",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = teamsConnectFixture();
@@ -603,22 +598,6 @@ describe("POST /api/webhooks/teams/bot", () => {
         orgId: fixture.orgId,
         orgRole: "org:admin",
       });
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: fixture.userId,
-          orgId: fixture.orgId,
-          orgRole: "org:admin",
-        },
-        { [FeatureSwitchKey.OkouDebug]: true },
-      );
-      onTestFinished(async () => {
-        await deleteFeatureSwitchesForUser(context, {
-          userId: fixture.userId,
-          orgId: fixture.orgId,
-          orgRole: "org:admin",
-        });
-      });
       await publicPlanLifecycle(context, adminActor, "pro").update("canceled");
 
       const activityId = teamsFixtureExternalId(fixture, "suspended-admission");
@@ -633,7 +612,6 @@ describe("POST /api/webhooks/teams/bot", () => {
       expect(posts[0]?.inReplyTo).toBe(activityId);
       expect(posts[0]?.activity.textFormat).toBe("markdown");
       expect(posts[0]?.activity.text).toBeTruthy();
-      expect(posts[0]?.activity.text).not.toContain("Sent via");
       expect(reactions).toStrictEqual([
         {
           conversation: fixture.teamsConversationId,

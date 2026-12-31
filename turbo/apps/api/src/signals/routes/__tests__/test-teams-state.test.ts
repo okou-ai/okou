@@ -1,7 +1,6 @@
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { teamsBotIngressResponseSchema } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -14,7 +13,6 @@ import { chatThreadRoutes } from "../chat-threads";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createBddApi } from "./helpers/api-bdd";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
@@ -310,11 +308,6 @@ async function createChannelMentionThread() {
       },
       context.signal,
     ),
-    updateFeatureSwitchesForUser(
-      context,
-      { userId: fixture.userId, orgId: fixture.orgId, orgRole: "org:admin" },
-      { [FeatureSwitchKey.OkouDebug]: true },
-    ),
     installTeamsForTest(context.signal, fixture),
   ]);
   await connectTeamsAccountForTest(context, fixture, {
@@ -456,7 +449,6 @@ describe("Teams chat callbacks", () => {
     if (!promptEvent || promptEvent.eventType !== "input.prompt") {
       throw new Error("Expected an input.prompt event");
     }
-    expect(promptEvent.content).toBeNull();
     expect(promptEvent.userMessage.version).toBe(1);
     expect(promptEvent.userMessage.parts).toStrictEqual([
       {

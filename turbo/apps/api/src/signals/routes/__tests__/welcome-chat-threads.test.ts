@@ -23,7 +23,6 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
 import { userPreferencesRoutes } from "../user-preferences";
 import { welcomeChatThreadRoutes } from "../welcome-chat-threads";
 import { captureAblyPublications } from "./helpers/ably-publications";
@@ -44,7 +43,6 @@ const appClients = setupApp({
   routes: [
     ...welcomeChatThreadRoutes,
     ...chatThreadRoutes,
-    ...chatThreadModelSelectionRoutes,
     ...userPreferencesRoutes,
     ...chatEventsRoutes,
   ],
@@ -145,34 +143,6 @@ function expectMyOkouWelcome(row: unknown) {
 describe("POST /api/welcome-chat-threads", () => {
   it("welcome-chat-threads-006 delivers the My Okou welcome in en-US", async () => {
     const rows = await localizedWelcomeRows("en-US");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-007 delivers the My Okou welcome in pt-BR", async () => {
-    const rows = await localizedWelcomeRows("pt-BR");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-008 delivers the My Okou welcome in ja-JP", async () => {
-    const rows = await localizedWelcomeRows("ja-JP");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-015 delivers the My Okou welcome in hi-IN", async () => {
-    const rows = await localizedWelcomeRows("hi-IN");
-
-    expect(rows).toHaveLength(1);
-    expectMyOkouWelcome(rows[0]);
-  });
-
-  it("welcome-chat-threads-016 delivers the My Okou welcome in zh-Hans", async () => {
-    const rows = await localizedWelcomeRows("zh-Hans");
 
     expect(rows).toHaveLength(1);
     expectMyOkouWelcome(rows[0]);

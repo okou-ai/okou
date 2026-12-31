@@ -99,7 +99,6 @@ interface CalendarWatch {
 interface CalendarProvider {
   readonly incrementalReads: string[];
   readonly baselineTokens: string[];
-  readonly watchTokens: string[];
   readonly stopTokens: string[];
   readonly watches: readonly CalendarWatch[];
   stopStatus: number;
@@ -117,7 +116,6 @@ function mockCalendarProvider(baseline: CalendarEvent[]): CalendarProvider {
   const provider: CalendarProvider = {
     incrementalReads: [],
     baselineTokens: [],
-    watchTokens: [],
     stopTokens: [],
     watches,
     stopStatus: 204,
@@ -150,7 +148,6 @@ function mockCalendarProvider(baseline: CalendarEvent[]): CalendarProvider {
       `${CALENDAR_API}/calendars/:calendarId/events/watch`,
       async ({ request }) => {
         const accessToken = bearer(request);
-        provider.watchTokens.push(accessToken);
         const body = (await request.json()) as { id: string; token: string };
         watches.push({ id: body.id, token: body.token, accessToken });
         return HttpResponse.json({
@@ -169,14 +166,11 @@ function mockCalendarProvider(baseline: CalendarEvent[]): CalendarProvider {
   return provider;
 }
 
-async function setupCalendarAutomation(
-  baseline: CalendarEvent[] = [],
-  accessToken = "calendar-access-token",
-) {
+async function setupCalendarAutomation(baseline: CalendarEvent[] = []) {
   const workflows = createWorkflowsBddApi(context);
   const actor = workflows.user();
   mockGoogleCalendarConnectorOAuth({
-    accessToken,
+    accessToken: "calendar-access-token",
     subject: `calendar-${randomUUID()}`,
     email: `calendar-${randomUUID()}@example.com`,
   });
@@ -216,13 +210,11 @@ async function setupCalendarAutomation(
   };
 }
 
-async function notify(
+function notify(
   channel: { readonly id: string; readonly token: string },
   overrides: { readonly token?: string; readonly messageNumber?: string } = {},
 ) {
-  return await setupApp({ context, routes: webhooksGoogleCalendarRoutes })(
-    webhookGoogleCalendarContract,
-  ).post({
+  return calendarWebhook.post({
     body: "",
     extraHeaders: {
       "x-goog-channel-id": channel.id,
@@ -360,7 +352,7 @@ describe("POST /api/webhooks/google-calendar", () => {
     const { provider } = await setupFastCalendarAutomation();
 
     const response = await accept(
-      notifyFast(provider.channel(), { token: "wrong-token" }),
+      notify(provider.channel(), { token: "wrong-token" }),
       [401],
     );
 
@@ -436,8 +428,8 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
       ]);
 
-      await accept(notifyFast(firstWatch), [401]);
-      await accept(notifyFast(secondWatch), [401]);
+      await accept(notify(firstWatch), [401]);
+      await accept(notify(secondWatch), [401]);
 
       await accept(
         calendarAutomations.enable({
@@ -494,8 +486,8 @@ describe("POST /api/webhooks/google-calendar", () => {
       }
       expect(secondWatch.accessToken).toBe(second.accessToken);
       expect(provider.stopTokens).toContain(first.accessToken);
-      await accept(notifyFast(firstWatch), [401]);
-      const activeSecond = await accept(notifyFast(secondWatch), [200]);
+      await accept(notify(firstWatch), [401]);
+      const activeSecond = await accept(notify(secondWatch), [200]);
       expect(activeSecond.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -516,7 +508,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         promotedDefaultConnectionId: null,
       });
       expect(provider.stopTokens).toContain(second.accessToken);
-      await accept(notifyFast(secondWatch), [401]);
+      await accept(notify(secondWatch), [401]);
 
       const readded = await addCalendarAccount(authenticate, "readded");
       const readdedWatch = provider.watches[2];
@@ -529,15 +521,15 @@ describe("POST /api/webhooks/google-calendar", () => {
       expect(readdedWatch.id).not.toBe(firstWatch.id);
       expect(readdedWatch.id).not.toBe(secondWatch.id);
 
-      const activeReadded = await accept(notifyFast(readdedWatch), [200]);
+      const activeReadded = await accept(notify(readdedWatch), [200]);
       expect(activeReadded.body).toStrictEqual({
         success: true,
         watchStates: 1,
         dispatched: 0,
         duplicates: 0,
       });
-      await accept(notifyFast(firstWatch), [401]);
-      await accept(notifyFast(secondWatch), [401]);
+      await accept(notify(firstWatch), [401]);
+      await accept(notify(secondWatch), [401]);
       const listed = await accept(
         calendarAutomations.list({
           headers: authenticate(),
@@ -624,22 +616,6 @@ describe("Google Workspace Events subscription failure", () => {
   });
 });
 
-function notifyFast(
-  channel: { readonly id: string; readonly token: string },
-  overrides: { readonly token?: string; readonly messageNumber?: string } = {},
-) {
-  return calendarWebhook.post({
-    body: "",
-    extraHeaders: {
-      "x-goog-channel-id": channel.id,
-      "x-goog-channel-token": overrides.token ?? channel.token,
-      "x-goog-resource-id": `resource-${channel.id}`,
-      "x-goog-resource-state": "exists",
-      "x-goog-message-number": overrides.messageNumber ?? "2",
-    },
-  });
-}
-
 async function completeCalendarOauth(authorizationUrl: string, code: string) {
   const state = new URL(authorizationUrl).searchParams.get("state");
   if (!state) {
@@ -679,7 +655,6 @@ async function setupCalendarAccountWorkspace() {
     [201],
   );
   return {
-    actor,
     provider,
     workflowId: createdWorkflow.body.id,
     authenticate,
@@ -728,7 +703,6 @@ async function addCalendarAccount(
   return {
     connectionId: account.id,
     accessToken,
-    email,
   };
 }
 
@@ -777,7 +751,7 @@ async function setupFastCalendarAutomation() {
     oauthStarted.body.authorizationUrl,
     `code-${randomUUID()}`,
   );
-  const created = await accept(
+  await accept(
     calendarAutomations.create({
       headers: authenticate(),
       params: { workflowId },
@@ -785,7 +759,7 @@ async function setupFastCalendarAutomation() {
     }),
     [201],
   );
-  return { actor, provider, automationId: created.body.id, authenticate };
+  return { provider };
 }
 
 function configureWorkspaceEventsPubSub(): void {
@@ -931,10 +905,13 @@ function pushMeetTranscript(subscriptionName: string) {
 
 async function setupMeetAutomation(
   deleteStatus: 200 | 503 = 200,
-  given: { readonly createStatus?: 200 | 503; readonly enabled?: false } = {},
+  {
+    createStatus,
+    ...given
+  }: { readonly createStatus?: 200 | 503; readonly enabled?: false } = {},
 ) {
   configureWorkspaceEventsPubSub();
-  const provider = mockWorkspaceEventsApi(deleteStatus, given.createStatus);
+  const provider = mockWorkspaceEventsApi(deleteStatus, createStatus);
   const actor = {
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,

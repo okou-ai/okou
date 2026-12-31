@@ -24,10 +24,9 @@ const headers = Object.freeze({
   "x-client-version": "0.99.0",
 });
 
-function member(
-  orgId = `org_${randomUUID()}`,
-  userId = `user_${randomUUID()}`,
-): ApiTestUser & { readonly orgId: string } {
+function member(): ApiTestUser & { readonly orgId: string } {
+  const orgId = `org_${randomUUID()}`;
+  const userId = `user_${randomUUID()}`;
   return {
     userId,
     orgId,
@@ -36,7 +35,8 @@ function member(
   };
 }
 
-function signIn(actor: ApiTestUser, sessionId = `sess_${actor.userId}`) {
+function signIn(actor: ApiTestUser) {
+  const sessionId = `sess_${actor.userId}`;
   context.mocks.clerk.authenticateRequest.mockResolvedValue({
     isAuthenticated: true,
     toAuth: () => {

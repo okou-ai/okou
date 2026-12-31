@@ -31,10 +31,8 @@ import {
   createPublicFirewallFixture,
   type PublicFirewallFixture,
 } from "./helpers/public-firewall-fixture";
-import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-createRouteMocks(context);
 
 const API_BASE = "https://custom-oauth.example.test/";
 const PUBLIC_API_ORIGIN = "https://api.okou.ai";
@@ -49,17 +47,8 @@ function tokenJson(accessToken: string): Response {
   });
 }
 
-function oauthError(
-  status: number,
-  error: string,
-  challenge?: string,
-): Response {
-  return HttpResponse.json(
-    { error },
-    challenge
-      ? { status, headers: { "www-authenticate": challenge } }
-      : { status },
-  );
+function oauthError(status: number, error: string): Response {
+  return HttpResponse.json({ error }, { status });
 }
 
 /** Rejects the first `failures` refreshes, then issues `recovered`. */
@@ -195,7 +184,6 @@ async function connectConfiguredApi(
 async function connectAutomaticMcp(
   fixture: PublicFirewallFixture,
   options: {
-    readonly registration: "cimd" | "dcr";
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
@@ -205,7 +193,7 @@ async function connectAutomaticMcp(
   mockEnv("APP_URL", "https://app.okou.ai");
   const origin = `https://mcp-${randomUUID().slice(0, 8)}.example.test`;
   const provider = mockAutomaticMcpOAuthProvider(context, {
-    registration: options.registration,
+    registration: "cimd",
     endpoint: `${origin}/`,
     issuer: origin,
     initialExpiresIn: 3600,
@@ -230,12 +218,7 @@ async function connectAutomaticMcp(
   );
   fixture.registerCustomConnector(connector.id);
   await authorizeAccount(fixture, connector.id, provider.issuer);
-  const refreshCount = () => {
-    return provider.tokenBodies.filter((body) => {
-      return body.get("grant_type") === "refresh_token";
-    }).length;
-  };
-  return { connector, provider, refreshCount };
+  return { connector, provider };
 }
 
 /** Dispatches a chat Run and plays its Runner firewall for one connector. */
@@ -395,7 +378,7 @@ async function quietRecovery(
     const { connector, provider } =
       kind === "configured"
         ? await connectConfiguredApi(fixture, { refresh })
-        : await connectAutomaticMcp(fixture, { registration: "cimd", refresh });
+        : await connectAutomaticMcp(fixture, { refresh });
     const run = await connectorRun(fixture, connector.id);
 
     expectUpstreamRefreshFailure(await run.authorize(true));
@@ -498,7 +481,6 @@ async function cimdIdentityRefresh(
   const fixture = await ownedOrganization();
   return await fixture.run(async () => {
     const { connector } = await connectAutomaticMcp(fixture, {
-      registration: "cimd",
       ...(initial ? { identity: identity(initial) } : {}),
       refreshIdentity: identity(refreshed),
     });

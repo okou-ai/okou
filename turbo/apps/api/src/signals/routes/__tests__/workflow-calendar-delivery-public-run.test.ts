@@ -162,7 +162,7 @@ function calendarProvider(requestedAt: number) {
       },
     });
   }
-  return { state, event, push, pushWatch: push };
+  return { state, event, pushWatch: push };
 }
 
 type CalendarEvent =
@@ -204,7 +204,7 @@ async function calendarWorkflow(baseline?: string, precedingRevision = 1) {
     return result.body.id;
   }
   async function push(number: number) {
-    const result = await accept(provider.push(number), [200]);
+    const result = await accept(provider.pushWatch(number), [200]);
     return result.body;
   }
   async function next() {

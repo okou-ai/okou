@@ -32,7 +32,6 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -83,7 +82,6 @@ const app = setupApp({
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
     ...webhooksClerkRoutes,
-    ...webhooksStripeRoutes,
   ],
 });
 

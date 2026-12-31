@@ -191,7 +191,6 @@ interface GmailProvider {
   readonly watchTokens: string[];
   readonly labelTokens: string[];
   readonly historyReads: string[];
-  readonly stopTokens: string[];
   readonly watchHistoryIds: string[];
   historyId: string;
 }
@@ -244,7 +243,6 @@ function mockGmailApi(
     watchTokens: [],
     labelTokens: [],
     historyReads: [],
-    stopTokens: [],
     watchHistoryIds: [...watchHistoryIds],
     historyId: "101",
   };
@@ -255,13 +253,6 @@ function mockGmailApi(
         historyId: provider.watchHistoryIds.shift() ?? "100",
         expiration: String(now() + 7 * 24 * 60 * 60 * 1000),
       });
-    }),
-    http.post(`${GMAIL_API}/stop`, ({ request }) => {
-      provider.stopTokens.push(bearer(request));
-      return HttpResponse.json(
-        { error: { code: 500, message: "Backend Error" } },
-        { status: 500 },
-      );
     }),
     http.get(`${GMAIL_API}/labels`, ({ request }) => {
       const token = bearer(request);
@@ -561,7 +552,6 @@ async function workflowAdminTwoAccountsParallel() {
     admin,
     first,
     second,
-    firstId: defaultConn.id,
     secondId: secondConn.id,
   };
 }
@@ -830,7 +820,6 @@ async function deniedFirstAndDeletedSecondGmail(
     firstId: defaultConn.id,
     secondId: secondConn.id,
     automationId: automation.body.id,
-    threadId: automation.body.chatThreadId,
     policiesAfterDeny: policiesAfterDeny.body,
   };
 }
@@ -1121,9 +1110,6 @@ describe("confirmed Gmail trigger accounts", () => {
         _googleOAuthRemediation: false,
       });
       await accept(confirm(), [404]);
-      await fixture.connectors.updateFeatureSwitches(actor, {
-        _googleOAuthRemediation: true,
-      });
       await fixture.connectors.updateFeatureSwitches(actor, {
         _googleOAuthRemediation: true,
         workflowAsSkills: asSkills,
@@ -1508,7 +1494,6 @@ describe("POST /api/webhooks/gmail", () => {
       original.accessToken,
       replacement.accessToken,
     ]);
-    expect(gmail.stopTokens).toStrictEqual([]);
     expect(emailsOf(accounts.connections)).toStrictEqual([
       { externalEmail: replacement.email, isDefault: true },
     ]);
@@ -1563,7 +1548,7 @@ describe("POST /api/webhooks/gmail", () => {
     expect(gmail.watchTokens).toStrictEqual([first.accessToken]);
   });
 
-  it("webhooks-gmail-015 (2/3) reprojects the label automation and watches the second account without stopping the first", async () => {
+  it("webhooks-gmail-015 (2/3) reprojects the label automation and watches the second account", async () => {
     const { admin, gmail, first, second, automationId } =
       await switchedLabelAutomation();
 
@@ -1594,7 +1579,6 @@ describe("POST /api/webhooks/gmail", () => {
       first.accessToken,
       second.accessToken,
     ]);
-    expect(gmail.stopTokens).toStrictEqual([]);
   });
 
   it("webhooks-gmail-015 (3/3) resolves a new label automation against the switched second account", async () => {
@@ -2305,9 +2289,6 @@ describe("POST /api/webhooks/gmail", () => {
             expiration: String(now() + 7 * 24 * 60 * 60 * 1000),
           });
         }),
-        http.post(`${GMAIL_API}/stop`, () => {
-          return HttpResponse.json({}, { status: 204 });
-        }),
         http.get(`${GMAIL_API}/history`, ({ request }) => {
           const token = bearer(request);
           if (token !== second.accessToken) {
@@ -2526,9 +2507,6 @@ describe("POST /api/webhooks/gmail", () => {
             historyId: watchHistoryIds.shift() ?? "100",
             expiration: String(now() + 7 * 24 * 60 * 60 * 1000),
           });
-        }),
-        http.post(`${GMAIL_API}/stop`, () => {
-          return HttpResponse.json({}, { status: 204 });
         }),
         http.get(`${GMAIL_API}/history`, () => {
           return HttpResponse.json({

@@ -212,7 +212,6 @@ function setupClients() {
   async function setupOrgWorkflow(
     options: {
       readonly tier?: "pro" | "team";
-      readonly name?: string;
       readonly visibility?: "public" | "private";
     } = {},
   ) {
@@ -222,7 +221,7 @@ function setupClients() {
     }
     const billing = await activatePlan(actor.orgId, options.tier ?? "pro");
     asActor(actor);
-    const workflowName = options.name ?? `wf-${randomUUID().slice(0, 8)}`;
+    const workflowName = `wf-${randomUUID().slice(0, 8)}`;
     const created = await accept(
       workflows.create({
         headers: AUTH_HEADERS,
@@ -242,21 +241,15 @@ function setupClients() {
     };
   }
 
-  async function createWorkflowFor(
-    actor: ApiTestUser,
-    options: {
-      readonly name?: string;
-      readonly visibility?: "public" | "private";
-    } = {},
-  ) {
+  async function createWorkflowFor(actor: ApiTestUser) {
     asActor(actor);
-    const name = options.name ?? `wf-${randomUUID().slice(0, 8)}`;
+    const name = `wf-${randomUUID().slice(0, 8)}`;
     const created = await accept(
       workflows.create({
         headers: AUTH_HEADERS,
         body: {
           name,
-          visibility: options.visibility ?? "public",
+          visibility: "public",
         },
       }),
       [201],
@@ -270,7 +263,6 @@ function setupClients() {
     deliverStripeEvent,
     setupOrgWorkflow,
     createWorkflowFor,
-    workflows,
     workflowDetail,
     automations,
     chatThreadById,
