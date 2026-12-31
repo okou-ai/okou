@@ -716,12 +716,11 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            ConfirmedTimeline(
-                thread,
-                history,
-                projectHistory(history.checkpoint, allowCreditAdvice),
-                cost,
-            )
+            val transcript = projectHistory(history.checkpoint, allowCreditAdvice)
+            ensureActive()
+            // Finish the first display on this dispatcher before publishing or retaining it.
+            transcript.savedConversation
+            ConfirmedTimeline(thread, history, transcript, cost)
         }
 
     private suspend fun readWithRetry(

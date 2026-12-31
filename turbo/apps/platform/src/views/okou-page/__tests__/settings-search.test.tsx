@@ -1,0 +1,181 @@
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
+import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+
+const context = testContext();
+
+async function openSettings(section: string) {
+  await setupPage({
+    context,
+    path: `/?settings=${section}`,
+    featureSwitches: {
+      [FeatureSwitchKey.OkouDebug]: true,
+      [FeatureSwitchKey.CustomShortcuts]: true,
+    },
+  });
+  const settings = await screen.findByRole("dialog");
+  const search = await within(settings).findByRole("combobox", {
+    name: "Search settings",
+  });
+  return { settings, search };
+}
+
+function resultNames(settings: HTMLElement) {
+  return within(settings)
+    .queryAllByRole("option")
+    .map((option) => {
+      return option.textContent;
+    });
+}
+
+test("Enter opens the page of the best match and lands on the setting", async () => {
+  context.mocks.data.org({ role: "admin" });
+  const { settings, search } = await openSettings("general");
+  await fill(search, "color");
+  await within(settings).findByRole("option", { name: /^Color theme/u });
+  await userEvent.keyboard("{Enter}");
+  await expect(
+    within(settings).findByRole("heading", { name: "Preference" }),
+  ).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    return expect(document.activeElement).toHaveTextContent(/^Color theme/u);
+  });
+  // The search stays, so the next result is one click away.
+  expect(search).toHaveValue("color");
+});
+
+test("Escape clears the search before it closes Settings", async () => {
+  const { settings, search } = await openSettings("preference");
+  await fill(search, "theme");
+  await within(settings).findByRole("option", { name: /^Theme/u });
+  expect(within(settings).queryByRole("navigation")).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  expect(search).toHaveValue("");
+  expect(within(settings).getByRole("navigation")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    return expect(settings).not.toBeInTheDocument();
+  });
+});
+
+test("A member never finds a setting that only administrators have", async () => {
+  context.mocks.data.org({ role: "member" });
+  const { settings, search } = await openSettings("preference");
+  await fill(search, "delete workspace");
+  await expect(
+    within(settings).findByText("No results found"),
+  ).resolves.toBeInTheDocument();
+  await fill(search, "openrouter");
+  await waitFor(() => {
+    return expect(resultNames(settings)).toStrictEqual([]);
+  });
+});
+
+test("Every kind of row can be landed on", async () => {
+  context.mocks.data.org({ role: "admin" });
+  const { settings, search } = await openSettings("preference");
+  const rows = [
+    ["morning brief", /^Morning brief/u],
+    ["send message with", /^Send message with/u],
+    ["image generation", /^Image generation/u],
+    ["indexeddb", /^IndexedDB storage/u],
+    ["link transactions", /^(?:Link transactions|Purchase requests)/u],
+    ["new chat", /^New chat/u],
+    ["use more models", /^Use more models/u],
+    ["payment methods", /^Payment methods/u],
+  ] as const;
+  for (const [query, row] of rows) {
+    await fill(search, query);
+    await waitFor(() => {
+      return expect(resultNames(settings)[0]?.toLowerCase()).toContain(query);
+    });
+    const [best] = within(settings).getAllByRole("option");
+    if (!best) {
+      throw new Error(`No result for ${query}`);
+    }
+    click(best);
+    await waitFor(() => {
+      return expect(document.activeElement).toHaveTextContent(row);
+    });
+  }
+});
+
+test("The closest name comes first, whatever the punctuation", async () => {
+  const { settings, search } = await openSettings("general");
+  await fill(search, "theme");
+  await within(settings).findByRole("option", { name: /^Color theme/u });
+  expect(resultNames(settings).slice(0, 2)).toStrictEqual([
+    expect.stringMatching(/^Theme/u),
+    expect.stringMatching(/^Color theme/u),
+  ]);
+  // The label is set with a curly apostrophe, which nobody types.
+  await fill(search, "what's new");
+  await waitFor(() => {
+    return expect(resultNames(settings)[0]).toMatch(/^What’s new/u);
+  });
+  await fill(search, "?");
+  await expect(
+    within(settings).findByText("No results found"),
+  ).resolves.toBeInTheDocument();
+});
+
+test("Clearing the search returns to the field and brings the pages back", async () => {
+  const { settings, search } = await openSettings("general");
+  await fill(search, "theme");
+  await within(settings).findByRole("option", { name: /^Theme/u });
+  const [clear] = queryAllByRoleFast("button", settings).filter((button) => {
+    return button.getAttribute("aria-label") === "Clear search";
+  });
+  if (!clear) {
+    throw new Error("Expected a button that clears the search");
+  }
+  await userEvent.click(clear);
+  expect(within(settings).getByRole("navigation")).toBeInTheDocument();
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+});
+
+test("A setting that is still loading does not take focus from someone typing", async () => {
+  context.mocks.data.org({ role: "admin" });
+  const billing = context.mocks.deferred<void>();
+  context.mocks.api(billingStatusContract.get, async ({ respond }) => {
+    await billing.promise;
+    return respond(200, defaultBillingStatus());
+  });
+  const { settings, search } = await openSettings("general");
+  await fill(search, "payment methods");
+  click(
+    await within(settings).findByRole("option", { name: /^Payment methods/u }),
+  );
+  await fill(search, "theme");
+  billing.resolve();
+  await within(settings).findByText("Payment methods");
+  expect(search).toHaveFocus();
+});
+
+test("A result stops being the current one once the page changes", async () => {
+  const { settings, search } = await openSettings("general");
+  await fill(search, "image generation");
+  click(
+    await within(settings).findByRole("option", { name: /^Image generation/u }),
+  );
+  await waitFor(() => {
+    return expect(
+      within(settings).getByRole("option", { current: true }),
+    ).toHaveTextContent(/^Image generation/u);
+  });
+  const usage = await within(settings).findByText("View usage");
+  click(usage);
+  await within(settings).findByRole("heading", { name: "Credit usage" });
+  expect(within(settings).queryByRole("option", { current: true })).toBeNull();
+});

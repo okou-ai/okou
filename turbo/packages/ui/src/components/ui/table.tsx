@@ -108,7 +108,7 @@ const TableCell = React.forwardRef<
     <td
       ref={ref}
       className={cn(
-        "relative px-3 py-3 align-middle transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:h-px before:bg-divider/50 first:before:left-3 last:before:right-3",
+        "relative px-3 py-3 align-middle transition-colors first:rounded-l-xl last:rounded-r-xl before:pointer-events-none before:absolute before:inset-x-0 before:-top-px before:border-t before:border-t-divider first:before:left-3 last:before:right-3",
         className,
       )}
       {...props}

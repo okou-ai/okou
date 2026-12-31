@@ -40,14 +40,12 @@ export function RecordTable({
   recordLabel,
   loading,
   loadingLabel,
-  containerClassName,
   children,
 }: {
   readonly label: string;
   readonly recordLabel: string;
   readonly loading: boolean;
   readonly loadingLabel: string;
-  readonly containerClassName?: string;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -58,11 +56,7 @@ export function RecordTable({
           {loadingLabel}
         </span>
       )}
-      <Table
-        aria-label={label}
-        aria-busy={loading}
-        containerClassName={containerClassName}
-      >
+      <Table aria-label={label} aria-busy={loading}>
         <TableHeader>
           <TableRow>
             <TableHead>{recordLabel}</TableHead>

@@ -4,13 +4,10 @@ import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Search,
-  ShieldCheck,
-  Ellipsis,
+  EllipsisVertical,
   Plus,
-  Clock,
   Check,
   X,
-  UserPlus,
   AlertTriangle,
 } from "lucide-react";
 import {
@@ -34,7 +31,12 @@ import {
   SelectTrigger,
   SelectValue,
   Skeleton,
-  Badge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@okouai/ui";
 import {
   orgRoleSchema,
@@ -104,60 +106,140 @@ import {
   openSettingsBillingPlans$,
   openSettingsUsagePackConfiguration$,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
+import { RecordTableState } from "../settings/record-table.tsx";
 import { UserAvatar } from "../../../components/avatar.tsx";
 import {
   parseUsagePackOption,
   usagePackOptionLabel,
 } from "./usage-pack-options.ts";
 
-const ROW_GRID = "grid gap-x-4 items-center";
+/**
+ * On a narrow frame every other fact moves to one line under the email, so the
+ * names keep the width and the table never scrolls sideways.
+ */
+const WIDE_COLUMN = "hidden @xl/table:table-cell";
+const NARROW_LINE =
+  "mt-0.5 flex flex-wrap items-baseline gap-x-1.5 pl-11 text-xs text-muted-foreground tabular-nums @xl/table:hidden";
 
-function memberRowGrid(showUsagePack: boolean): string {
-  return cn(
-    ROW_GRID,
-    showUsagePack
-      ? "grid-cols-[minmax(0,1fr)_6rem_13rem_5.5rem_4rem] pointer-coarse:grid-cols-[minmax(0,1fr)_6rem_13rem_5.5rem_5rem]"
-      : "grid-cols-[minmax(0,1fr)_6rem_5.5rem_4rem] pointer-coarse:grid-cols-[minmax(0,1fr)_6rem_5.5rem_5rem]",
+function MembersTableHeader({
+  hasRequests,
+  showUsagePack,
+}: {
+  /** A request carries two answers where a member carries one menu. */
+  readonly hasRequests: boolean;
+  readonly showUsagePack: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <TableHeader>
+      <TableRow>
+        <TableHead>
+          {t(($) => {
+            return $.settings.workspace.members.user;
+          })}
+        </TableHead>
+        <TableHead className={cn(WIDE_COLUMN, "w-26")}>
+          {t(($) => {
+            return $.settings.workspace.members.joined;
+          })}
+        </TableHead>
+        {showUsagePack && (
+          <TableHead className={cn(WIDE_COLUMN, "w-36 @3xl/table:w-44")}>
+            {t(($) => {
+              return $.settings.workspace.members.usagePack;
+            })}
+          </TableHead>
+        )}
+        <TableHead className={cn(WIDE_COLUMN, "w-28")}>
+          {t(($) => {
+            return $.settings.workspace.members.role;
+          })}
+        </TableHead>
+        <TableHead
+          className={hasRequests ? "w-21 pointer-coarse:w-27" : "w-13"}
+        >
+          <span className="sr-only">
+            {t(($) => {
+              return $.settings.shared.moreOptions;
+            })}
+          </span>
+        </TableHead>
+      </TableRow>
+    </TableHeader>
   );
 }
 
-function memberTableMinWidth(showUsagePack: boolean): string {
-  return showUsagePack ? "min-w-[48rem]" : "min-w-[34rem]";
-}
-
-function MembersTableHeader({ showUsagePack }: { showUsagePack: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <div
+/** One person: everyone in the workspace, on their way in, or asking to join. */
+function PersonRow({
+  label,
+  identity,
+  date,
+  usagePack,
+  role,
+  roleTone,
+  children,
+}: {
+  readonly label: string;
+  readonly identity: ReactNode;
+  readonly date: string;
+  /** `undefined` without usage packs here, `null` without one for them. */
+  readonly usagePack: ReactNode | undefined;
+  readonly role: string;
+  readonly roleTone: "strong" | "neutral" | "attention";
+  readonly children: ReactNode;
+}) {
+  const roleText = (
+    <span
       className={cn(
-        memberRowGrid(showUsagePack),
-        "sticky top-0 z-10 px-5 py-2.5 text-[13px] font-medium text-foreground bg-card",
+        roleTone === "strong" && "text-foreground",
+        roleTone === "attention" && "text-brand-text",
       )}
     >
-      <div>
-        {t(($) => {
-          return $.settings.workspace.members.user;
-        })}
-      </div>
-      <div>
-        {t(($) => {
-          return $.settings.workspace.members.joined;
-        })}
-      </div>
-      {showUsagePack && (
-        <div>
-          {t(($) => {
-            return $.settings.workspace.members.usagePack;
-          })}
+      {role}
+    </span>
+  );
+  return (
+    <TableRow aria-label={label}>
+      <TableCell className="py-2.5">
+        {identity}
+        <div className={NARROW_LINE}>
+          {roleText}
+          <span aria-hidden="true">·</span>
+          <span>{date}</span>
+          {usagePack && <div className="basis-full">{usagePack}</div>}
         </div>
+      </TableCell>
+      <TableCell
+        className={cn(
+          WIDE_COLUMN,
+          "py-2.5 text-[13px] text-muted-foreground tabular-nums",
+        )}
+      >
+        {date}
+      </TableCell>
+      {usagePack !== undefined && (
+        <TableCell
+          className={cn(
+            WIDE_COLUMN,
+            "py-2.5 text-[13px] text-muted-foreground tabular-nums",
+          )}
+        >
+          {usagePack ?? "—"}
+        </TableCell>
       )}
-      <div>
-        {t(($) => {
-          return $.settings.workspace.members.role;
-        })}
-      </div>
-      <div />
-    </div>
+      <TableCell
+        className={cn(WIDE_COLUMN, "py-2.5 text-[13px] text-muted-foreground")}
+      >
+        {roleText}
+      </TableCell>
+      <TableCell className="py-2.5">
+        {/* The button's own inset hangs outside the column, so its mark ends
+            on the same line as every other control. */}
+        <div className="-mr-2 flex min-h-8 items-center justify-end gap-1">
+          {children}
+        </div>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -189,8 +271,8 @@ function MemberIdentityCell({
       />
       <div className="min-w-0">
         {name && (
-          <span className="flex items-center gap-1.5 text-sm font-medium text-foreground truncate">
-            {name}
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+            <span className="truncate">{name}</span>
             {badge}
           </span>
         )}
@@ -229,51 +311,39 @@ function MembersTableBody({
   const { t } = useTranslation();
   if (isLoading) {
     return (
-      <>
+      <TableBody>
         {[0, 1, 2].map((index) => {
           return (
             <MemberRowSkeleton key={index} showUsagePack={showUsagePack} />
           );
         })}
-      </>
+      </TableBody>
     );
   }
   return (
     <>
       {membershipRequests.length > 0 && (
-        <>
-          <div className="px-5 pt-3 pb-1">
-            <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              <UserPlus size={13} />
-              {t(($) => {
-                return $.settings.workspace.members.joinRequests;
-              })}
-            </span>
-          </div>
-          {membershipRequests.map((req, i) => {
+        <TableBody
+          aria-label={t(($) => {
+            return $.settings.workspace.members.joinRequests;
+          })}
+        >
+          {membershipRequests.map((req) => {
             return (
-              <div key={req.id}>
-                {i > 0 && (
-                  <div className="h-0 border-t border-t-gray-400 mx-5" />
-                )}
-                <MembershipRequestRow
-                  request={req}
-                  showUsagePack={showUsagePack}
-                />
-              </div>
+              <MembershipRequestRow
+                key={req.id}
+                request={req}
+                showUsagePack={showUsagePack}
+              />
             );
           })}
-          <div className="h-0 border-t border-t-gray-400 mx-5" />
-        </>
+        </TableBody>
       )}
-
-      {filtered.map((m, i) => {
-        return (
-          <div key={m.userId}>
-            {(i > 0 || membershipRequests.length > 0) && (
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-            )}
+      <TableBody>
+        {filtered.map((m) => {
+          return (
             <MemberRow
+              key={m.userId}
               member={m}
               isCurrentUser={m.userId === currentUserId}
               isAdmin={isAdmin}
@@ -284,26 +354,19 @@ function MembersTableBody({
                 usagePackAllocationByMemberId.get(m.userId) ?? null
               }
             />
-          </div>
-        );
-      })}
-
-      {filteredPending.map((inv, i) => {
-        return (
-          <div key={inv.id}>
-            {(i > 0 ||
-              filtered.length > 0 ||
-              membershipRequests.length > 0) && (
-              <div className="h-0 border-t border-t-gray-400 mx-5" />
-            )}
+          );
+        })}
+        {filteredPending.map((inv) => {
+          return (
             <PendingInvitationRow
+              key={inv.id}
               invitation={inv}
               isAdmin={isAdmin}
               showUsagePack={showUsagePack}
             />
-          </div>
-        );
-      })}
+          );
+        })}
+      </TableBody>
     </>
   );
 }
@@ -356,10 +419,15 @@ export function OrgMembersTab() {
         return inv.email.toLowerCase().includes(query);
       })
     : pendingInvitations;
+  const nobody =
+    !isLoading &&
+    filtered.length === 0 &&
+    filteredPending.length === 0 &&
+    membershipRequests.length === 0;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <div className="flex shrink-0 items-center gap-3">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex items-center gap-3">
         <div className="relative min-w-0 flex-1">
           <Search
             size={15}
@@ -385,10 +453,27 @@ export function OrgMembersTab() {
         )}
       </div>
 
-      <div className="isolate min-h-0 overflow-auto scroll-pt-12 rounded-xl bg-card border border-surface-border">
-        <div className={memberTableMinWidth(showUsagePack)}>
-          <MembersTableHeader showUsagePack={showUsagePack} />
-          <div className="h-0 border-t border-t-gray-400 mx-5" />
+      {nobody ? (
+        <RecordTableState>
+          {query
+            ? t(($) => {
+                return $.settings.workspace.members.emptySearch;
+              })
+            : t(($) => {
+                return $.settings.workspace.members.empty;
+              })}
+        </RecordTableState>
+      ) : (
+        <Table
+          aria-label={t(($) => {
+            return $.settings.dialog.sections.people.title;
+          })}
+          aria-busy={isLoading}
+        >
+          <MembersTableHeader
+            hasRequests={membershipRequests.length > 0}
+            showUsagePack={showUsagePack}
+          />
           <MembersTableBody
             adminCount={adminCount}
             currentUserId={currentUserId}
@@ -401,24 +486,8 @@ export function OrgMembersTab() {
             usagePackAllocationByMemberId={usagePackAllocationByMemberId}
             usagePackManagement={usagePackManagement}
           />
-        </div>
-        {!isLoading &&
-          filtered.length === 0 &&
-          filteredPending.length === 0 &&
-          membershipRequests.length === 0 && (
-            <div className="sticky left-0 flex items-center justify-center py-12">
-              <span className="text-sm text-muted-foreground">
-                {query
-                  ? t(($) => {
-                      return $.settings.workspace.members.emptySearch;
-                    })
-                  : t(($) => {
-                      return $.settings.workspace.members.empty;
-                    })}
-              </span>
-            </div>
-          )}
-      </div>
+        </Table>
+      )}
     </div>
   );
 }
@@ -859,8 +928,8 @@ function InviteDialog() {
     >
       <DialogTrigger
         render={
-          <Button size="sm" className="gap-1.5 rounded-lg">
-            <Plus size={14} />
+          <Button className="gap-1.5 px-3.5">
+            <Plus />
             {t(($) => {
               return $.settings.workspace.members.addMember;
             })}
@@ -1081,11 +1150,11 @@ function UsagePackCell({
   const usdWholeFormat = useGet(usdWholeFormat$);
   if (!allocation) {
     return (
-      <div className="text-[13px] text-muted-foreground">
+      <span>
         {t(($) => {
           return $.billing.plans.usagePacks.noPackage;
         })}
-      </div>
+      </span>
     );
   }
 
@@ -1129,8 +1198,8 @@ function UsagePackCell({
           );
 
   return (
-    <div className="min-w-0 tabular-nums">
-      <div className="text-[13px] text-muted-foreground">
+    <div className="min-w-0">
+      <div>
         {t(
           ($) => {
             return $.billing.plans.pricePerMonth;
@@ -1139,9 +1208,7 @@ function UsagePackCell({
         )}
       </div>
       {downgradeSummary && (
-        <p className="mt-0.5 text-[11px] font-medium leading-4 text-yellow-700 dark:text-yellow-300">
-          {downgradeSummary}
-        </p>
+        <p className="mt-0.5 text-xs text-brand-text">{downgradeSummary}</p>
       )}
     </div>
   );
@@ -1172,72 +1239,62 @@ function MemberRow({
     isAdmin && isCurrentUser && member.role === "admin" && !isOnlyAdmin;
 
   return (
-    <div
-      role="group"
-      aria-label={member.email}
-      className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}
+    <PersonRow
+      label={member.email}
+      identity={
+        <MemberIdentityCell
+          email={member.email}
+          imageUrl={member.imageUrl}
+          name={name}
+          badge={
+            isCurrentUser ? (
+              <span
+                data-testid="current-user-indicator"
+                className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground"
+              >
+                {t(($) => {
+                  return $.settings.workspace.members.you;
+                })}
+              </span>
+            ) : undefined
+          }
+        />
+      }
+      date={dateFormat.format(new Date(member.joinedAt))}
+      usagePack={
+        showUsagePack ? (
+          <UsagePackCell
+            allocation={usagePackAllocation}
+            fallbackPeriodEnd={usagePackManagement?.currentPeriodEnd ?? null}
+          />
+        ) : undefined
+      }
+      role={
+        member.role === "admin"
+          ? t(($) => {
+              return $.settings.workspace.members.admin;
+            })
+          : t(($) => {
+              return $.settings.workspace.members.member;
+            })
+      }
+      roleTone={member.role === "admin" ? "strong" : "neutral"}
     >
-      <MemberIdentityCell
-        email={member.email}
-        imageUrl={member.imageUrl}
-        name={name}
-        badge={
-          isCurrentUser ? (
-            <span
-              data-testid="current-user-indicator"
-              className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium bg-muted text-muted-foreground leading-none"
-            >
-              {t(($) => {
-                return $.settings.workspace.members.you;
-              })}
-            </span>
-          ) : undefined
-        }
-      />
-      <div className="text-[13px] text-muted-foreground tabular-nums">
-        {dateFormat.format(new Date(member.joinedAt))}
-      </div>
-      {showUsagePack && (
-        <UsagePackCell
-          allocation={usagePackAllocation}
-          fallbackPeriodEnd={usagePackManagement?.currentPeriodEnd ?? null}
+      {canManage && (
+        <MemberActions
+          member={member}
+          showUsagePack={showUsagePack}
+          usagePackManagement={usagePackManagement}
         />
       )}
-      <div>
-        <Badge className="text-xs font-medium text-muted-foreground">
-          <ShieldCheck
-            className={
-              member.role === "admin"
-                ? "text-blue-500"
-                : "text-muted-foreground/40"
-            }
-          />
-          {member.role === "admin"
-            ? t(($) => {
-                return $.settings.workspace.members.admin;
-              })
-            : t(($) => {
-                return $.settings.workspace.members.member;
-              })}
-        </Badge>
-      </div>
-      <div className="flex justify-end">
-        {canManage && (
-          <MemberActions
-            member={member}
-            showUsagePack={showUsagePack}
-            usagePackManagement={usagePackManagement}
-          />
-        )}
-        {isAdmin && isCurrentUser && (canSelfDemote || showUsagePack) && (
-          <SelfDemoteAction
-            canSelfDemote={canSelfDemote}
-            email={member.email}
-            showUsagePack={showUsagePack}
-          />
-        )}
-      </div>
-    </div>
+      {isAdmin && isCurrentUser && (canSelfDemote || showUsagePack) && (
+        <SelfDemoteAction
+          canSelfDemote={canSelfDemote}
+          email={member.email}
+          showUsagePack={showUsagePack}
+        />
+      )}
+    </PersonRow>
   );
 }
 
@@ -1307,6 +1364,8 @@ function RowConfirmActionMenu({
         <DropdownMenuTrigger
           render={
             <Button
+              variant="quiet"
+              size="icon-sm"
               showTooltip
               aria-label={t(
                 ($) => {
@@ -1315,13 +1374,10 @@ function RowConfirmActionMenu({
                 { email },
               )}
               disabled={triggerDisabled}
-              variant="quiet"
-              size="icon-xs"
-              className={triggerDisabled ? "disabled:opacity-50" : undefined}
             />
           }
         >
-          <Ellipsis />
+          <EllipsisVertical />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={menuClassName}>
           {menuItems}
@@ -1558,85 +1614,81 @@ function PendingInvitationRow({
   const pageSignal = useGet(pageSignal$);
 
   return (
-    <div className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}>
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted/50 text-xs font-medium text-muted-foreground border border-dashed border-border">
-          {invitation.email.charAt(0).toUpperCase()}
+    <PersonRow
+      label={invitation.email}
+      identity={
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border text-xs font-medium text-muted-foreground">
+            {invitation.email.charAt(0).toUpperCase()}
+          </div>
+          <p className="min-w-0 truncate text-sm text-foreground">
+            {invitation.email}
+          </p>
         </div>
-        <div className="min-w-0">
-          <p className="text-sm text-foreground truncate">{invitation.email}</p>
-        </div>
-      </div>
-      <div className="text-[13px] text-muted-foreground tabular-nums">
-        {dateFormat.format(new Date(invitation.createdAt))}
-      </div>
-      {showUsagePack && (
-        <div className="text-[13px] text-muted-foreground tabular-nums">
-          {invitation.usagePackUsd === undefined
-            ? "—"
+      }
+      date={dateFormat.format(new Date(invitation.createdAt))}
+      usagePack={
+        showUsagePack
+          ? invitation.usagePackUsd === undefined
+            ? null
             : t(
                 ($) => {
                   return $.billing.plans.pricePerMonth;
                 },
                 { price: usdWholeFormat.format(invitation.usagePackUsd) },
-              )}
-        </div>
-      )}
-      <div>
-        <Badge className="text-xs font-medium text-muted-foreground">
-          <Clock className="text-amber-500" />
-          {t(($) => {
-            return $.settings.workspace.members.pending;
+              )
+          : undefined
+      }
+      role={t(($) => {
+        return $.settings.workspace.members.pending;
+      })}
+      roleTone="neutral"
+    >
+      {isAdmin && (
+        <RowConfirmActionMenu
+          email={invitation.email}
+          open={revokeTarget === invitation.id}
+          onOpenChange={(nextOpen) => {
+            setRevokeTarget(nextOpen ? invitation.id : null);
+          }}
+          loading={revoking}
+          menuClassName="w-48"
+          title={t(($) => {
+            return $.settings.workspace.members.revoke.title;
           })}
-        </Badge>
-      </div>
-      <div className="flex justify-end">
-        {isAdmin && (
-          <RowConfirmActionMenu
-            email={invitation.email}
-            open={revokeTarget === invitation.id}
-            onOpenChange={(nextOpen) => {
-              setRevokeTarget(nextOpen ? invitation.id : null);
-            }}
-            loading={revoking}
-            menuClassName="w-48"
-            title={t(($) => {
-              return $.settings.workspace.members.revoke.title;
-            })}
-            description={t(
-              ($) => {
-                return $.settings.workspace.members.revoke.confirmDescription;
-              },
-              { email: invitation.email },
-            )}
-            confirmLabel={
-              revoking
-                ? t(($) => {
-                    return $.settings.workspace.members.revoke.progress;
-                  })
-                : t(($) => {
-                    return $.settings.workspace.members.revoke.button;
-                  })
-            }
-            onConfirm={() => {
-              detach(doRevoke(invitation.id, pageSignal), Reason.DomCallback);
-            }}
-            menuItems={
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => {
-                  setRevokeTarget(invitation.id);
-                }}
-              >
-                {t(($) => {
-                  return $.settings.workspace.members.revoke.action;
-                })}
-              </DropdownMenuItem>
-            }
-          />
-        )}
-      </div>
-    </div>
+          description={t(
+            ($) => {
+              return $.settings.workspace.members.revoke.confirmDescription;
+            },
+            { email: invitation.email },
+          )}
+          confirmLabel={
+            revoking
+              ? t(($) => {
+                  return $.settings.workspace.members.revoke.progress;
+                })
+              : t(($) => {
+                  return $.settings.workspace.members.revoke.button;
+                })
+          }
+          onConfirm={() => {
+            detach(doRevoke(invitation.id, pageSignal), Reason.DomCallback);
+          }}
+          menuItems={
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onClick={() => {
+                setRevokeTarget(invitation.id);
+              }}
+            >
+              {t(($) => {
+                return $.settings.workspace.members.revoke.action;
+              })}
+            </DropdownMenuItem>
+          }
+        />
+      )}
+    </PersonRow>
   );
 }
 
@@ -1656,74 +1708,80 @@ function MembershipRequestRow({
   const pageSignal = useGet(pageSignal$);
 
   return (
-    <div
-      role="group"
-      aria-label={request.email}
-      className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}
+    <PersonRow
+      label={request.email}
+      identity={
+        <MemberIdentityCell
+          email={request.email}
+          imageUrl={request.imageUrl}
+          name={displayName(request)}
+        />
+      }
+      date={dateFormat.format(new Date(request.createdAt))}
+      usagePack={showUsagePack ? null : undefined}
+      role={t(($) => {
+        return $.settings.workspace.members.membershipRequest.role;
+      })}
+      roleTone="attention"
     >
-      <MemberIdentityCell
-        email={request.email}
-        imageUrl={request.imageUrl}
-        name={displayName(request)}
-      />
-      <div className="text-[13px] text-muted-foreground tabular-nums">
-        {dateFormat.format(new Date(request.createdAt))}
-      </div>
-      {showUsagePack && (
-        <div className="text-[13px] text-muted-foreground">—</div>
-      )}
-      <div>
-        <Badge className="text-xs font-medium text-muted-foreground">
-          <UserPlus className="text-blue-500" />
-          {t(($) => {
-            return $.settings.workspace.members.membershipRequest.role;
-          })}
-        </Badge>
-      </div>
-      <div className="flex justify-end gap-1 pointer-coarse:gap-2">
-        <button
-          className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-green-600 hover:bg-green-50 dark:hover:bg-green-950/30 transition-colors disabled:opacity-50 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
-          onClick={() => {
-            detach(doAccept(request.id, pageSignal), Reason.DomCallback);
-          }}
-          disabled={loading}
-          aria-label={t(($) => {
-            return $.settings.workspace.members.membershipRequest.acceptTitle;
-          })}
-        >
-          <Check size={15} />
-        </button>
-        <button
-          className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50 pointer-coarse:w-9 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-inset-y-2"
-          onClick={() => {
-            detach(doReject(request.id, pageSignal), Reason.DomCallback);
-          }}
-          disabled={loading}
-          aria-label={t(($) => {
-            return $.settings.workspace.members.membershipRequest.rejectTitle;
-          })}
-        >
-          <X size={15} />
-        </button>
-      </div>
-    </div>
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
+
+        onClick={() => {
+          detach(doAccept(request.id, pageSignal), Reason.DomCallback);
+        }}
+        disabled={loading}
+        aria-label={t(($) => {
+          return $.settings.workspace.members.membershipRequest.acceptTitle;
+        })}
+      >
+        <Check />
+      </Button>
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
+        className="pointer-coarse:w-11"
+        onClick={() => {
+          detach(doReject(request.id, pageSignal), Reason.DomCallback);
+        }}
+        disabled={loading}
+        aria-label={t(($) => {
+          return $.settings.workspace.members.membershipRequest.rejectTitle;
+        })}
+      >
+        <X />
+      </Button>
+    </PersonRow>
   );
 }
 
 function MemberRowSkeleton({ showUsagePack }: { showUsagePack: boolean }) {
   return (
-    <div className={cn(memberRowGrid(showUsagePack), "py-3 px-5")}>
-      <div className="flex items-center gap-3">
-        <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
-        <div className="flex flex-col gap-1">
-          <Skeleton className="h-4 w-24 rounded" />
-          <Skeleton className="h-3 w-36 rounded" />
+    <TableRow aria-hidden="true">
+      <TableCell className="py-2.5">
+        <div className="flex h-10 items-center gap-3">
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-3 w-36 max-w-full" />
+          </div>
         </div>
-      </div>
-      <Skeleton className="h-4 w-20 rounded" />
-      {showUsagePack && <Skeleton className="h-4 w-16 rounded" />}
-      <Skeleton className="h-5 w-14 rounded" />
-      <div />
-    </div>
+      </TableCell>
+      <TableCell className={WIDE_COLUMN}>
+        <Skeleton className="h-3.5 w-20" />
+      </TableCell>
+      {showUsagePack && (
+        <TableCell className={WIDE_COLUMN}>
+          <Skeleton className="h-3.5 w-16" />
+        </TableCell>
+      )}
+      <TableCell className={WIDE_COLUMN}>
+        <Skeleton className="h-3.5 w-14" />
+      </TableCell>
+      <TableCell />
+    </TableRow>
   );
 }

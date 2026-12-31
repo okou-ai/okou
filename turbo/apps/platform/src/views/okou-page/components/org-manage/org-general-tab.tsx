@@ -52,6 +52,7 @@ import {
   WORKSPACE_DELETE_CONFIRMATION,
 } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { DefaultWorkspaceLogo } from "../../../components/avatar.tsx";
+import { SettingsGroup, SettingsRow } from "../settings/settings-list.tsx";
 import { profileLogoUrl$ } from "../../../../signals/okou-page/settings/workspace-logo.ts";
 
 /**
@@ -94,30 +95,12 @@ function ProfileLogoFace({
   );
 }
 
-function SettingsCardRow({
-  title,
-  description,
-  descriptionRole,
-  control,
-}: {
-  readonly title: string;
-  readonly description: string;
-  readonly descriptionRole?: "alert";
-  readonly control: ReactNode;
-}) {
+/** A failed read or save takes the description's place, so the row stays put. */
+function RowError({ children }: { readonly children: string }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-5 py-4">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-foreground">{title}</p>
-        <p
-          role={descriptionRole}
-          className="text-[13px] text-muted-foreground mt-0.5"
-        >
-          {description}
-        </p>
-      </div>
-      {control}
-    </div>
+    <span role="alert" className="text-destructive">
+      {children}
+    </span>
   );
 }
 
@@ -143,48 +126,53 @@ function ProfileLogoRow({
   const logoFailed = logoLoadable.state === "hasError" && !pendingLogoPreview;
 
   return (
-    <SettingsCardRow
+    <SettingsRow
+      setting="workspace-logo"
       title={labels.title}
-      description={logoFailed ? labels.loadError : labels.description}
-      descriptionRole={logoFailed ? "alert" : undefined}
-      control={
-        <label
-          className={cn(
-            buttonVariants({ variant: "quiet", size: "icon" }),
-            "group relative h-9 w-9 shrink-0 overflow-hidden has-[:disabled]:pointer-events-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
-          )}
-        >
-          <input
-            type="file"
-            aria-label={labels.upload}
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            className="sr-only"
-            disabled={!isAdmin}
-            aria-busy={selection.state === "loading"}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file && modalSignal) {
-                detach(selectLogo(file, modalSignal), Reason.DomCallback);
-              }
-              e.target.value = "";
-            }}
-          />
-          <ProfileLogoFace
-            orgId={org.id}
-            name={org.name || labels.fallbackAlt}
-            logoUrl={pendingLogoPreview ?? logoUrl}
-            loading={logoLoadable.state === "loading"}
-            failed={logoFailed}
-            loadingLabel={labels.loading}
-          />
-          {isAdmin && (
-            <span className="absolute inset-0 flex items-center justify-center bg-overlay/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
-              <Upload size={14} className="text-on-filled" />
-            </span>
-          )}
-        </label>
+      description={
+        logoFailed ? (
+          <RowError>{labels.loadError}</RowError>
+        ) : (
+          labels.description
+        )
       }
-    />
+    >
+      <label
+        className={cn(
+          buttonVariants({ variant: "quiet", size: "icon" }),
+          "group relative h-9 w-9 shrink-0 overflow-hidden has-[:disabled]:pointer-events-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
+        )}
+      >
+        <input
+          type="file"
+          aria-label={labels.upload}
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="sr-only"
+          disabled={!isAdmin}
+          aria-busy={selection.state === "loading"}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file && modalSignal) {
+              detach(selectLogo(file, modalSignal), Reason.DomCallback);
+            }
+            e.target.value = "";
+          }}
+        />
+        <ProfileLogoFace
+          orgId={org.id}
+          name={org.name || labels.fallbackAlt}
+          logoUrl={pendingLogoPreview ?? logoUrl}
+          loading={logoLoadable.state === "loading"}
+          failed={logoFailed}
+          loadingLabel={labels.loading}
+        />
+        {isAdmin && (
+          <span className="absolute inset-0 flex items-center justify-center bg-overlay/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
+            <Upload size={14} className="text-on-filled" />
+          </span>
+        )}
+      </label>
+    </SettingsRow>
   );
 }
 
@@ -212,75 +200,72 @@ function ProfileSection({
   const hasChanges = name !== (org.name ?? "") || !!pendingLogoFile;
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {labels.sectionTitle}
-      </h3>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        <ProfileLogoRow org={org} isAdmin={isAdmin} />
-        <div className="h-0 border-t border-t-gray-400 mx-5" />
-        <SettingsCardRow
-          title={labels.name.title}
-          description={labels.name.description}
-          control={
-            isAdmin ? (
-              <Input
-                id="org-name"
-                value={name}
-                onChange={(e) => {
-                  return setName(e.target.value);
-                }}
-                placeholder={labels.name.placeholder}
-                className="w-[220px] shrink-0"
-              />
-            ) : (
-              <span className="text-sm text-foreground shrink-0">
-                {org.name ?? ""}
-              </span>
-            )
-          }
-        />
-      </div>
-
-      {hasChanges && isAdmin && (
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            className="rounded-lg"
-            onClick={onDomEventFn(async () => {
-              if (!saving && modalSignal) {
-                await saveProfile(
-                  { name, logoFile: pendingLogoFile },
-                  modalSignal,
-                );
-              }
-            })}
-            disabled={saving}
-          >
-            {saving
-              ? t(($) => {
-                  return $.settings.shared.saving;
-                })
-              : t(($) => {
-                  return $.settings.shared.saveChanges;
-                })}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-lg text-muted-foreground"
-            onClick={() => {
-              discardProfileChanges(org.name ?? "");
+    <SettingsGroup
+      title={labels.sectionTitle}
+      // The heading already holds the height of a button, so the first edit
+      // brings up Save without moving the groups below.
+      action={
+        hasChanges && isAdmin ? (
+          <>
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() => {
+                discardProfileChanges(org.name ?? "");
+              }}
+              disabled={saving}
+            >
+              {t(($) => {
+                return $.settings.shared.discard;
+              })}
+            </Button>
+            <Button
+              size="sm"
+              onClick={onDomEventFn(async () => {
+                if (!saving && modalSignal) {
+                  await saveProfile(
+                    { name, logoFile: pendingLogoFile },
+                    modalSignal,
+                  );
+                }
+              })}
+              disabled={saving}
+            >
+              {saving
+                ? t(($) => {
+                    return $.settings.shared.saving;
+                  })
+                : t(($) => {
+                    return $.settings.shared.saveChanges;
+                  })}
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      <ProfileLogoRow org={org} isAdmin={isAdmin} />
+      <SettingsRow
+        setting="workspace-name"
+        below={isAdmin}
+        title={labels.name.title}
+        description={labels.name.description}
+      >
+        {isAdmin ? (
+          <Input
+            id="org-name"
+            value={name}
+            onChange={(e) => {
+              return setName(e.target.value);
             }}
-            disabled={saving}
-          >
-            {t(($) => {
-              return $.settings.shared.discard;
-            })}
-          </Button>
-        </div>
-      )}
-    </section>
+            placeholder={labels.name.placeholder}
+            size="sm"
+            className="w-56 @max-md/list-group:w-full"
+          />
+        ) : (
+          <span className="text-sm text-foreground">{org.name ?? ""}</span>
+        )}
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 
@@ -309,55 +294,51 @@ function DangerActionRow({
 }) {
   const { t } = useTranslation();
   return (
-    <SettingsCardRow
+    <SettingsRow
+      setting="workspace-exit"
       title={title}
       description={description}
-      control={
-        <Dialog onOpenChange={onOpenChange}>
-          <DialogTrigger
-            render={
-              <Button
-                variant="destructive"
-                size="sm"
-                className="shrink-0 gap-1.5"
-              >
-                {triggerLabel}
-              </Button>
-            }
-          />
-          <DialogContent
-            closeLabel={t(($) => {
-              return $.settings.shared.close;
-            })}
-          >
-            <DialogHeader>
-              <DialogTitle>{dialogTitle}</DialogTitle>
-              <DialogDescription>{dialogDescription}</DialogDescription>
-            </DialogHeader>
-            {children}
-            <DialogFooter>
-              <DialogClose
-                render={
-                  <Button variant="outline" size="sm">
-                    {t(($) => {
-                      return $.settings.shared.cancel;
-                    })}
-                  </Button>
-                }
-              />
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={onDomEventFn(onConfirm)}
-                disabled={confirmDisabled}
-              >
-                {confirmLabel}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      }
-    />
+    >
+      <Dialog onOpenChange={onOpenChange}>
+        <DialogTrigger
+          render={
+            <Button variant="neutral" size="sm" className="text-destructive">
+              {triggerLabel}
+            </Button>
+          }
+        />
+        <DialogContent
+          closeLabel={t(($) => {
+            return $.settings.shared.close;
+          })}
+        >
+          <DialogHeader>
+            <DialogTitle>{dialogTitle}</DialogTitle>
+            <DialogDescription>{dialogDescription}</DialogDescription>
+          </DialogHeader>
+          {children}
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button variant="outline" size="sm">
+                  {t(($) => {
+                    return $.settings.shared.cancel;
+                  })}
+                </Button>
+              }
+            />
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={onDomEventFn(onConfirm)}
+              disabled={confirmDisabled}
+            >
+              {confirmLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SettingsRow>
   );
 }
 
@@ -379,69 +360,64 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
   const resetDeleteConfirm = useSet(resetDeleteConfirm$);
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {labels.sectionTitle}
-      </h3>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        {isAdmin ? (
-          <DangerActionRow
-            title={labels.delete.title}
-            description={labels.delete.description}
-            triggerLabel={t(($) => {
-              return $.settings.shared.delete;
-            })}
-            dialogTitle={labels.delete.titleQuestion}
-            dialogDescription={labels.delete.confirmDescription}
-            confirmLabel={
-              deleting ? labels.delete.progress : labels.delete.button
+    <SettingsGroup title={labels.sectionTitle}>
+      {isAdmin ? (
+        <DangerActionRow
+          title={labels.delete.title}
+          description={labels.delete.description}
+          triggerLabel={t(($) => {
+            return $.settings.shared.delete;
+          })}
+          dialogTitle={labels.delete.titleQuestion}
+          dialogDescription={labels.delete.confirmDescription}
+          confirmLabel={
+            deleting ? labels.delete.progress : labels.delete.button
+          }
+          confirmDisabled={
+            deleting || deleteConfirm !== WORKSPACE_DELETE_CONFIRMATION
+          }
+          onOpenChange={() => {
+            // Opening also resets after an org refresh unmounts the dialog.
+            resetDeleteConfirm();
+          }}
+          onConfirm={async () => {
+            if (
+              !deleting &&
+              deleteConfirm === WORKSPACE_DELETE_CONFIRMATION &&
+              modalSignal
+            ) {
+              await deleteWorkspace(modalSignal);
             }
-            confirmDisabled={
-              deleting || deleteConfirm !== WORKSPACE_DELETE_CONFIRMATION
-            }
-            onOpenChange={() => {
-              // Opening also resets after an org refresh unmounts the dialog.
-              resetDeleteConfirm();
-            }}
-            onConfirm={async () => {
-              if (
-                !deleting &&
-                deleteConfirm === WORKSPACE_DELETE_CONFIRMATION &&
-                modalSignal
-              ) {
-                await deleteWorkspace(modalSignal);
-              }
-            }}
-          >
-            <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-foreground">
-              {labels.delete.billingDescription}
-            </p>
-            <Input
-              placeholder={WORKSPACE_DELETE_CONFIRMATION}
-              value={deleteConfirm}
-              onChange={(e) => {
-                return setDeleteConfirm(e.target.value);
-              }}
-            />
-          </DangerActionRow>
-        ) : (
-          <DangerActionRow
-            title={labels.leave.title}
-            description={labels.leave.description}
-            triggerLabel={labels.leave.title}
-            dialogTitle={labels.leave.titleQuestion}
-            dialogDescription={labels.leave.confirmDescription}
-            confirmLabel={leaving ? labels.leave.progress : labels.leave.title}
-            confirmDisabled={leaving}
-            onConfirm={async () => {
-              if (!leaving && modalSignal) {
-                await leave(modalSignal);
-              }
+          }}
+        >
+          <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-foreground">
+            {labels.delete.billingDescription}
+          </p>
+          <Input
+            placeholder={WORKSPACE_DELETE_CONFIRMATION}
+            value={deleteConfirm}
+            onChange={(e) => {
+              return setDeleteConfirm(e.target.value);
             }}
           />
-        )}
-      </div>
-    </section>
+        </DangerActionRow>
+      ) : (
+        <DangerActionRow
+          title={labels.leave.title}
+          description={labels.leave.description}
+          triggerLabel={labels.leave.title}
+          dialogTitle={labels.leave.titleQuestion}
+          dialogDescription={labels.leave.confirmDescription}
+          confirmLabel={leaving ? labels.leave.progress : labels.leave.title}
+          confirmDisabled={leaving}
+          onConfirm={async () => {
+            if (!leaving && modalSignal) {
+              await leave(modalSignal);
+            }
+          }}
+        />
+      )}
+    </SettingsGroup>
   );
 }
 
@@ -463,58 +439,58 @@ function ComputerLimitRow({
   const [limitSave, saveLimit] = useLoadableSet(setComputerAccessLimit$);
   const failed = limitSave.state === "hasError";
   return (
-    <SettingsCardRow
+    <SettingsRow
+      setting="computer-limit"
       title={labels.computerLimit}
-      description={failed ? labels.limitFailed : labels.computerDescription}
-      descriptionRole={failed ? "alert" : undefined}
-      control={
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            disabled={!isAdmin || !modalSignal || limitSave.state === "loading"}
-            render={
-              <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                aria-label={labels.computerLimit}
-              />
-            }
-          >
-            {computerDurationLabel(limit)}
-            <ChevronDown size={14} aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuRadioGroup
-              value={limit}
-              aria-label={labels.computerLimit}
-              onValueChange={onDomEventFn(async (value: unknown) => {
-                if (modalSignal && isAdmin) {
-                  await saveLimit(
-                    computerAccessDurationSchema.parse(value),
-                    modalSignal,
-                  );
-                }
-              })}
-            >
-              {[...computerAccessDurationSchema.options]
-                .reverse()
-                .map((value) => {
-                  return (
-                    <DropdownMenuRadioItem
-                      key={value}
-                      value={value}
-                      closeOnClick
-                    >
-                      {computerDurationLabel(value)}
-                      <DropdownMenuRadioItemIndicator />
-                    </DropdownMenuRadioItem>
-                  );
-                })}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      description={
+        failed ? (
+          <RowError>{labels.limitFailed}</RowError>
+        ) : (
+          labels.computerDescription
+        )
       }
-    />
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={!isAdmin || !modalSignal || limitSave.state === "loading"}
+          render={
+            <Button
+              variant="neutral"
+              size="sm"
+              aria-label={labels.computerLimit}
+            />
+          }
+        >
+          {computerDurationLabel(limit)}
+          <ChevronDown size={14} aria-hidden />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuRadioGroup
+            value={limit}
+            aria-label={labels.computerLimit}
+            onValueChange={onDomEventFn(async (value: unknown) => {
+              if (modalSignal && isAdmin) {
+                await saveLimit(
+                  computerAccessDurationSchema.parse(value),
+                  modalSignal,
+                );
+              }
+            })}
+          >
+            {[...computerAccessDurationSchema.options]
+              .reverse()
+              .map((value) => {
+                return (
+                  <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                    {computerDurationLabel(value)}
+                    <DropdownMenuRadioItemIndicator />
+                  </DropdownMenuRadioItem>
+                );
+              })}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SettingsRow>
   );
 }
 
@@ -548,13 +524,12 @@ function SecuritySection({
     />
   );
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">
-          {labels.sectionTitle}
-        </h3>
-        {showUpgrade && (
+    <SettingsGroup
+      title={labels.sectionTitle}
+      action={
+        showUpgrade ? (
           <Button
+            variant="neutral"
             size="sm"
             onClick={() => {
               openPlans("workspace_security");
@@ -562,45 +537,46 @@ function SecuritySection({
           >
             {labels.upgrade}
           </Button>
-        )}
-      </div>
-      <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-        <SettingsCardRow
-          title={labels.title}
-          description={
-            canRequireVerification
-              ? labels.description
-              : labels.upgradeDescription
-          }
-          control={
-            canRequireVerification ? (
-              <Switch
-                aria-label={labels.title}
-                checked={org.requireReverification === true}
-                disabled={!isAdmin || !modalSignal || save.state === "loading"}
-                onCheckedChange={onDomEventFn(async (enabled: boolean) => {
-                  if (modalSignal && isAdmin) {
-                    await update(enabled, modalSignal);
-                  }
-                })}
-              />
-            ) : (
-              locked
-            )
-          }
-        />
-        <div className="mx-5 border-t border-divider" />
-        {org.computerAccessLimit ? (
-          <ComputerLimitRow limit={org.computerAccessLimit} isAdmin={isAdmin} />
-        ) : (
-          <SettingsCardRow
-            title={labels.computerLimit}
-            description={labels.computerUpgradeDescription}
-            control={locked}
+        ) : undefined
+      }
+    >
+      <SettingsRow
+        setting="verification"
+        title={labels.title}
+        description={
+          canRequireVerification
+            ? labels.description
+            : labels.upgradeDescription
+        }
+      >
+        {canRequireVerification ? (
+          <Switch
+            size="compact"
+            aria-label={labels.title}
+            checked={org.requireReverification === true}
+            disabled={!isAdmin || !modalSignal || save.state === "loading"}
+            onCheckedChange={onDomEventFn(async (enabled: boolean) => {
+              if (modalSignal && isAdmin) {
+                await update(enabled, modalSignal);
+              }
+            })}
           />
+        ) : (
+          locked
         )}
-      </div>
-    </section>
+      </SettingsRow>
+      {org.computerAccessLimit ? (
+        <ComputerLimitRow limit={org.computerAccessLimit} isAdmin={isAdmin} />
+      ) : (
+        <SettingsRow
+          setting="computer-limit"
+          title={labels.computerLimit}
+          description={labels.computerUpgradeDescription}
+        >
+          {locked}
+        </SettingsRow>
+      )}
+    </SettingsGroup>
   );
 }
 
@@ -625,6 +601,13 @@ export function OrgGeneralTab() {
   );
 }
 
+/** The page's own groups and rows, so nothing moves when the workspace loads. */
+const SKELETON_GROUPS = [
+  { width: "w-14", controls: ["size-9", "h-8 w-56"] },
+  { width: "w-20", controls: ["h-5 w-9 rounded-full", "h-8 w-24"] },
+  { width: "w-24", controls: ["h-8 w-16"] },
+] as const;
+
 function GeneralTabSkeleton() {
   const { t } = useTranslation();
   return (
@@ -635,40 +618,28 @@ function GeneralTabSkeleton() {
         return $.settings.shared.loading;
       })}
     >
-      <section className="flex flex-col gap-3">
-        <Skeleton className="h-4 w-12 rounded" />
-        <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <Skeleton className="h-4 w-8 rounded" />
-              <Skeleton className="mt-1.5 h-3 w-48 rounded" />
-            </div>
-            <Skeleton className="h-9 w-9 shrink-0" />
-          </div>
-          <div className="h-0 border-t border-t-gray-400 mx-5" />
-
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <Skeleton className="h-4 w-10 rounded" />
-              <Skeleton className="mt-1.5 h-3 w-40 rounded" />
-            </div>
-            <Skeleton className="h-9 w-[220px] shrink-0" />
-          </div>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <Skeleton className="h-4 w-20 rounded" />
-        <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <Skeleton className="h-4 w-28 rounded" />
-              <Skeleton className="mt-1.5 h-3 w-64 rounded" />
-            </div>
-            <Skeleton className="h-8 w-16 shrink-0 rounded-md" />
-          </div>
-        </div>
-      </section>
+      {SKELETON_GROUPS.map((group) => {
+        return (
+          <SettingsGroup
+            key={group.width}
+            title={<Skeleton className={cn("my-1 h-4", group.width)} />}
+          >
+            {group.controls.map((control) => {
+              return (
+                <SettingsRow
+                  key={control}
+                  title={<Skeleton className="my-0.5 h-4 w-28" />}
+                  description={
+                    <Skeleton className="my-1 h-3 w-64 max-w-full" />
+                  }
+                >
+                  <Skeleton className={control} />
+                </SettingsRow>
+              );
+            })}
+          </SettingsGroup>
+        );
+      })}
     </div>
   );
 }

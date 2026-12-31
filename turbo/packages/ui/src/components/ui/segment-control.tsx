@@ -6,6 +6,11 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { cva } from "class-variance-authority";
 
 import { cn } from "../../lib/utils";
+import {
+  SelectionIndicator,
+  selectionAnchorVariants,
+  selectionScopeClassName,
+} from "./selection-indicator";
 
 type SegmentControlSize = "xs" | "sm" | "default" | "lg";
 
@@ -25,11 +30,24 @@ type SegmentControlVariant = "default" | "plain";
 interface SegmentControlContextValue {
   size: SegmentControlSize;
   variant: SegmentControlVariant;
+  /** The selection is drawn once, by the control's indicator. */
+  indicator: boolean;
 }
 
 const SegmentControlContext = React.createContext<SegmentControlContextValue>({
   size: "default",
   variant: "default",
+  indicator: false,
+});
+
+/** The checked segment's look, drawn once by the indicator that slides to it. */
+const segmentControlIndicatorVariants = cva("rounded-md", {
+  variants: {
+    variant: {
+      default: "bg-segment-selected shadow-segment-selected",
+      plain: "bg-state-selected",
+    },
+  },
 });
 
 /**
@@ -99,6 +117,10 @@ const segmentControlItemVariants = cva(
         // trackless segment needs no raised fill -- and no shadow with it.
         plain: "data-checked:bg-state-selected",
       },
+      indicator: {
+        true: selectionAnchorVariants({ when: "checked" }),
+        false: "",
+      },
     },
     defaultVariants: {
       size: "default",
@@ -114,21 +136,36 @@ interface SegmentControlProps<Value> extends Omit<
   className?: string;
   size?: SegmentControlSize;
   variant?: SegmentControlVariant;
+  /** Slide one selection between the segments instead of filling each one. */
+  indicator?: boolean;
 }
 
 function SegmentControl<Value>({
   className,
   size = "default",
   variant = "default",
+  indicator = false,
+  children,
   ...props
 }: SegmentControlProps<Value>) {
   return (
-    <SegmentControlContext value={{ size, variant }}>
+    <SegmentControlContext value={{ size, variant, indicator }}>
       <RadioGroupPrimitive
         data-slot="segment-control"
-        className={cn(segmentControlVariants({ size, variant }), className)}
+        className={cn(
+          segmentControlVariants({ size, variant }),
+          indicator && selectionScopeClassName,
+          className,
+        )}
         {...props}
-      />
+      >
+        {indicator && (
+          <SelectionIndicator
+            className={segmentControlIndicatorVariants({ variant })}
+          />
+        )}
+        {children}
+      </RadioGroupPrimitive>
     </SegmentControlContext>
   );
 }
@@ -145,12 +182,15 @@ function SegmentControlItem<Value>({
   className,
   ...props
 }: SegmentControlItemProps<Value>) {
-  const { size, variant } = React.useContext(SegmentControlContext);
+  const { size, variant, indicator } = React.useContext(SegmentControlContext);
 
   return (
     <RadioPrimitive.Root
       data-slot="segment-control-item"
-      className={cn(segmentControlItemVariants({ size, variant }), className)}
+      className={cn(
+        segmentControlItemVariants({ size, variant, indicator }),
+        className,
+      )}
       {...props}
     />
   );

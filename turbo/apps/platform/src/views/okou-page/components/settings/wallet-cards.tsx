@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { platformStaticAssetUrl } from "../../../../lib/static-assets.ts";
 import { walletCards$ } from "../../../../signals/okou-page/settings/wallet.ts";
 import { RecordTableState } from "./record-table.tsx";
-import { SettingsSectionHeading } from "./settings-section-heading.tsx";
+import { SettingsGroupHeading } from "./settings-list.tsx";
 
 const CARD_BRAND_ICONS: ReadonlyMap<string, string> = new Map([
   ["visa", "visa-8d837bb887be.svg"],
@@ -29,7 +29,7 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
   const card = method.cardSummary;
   const icon = card && CARD_BRAND_ICONS.get(card.brand.toLowerCase());
   return (
-    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:h-px not-first:before:bg-divider/50">
+    <li className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 not-first:before:absolute not-first:before:inset-x-3 not-first:before:top-0 not-first:before:border-t not-first:before:border-t-divider">
       <div className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-surface-border bg-gray-50 text-muted-foreground">
         <CreditCard size={20} aria-hidden="true" />
         {icon && (
@@ -60,7 +60,7 @@ function WalletCardRow({ method }: { readonly method: WalletPaymentMethod }) {
           )}
         </div>
         {card && (
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
             <span className="capitalize">{card.brand}</span>
             {" ···· "}
             {card.last4}
@@ -79,44 +79,48 @@ export function WalletCards() {
   });
   return (
     <section aria-label={title} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <SettingsSectionHeading
-          title={title}
-          description={t(($) => {
-            return $.settings.wallet.cards.description;
-          })}
-        />
-        <a
-          href="https://app.link.com/wallet"
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: "neutral", size: "sm" })}
-        >
-          {t(($) => {
-            return $.settings.wallet.cards.manage;
-          })}
-          <ExternalLink aria-hidden="true" />
-        </a>
-      </div>
+      <SettingsGroupHeading
+        title={title}
+        description={t(($) => {
+          return $.settings.wallet.cards.description;
+        })}
+        action={
+          <a
+            href="https://app.link.com/wallet"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ variant: "neutral", size: "sm" })}
+          >
+            {t(($) => {
+              return $.settings.wallet.cards.manage;
+            })}
+            <ExternalLink aria-hidden="true" />
+          </a>
+        }
+      />
       {cards.state === "loading" ? (
-        <div
-          role="status"
-          className={surfaceVariants({ className: "space-y-3 px-5 py-4" })}
-        >
+        <div role="status" className={surfaceVariants({ className: "p-2" })}>
           <span className="sr-only">
             {t(($) => {
               return $.settings.wallet.cards.loading;
             })}
           </span>
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
+          <div className="flex items-center gap-3 px-3 py-3">
+            <Skeleton className="h-9 w-12 shrink-0" />
+            <div className="flex min-w-0 flex-col gap-2">
+              <Skeleton className="h-3.5 w-32" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
         </div>
       ) : cards.state === "hasError" ? (
-        <LoadErrorRow
-          message={t(($) => {
-            return $.settings.wallet.cards.loadError;
-          })}
-        />
+        <div className={surfaceVariants({ className: "px-5 py-3.5" })}>
+          <LoadErrorRow
+            message={t(($) => {
+              return $.settings.wallet.cards.loadError;
+            })}
+          />
+        </div>
       ) : cards.data.length === 0 ? (
         <RecordTableState>
           {t(($) => {

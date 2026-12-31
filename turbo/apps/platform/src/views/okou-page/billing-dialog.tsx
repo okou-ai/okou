@@ -17,6 +17,10 @@ import {
   saveAutoRecharge$,
   updateAutoRechargeDraft$,
 } from "../../signals/okou-page/billing.ts";
+import {
+  SettingsGroup,
+  SettingsRow,
+} from "./components/settings/settings-list.tsx";
 import { UnsavedBar } from "./unsaved-bar.tsx";
 import { usdFormat$ } from "../../signals/locale-formatters.ts";
 
@@ -45,23 +49,17 @@ function AutoRechargeFields({
   readonly thresholdValue: string;
 }) {
   const { t } = useTranslation();
-  const inputRowClass = "h-9 w-[200px] shrink-0";
   return (
     <>
-      <div className="h-0 border-t border-t-gray-400 mx-5" />
-      <div className="flex items-center justify-between gap-4 px-5 py-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.billing.autoRecharge.thresholdTitle;
-            })}
-          </p>
-          <p className="text-[13px] text-muted-foreground mt-0.5">
-            {t(($) => {
-              return $.billing.autoRecharge.thresholdDescription;
-            })}
-          </p>
-        </div>
+      <SettingsRow
+        below
+        title={t(($) => {
+          return $.billing.autoRecharge.thresholdTitle;
+        })}
+        description={t(($) => {
+          return $.billing.autoRecharge.thresholdDescription;
+        })}
+      >
         <Input
           type="text"
           inputMode="numeric"
@@ -70,32 +68,29 @@ function AutoRechargeFields({
           placeholder={t(($) => {
             return $.billing.autoRecharge.thresholdPlaceholder;
           })}
-          className={inputRowClass}
+          size="sm"
+          className="w-48 tabular-nums"
           aria-label={t(($) => {
             return $.billing.autoRecharge.thresholdAria;
           })}
         />
-      </div>
-      <div className="h-0 border-t border-t-gray-400 mx-5" />
-      <div className="flex items-center justify-between gap-4 px-5 py-4">
-        <div className="min-w-0 flex flex-col gap-1">
-          <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-            {dollarAmount}
-          </span>
-          <p className="text-[13px] font-normal text-muted-foreground">
-            {t(($) => {
-              return $.billing.autoRecharge.amountTitle;
-            })}
-          </p>
-        </div>
-        <div className="relative w-[200px] shrink-0">
+      </SettingsRow>
+      <SettingsRow
+        below
+        title={t(($) => {
+          return $.billing.autoRecharge.amountTitle;
+        })}
+        description={<span className="tabular-nums">{dollarAmount}</span>}
+      >
+        <div className="relative w-48">
           <Input
             type="text"
             inputMode="numeric"
             value={amountValue}
             onChange={onDigitsChange(onAmountChange)}
             placeholder="100000"
-            className={`${inputRowClass} pr-[4.25rem] tabular-nums`}
+            size="sm"
+            className="pr-[4.25rem] tabular-nums"
             aria-label={t(($) => {
               return $.billing.autoRecharge.amountAria;
             })}
@@ -109,7 +104,7 @@ function AutoRechargeFields({
             })}
           </span>
         </div>
-      </div>
+      </SettingsRow>
     </>
   );
 }
@@ -187,63 +182,58 @@ export function AutoRechargeSection({
 
   return (
     <>
-      <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-foreground">
-          {t(($) => {
-            return $.billing.autoRecharge.title;
+      <SettingsGroup
+        setting="auto-recharge"
+        title={t(($) => {
+          return $.billing.autoRecharge.title;
+        })}
+      >
+        <SettingsRow
+          title={t(($) => {
+            return $.billing.autoRecharge.automaticTopUps;
           })}
-        </h3>
-        <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
-          <div className="flex items-center justify-between gap-4 px-5 py-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground">
+          description={t(($) => {
+            return $.billing.autoRecharge.description;
+          })}
+          status={
+            config.disabledReason === "consecutive_failures" && (
+              <p
+                role="status"
+                className="text-[13px] text-amber-600 dark:text-amber-400"
+              >
                 {t(($) => {
-                  return $.billing.autoRecharge.automaticTopUps;
+                  return $.billing.autoRecharge.disabledAfterFailures;
                 })}
               </p>
-              <p className="text-[13px] text-muted-foreground mt-0.5">
-                {t(($) => {
-                  return $.billing.autoRecharge.description;
-                })}
-              </p>
-            </div>
-            <Switch
-              checked={displayEnabled}
-              onCheckedChange={(v) => {
-                updateDraft({ enabled: v === config.enabled ? undefined : v });
-              }}
-              disabled={loading || saving}
-              className="shrink-0"
-              aria-label={t(($) => {
-                return $.billing.autoRecharge.enableAria;
-              })}
-            />
-          </div>
-          {config.disabledReason === "consecutive_failures" && (
-            <p
-              role="status"
-              className="px-5 pb-4 text-[13px] text-amber-600 dark:text-amber-400"
-            >
-              {t(($) => {
-                return $.billing.autoRecharge.disabledAfterFailures;
-              })}
-            </p>
-          )}
-          {displayEnabled && (
-            <AutoRechargeFields
-              amountValue={amountValue}
-              dollarAmount={dollarAmount}
-              thresholdValue={thresholdValue}
-              onThresholdChange={(threshold) => {
-                updateDraft({ threshold });
-              }}
-              onAmountChange={(amount) => {
-                updateDraft({ amount });
-              }}
-            />
-          )}
-        </div>
-      </section>
+            )
+          }
+        >
+          <Switch
+            size="compact"
+            checked={displayEnabled}
+            onCheckedChange={(v) => {
+              updateDraft({ enabled: v === config.enabled ? undefined : v });
+            }}
+            disabled={loading || saving}
+            aria-label={t(($) => {
+              return $.billing.autoRecharge.enableAria;
+            })}
+          />
+        </SettingsRow>
+        {displayEnabled && (
+          <AutoRechargeFields
+            amountValue={amountValue}
+            dollarAmount={dollarAmount}
+            thresholdValue={thresholdValue}
+            onThresholdChange={(threshold) => {
+              updateDraft({ threshold });
+            }}
+            onAmountChange={(amount) => {
+              updateDraft({ amount });
+            }}
+          />
+        )}
+      </SettingsGroup>
       {dirty && (
         <UnsavedBar
           pinning="scrollport"

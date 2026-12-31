@@ -1,9 +1,11 @@
-import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
+import {
+  ChannelConnectButton,
+  WorksChannelCardContent,
+} from "./components/works-channel-card-content.tsx";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { Button, surfaceVariants } from "@okouai/ui";
-import { Link2 } from "lucide-react";
+import { surfaceVariants } from "@okouai/ui";
 import {
   Dialog,
   DialogContent,
@@ -61,8 +63,17 @@ export function WechatCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          channel="wechat"
           loading={statusLoadable.state === "loading"}
-          actionsPlacement={connected ? "footer" : "header"}
+          status={
+            connected ? (
+              <ConnectedIndicator
+                variant="text"
+                wrap
+                connectedDetail={workspaceName}
+              />
+            ) : null
+          }
           showDescription={!connected || !status.configured}
           icon={<ConnectorIcon icon={wechatIcon} size={20} />}
           title={t(($) => {
@@ -86,36 +97,20 @@ export function WechatCard() {
               ) : null}
             </>
           }
-          actions={
+          action={
             <>
-              {connected ? (
-                <ConnectedIndicator
-                  variant="text"
-                  wrap
-                  connectedDetail={workspaceName}
-                />
-              ) : (
+              {connected ? null : (
                 <DialogTrigger
-                  render={
-                    <Button
-                      showTooltip
-                      variant="quiet"
-                      size="icon-xs"
-                      className="shrink-0 rounded-md border border-border/60"
-                      aria-label={
-                        status?.status === "reconnect_required"
-                          ? t(($) => {
-                              return $.works.wechat.reconnect;
-                            })
-                          : t(($) => {
-                              return $.works.wechat.connect;
-                            })
-                      }
-                    />
-                  }
+                  render={<ChannelConnectButton />}
                   disabled={!status?.configured}
                 >
-                  <Link2 aria-hidden="true" />
+                  {status?.status === "reconnect_required"
+                    ? t(($) => {
+                        return $.works.wechat.reconnect;
+                      })
+                    : t(($) => {
+                        return $.works.wechat.connect;
+                      })}
                 </DialogTrigger>
               )}
               {status && status.status !== "disconnected" ? (

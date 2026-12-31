@@ -3501,7 +3501,6 @@
     "noneShared": "आपके साथ कोई डिवाइस शेयर नहीं किया गया है",
     "okou": "Okou कंप्यूटर",
     "one": "हर सक्रिय काम के लिए एक Okou कंप्यूटर चाहिए। पूरे हो चुके काम सीमा में नहीं गिने जाते।",
-    "other": "अन्य",
     "others": "अन्य सदस्य",
     "plan": "अधिकतम {{slots}} सक्रिय Okou कंप्यूटर",
     "purchase": "इस वर्कस्पेस में एक साथ ज़्यादा काम चलाएँ। हर महीने बिल आएगा।",
@@ -4119,7 +4118,7 @@
         "authorizedSender": "अधिकृत प्रेषक",
         "codeExpiry": "10 मिनट में समाप्त होगा",
         "codeLabel": "कोड",
-        "connectAria": "फ़ोन कनेक्ट करें",
+        "connectAria": "फ़ोन जोड़ना",
         "connectDescription": "अपने कैमरे से स्कैन करें, फिर पहले से भरा हुआ कोड भेजें।",
         "connectTitle": "अपने iPhone से {{assistantName}} को मैसेज करें",
         "copyAria": "{{phone}} कॉपी करें",
@@ -6128,6 +6127,7 @@
         "personal": "निजी",
         "workspace": "वर्कस्पेस"
       },
+      "search": "सेटिंग खोजें",
       "sectionNavigation": "सेटिंग्स अनुभाग",
       "sections": {
         "billing": {
@@ -6472,7 +6472,7 @@
     "preferences": {
       "appearance": {
         "colorTheme": {
-          "description": "हर इंटरफ़ेस परत में एक चमकदार और हल्का रंग पैलेट लागू करें।",
+          "description": "ऐप और वेब टर्मिनल दोनों में इस्तेमाल होती है।",
           "options": {
             "berryBlush": "बेरी गुलाबी",
             "blueHorizon": "नीला क्षितिज",
@@ -6485,7 +6485,6 @@
           },
           "title": "कलर थीम"
         },
-        "description": "चुनें कि इंटरफ़ेस कैसा दिखेगा.",
         "sectionTitle": "उपस्थिति",
         "theme": {
           "dark": "डार्क",
@@ -6593,6 +6592,7 @@
         "preparing": "हर घंटे के सुझाव तैयार किए जा रहे हैं। आप इन्हें कभी भी बंद कर सकते हैं।",
         "title": "सुझाव"
       },
+      "regionTitle": "भाषा और समय",
       "send": {
         "cmdEnter": "⌘ दर्ज करें",
         "cmdEnterDescription": "भेजने के लिए ⌘/Ctrl+Enter दबाएँ, नई लाइन के लिए Enter दबाएँ",
@@ -6601,10 +6601,8 @@
         "title": "के साथ संदेश भेजें"
       },
       "timezone": {
-        "description": "समय आपको दिखाया गया है और ऑटोमेशन चलाने के लिए उपयोग किया जाता है।",
         "rowDescription": "Okou काम करते समय इस समय क्षेत्र का इस्तेमाल करता है।",
         "rowTitle": "समय क्षेत्र",
-        "sectionTitle": "समय क्षेत्र",
         "zones": {
           "alaska": "अलास्का समय (AKT)",
           "auckland": "न्यूजीलैंड का समय (NZST)",
@@ -7053,7 +7051,6 @@
       "myUsage": "मेरा उपयोग",
       "teamLoadError": "टीम उपयोग लोड नहीं किया जा सका.",
       "teamUsage": "टीम का उपयोग",
-      "thread": "थ्रेड",
       "unavailableThread": "अनुपलब्ध थ्रेड",
       "untitled": "(शीर्षक रहित)"
     },
@@ -8076,7 +8073,7 @@
     },
     "whatsapp": {
       "codeError": "कनेक्शन कोड नहीं बनाया जा सका। फिर से कोशिश करें।",
-      "connect": "WhatsApp कनेक्ट करें",
+      "connect": "WhatsApp जोड़ना",
       "connectDescription": "Okou से चैट करने के लिए अपना WhatsApp खाता {{brandName}} से लिंक करें।",
       "connected": "WhatsApp कनेक्ट हो गया",
       "description": "WhatsApp से सीधे Okou के साथ चैट करें",

@@ -114,7 +114,7 @@ function connectorPillClassName({
   readonly muted?: boolean;
 }) {
   return cn(
-    "inline-flex h-6 items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 text-[11px] font-medium leading-none shadow-[0_0_2px_rgba(0,0,0,0.06)]",
+    "inline-flex h-6 items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 text-xs font-medium leading-none",
     interactive || muted ? "min-w-0 max-w-full" : "shrink-0",
     muted ? "text-muted-foreground" : "text-foreground/70",
     interactive &&
@@ -185,10 +185,7 @@ export function VisibilityIcon({
         <TooltipTrigger
           render={
             <span aria-label={label} className="flex shrink-0">
-              <Icon
-                size={15}
-                className={isPublic ? "text-blue-500" : "text-[#45A7A8]"}
-              />
+              <Icon size={16} className="text-muted-foreground" />
             </span>
           }
         />
@@ -512,11 +509,14 @@ export function WorkflowRowIcon({
 }) {
   const [lead] = entries;
   if (lead) {
-    return <AutomationListIcon automation={lead.automation} size="sm" />;
+    return <AutomationListIcon automation={lead.automation} size="row" />;
   }
   return (
-    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground">
-      <Route size={16} />
+    <span
+      className="flex size-5 shrink-0 items-center justify-center text-muted-foreground"
+      aria-hidden="true"
+    >
+      <Route size={18} />
     </span>
   );
 }
@@ -539,15 +539,16 @@ export function WorkflowsHeaderActions({
   const { t } = useTranslation();
 
   return (
-    <div className="flex shrink-0 items-center gap-2 max-w-full flex-wrap">
+    <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+      {/* The same frame as the filters beside it, so the page has one filled
+        action. */}
       <Button
         type="button"
         variant="neutral"
-        size="sm"
-        className="h-9 shrink-0 gap-2 rounded-lg"
+        className="shrink-0 bg-input px-3"
         onClick={onImportSkills}
       >
-        <Download size={14} />
+        <Download size={16} />
         {t(($) => {
           return $.workflows.skillImport.action;
         })}
@@ -559,12 +560,9 @@ export function WorkflowsHeaderActions({
             prompt: createWorkflowChatPrompt(asSkills),
           }),
         }}
-        className={cn(
-          buttonVariants({ variant: "neutral", size: "sm" }),
-          "h-9 shrink-0 gap-2 rounded-lg",
-        )}
+        className={cn(buttonVariants(), "shrink-0 px-3")}
       >
-        <Plus size={14} />
+        <Plus size={16} />
         {t(($) => {
           return $.workflows.list.createInChat;
         })}

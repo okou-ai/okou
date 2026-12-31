@@ -265,6 +265,7 @@ export function AuditToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-0 overflow-x-auto [scrollbar-width:none] @max-xl:w-full">
           <SegmentControl
+            indicator
             value={filters.type}
             onValueChange={(value) => {
               if (isAuditTypeFilter(value)) {
