@@ -1,5 +1,5 @@
 import {
-  startConnectorDirectory$,
+  runConnectorDirectory$,
   retireConnectorDirectory$,
 } from "./connector-directory.ts";
 import { setupLocalAgent$, subscribeLocalAgents$ } from "./agent-catalog.ts";
@@ -130,11 +130,6 @@ const initializeAuthenticatedRealtime$ = command(
       Reason.Daemon,
       "personal computer directory",
     );
-    detach(
-      set(startConnectorDirectory$, signal),
-      Reason.Daemon,
-      "personal connector directory",
-    );
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     await set(setupRealtime$, signal);
@@ -176,6 +171,7 @@ export const setupAuthenticatedRealtime$ = command(
           // Read the local directory before transport startup, but own its
           // subscription here so a failed connection is reported only once.
           set(runArtifactDirectory$, member, ownerSignal),
+          set(runConnectorDirectory$, member, ownerSignal),
           set(setupServiceStatus$, initialization, ownerSignal),
           set(runAppRealtimeDaemons$, initialization, ownerSignal),
         ]);

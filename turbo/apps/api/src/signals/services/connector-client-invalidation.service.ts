@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorChangedPayload } from "@okouai/api-contracts/contracts/realtime";
 
@@ -13,6 +14,29 @@ export const publishCustomConnectorChanged$ = command(
   ) => {
     return set(publishMemberSignal$, owner, "connector:changed", {
       customConnectorId,
+    } satisfies ConnectorChangedPayload);
+  },
+);
+
+/** Both account kinds wake only the member whose directory changed. */
+export const publishConnectorAccountChanged$ = command(
+  (
+    { set },
+    args: {
+      readonly userId: string;
+      readonly orgId: string;
+      readonly target: ConnectorAccountTarget;
+    },
+  ) => {
+    if (args.target.kind === "custom") {
+      return set(
+        publishCustomConnectorChanged$,
+        args,
+        args.target.customConnectorId,
+      );
+    }
+    return set(publishMemberSignal$, args, "connector:changed", {
+      connectorSlug: args.target.connectorSlug,
     } satisfies ConnectorChangedPayload);
   },
 );
