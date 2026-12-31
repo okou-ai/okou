@@ -485,7 +485,6 @@ function NewSessionFields({
         })}
         <Input
           name="name"
-          className="peer"
           placeholder={defaultName}
           autoComplete="off"
           maxLength={32}
@@ -494,7 +493,7 @@ function NewSessionFields({
             return $.localAgent.format;
           })}
         />
-        <span className="hidden text-xs text-muted-foreground peer-invalid:block peer-focus:block">
+        <span className="text-xs text-muted-foreground">
           {t(($) => {
             return $.localAgent.format;
           })}
