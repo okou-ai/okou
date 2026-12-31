@@ -216,17 +216,19 @@ export type HomeDirectory = NonNullable<
   Awaited<ReturnType<typeof homeCatalog$.read>>
 >;
 
-export const openCatalogSession$ = command(({ set }, row: HostRow) => {
-  set(
-    navigatePanel$,
-    new URLSearchParams({
-      pnl_type: "node",
-      pnl_tool: "agent",
-      pnl_connectionId: row.host,
-      pnl_agentRef: row.instanceId,
-    }),
-  );
-});
+export const openCatalogSession$ = command(
+  ({ set }, row: Pick<HostRow, "host" | "instanceId">) => {
+    set(
+      navigatePanel$,
+      new URLSearchParams({
+        pnl_type: "node",
+        pnl_tool: "agent",
+        pnl_connectionId: row.host,
+        pnl_agentRef: row.instanceId,
+      }),
+    );
+  },
+);
 
 export function catalogHosts(device: RemoteDirectoryDevice) {
   if (device.sharedWithMe) {
@@ -239,6 +241,7 @@ export function catalogHosts(device: RemoteDirectoryDevice) {
     .map((c) => {
       return {
         id: c.id,
+        connection: c,
         name:
           device.connections.length > 1 ? c.displayName : device.displayName,
       };
