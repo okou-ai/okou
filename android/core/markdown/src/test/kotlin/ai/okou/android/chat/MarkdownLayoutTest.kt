@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -198,6 +199,43 @@ class MarkdownLayoutTest {
         compose.runOnIdle { blocks = markdownBlocks("Intro\n\nFinal result") }
         tail.assertDoesNotExist()
         compose.onNodeWithText("Final result").assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun updatingAnEqualHeightWindowRefreshesRetainedParagraphBounds() {
+        fun lines(count: Int) = markdownBlocks((1..count).joinToString("\n\n") { "Line $it" })
+        var blocks by mutableStateOf(lines(30))
+        compose.setContent {
+            OkouTheme {
+                val height = with(LocalDensity.current) { 160.dp.roundToPx() }
+                LazyColumn(Modifier.height(160.dp), reverseLayout = true) {
+                    item {
+                        Box(Modifier.spaceAfterFinalFrame()) {
+                            SelectionContainer {
+                                Column(Modifier.fillMaxWidth()) {
+                                    MarkdownBlocks(
+                                        blocks,
+                                        MaterialTheme.typography.bodyLarge,
+                                        "reply",
+                                        measureFromEnd = { MarkdownDemand.Viewport(height) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun top(line: Int) =
+            compose.onNodeWithText("Line $line").assertIsDisplayed().getUnclippedBoundsInRoot().top
+        val end = top(30)
+        val previous = top(29)
+        for (count in listOf(31, 28)) {
+            compose.runOnIdle { blocks = lines(count) }
+            assertEquals(end, top(count))
+            assertEquals(previous, top(count - 1))
+        }
     }
 
     @Test

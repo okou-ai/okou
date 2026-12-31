@@ -166,6 +166,7 @@ internal class MeasuredBlocks : RemeasurementModifier {
     private var needsMore: ((Int) -> Boolean)? = null
     private var trailing by mutableStateOf<Int?>(null)
     var trimPass by mutableIntStateOf(0)
+    var placementPass by mutableIntStateOf(0)
     var first = 0
 
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
@@ -355,16 +356,16 @@ internal fun MarkdownLayout(
             if (measuredBelow > 1 || pending is MarkdownDemand.Top && advance == 0)
                 measured.trimPass + 1
             else null
-        // Keep the timeline's final-frame spacing while the last table or code is offscreen.
+        // Report the measured ending even when the last frame was recycled or replaced.
         val lines: Map<AlignmentLine, Int> =
-            if (skipped > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to height)
+            if (height > 0 && heights.endsInFrame) mapOf(ConversationFrameBottom to height)
             else emptyMap()
         layout(constraints.constrainWidth(width), constraints.constrainHeight(height), lines) {
-            // The timeline can place us early to query ConversationFrameBottom. Reading
-            // coordinates also requests a real placement so retained blocks get fresh
-            // screen bounds when the first block changes. Only trim on that final pass.
-            if (coordinates != null && trimAfterPlacement != null)
-                measured.trimPass = trimAfterPlacement
+            // The timeline queries ConversationFrameBottom before placement. If the window
+            // shifts without changing size, Compose can stop there with stale screen bounds.
+            // Invalidate only that preliminary placement. The final pass drops the observation.
+            if (coordinates == null) measured.placementPass++
+            else if (trimAfterPlacement != null) measured.trimPass = trimAfterPlacement
             var top = 0
             for (index in placeables.indices.reversed()) {
                 val child = placeables[index]
