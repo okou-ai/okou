@@ -1174,27 +1174,31 @@ redirect the copy to a different parent, merge into a replaced directory or
 overwrite an edit made during negotiation. Inspect child destinations as their
 batches arrive.
 
-The receiver budgets its own open directories, including open ancestors across
-window boundaries and directories active in a local publication wave.
-A receiver with a soft file descriptor limit of at least 4,096 uses
-1,024 slots. With 1,024 to 4,095 descriptors it uses 384 slots.
-With 256 to 1,023 descriptors one receiver can reserve 164 slots.
-Concurrent receivers use 68 slots. Below 256 descriptors the limit
-is 68 slots.
+Both endpoints share a process-wide descriptor budget derived dynamically from
+the process soft file descriptor limit, reserving headroom for sockets and
+non-transfer services across every limit tier (`512` shared transfer slots at
+`>= 1,024` descriptors, `rlim_cur - max(rlim_cur / 3, 96)` for `256..1,023`, and
+`max(rlim_cur - 32, 16)` below `256`). Each transfer caps its own local
+preparation and writeback bursts (`32` open directories and `32` concurrent
+staged publication descriptors), acquiring pool leases only for local
+filesystem phases and never across network I/O.
 During manifest inspection the receiver drops transient subdirectory scan
-handles on `"leave"` and between windows, except that it may retain bounded
-read-only directory handles within its slot budget headroom through commit
-verification of skipped files and release them before opening publication waves.
+handles on `"leave"` and between windows rather than retaining verification
+handles across network round trips. At commit time, both endpoints group
+skipped-file checks by directory and open at most one transient read-only /
+`O_PATH` (`O_NOFOLLOW`) directory descriptor at a time for directories with
+multiple skipped entries, verifying the directory identity or version before
+checking each child and closing it before moving to the next directory.
 Unchanged existing directories whose modification times already match the offer
 recheck their identity and version at commit without reopening a write
 descriptor. New directories and existing
 directories requiring mutations open lazily during descriptor-bounded
 publication waves—rechecking each existing directory's identity and full
 version before writing—stay pinned through their writes and permission cleanup,
-and close bottom-up as soon as their last operation finishes.
-The sender keeps directory cursors for the current traversal and may retain
-bounded read-only directory handles for skipped-file verification within the
-window, releasing them before starting the next window. A nonempty
+and close bottom-up as soon as their last operation finishes (on macOS, volume
+`sync_all` barriers run once per batch after all waves complete).
+The sender keeps only directory cursors for the current traversal stack and
+opens at most one source file or transient verification directory at a time. A nonempty
 regular file can be skipped by precise metadata even without read access.
 The sender needs a reliable byte count: probe reported zero lengths for EOF
 before offering the file, rejecting non-empty zero-length sources as

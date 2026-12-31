@@ -1103,12 +1103,12 @@ pub(super) fn probe_creation_mask(
 
 #[cfg(target_os = "macos")]
 pub(super) fn sync_volumes(
-    directories: Vec<Arc<WriteDirectory>>,
+    directories: Vec<fs::File>,
     cancelled: &CancellationToken,
 ) -> Result<()> {
     for dir in directories {
         check_active(cancelled)?;
-        dir.handle.sync_all()?;
+        dir.sync_all()?;
     }
     Ok(())
 }
@@ -1877,12 +1877,12 @@ mod tests {
         let path = dir.path().join("note");
         let wd = WriteDirectory::pin(&path).unwrap();
         let active = CancellationToken::new();
-        sync_volumes(vec![wd.clone()], &active).unwrap();
+        sync_volumes(vec![wd.handle.try_clone().unwrap()], &active).unwrap();
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
         assert!(matches!(
-            sync_volumes(vec![wd], &cancelled),
+            sync_volumes(vec![wd.handle.try_clone().unwrap()], &cancelled),
             Err(Error::PermissionDenied)
         ));
     }

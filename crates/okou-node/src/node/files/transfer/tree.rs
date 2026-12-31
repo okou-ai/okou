@@ -39,35 +39,207 @@ const MAX_ENTRIES: usize = 256;
 const MAX_WINDOW: usize = 8 * MAX_ENTRIES;
 const MAX_DEPTH: usize = 64;
 
+const MAX_POOL_FDS: usize = 512;
+const PER_TRANSFER_DIRECTORIES: usize = 32;
+const PER_TRANSFER_PUBLICATIONS: usize = 32;
+const WRITEBACK_GROUP: usize = 16;
+const MIN_SCAN_HANDLES: usize = 2;
+const MIN_WAVE_DIRS: usize = 4;
+const MIN_PUBLICATIONS: usize = 2;
+const VERIFY_DIRFD_THRESHOLD: usize = 2;
+
+#[cfg(test)]
 const MIN_DIRECTORIES: usize = MAX_DEPTH + 4;
-const LOW_DIRECTORIES: usize = 164;
+#[cfg(test)]
 const MAX_DIRECTORIES: usize = MAX_WINDOW / 2;
 
-// With 256 descriptors, share the headroom above two traversal stacks.
-// One receiver can hold 164 pinned directories + 2 staged files, another 68 + 2.
-// Never wait on an unrelated peer to start a transfer.
-struct ReceiverBudget {
-    directories: usize,
-    _extra: Option<tokio::sync::SemaphorePermit<'static>>,
+fn transfer_fd_cap() -> usize {
+    transfer_fd_cap_for_limit(crate::config::open_file_limit().map(|limit| limit.rlim_cur as usize))
 }
 
-impl ReceiverBudget {
-    fn reserve() -> Self {
-        static EXTRA: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-        let (directories, extra) =
-            match crate::config::open_file_limit().map(|limit| limit.rlim_cur) {
-                Some(4096..) => (MAX_DIRECTORIES, None),
-                Some(1024..) => (384, None),
-                Some(256..) => match EXTRA.try_acquire() {
-                    Ok(permit) => (LOW_DIRECTORIES, Some(permit)),
-                    Err(_) => (MIN_DIRECTORIES, None),
-                },
-                _ => (MIN_DIRECTORIES, None),
-            };
-        Self {
-            directories,
-            _extra: extra,
+fn transfer_fd_cap_for_limit(rlim_cur: Option<usize>) -> usize {
+    match rlim_cur {
+        Some(limit) if limit >= 1024 => (limit / 2).min(MAX_POOL_FDS),
+        Some(limit) if limit >= 256 => {
+            let headroom = (limit / 3).max(96);
+            limit.saturating_sub(headroom).min(MAX_POOL_FDS)
         }
+        Some(limit) => limit.saturating_sub(32).max(16),
+        None => 128,
+    }
+}
+
+struct PoolState {
+    held_fds: usize,
+    leased_fds: usize,
+    active_leases: usize,
+}
+
+// Process-wide descriptor budget shared across all concurrent `svc:fs` tree
+// transfers (both senders and receivers) for every `RLIMIT_NOFILE` tier.
+// Cross-RTT descriptors (root parents, open receiver directories, sender walk
+// cursors) are tracked with RAII `HeldFd` guards. Local bursts (`Tree::prepare`
+// and `Pending::publish`) acquire bounded leases that are never held across
+// network I/O and never nest; when `active_leases == 0`, a minimal floor is
+// always granted immediately so a lone deep-tree or low-limit transfer cannot
+// deadlock on its own carried-over descriptors.
+struct FdPool {
+    state: std::sync::Mutex<PoolState>,
+    notify: tokio::sync::Notify,
+}
+
+static FD_POOL: FdPool = FdPool::new();
+
+struct HeldFd {
+    pool: &'static FdPool,
+}
+
+impl Drop for HeldFd {
+    fn drop(&mut self) {
+        {
+            let mut state = self.pool.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.held_fds = state.held_fds.saturating_sub(1);
+        }
+        self.pool.notify.notify_waiters();
+    }
+}
+
+struct PoolLease {
+    pool: &'static FdPool,
+    reserved: usize,
+    dir_limit: usize,
+    publications: usize,
+}
+
+impl Drop for PoolLease {
+    fn drop(&mut self) {
+        if self.reserved > 0 {
+            {
+                let mut state = self.pool.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.leased_fds = state.leased_fds.saturating_sub(self.reserved);
+                state.active_leases = state.active_leases.saturating_sub(1);
+            }
+            self.pool.notify.notify_waiters();
+        }
+    }
+}
+
+impl FdPool {
+    const fn new() -> Self {
+        Self {
+            state: std::sync::Mutex::new(PoolState {
+                held_fds: 0,
+                leased_fds: 0,
+                active_leases: 0,
+            }),
+            notify: tokio::sync::Notify::const_new(),
+        }
+    }
+
+    fn hold_fd(&'static self) -> HeldFd {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.held_fds += 1;
+        HeldFd { pool: self }
+    }
+
+    async fn acquire_prepare(
+        &'static self,
+        current_open: usize,
+        max_directories: usize,
+    ) -> PoolLease {
+        let desired_scan = max_directories.saturating_sub(current_open).min(MAX_DEPTH);
+        if desired_scan == 0 {
+            return PoolLease {
+                pool: self,
+                reserved: 0,
+                dir_limit: current_open,
+                publications: 0,
+            };
+        }
+        let min_scan = MIN_SCAN_HANDLES.min(desired_scan);
+        loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let cap = transfer_fd_cap();
+                let avail = cap.saturating_sub(state.held_fds + state.leased_fds);
+                let granted = if avail >= min_scan {
+                    Some(avail.min(desired_scan))
+                } else if state.active_leases == 0 {
+                    Some(min_scan)
+                } else {
+                    None
+                };
+                if let Some(reserved) = granted {
+                    state.leased_fds += reserved;
+                    state.active_leases += 1;
+                    return PoolLease {
+                        pool: self,
+                        reserved,
+                        dir_limit: current_open + reserved,
+                        publications: 0,
+                    };
+                }
+            }
+            notified.await;
+        }
+    }
+
+    async fn acquire_publish(
+        &'static self,
+        current_open: usize,
+        file_count: usize,
+        max_directories: usize,
+    ) -> PoolLease {
+        let desired_pubs = file_count.clamp(1, PER_TRANSFER_PUBLICATIONS);
+        let desired_extra_dirs = max_directories.saturating_sub(current_open);
+        let min_pubs = MIN_PUBLICATIONS.min(desired_pubs);
+        let min_extra_dirs = MIN_WAVE_DIRS.min(desired_extra_dirs);
+        let min_total = min_pubs + min_extra_dirs;
+        loop {
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let cap = transfer_fd_cap();
+                let avail = cap.saturating_sub(state.held_fds + state.leased_fds);
+                let granted = if avail >= desired_extra_dirs + desired_pubs {
+                    Some((desired_extra_dirs, desired_pubs))
+                } else if avail >= min_total {
+                    let mut pubs = (avail / 2).clamp(min_pubs, desired_pubs);
+                    if cfg!(target_os = "linux") && pubs > WRITEBACK_GROUP {
+                        pubs = (pubs / WRITEBACK_GROUP) * WRITEBACK_GROUP;
+                    }
+                    let extra_dirs = avail.saturating_sub(pubs).min(desired_extra_dirs);
+                    Some((extra_dirs, pubs))
+                } else if state.active_leases == 0 {
+                    Some((min_extra_dirs, min_pubs))
+                } else {
+                    None
+                };
+                if let Some((extra_dirs, publications)) = granted {
+                    let reserved = extra_dirs + publications;
+                    state.leased_fds += reserved;
+                    state.active_leases += 1;
+                    return PoolLease {
+                        pool: self,
+                        reserved,
+                        dir_limit: current_open + extra_dirs,
+                        publications,
+                    };
+                }
+            }
+            notified.await;
+        }
+    }
+
+    #[cfg(test)]
+    fn snapshot(&self) -> (usize, usize, usize) {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        (state.held_fds, state.leased_fds, state.active_leases)
     }
 }
 
@@ -333,6 +505,35 @@ impl LeafArena {
     }
 }
 
+#[cfg(target_os = "linux")]
+const VERIFY_DIR_FLAGS: rustix::fs::OFlags = rustix::fs::OFlags::PATH
+    .union(rustix::fs::OFlags::DIRECTORY)
+    .union(rustix::fs::OFlags::NOFOLLOW)
+    .union(rustix::fs::OFlags::CLOEXEC);
+
+#[cfg(not(target_os = "linux"))]
+const VERIFY_DIR_FLAGS: rustix::fs::OFlags = rustix::fs::OFlags::RDONLY
+    .union(rustix::fs::OFlags::DIRECTORY)
+    .union(rustix::fs::OFlags::NOFOLLOW)
+    .union(rustix::fs::OFlags::CLOEXEC);
+
+/// Open an existing directory transiently for relative `statat` checks without
+/// following a trailing symlink. Falls back to `statat(CWD, path, SYMLINK_NOFOLLOW)`
+/// on open failure so callers return the exact existing conflict/version error.
+fn open_verify_dir(path: &Path) -> io::Result<(Option<rustix::fd::OwnedFd>, rustix::fs::Stat)> {
+    use rustix::fs::{AtFlags, CWD, Mode, fstat, openat, statat};
+    match openat(CWD, path, VERIFY_DIR_FLAGS, Mode::empty()) {
+        Ok(fd) => {
+            let stat = fstat(&fd)?;
+            Ok((Some(fd), stat))
+        }
+        Err(_) => {
+            let stat = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
+            Ok((None, stat))
+        }
+    }
+}
+
 fn verify_entry(path: &Path, before: FileVersion) -> files::Result<()> {
     use rustix::fs::{AtFlags, CWD, statat};
     let current = statat(CWD, path, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -371,15 +572,12 @@ use receive::Target;
 
 enum Endpoint {
     Send(PathBuf),
-    Receive(Box<Target>, ReceiverBudget),
+    Receive(Box<Target>),
 }
 
 impl Endpoint {
     async fn receiver(path: PathBuf) -> files::Result<Self> {
-        Ok(Self::Receive(
-            Box::new(Target::pin(path).await?),
-            ReceiverBudget::reserve(),
-        ))
+        Ok(Self::Receive(Box::new(Target::pin(path).await?)))
     }
 
     // The first offer can arrive long after negotiation. Bind the receiver
@@ -404,8 +602,8 @@ impl Endpoint {
         let io = InspectWriter::new(io, |data| written += data.len() as u64);
         let mut stats = match self {
             Self::Send(path) => send::tree(io, path, reuse_enabled).await,
-            Self::Receive(root, budget) => {
-                receive::tree(io, *root, caches, budget.directories, reuse_enabled).await
+            Self::Receive(root) => {
+                receive::tree(io, *root, caches, PER_TRANSFER_DIRECTORIES, reuse_enabled).await
             }
         }?;
         stats.control_bytes = read + written - stats.payload_bytes;
