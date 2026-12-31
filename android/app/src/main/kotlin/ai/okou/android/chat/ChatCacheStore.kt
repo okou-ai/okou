@@ -301,6 +301,8 @@ internal constructor(
             ChatSnapshotFile(directory, "$key-computers.json", "the owned computer directory")
         private val directoryFile =
             ChatSnapshotFile(directory, "$key-artifacts.json", "the owned artifact directory")
+        private val connectorsFile =
+            ChatSnapshotFile(directory, "$key-connectors.json", "the member connector directory")
         private val workflowsFile =
             ChatSnapshotFile(directory, "$key-workflows.json", "workflow resources cache")
         private val readingFile = ReadingPositionFile(directory, key)
@@ -525,6 +527,20 @@ internal constructor(
                     checkCurrent()
                     if (data == null) directoryFile.evict()
                     else directoryFile.writeCurrent(serializer, data)
+                }
+            }
+
+        internal suspend fun <T> readConnectorDirectory(serializer: KSerializer<T>): T? =
+            withContext(dispatcher) {
+                directoryLock.withLock { connectorsFile.readCurrent(serializer) }
+            }
+
+        internal suspend fun <T> writeConnectorDirectory(serializer: KSerializer<T>, data: T?) =
+            withContext(dispatcher) {
+                directoryLock.withLock {
+                    checkCurrent()
+                    if (data == null) connectorsFile.evict()
+                    else connectorsFile.writeCurrent(serializer, data)
                 }
             }
 

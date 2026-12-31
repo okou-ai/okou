@@ -233,6 +233,23 @@ internal fun ViewModelStore.workspaceEntries(
                 )
             }
         }
+    if (connectors != null) {
+        connectors.viewModelScope.launch {
+            observeConnectorDirectory(
+                checkNotNull(owner.connectors).directory,
+                identity,
+                cache,
+                featureSwitches,
+                realtime.changes,
+                foreground,
+                authorized,
+                onFailure,
+            ) {
+                connectors.directoryChanged()
+                connectorPermissions.directoryChanged()
+            }
+        }
+    }
     val computers =
         owner.remoteDeviceDirectory?.let { service ->
             workspaceModel {

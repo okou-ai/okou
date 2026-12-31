@@ -801,6 +801,15 @@
 },
 {
   "operations": [
+    {"method":"GET","path":"/api/connector-sync","query":1}
+  ],
+  "rules": [
+    {"maximum":9007199254740991,"minimum":0,"types":["integer"]},
+    {"properties":{"accountsSince":0,"permissionsSince":0},"types":["object"]}
+  ]
+},
+{
+  "operations": [
     {"method":"POST","path":"/api/connectors/:connectorSlug/automatic/start","pathParams":1,"body":18},
     {"method":"GET","path":"/api/connectors/:connectorSlug/callback","pathParams":1,"query":21},
     {"method":"POST","path":"/api/connectors/:connectorSlug/external-code/sessions","pathParams":1,"body":22},

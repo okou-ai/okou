@@ -5398,6 +5398,13 @@
       "when": 1798677135589,
       "tag": "1849_owned_remote_device_stream",
       "breakpoints": true
+    },
+    {
+      "idx": 1850,
+      "version": "7",
+      "when": 1798683592607,
+      "tag": "1850_builtin_connector_events",
+      "breakpoints": true
     }
   ]
 }

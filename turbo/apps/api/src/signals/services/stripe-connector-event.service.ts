@@ -1,3 +1,4 @@
+import { connectorMutation } from "./connector-mutation";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
@@ -68,6 +69,7 @@ export const dispatchStripeConnectorEvent$ = command(
         ),
       )
       .returning({
+        streamSeq: connectorMutation().as("stream_seq"),
         auditEventId: connectorAccountAuditSql("account.reconnect_required", {
           sourceEventId: `stripe:${parsed.data.id}`,
         }).as("audit_event_id"),

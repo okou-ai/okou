@@ -620,6 +620,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "connector-sync",
+    contracts: ["connectorSyncContract"],
+    bindings: [],
+  },
+  {
     module: "connectors",
     contracts: [
       "builtinConnectorAutomaticContract",

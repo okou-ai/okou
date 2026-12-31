@@ -41,6 +41,7 @@ final class WorkspaceResources {
   let reloadProjects: Command<Void, Void>
   private let userModels: WorkspaceRead<UserModelsResponse>
   let featureSnapshot: WorkspaceFeatureSwitches
+  let connectorAccess: ChatComposerAccess
   let artifactDirectory: WorkspaceArtifactDirectory
   let remoteDevices: RemoteDeviceResources
   private let features: WorkspaceRead<SidebarFeatureSwitches>
@@ -74,6 +75,9 @@ final class WorkspaceResources {
     let featureSnapshot = WorkspaceFeatureSwitches(
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
+    connectorAccess = ChatComposerAccess(client: client, sync: sync) {
+      featureSnapshot.current?.isEnabled("connectorLocalSync") == true
+    }
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
       readiness: modelReadiness, read: featureSnapshot.refresh)
