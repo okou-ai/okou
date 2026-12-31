@@ -35,10 +35,8 @@ import {
 } from "./remote-service-permissions.tsx";
 
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
 import type {
   RemoteAudience,
-  RemoteDeviceAccess,
   RemoteDeviceConnection,
   RemoteDeviceConnectionKind,
   RemoteDirectoryDevice,
@@ -71,9 +69,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuRadioItemIndicator,
   DropdownMenuTrigger,
   Input,
   Skeleton,
@@ -138,8 +133,6 @@ import {
   renameRemoteDeviceInline$,
   selectedRemoteDeviceId$,
   updateInlineDeviceRename$,
-  updateRemoteDeviceAccess$,
-  remoteDeviceAccessPending$,
   updateRemoteDeviceRename$,
 } from "../../signals/remote-devices.ts";
 import {
@@ -149,10 +142,6 @@ import {
 } from "../../signals/remote-resource-detail.ts";
 import { searchParams$, updateSearchParams$ } from "../../signals/route.ts";
 import { detach, onDomEventFn, Reason } from "../../signals/utils.ts";
-import {
-  AccessPolicyDropdown,
-  useAccessPolicyOptions,
-} from "./components/settings/connector-account-policy-control.tsx";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
 import {
   RemoteCancelButton,
@@ -201,15 +190,6 @@ export function matchesRemoteDevice(
   );
 }
 
-const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
-  Object.freeze({
-    "allow-always": { mode: "always" },
-    "allow-1h": { mode: "for", hours: 1 },
-    "allow-24h": { mode: "for", hours: 24 },
-    "allow-7d": { mode: "for", hours: 168 },
-    deny: { mode: "denied" },
-  });
-
 export function remoteDeviceAccessUntilText(expiresAt: string): string {
   return i18n.t(
     ($) => {
@@ -218,60 +198,6 @@ export function remoteDeviceAccessUntilText(expiresAt: string): string {
     {
       time: formatLocalDateTime(expiresAt),
     },
-  );
-}
-
-function useDevicePolicy(device: RemoteDirectoryDevice) {
-  const { t } = useTranslation();
-  const signal = useViewSignal();
-  const [saving, save] = useLoadableSet(updateRemoteDeviceAccess$);
-  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  return {
-    pending,
-    error:
-      saving.state === "hasError"
-        ? t(($) => {
-            return $.remoteDevices.saveFailed;
-          })
-        : undefined,
-    onChange(choice: ConnectorAccountPolicyChoice) {
-      detach(
-        save(device.id, devicePolicies[choice], signal),
-        Reason.DomCallback,
-      );
-    },
-  };
-}
-
-export function RemoteDevicePolicyControl({
-  device,
-  enabled,
-  fullWidth = false,
-}: {
-  readonly device: RemoteDirectoryDevice;
-  readonly enabled: boolean;
-  readonly fullWidth?: boolean;
-}) {
-  const { t } = useTranslation();
-  const policy = useDevicePolicy(device);
-  if (device.services) {
-    return <ServicePolicyControl device={device} fullWidth={fullWidth} />;
-  }
-  return (
-    <AccessPolicyDropdown
-      policy={{ enabled, expiresAt: enabled ? device.accessExpiresAt : null }}
-      accessLabel={t(
-        ($) => {
-          return $.connectorChatAccess.accountAccess;
-        },
-        {
-          account: device.displayName,
-        },
-      )}
-      {...policy}
-      fullWidth={fullWidth}
-      formatExpiry={remoteDeviceAccessUntilText}
-    />
   );
 }
 
@@ -553,49 +479,6 @@ interface DeviceRow {
   readonly summary: string;
 }
 
-function DevicePermissions({
-  pending,
-  device,
-  row,
-  onChange,
-}: {
-  readonly pending: boolean;
-  readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
-  readonly device: RemoteDirectoryDevice;
-  readonly row: DeviceRow;
-}) {
-  const { t } = useTranslation();
-  const options = useAccessPolicyOptions();
-  const selected = !row.allowed
-    ? "deny"
-    : device.accessExpiresAt
-      ? null
-      : "allow-always";
-  return (
-    <DropdownMenuRadioGroup value={selected} onValueChange={onChange}>
-      <DropdownMenuRadioItem disabled={pending} value="deny" closeOnClick>
-        {t(($) => {
-          return $.remoteDevices.off;
-        })}
-        <DropdownMenuRadioItemIndicator />
-      </DropdownMenuRadioItem>
-      {options.map(([value, text]) => {
-        return (
-          <DropdownMenuRadioItem
-            key={value}
-            disabled={pending}
-            value={value}
-            closeOnClick
-          >
-            {text}
-            <DropdownMenuRadioItemIndicator />
-          </DropdownMenuRadioItem>
-        );
-      })}
-    </DropdownMenuRadioGroup>
-  );
-}
-
 interface DeviceOptionsProps {
   readonly row: DeviceRow;
   readonly device: RemoteDirectoryDevice;
@@ -794,11 +677,11 @@ export function DeviceOptions({
 }: DeviceOptionsProps & { readonly surface?: DeviceMenuSurface }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
-  const policy = useDevicePolicy(device);
   const history = useDeviceHistoryItem(device);
   const scope = deviceMenuScope(device, surface);
   const hasActions =
-    surface !== "directory" || !device.services || !device.sharedWithMe;
+    !device.sharedWithMe ||
+    (surface !== "directory" && Boolean(device.services?.length));
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
@@ -832,18 +715,10 @@ export function DeviceOptions({
           {surface !== "directory" && device.services && (
             <ServiceChoices device={device} />
           )}
-          {!device.services && (
-            <DevicePermissions
-              pending={policy.pending}
-              device={device}
-              row={row}
-              onChange={policy.onChange}
-            />
-          )}
           {scope && <ShareDeviceMenuItem device={device} scope={scope} />}
           {!device.sharedWithMe && (
             <>
-              {(!device.services || scope) && <DropdownMenuSeparator />}
+              {scope && <DropdownMenuSeparator />}
               <DropdownMenuItem
                 onClick={() => {
                   openRename(device.id, surface);
@@ -900,14 +775,6 @@ export function DeviceOptions({
           </Button>
         </RemoteDialogFooter>
       </DialogContent>
-      {policy.error && (
-        <p
-          role="alert"
-          className="col-span-full px-4 pb-2 text-xs text-destructive"
-        >
-          {policy.error}
-        </p>
-      )}
       <RenameRemoteDevice device={device} surface={surface} />
     </Dialog>
   );
@@ -1140,7 +1007,6 @@ function RemoteDeviceDetails({
   const close = useSet(closeDeviceDetails$);
   const links = useDeviceLinks(device, time);
 
-  const allowed = deviceAccessAllowed(device, time);
   return (
     <DialogStep
       maxWidth="lg"
@@ -1166,20 +1032,16 @@ function RemoteDeviceDetails({
           ) : (
             <InlineDeviceNameForm device={device} />
           )}
-          <div className="grid gap-1.5">
-            <span className="text-sm font-medium text-foreground">
-              {t(($) => {
-                return device.services || device.ownerAccess
-                  ? $.remoteDevices.quickAccess
-                  : $.activity.context.access;
-              })}
-            </span>
-            <RemoteDevicePolicyControl
-              device={device}
-              enabled={allowed}
-              fullWidth
-            />
-          </div>
+          {device.services && (
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium text-foreground">
+                {t(($) => {
+                  return $.remoteDevices.quickAccess;
+                })}
+              </span>
+              <ServicePolicyControl device={device} />
+            </div>
+          )}
           {links}
         </div>
         <section className="grid gap-3 border-t border-divider pt-4">

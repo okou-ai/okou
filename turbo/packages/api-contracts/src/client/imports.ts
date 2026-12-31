@@ -80,11 +80,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "artifact-mention-candidates",
-    contracts: ["artifactMentionCandidatesContract"],
-    bindings: [],
-  },
-  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
     bindings: [],
@@ -286,11 +281,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "chat-remote-access",
-    contracts: ["chatRemoteAccessContract"],
-    bindings: [],
-  },
-  {
     module: "chat-response-feedback",
     contracts: ["chatResponseFeedbackContract"],
     bindings: [],
@@ -337,10 +327,7 @@ export const clientContractImportManifest = [
     contracts: [
       "chatSearchContract",
       "chatThreadArchiveContract",
-      "chatThreadArtifactsContract",
       "chatThreadByIdContract",
-      "chatThreadComputerUseHostContract",
-      "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
@@ -1157,11 +1144,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "ios-live-activities",
-    contracts: ["iosLiveActivitiesContract"],
-    bindings: [],
-  },
-  {
     module: "ios-notifications",
     contracts: ["iosNotificationsContract"],
     bindings: [],
@@ -1683,11 +1665,6 @@ export const clientContractImportManifest = [
         imported: "elapsedSinceApiStartMs",
       },
       {
-        name: "homeReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "homeReuseResultSchema",
-      },
-      {
         name: "runnerGroupSchema",
         source: "contracts/runner-primitives",
         imported: "runnerGroupSchema",
@@ -1706,11 +1683,6 @@ export const clientContractImportManifest = [
         name: "runnerVersionSchema",
         source: "contracts/runner-primitives",
         imported: "runnerVersionSchema",
-      },
-      {
-        name: "sandboxReuseResultSchema",
-        source: "contracts/runner-primitives",
-        imported: "sandboxReuseResultSchema",
       },
       {
         name: "sandboxStartupPathSchema",
@@ -1880,11 +1852,6 @@ export const clientContractImportManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-    bindings: [],
-  },
-  {
-    module: "vnc-connections",
-    contracts: ["vncConnectionsContract"],
     bindings: [],
   },
   {

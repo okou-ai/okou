@@ -5970,7 +5970,6 @@
     "watching": "Só visualizar"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "A revogação bloqueia novos acessos em todos os chats. As conexões atuais podem continuar abertas.",
     "accessOff": "Sem acesso",
     "accessStillActive": "Acesso ainda ativo",
     "accessUntil": "até {{time}}",
@@ -6005,7 +6004,6 @@
     "localAgents": "Agentes locais",
     "mac": "Mac",
     "memory": "Memória",
-    "minutesLeft": "Restam {{minutes}} min",
     "moreOptions": "Mais opções para {{name}}",
     "name": "Nome do dispositivo",
     "newDesktop": "Nova área de trabalho",
@@ -6023,7 +6021,6 @@
     "renameDevice": "Renomear dispositivo",
     "retry": "Tentar novamente",
     "revocationPending": "Revogação pendente. Tente novamente para confirmar o encerramento das conexões.",
-    "revoke": "Revogar acesso",
     "save": "Salvar",
     "saveFailed": "Não foi possível salvar a alteração do dispositivo.",
     "serviceLabels": {

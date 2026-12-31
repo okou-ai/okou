@@ -264,4 +264,3 @@ export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
 export type RemoteDirectoryDevice = Infer<typeof directoryDevice> &
   Infer<typeof inspection>;
-export type RemoteDeviceAccess = Infer<typeof access>;

@@ -63,11 +63,6 @@ test.each(["Grid view", "List view"])(
     const document = artifact({ id: OWN_ID, title: "Launch plan.txt" });
     const firstPage = artifact({ id: SHARED_ID, title: "Launch brief.txt" });
     let version = 0;
-    const legacy: string[] = [];
-    context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
-      legacy.push("status");
-      return respond(200, { favorites: {} });
-    });
     context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
       const directory = artifactSnapshot(acrossPages(firstPage, document));
       const changed = query.favoritesSince !== version;
@@ -172,7 +167,6 @@ test.each(["Grid view", "List view"])(
       expect(getButtonByName("More artifact actions", item)).toBeEnabled();
       expect(favoritesToggle()).toHaveAttribute("aria-pressed", "false");
       expect(location.pathname).toBe("/artifacts");
-      expect(legacy).toStrictEqual([]);
       expect(location.search).toBe("");
       expect(
         screen.queryByRole("complementary", { name: "Artifact" }),
@@ -207,15 +201,6 @@ test("A restart shows cached personal favorites before the first response and hi
   cache.close();
 
   const release = context.mocks.deferred<void>();
-  const reads: string[] = [];
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    reads.push("list");
-    return respond(200, { favorites: [], nextCursor: null });
-  });
-  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
-    reads.push("status");
-    return respond(200, { favorites: {} });
-  });
   context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
     await release.promise;
     return respond(200, {
@@ -243,7 +228,6 @@ test("A restart shows cached personal favorites before the first response and hi
   await waitFor(() => {
     expect(getCatalogMain()).not.toHaveTextContent(document.title);
   });
-  expect(reads).toStrictEqual([]);
 });
 
 test("Favorites joins only owned rows, sorts by saved time and id, and replays changes on reconnect", async () => {
@@ -264,11 +248,6 @@ test("Favorites joins only owned rows, sorts by saved time and id, and replays c
       category: "image",
     }),
   ];
-  const onlineReads: string[] = [];
-  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
-    onlineReads.push("list");
-    return respond(200, { favorites: [], nextCursor: null });
-  });
   let version = 7;
   context.mocks.api(artifactSyncContract.read, ({ query, respond }) => {
     const directory = artifactSnapshot(rows);
@@ -326,7 +305,6 @@ test("Favorites joins only owned rows, sorts by saved time and id, and replays c
   await waitFor(() => {
     expect(titles()).toStrictEqual(["Sketch B.png"]);
   });
-  expect(onlineReads).toStrictEqual([]);
 });
 
 test("A missing cover falls back to the website icon without an error toast and the favorite still opens", async () => {

@@ -12,15 +12,6 @@ test("desktop-updates-07-serves-the-current-okou-desktop-line-on-the-neutral-001
       "1.2.3": desktop.darwinArm64Release("1.2.3", desktop.okouZipUrl("1.2.3")),
     }),
   );
-  desktop.mockDesktopUpdateManifest(
-    desktop.stableManifest("0.50.0", {
-      "0.50.0": desktop.darwinArm64Release(
-        "0.50.0",
-        desktop.okouZipUrl("0.50.0"),
-      ),
-    }),
-    desktop.LEGACY_OKOU_DESKTOP_UPDATE_MANIFEST_URL,
-  );
   const updates = desktop.client();
   const params = {
     channel: "stable",

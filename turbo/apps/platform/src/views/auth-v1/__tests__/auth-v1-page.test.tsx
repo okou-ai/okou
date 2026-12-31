@@ -558,7 +558,7 @@ test("Leaving hosted auth restores the existing app zoom policy", async () => {
 });
 
 test("A nested sign-in route retains its state on the canonical Okou app", async () => {
-  const returnUrl = "https://app.okou.ai/agents";
+  const returnUrl = "https://app.okou.ai/workflows";
   const search = new URLSearchParams({
     __clerk_status: "verified",
     redirect_url: returnUrl,

@@ -32,7 +32,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { formatLocalDateTime } from "../../../i18n/format.ts";
 import { now } from "../../../lib/time.ts";
 import {
   createTestRuntime,
@@ -1080,6 +1079,7 @@ async function openComputerChat() {
     displayName: "Build Mac",
     accessAllowed: true,
     accessExpiresAt: expiresAt,
+    services: [{ service: "exec", action: "allow", expiresAt }],
     connections: [
       {
         id: deviceId,
@@ -1093,16 +1093,21 @@ async function openComputerChat() {
     return { devices: [device] };
   });
   context.mocks.api(
-    remoteDevicesContract.setAccess,
+    remoteDevicesContract.setServiceAccess,
     ({ body, params, respond }) => {
       if (
         params.deviceId === deviceId &&
-        body.mode === "for" &&
-        body.hours === 24
+        body.service === "control" &&
+        body.action === "allow" &&
+        body.expiresIn === "24h"
       ) {
-        device = { ...device, accessExpiresAt: extended };
+        device = {
+          ...device,
+          accessExpiresAt: extended,
+          services: [{ service: "exec", action: "allow", expiresAt: extended }],
+        };
       }
-      return respond(200, device);
+      return respond(204);
     },
   );
   mockResourceHost();
@@ -1115,14 +1120,12 @@ async function openComputerChat() {
   expect(newChat).toHaveTextContent(/^$/);
   click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
-  return { dialog, expiresAt, extended };
+  return { dialog };
 }
 
-test("starting a computer chat seeds a removable reference and shows its grant deadline", async () => {
-  const { dialog, expiresAt, extended } = await openComputerChat();
-  await within(dialog).findByText(formatLocalDateTime(expiresAt), {
-    exact: false,
-  });
+test("starting a computer chat seeds a removable reference and shows its remaining access time", async () => {
+  const { dialog } = await openComputerChat();
+  await within(dialog).findByText("1 hour", { exact: false });
   const user = userEvent.setup({ delay: null });
   const editor = await within(dialog).findByRole("textbox", {
     name: "Message",
@@ -1135,10 +1138,7 @@ test("starting a computer chat seeds a removable reference and shows its grant d
   const extend = await findFastControl("button", "Extend access", dialog);
   await user.click(extend);
   await user.click(await screen.findByText("Allow for 24 hours"));
-  await within(dialog).findByText(formatLocalDateTime(extended), {
-    exact: false,
-  });
-  await user.keyboard("{Escape}");
+  await within(dialog).findByText("24 hours", { exact: false });
   await waitFor(() => {
     expect(extend).toHaveFocus();
   });

@@ -12,7 +12,6 @@ import {
 import {
   closeDeviceChat$,
   deviceChat$,
-  dialogAccess,
 } from "../../signals/okou-page/device-chat.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { formatLocalDateTime } from "../../i18n/format.ts";
@@ -88,11 +87,10 @@ function AccessRow({
         return $.remoteDevices.agentAccess;
       })}{" "}
       {status}
-      {device.services?.length !== 0 && (
+      {Boolean(device.services?.length) && (
         <div className="ml-auto">
           <FolderDeviceMenu
             accessOnly
-            signals={dialogAccess}
             threadId={undefined}
             device={device}
             deviceId={connection.id}

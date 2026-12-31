@@ -1,6 +1,5 @@
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import {
-  DESKTOP_UPDATE_LINE_LEGACY_OKOU,
   DESKTOP_UPDATE_LINE_OKOU,
   desktopUpdatesContract,
   type DesktopUpdateLine,
@@ -39,7 +38,6 @@ const DESKTOP_UPDATE_RETRY_AFTER_SECONDS = "60";
 
 const releasePageParams$ = pathParamsOf(desktopUpdatesContract.releasePage);
 const dmgDownloadParams$ = pathParamsOf(desktopUpdatesContract.dmgDownload);
-const productFeedParams$ = pathParamsOf(desktopUpdatesContract.productFeed);
 const productAppcastParams$ = pathParamsOf(
   desktopUpdatesContract.productAppcast,
 );
@@ -148,19 +146,13 @@ const redirectDesktopUpdate$ = command(
       readonly line: DesktopUpdateLine;
       readonly route: string;
       readonly load: (
-        line: Exclude<
-          DesktopUpdateLine,
-          typeof DESKTOP_UPDATE_LINE_LEGACY_OKOU
-        >,
+        line: DesktopUpdateLine,
         signal: AbortSignal,
       ) => Promise<string | null>;
       readonly missingMessage: string;
     },
     signal: AbortSignal,
   ) => {
-    if (args.line === DESKTOP_UPDATE_LINE_LEGACY_OKOU) {
-      return notFound("This desktop update line is retired.");
-    }
     const loaded = await settleManifestLoad(
       args.load(args.line, signal),
       signal,
@@ -231,9 +223,6 @@ const getDesktopDmgDownload$ = command(
   },
 );
 
-// The `:product` handlers retain the retired pre-adoption Okou line's 404
-// response for installed Electron clients; see the contract's removal boundary.
-
 const getProductDesktopReleasePage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { product, ...params } = get(productReleasePageParams$);
@@ -256,11 +245,7 @@ const getProductDesktopReleasePage$ = command(
   },
 );
 
-const getProductDesktopUpdateFeed$ = command(({ get, set }) => {
-  const { product } = get(productFeedParams$);
-  if (product === DESKTOP_UPDATE_LINE_LEGACY_OKOU) {
-    return notFound("This desktop update line is retired.");
-  }
+const getProductDesktopUpdateFeed$ = command(({ set }) => {
   // The contract permits only stable/darwin/arm64. This hop must not advance
   // with the Native manifest, even when the manifest host is unavailable.
   const release = desktopElectronMigrationRelease;
@@ -313,9 +298,6 @@ function xmlText(value: string): string {
 const getProductDesktopAppcast$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { product, ...params } = get(productAppcastParams$);
-    if (product !== DESKTOP_UPDATE_LINE_OKOU) {
-      return notFound("This desktop update line is retired.");
-    }
     const loaded = await settleManifestLoad(
       set(loadDesktopUpdateRelease$, { line: product, ...params }, signal),
       signal,
@@ -362,6 +344,9 @@ const getProductDesktopAppcast$ = command(
 const getProductDesktopDmgDownload$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const { product, ...params } = get(productDmgDownloadParams$);
+    if (product !== DESKTOP_UPDATE_LINE_OKOU) {
+      return notFound("This desktop update line is retired.");
+    }
     return await set(
       redirectDesktopUpdate$,
       {

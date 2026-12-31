@@ -274,9 +274,6 @@ describe("chat thread lifecycle", () => {
     await expect(
       chat.listThreadEvents(member, created.id),
     ).resolves.toStrictEqual({ events: [] });
-    await expect(
-      chat.listThreadArtifacts(member, created.id),
-    ).resolves.toStrictEqual({ runs: [] });
     const search = await chat.searchChat(member, "launch");
     expect(search.results).toStrictEqual([]);
 
@@ -305,12 +302,6 @@ describe("chat thread lifecycle", () => {
     for (const caller of [peer, outsider, otherWorkspace]) {
       const detail = await chat.requestReadThread(caller, thread.id, [404]);
       expect(detail.body).toMatchObject({ error: { code: "NOT_FOUND" } });
-      const artifacts = await chat.requestListThreadArtifacts(
-        caller,
-        thread.id,
-        [404],
-      );
-      expect(artifacts.body).toMatchObject({ error: { code: "NOT_FOUND" } });
     }
     await chat.requestMarkThreadRead(otherWorkspace, thread.id, [404]);
     await chat.requestReadThreadDraft(peer, thread.id, [404]);

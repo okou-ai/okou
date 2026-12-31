@@ -10,9 +10,7 @@ import {
   chatSearchContract,
   chatThreadArchiveContract,
   chatThreadMuteContract,
-  chatThreadArtifactsContract,
   chatThreadByIdContract,
-  chatThreadComputerUseHostContract,
   chatThreadDraftContract,
   chatThreadEventsContract,
   chatThreadMarkAllReadContract,
@@ -28,7 +26,6 @@ import {
   chatThreadSnapshotArchiveSchema,
   type ChatEvent,
   type ChatSearchResponse,
-  type ChatThreadArtifactRun,
   type ChatThreadDetail,
   type ChatThreadDraft,
   type ChatThreadMetadata,
@@ -76,7 +73,6 @@ import {
 } from "../../../../lib/file-url";
 import { chatEventsRoutes } from "../../chat-events";
 import { artifactCatalogRoutes } from "../../artifact-catalog";
-import { chatThreadComputerUseHostRoutes } from "../../chat-threads-computer-use-host";
 import { chatThreadCreateRoutes } from "../../chat-threads-create";
 import { chatThreadDeleteRoutes } from "../../chat-threads-delete";
 import { chatThreadMarkReadRoutes } from "../../chat-threads-mark-read";
@@ -116,8 +112,6 @@ type BddSendEventBody =
       readonly runOptions?: ChatRunOptionsRequest;
       readonly userMessage?: UserMessageDocument;
       readonly hasTextContent?: boolean;
-      readonly computerUseHostId?: string | null;
-      readonly cloudBrowserEnabled?: boolean;
       readonly clientEventId?: string;
       readonly chatThreadSortEventId?: string;
       readonly realAgentInPreview?: boolean;
@@ -139,34 +133,6 @@ type BddSendEventBody =
 interface RequestSendEventOptions {
   /** Request headers beyond authentication, such as a preview bypass. */
   readonly extraHeaders?: Readonly<Record<string, string>>;
-  /** Request-owned system skill storage lookups for the send's pick. */
-}
-
-/** Both body fields are optional on the contract, and an omitted
- * `cloudBrowserEnabled` keeps the thread's stored flag, so a caller that passes
- * no option must send no key rather than an explicit `false`. `signal` replaces
- * the app-level request signal, which is how a caller cancels this route. */
-interface ComputerUseHostSelectionOptions {
-  readonly cloudBrowserEnabled?: boolean;
-  readonly eventId?: string;
-  readonly signal?: AbortSignal;
-}
-
-function computerUseHostSelectionBody(
-  computerUseHostId: string | null,
-  options: ComputerUseHostSelectionOptions | undefined,
-): {
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled?: boolean;
-  readonly eventId?: string;
-} {
-  return {
-    computerUseHostId,
-    ...(options?.cloudBrowserEnabled === undefined
-      ? {}
-      : { cloudBrowserEnabled: options.cloudBrowserEnabled }),
-    ...(options?.eventId === undefined ? {} : { eventId: options.eventId }),
-  };
 }
 
 function authHeaders(actor: ApiTestUser | null): AuthHeaders {
@@ -263,7 +229,6 @@ const chatFilesRoutes = [
   ...chatThreadArchiveAndMuteRoutes,
   ...chatThreadRenameRoutes,
   ...chatThreadModelSelectionRoutes,
-  ...chatThreadComputerUseHostRoutes,
   ...chatThreadsArtifactsSyncRoutes,
   ...chatEventsRoutes,
   ...uploadsPrepareRoutes,
@@ -274,7 +239,7 @@ const chatFilesRoutes = [
   ...webFileUrlRoutes,
 ] as const;
 
-function chatFilesApp(context: TestContext, signal?: AbortSignal) {
+function chatFilesApp(context: TestContext) {
   return <TContract extends AppRouter>(contract: TContract) => {
     const selectedRoutes = new Set(Object.values(contract));
     return setupAppWithRoutes({
@@ -282,7 +247,6 @@ function chatFilesApp(context: TestContext, signal?: AbortSignal) {
       routes: chatFilesRoutes.filter(({ route }) => {
         return selectedRoutes.has(route);
       }),
-      signal,
     })(contract);
   };
 }
@@ -457,10 +421,6 @@ export function createChatFilesBddApi(context: TestContext) {
     return chatFilesApp(context)(chatThreadEventsContract);
   }
 
-  function threadArtifactsClient() {
-    return chatFilesApp(context)(chatThreadArtifactsContract);
-  }
-
   function artifactGoogleDriveClient() {
     return chatFilesApp(context)(artifactGoogleDriveContract);
   }
@@ -511,10 +471,6 @@ export function createChatFilesBddApi(context: TestContext) {
 
   function userModelPreferenceClient() {
     return chatFilesApp(context)(userModelPreferenceContract);
-  }
-
-  function threadComputerUseHostClient(signal?: AbortSignal) {
-    return chatFilesApp(context, signal)(chatThreadComputerUseHostContract);
   }
 
   function chatSearchClient() {
@@ -856,32 +812,6 @@ export function createChatFilesBddApi(context: TestContext) {
       );
     },
 
-    legacyThreadDraft(actor: ApiTestUser, threadId: string) {
-      const params = { id: threadId };
-      return {
-        read: async () => {
-          return (
-            await accept(
-              chatFilesApp(context)(chatThreadDraftContract).get({
-                headers: authenticate(context, actor),
-                params,
-              }),
-              [200],
-            )
-          ).body;
-        },
-        save: async (body: ChatThreadDraft) => {
-          return await accept(
-            threadByIdClient().patch({
-              headers: authenticate(context, actor),
-              params,
-              body,
-            }),
-            [204],
-          );
-        },
-      };
-    },
     requestReadThreadDraft,
     async readThreadDraft(
       actor: ApiTestUser,
@@ -1223,39 +1153,6 @@ export function createChatFilesBddApi(context: TestContext) {
       );
     },
 
-    async updateThreadComputerUseHost(
-      actor: ApiTestUser,
-      threadId: string,
-      computerUseHostId: string | null,
-      options?: ComputerUseHostSelectionOptions,
-    ): Promise<void> {
-      await accept(
-        threadComputerUseHostClient(options?.signal).update({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          body: computerUseHostSelectionBody(computerUseHostId, options),
-        }),
-        [204],
-      );
-    },
-
-    async requestUpdateThreadComputerUseHost(
-      actor: ApiTestUser | null,
-      threadId: string,
-      computerUseHostId: string | null,
-      statuses: readonly (204 | 400 | 401 | 403 | 404)[],
-      options?: ComputerUseHostSelectionOptions,
-    ) {
-      return await accept(
-        threadComputerUseHostClient(options?.signal).update({
-          headers: authenticate(context, actor),
-          params: { id: threadId },
-          body: computerUseHostSelectionBody(computerUseHostId, options),
-        }),
-        statuses,
-      );
-    },
-
     async deleteThread(actor: ApiTestUser, threadId: string): Promise<void> {
       await accept(
         threadByIdClient().delete({
@@ -1401,34 +1298,6 @@ export function createChatFilesBddApi(context: TestContext) {
       return response.body.rows;
     },
 
-    async listThreadArtifacts(
-      actor: ApiTestUser,
-      threadId: string,
-    ): Promise<{ readonly runs: readonly ChatThreadArtifactRun[] }> {
-      const response = await accept(
-        threadArtifactsClient().list({
-          headers: authenticate(context, actor),
-          params: { threadId },
-        }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async requestListThreadArtifacts(
-      actor: ApiTestUser | null,
-      threadId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        threadArtifactsClient().list({
-          headers: authenticate(context, actor),
-          params: { threadId },
-        }),
-        statuses,
-      );
-    },
-
     listPersonalArtifacts(actor: ApiTestUser, query?: PersonalArtifactFilter) {
       return readPersonalArtifacts(
         context,
@@ -1514,70 +1383,6 @@ export function createChatFilesBddApi(context: TestContext) {
       return response.body;
     },
 
-    async requestSearchChat(
-      actor: ApiTestUser | null,
-      keyword: string,
-      query: {
-        // Previous clients still send this retired parameter during rollout.
-        readonly limit?: number;
-      },
-      statuses: readonly (200 | 400 | 401 | 403)[],
-    ) {
-      return await accept(
-        chatSearchClient().search({
-          headers: authenticate(context, actor),
-          query: { keyword, ...query },
-        }),
-        statuses,
-      );
-    },
-
-    async searchChatWithBearer(
-      authorization: string,
-      keyword: string,
-      statuses: readonly (200 | 401 | 403)[],
-    ) {
-      return await accept(
-        chatSearchClient().search({
-          headers: bearerAuth(authorization),
-          query: { keyword },
-        }),
-        statuses,
-      );
-    },
-
-    /**
-     * Resolve the catalog artifact id behind an uploaded file's external id.
-     * The upload URL contains that id as its object-key segment. Hosted
-     * publications use the catalog id returned by their thread listing instead.
-     * Only catalog routes are used so no Drive status lookup is triggered.
-     */
-    async resolveCatalogArtifactId(
-      actor: ApiTestUser,
-      threadId: string,
-      listedFileId: string,
-    ): Promise<string> {
-      const catalog = await this.listPersonalArtifacts(actor, {
-        chatThreadId: threadId,
-      });
-      const matches: string[] = [];
-      for (const summary of catalog.artifacts) {
-        const entry = await this.getArtifactCatalogEntry(actor, summary.id);
-        const matched =
-          "file" in entry &&
-          new URL(entry.file.url).pathname.split("/").includes(listedFileId);
-        if (matched) {
-          matches.push(summary.id);
-        }
-      }
-      if (matches.length === 1) {
-        return matches[0]!;
-      }
-      throw new Error(
-        `Expected one catalog artifact in thread ${threadId} for ${listedFileId}, found ${matches.length} of ${catalog.artifacts.length}`,
-      );
-    },
-
     async requestUploadArtifactToGoogleDrive(
       actor: ApiTestUser | null,
       artifactId: string,
@@ -1646,14 +1451,6 @@ export function createChatFilesBddApi(context: TestContext) {
                   } satisfies UserMessageInputDocument),
                 hasTextContent:
                   body.hasTextContent ?? body.prompt.trim().length > 0,
-                // Explicit null clears the thread's sticky computer-use host;
-                // omitting the field keeps it, so the two must stay distinct.
-                ...(body.computerUseHostId === undefined
-                  ? {}
-                  : { computerUseHostId: body.computerUseHostId }),
-                ...(body.cloudBrowserEnabled === undefined
-                  ? {}
-                  : { cloudBrowserEnabled: body.cloudBrowserEnabled }),
                 ...(body.clientEventId === undefined
                   ? {}
                   : { clientEventId: body.clientEventId }),

@@ -1,15 +1,9 @@
-import {
-  retiredIosApprovals,
-  retiredIosWalletPolls,
-} from "../contracts/retired-ios-approvals";
+import { retiredIosWalletPolls } from "../contracts/retired-ios-approvals";
 import { chatActionsContract } from "../contracts/chat-actions";
-import { array } from "zod";
 import { builtinTemplatesContract } from "../contracts/builtin-templates";
 import { userTemplatesContract } from "../contracts/user-templates";
 import { feedContract } from "../contracts/feed";
 import { composerDraftContract } from "../contracts/composer-draft";
-import { artifactCatalogContract } from "../contracts/artifact-catalog";
-import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { connectorSyncContract } from "../contracts/connector-sync";
 import { artifactSyncContract } from "../contracts/artifact-sync";
@@ -23,18 +17,12 @@ import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { chatEventsContract } from "../contracts/chat-event-send";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
-import { chatRemoteAccessContract } from "../contracts/chat-remote-access";
 import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-activity-summary";
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import {
   chatThreadArchiveContract,
-  chatThreadArtifactFileSchema,
-  chatThreadArtifactRunSchema,
   chatSearchContract,
-  chatThreadArtifactsContract,
   chatThreadByIdContract,
-  chatThreadComputerUseHostContract,
-  chatThreadConnectorSelectionContract,
   chatThreadDraftContract,
   chatThreadEventsContract,
   chatThreadMarkAllReadContract,
@@ -81,7 +69,6 @@ import { featureSwitchesContract } from "../contracts/feature-switches";
 import { hostContract } from "../contracts/host";
 import { iosNotificationsContract } from "../contracts/ios-notifications";
 import { instructionsContract } from "../contracts/instructions";
-import { iosLiveActivitiesContract } from "../contracts/ios-live-activities";
 import { iosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { modelCatalogContract } from "../contracts/model-catalog";
 import { modelsV2Contract } from "../contracts/models";
@@ -101,7 +88,6 @@ import { runModelsMainContract } from "../contracts/run-models";
 import { thirdPartySubscriptionsMainContract } from "../contracts/third-party-subscriptions";
 import { uploadsContract } from "../contracts/uploads";
 import { userModelPreferenceContract } from "../contracts/user-model-preference";
-import { vncConnectionsContract } from "../contracts/vnc-connections";
 
 import { webFilesContract } from "../contracts/web-files";
 import {
@@ -111,21 +97,6 @@ import {
 } from "../contracts/workflows";
 import { iosUpgradeRequiredSchema } from "../contracts/ios-client-compatibility";
 import type { RuntimeApiRouteBinding, RuntimeApiRouteLike } from "./routes";
-
-const chatThreadArtifactsList = chatThreadArtifactsContract.list;
-// The native route returns the file inventory without Drive enrichment.
-const iosChatThreadArtifactFileSchema = chatThreadArtifactFileSchema.omit({
-  googleDriveConnectionId: true,
-  googleDriveSync: true,
-});
-const iosChatThreadArtifactsResponseSchema =
-  chatThreadArtifactsList.responses[200].extend({
-    runs: array(
-      chatThreadArtifactRunSchema.extend({
-        files: array(iosChatThreadArtifactFileSchema),
-      }),
-    ),
-  });
 
 /** iOS API consumption inventory, including dynamic chat actions and connector auth.
  * Add route references when adding calls in ios/Packages/ChatData or the App.
@@ -147,16 +118,6 @@ export const iosClientContracts: readonly {
   { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
-  // Installed iOS builds still decode the empty catalog and mention lists.
-  // Keep both contracts until the supported floors require directory readers.
-  {
-    id: "ios.artifactCatalogContract.list",
-    route: artifactCatalogContract.list,
-  },
-  {
-    id: "ios.artifactMentionCandidatesContract.search",
-    route: artifactMentionCandidatesContract.search,
-  },
   {
     id: "ios.artifactReferencesContract.byUrl",
     route: artifactReferencesContract.byUrl,
@@ -192,10 +153,6 @@ export const iosClientContracts: readonly {
     route: computerUseHostsContract.get,
   },
   {
-    id: "ios.chatConnectorAccessContract.accountDefaults",
-    route: chatConnectorAccessContract.accountDefaults,
-  },
-  {
     id: "ios.chatConnectorAccessContract.accountPolicies",
     route: chatConnectorAccessContract.accountPolicies,
   },
@@ -208,43 +165,7 @@ export const iosClientContracts: readonly {
     route: chatConnectorAccessContract.memberOverview,
   },
   { id: "ios.chatInputStatusContract.get", route: chatInputStatusContract.get },
-  {
-    id: "ios.chatConnectorAccessContract.overview",
-    route: chatConnectorAccessContract.overview,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.overviewTarget",
-    route: chatConnectorAccessContract.overviewTarget,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.updateAccountDefault",
-    route: chatConnectorAccessContract.updateAccountDefault,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.getThread",
-    route: chatConnectorAccessContract.getThread,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.setThreadOverride",
-    route: chatConnectorAccessContract.setThreadOverride,
-  },
-  {
-    id: "ios.chatConnectorAccessContract.setThreadCurrent",
-    route: chatConnectorAccessContract.setThreadCurrent,
-  },
   { id: "ios.chatEventsContract.send", route: chatEventsContract.send },
-  {
-    id: "ios.chatRemoteAccessContract.clearThreadOverride",
-    route: chatRemoteAccessContract.clearThreadOverride,
-  },
-  {
-    id: "ios.chatRemoteAccessContract.listThreadAccess",
-    route: chatRemoteAccessContract.listThreadAccess,
-  },
-  {
-    id: "ios.chatRemoteAccessContract.setThreadOverride",
-    route: chatRemoteAccessContract.setThreadOverride,
-  },
   {
     id: "ios.chatThreadActivitySummaryContract.summarize",
     route: chatThreadActivitySummaryContract.summarize,
@@ -261,16 +182,6 @@ export const iosClientContracts: readonly {
     id: "ios.chatThreadArchiveContract.unarchive",
     route: chatThreadArchiveContract.unarchive,
   },
-  {
-    id: "ios.chatThreadArtifactsContract.list",
-    route: {
-      ...chatThreadArtifactsList,
-      responses: {
-        ...chatThreadArtifactsList.responses,
-        200: iosChatThreadArtifactsResponseSchema,
-      },
-    },
-  },
   { id: "ios.chatThreadByIdContract.get", route: chatThreadByIdContract.get },
   {
     id: "ios.chatThreadByIdContract.patch",
@@ -279,22 +190,6 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatThreadByIdContract.delete",
     route: chatThreadByIdContract.delete,
-  },
-  {
-    id: "ios.chatThreadComputerUseHostContract.update",
-    route: chatThreadComputerUseHostContract.update,
-  },
-  {
-    id: "ios.chatThreadConnectorSelectionContract.get",
-    route: chatThreadConnectorSelectionContract.get,
-  },
-  {
-    id: "ios.chatThreadConnectorSelectionContract.update",
-    route: chatThreadConnectorSelectionContract.update,
-  },
-  {
-    id: "ios.chatThreadConnectorSelectionContract.clear",
-    route: chatThreadConnectorSelectionContract.clear,
   },
   { id: "ios.chatThreadDraftContract.get", route: chatThreadDraftContract.get },
   {
@@ -526,22 +421,8 @@ export const iosClientContracts: readonly {
   },
   { id: "ios.hostContract.sitePreview", route: hostContract.sitePreview },
   {
-    id: "ios.iosNotificationsContract.prefetch",
-    route: iosNotificationsContract.prefetch,
-  },
-  {
     id: "ios.iosNotificationsContract.reconcile",
     route: iosNotificationsContract.reconcile,
-  },
-  // Retain the retired routes in the compatibility inventory until the
-  // supported iOS floor excludes builds calling /api/ios-live-activities.
-  {
-    id: "ios.iosLiveActivitiesContract.register",
-    route: iosLiveActivitiesContract.register,
-  },
-  {
-    id: "ios.iosLiveActivitiesContract.end",
-    route: iosLiveActivitiesContract.end,
   },
   {
     id: "ios.iosPushRegistrationsContract.register",
@@ -564,10 +445,6 @@ export const iosClientContracts: readonly {
   {
     id: "ios.nodeTunnelContract.connectV3",
     route: nodeTunnelContract.connectV3,
-  },
-  {
-    id: "ios.nodeTunnelContract.pairStream",
-    route: nodeTunnelContract.pairStream,
   },
   { id: "ios.orgContract.get", route: orgContract.get },
   { id: "ios.orgContract.reverification", route: orgContract.reverification },
@@ -662,7 +539,6 @@ export const iosClientContracts: readonly {
     id: "ios.userModelPreferenceContract.update",
     route: userModelPreferenceContract.update,
   },
-  { id: "ios.vncConnectionsContract.list", route: vncConnectionsContract.list },
   {
     id: "ios.webFilesContract.gmailAttachmentAccess",
     route: webFilesContract.gmailAttachmentAccess,
@@ -786,6 +662,5 @@ function iosBinding({
 export const iosRouteBindings = iosClientContracts.map(iosBinding);
 export const installedIosRouteBindings = [
   ...iosRouteBindings,
-  ...retiredIosApprovals.map(iosBinding),
   ...retiredIosWalletPolls.map(iosBinding),
 ];

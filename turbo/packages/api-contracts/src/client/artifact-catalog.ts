@@ -7,15 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const artifactCatalogContract: ClientDescriptor<
   typeof OriginalArtifactCatalogContract
 > = {
-  list: {
-    method: "GET",
-    path: "/api/artifacts/catalog",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-    },
-  },
   get: {
     method: "GET",
     path: "/api/artifacts/catalog/:artifactId",

@@ -753,7 +753,7 @@ test("Missing and broken thumbnails retain meaningful file or media fallbacks an
   expect(within(image).getByText("Broken image.png")).toBeInTheDocument();
 });
 
-test("The library uses no catalog requests on cold start, search, filtering or reconnect", async () => {
+test("The library filters local artifacts and refreshes renamed files on reconnect", async () => {
   const photo = artifact({
     id: FIRST_ID,
     kind: "image",
@@ -765,11 +765,6 @@ test("The library uses no catalog requests on cold start, search, filtering or r
     id: SECOND_ID,
     category: "document",
     title: "Offline notes.txt",
-  });
-  const requests: unknown[] = [];
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    requests.push(query);
-    return respond(200, { artifacts: [], nextCursor: null });
   });
   let renamed = false;
   const replacement = { ...photo, title: "Renamed photo.png" };
@@ -827,7 +822,6 @@ test("The library uses no catalog requests on cold start, search, filtering or r
   window.dispatchEvent(new Event("online"));
   await findArtifactAction(replacement.title);
   expect(getCatalogMain()).not.toHaveTextContent(photo.title);
-  expect(requests).toHaveLength(0);
 });
 
 test("Try again restores the local artifact list and live changes after storage recovers", async () => {
@@ -920,11 +914,6 @@ test.each(["first read", "directory write", "favorites write"] as const)(
 );
 
 test("Try again recovers a failed first personal sync without a reconnect", async () => {
-  const legacyRequests: unknown[] = [];
-  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
-    legacyRequests.push(query);
-    return respond(200, { artifacts: [], nextCursor: null });
-  });
   let unavailable = true;
   const recovered = artifact({ id: FIRST_ID, title: "Recovered notes.txt" });
   context.mocks.api(artifactSyncContract.read, ({ respond }) => {
@@ -943,6 +932,5 @@ test("Try again recovers a failed first personal sync without a reconnect", asyn
   unavailable = false;
   click(getButtonByName("Try again", alert));
   await findArtifactAction(recovered.title);
-  expect(legacyRequests).toHaveLength(0);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

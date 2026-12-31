@@ -293,7 +293,7 @@ test("chat-header-loading-005 the previous header keeps all actions focusable wh
     selectedModel: null,
     workspace: null,
     computerUseHostId: null,
-    cloudBrowserEnabled: false,
+    cloudBrowserEnabled: true,
     pinnedAt: null,
   };
   context.mocks.api(

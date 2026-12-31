@@ -126,8 +126,6 @@ const interactiveStream = object({
   operation: zEnum(["terminal", "desktop", "agent"]),
 }).strict();
 
-const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
-
 // The API derives the Thread, Run and assignment from the authenticated
 // dispatch. Service publication stays local to the endpoint.
 export const threadNodeRegistrationSchema = object({
@@ -225,22 +223,6 @@ export const nodeTunnelContract = initContract().router({
     },
     summary:
       "Authorize one terminal, agent or desktop on an authenticated QUIC session",
-  },
-  pairStream: {
-    method: "POST",
-    path: "/api/node-tunnel/pair-stream",
-    headers: authHeadersSchema,
-    body: deviceRequest(
-      interactiveStream.extend({ transport: literal("iroh") }),
-    ),
-    responses: {
-      200: object({ pairId: uuid(), pairingKey: pairingKeySchema }),
-      ...tunnelErrors,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Retired iOS operation. Authenticated callers receive HOST_UNSUPPORTED",
   },
   connectV3: {
     method: "POST",

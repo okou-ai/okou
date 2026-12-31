@@ -65,7 +65,6 @@ export const desktopUpdatesContract: ClientDescriptor<
     statuses: {
       200: true,
       400: true,
-      404: true,
       503: true,
     },
   },

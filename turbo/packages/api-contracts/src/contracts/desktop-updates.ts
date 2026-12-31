@@ -16,25 +16,12 @@ export const desktopUpgradeRequiredSchema = apiErrorSchema.extend({
   minimumSupportedVersion: string().regex(/^\d+\.\d+\.\d+$/u),
 });
 
-/**
- * Every desktop update line the `:product` routes accept.
- *
- * `ai-okou-desktop` is the only line the API serves. The retired `okou` line
- * stays in the union for installed Electron clients so its routes keep
- * returning 404 rather than a path-param validation error. Its compatibility
- * retirement is tracked separately in #37888.
- */
-export const DESKTOP_UPDATE_LINE_LEGACY_OKOU = "okou";
 export const DESKTOP_UPDATE_LINE_OKOU = "ai-okou-desktop";
-const DESKTOP_UPDATE_LINES = [
-  DESKTOP_UPDATE_LINE_LEGACY_OKOU,
-  DESKTOP_UPDATE_LINE_OKOU,
-] as const;
 
 const desktopUpdateChannelSchema = zEnum(["stable"]);
 const desktopUpdatePlatformSchema = zEnum(["darwin"]);
 const desktopUpdateArchitectureSchema = zEnum(["arm64"]);
-const desktopUpdateLineSchema = zEnum(DESKTOP_UPDATE_LINES);
+const desktopUpdateLineSchema = zEnum([DESKTOP_UPDATE_LINE_OKOU]);
 
 export type DesktopUpdateChannel = zInfer<typeof desktopUpdateChannelSchema>;
 export type DesktopUpdatePlatform = zInfer<typeof desktopUpdatePlatformSchema>;
@@ -153,7 +140,8 @@ export const desktopUpdatesContract = c.router({
     method: "GET",
     path: "/api/desktop/updates/:product/:channel/:platform/:arch/dmg",
     pathParams: object({
-      product: desktopUpdateLineSchema,
+      // The published Desktop binding still accepts both product names.
+      product: zEnum(["okou", DESKTOP_UPDATE_LINE_OKOU]),
       channel: desktopUpdateChannelSchema,
       platform: desktopUpdatePlatformSchema,
       arch: desktopUpdateArchitectureSchema,
@@ -177,7 +165,6 @@ export const desktopUpdatesContract = c.router({
     responses: {
       200: squirrelMacReleasesSchema,
       400: apiErrorSchema,
-      404: apiErrorSchema,
       503: apiErrorSchema,
     },
     summary: "Get the fixed Electron-to-Native desktop migration feed",

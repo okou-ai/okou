@@ -340,7 +340,6 @@ function assertRunModels(
 ): void {
   if (
     !isObject(body) ||
-    "defaultModel" in body ||
     !Array.isArray(body.models) ||
     body.models.length === 0 ||
     !isCanonicalAutoModel(body.models[0])

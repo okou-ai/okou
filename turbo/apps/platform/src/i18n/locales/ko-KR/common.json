@@ -5902,7 +5902,6 @@
     "watching": "보기 전용"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "accessOff": "접근 꺼짐",
     "accessStillActive": "아직 접근 가능",
     "accessUntil": "{{time}}까지",
@@ -5937,7 +5936,6 @@
     "localAgents": "로컬 에이전트",
     "mac": "Mac",
     "memory": "메모리",
-    "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",
     "name": "기기 이름",
     "newDesktop": "새 데스크톱",
@@ -5955,7 +5953,6 @@
     "renameDevice": "기기 이름 변경",
     "retry": "다시 시도",
     "revocationPending": "취소 확인 대기 중입니다. 다시 시도하여 연결 종료를 확인하세요.",
-    "revoke": "접근 권한 취소",
     "save": "저장",
     "saveFailed": "기기 변경 사항을 저장할 수 없습니다.",
     "serviceLabels": {

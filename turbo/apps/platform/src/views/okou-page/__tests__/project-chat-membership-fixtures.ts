@@ -38,14 +38,6 @@ export async function membershipPage(
       latestSeqId: 0,
     });
   });
-  context.mocks.api(projectsContract.threads, ({ params, respond }) => {
-    return respond(200, {
-      threads: [member, review].filter((row) => {
-        return row.projectId === params.id;
-      }),
-      nextAfter: null,
-    });
-  });
   context.mocks.api(
     projectsContract.membership,
     async ({ params, body, respond }) => {

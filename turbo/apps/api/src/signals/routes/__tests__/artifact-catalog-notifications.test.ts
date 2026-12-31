@@ -1,7 +1,6 @@
 import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
+import { describe, expect, it } from "vitest";
 import {
   artifactCatalogContract,
   chatArtifactCatalogChangedEvent,
@@ -16,7 +15,6 @@ import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { joinAll } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
-import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
 import { hostRoutes } from "../host";
 import { projectRoutes } from "../projects";
 import {
@@ -43,7 +41,6 @@ const fixture = createChatEventsFixture(context);
 const { bdd, chatCallbacks } = fixture;
 const host = createHostBddApi(context);
 const routes = Object.freeze([
-  ...artifactMentionCandidatesRoutes,
   ...artifactCatalogRoutes,
   ...hostRoutes,
   ...projectRoutes,
@@ -57,28 +54,20 @@ function operationId() {
   return createProjectOperationId(now(), randomUUID());
 }
 
-async function project(
-  actor: ApiTestUser,
-  name = "Mention project",
-  fromThreadId?: string,
-) {
+async function project(actor: ApiTestUser, fromThreadId: string) {
   const id = operationId();
   return (
     await accept(
       client()(projectsContract).create({
         headers: fixture.sessionHeaders(actor),
-        body: { id, eventId: id, name, fromThreadId },
+        body: { id, eventId: id, name: "Catalog notifications", fromThreadId },
       }),
       [201],
     )
   ).body;
 }
 
-async function move(
-  actor: ApiTestUser,
-  threadId: string,
-  projectId: string | null,
-) {
+async function move(actor: ApiTestUser, threadId: string, projectId: string) {
   await accept(
     client()(projectsContract).membership({
       headers: fixture.sessionHeaders(actor),
@@ -129,11 +118,11 @@ async function createSourceRuns() {
   return { actor, firstRun, secondRun };
 }
 
-async function publish(token: string, title: string, site?: string) {
+async function publish(token: string, title: string, site: string) {
   const html = `<main>${title}</main>`;
   const actor = { bearerToken: token };
   const prepared = await host.prepareHostedSite(actor, {
-    site: site ?? `mention-${randomUUID().slice(0, 8)}`,
+    site,
     title,
     artifactKind: "hosted-site",
     spaFallback: false,
@@ -144,64 +133,16 @@ async function publish(token: string, title: string, site?: string) {
   return prepared;
 }
 
-async function search(actor: ApiTestUser, keyword?: string) {
-  const result = await accept(
-    client()(artifactMentionCandidatesContract).search({
-      headers: fixture.sessionHeaders(actor),
-      extraHeaders: { "X-Client-Type": "iOS", "X-Client-Version": "0.139.0" },
-      query: { keyword },
-    }),
-    [200],
-  );
-  return result.body.artifacts;
-}
-
-describe("Artifact candidates and catalog notifications", () => {
-  beforeEach(() => {
-    // The Ably client retains the key from its first use across cases.
-    mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
-  });
-
-  it("returns an empty candidate list to installed iOS even with a matching artifact", async () => {
-    const { actor, firstRun } = await createSourceRuns();
-    await publish(firstRun.token, "Plan");
-    await expect(search(actor, "plan")).resolves.toStrictEqual([]);
-    await expect(search(actor)).resolves.toStrictEqual([]);
-  });
-
-  it("keeps the legacy catalog available to run agents but denies them mention search", async () => {
-    const { firstRun } = await createSourceRuns();
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    const headers = { authorization: `Bearer ${firstRun.token}` };
-    const catalog = await accept(
-      client()(artifactCatalogContract).list({ headers, query: {} }),
-      [200],
-    );
-    expect(catalog.body).toStrictEqual({ artifacts: [], nextCursor: null });
-    const mentions = await accept(
-      client()(artifactMentionCandidatesContract).search({
-        headers,
-        query: {},
-      }),
-      [403],
-    );
-    expect(mentions.body.error.code).toBe("FORBIDDEN");
-  });
-
+describe("Artifact catalog notifications", () => {
   it("notifies the original source Chat after create, title rename, republish and soft-delete", async () => {
+    mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
     const publications = captureAblyPublications(context);
     const {
       actor,
       firstRun: original,
       secondRun: later,
     } = await createSourceRuns();
-    const currentProject = await project(
-      actor,
-      "Mention project",
-      original.threadId,
-    );
+    const currentProject = await project(actor, original.threadId);
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
     function expectNotifications(artifactId: string) {
@@ -268,6 +209,5 @@ describe("Artifact candidates and catalog notifications", () => {
     );
     expectNotifications(initial.id);
     await expect(sourceArtifacts()).resolves.toStrictEqual([]);
-    await expect(search(actor)).resolves.toStrictEqual([]);
   });
 });

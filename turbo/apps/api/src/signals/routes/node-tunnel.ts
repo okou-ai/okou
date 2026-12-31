@@ -581,13 +581,6 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: grant };
 });
 
-// Installed iOS releases register this path. Retire the route with the iOS
-// floor. Paired streams are unsupported and no pairing keys are issued.
-const retiredPairStream$ = command(({ set }, _signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  return hostUnsupported;
-});
-
 // The shell capability applies only to agent tokens.
 const nodeTunnelAuth = {
   requireOrganization: true,
@@ -635,10 +628,6 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   {
     route: nodeTunnelContract.authorizeStream,
     handler: authRoute(sessionTunnelAuth, authorizeStream$),
-  },
-  {
-    route: nodeTunnelContract.pairStream,
-    handler: authRoute(sessionTunnelAuth, retiredPairStream$),
   },
   {
     route: connectV3,

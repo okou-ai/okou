@@ -1,15 +1,12 @@
 import { readPersonalArtifacts } from "./helpers/personal-artifacts";
 import { createHash, randomUUID } from "node:crypto";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { chatThreadArtifactsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { expect, test } from "vitest";
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { chatThreadRoutes } from "../chat-threads";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createHostBddApi } from "./helpers/api-bdd-host";
 import {
@@ -30,9 +27,6 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const host = createHostBddApi(context);
 const callbacks = createWebhookCallbackApi(context);
-const threadArtifactsApi = setupApp({ context, routes: chatThreadRoutes })(
-  chatThreadArtifactsContract,
-);
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
 
 function requestBody(
@@ -177,7 +171,7 @@ test(
 );
 
 test(
-  "artifacts.bdd-002 publishes a coverless hosted site via Run token in catalog and thread-scoped catalog while legacy thread artifacts returns empty runs",
+  "artifacts.bdd-002 publishes a coverless hosted site via Run token in catalog and thread-scoped catalog",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const owner = await publicChatActor(context, { stripeTransport: "http" });
@@ -221,20 +215,12 @@ test(
       actor.orgId,
       actor.orgRole,
     );
-    const [catalogAll, catalogForThread, legacyThreadArtifacts] =
-      await Promise.all([
-        readPersonalArtifacts(context, sessionHeaders),
-        readPersonalArtifacts(context, sessionHeaders, {
-          chatThreadId: run.threadId,
-        }),
-        accept(
-          threadArtifactsApi.list({
-            headers: sessionHeaders,
-            params: { threadId: run.threadId },
-          }),
-          [200],
-        ),
-      ]);
+    const [catalogAll, catalogForThread] = await Promise.all([
+      readPersonalArtifacts(context, sessionHeaders),
+      readPersonalArtifacts(context, sessionHeaders, {
+        chatThreadId: run.threadId,
+      }),
+    ]);
 
     const expectedEntry = expect.objectContaining({
       kind: "hosted-site",
@@ -244,7 +230,6 @@ test(
     });
     expect(catalogAll.artifacts).toContainEqual(expectedEntry);
     expect(catalogForThread.artifacts).toContainEqual(expectedEntry);
-    expect(legacyThreadArtifacts.body).toStrictEqual({ runs: [] });
 
     const done = await callbacks.requestAgentComplete(
       {

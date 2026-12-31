@@ -72,7 +72,6 @@ describe("builtin templates catalog", () => {
       return item.slug === "voxel-art";
     });
     expect(voxelArt?.previewImage).toContain("voxel-art-lunar.png");
-    expect(voxelArt?.previewImage).not.toContain("ref-island.png");
     expect(voxelArt?.cardPreviewImage).toContain(
       "template-card-illustration-voxel-art-512.jpg",
     );

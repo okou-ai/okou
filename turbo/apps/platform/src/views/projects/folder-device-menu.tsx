@@ -1,10 +1,6 @@
 import { useDeviceAccessTime } from "../okou-page/device-access-expiry.tsx";
-import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
-import type {
-  RemoteDirectoryDevice,
-  RemoteDeviceAccess,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Popover,
   PopoverClose,
@@ -13,21 +9,13 @@ import {
   PopoverTrigger,
   TooltipTrigger,
 } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
-import { X, ArrowLeft, ChevronRight, CircleSlash, Clock } from "lucide-react";
+import { useLastResolved, useSet } from "ccstate-react";
+import { X, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { formatLocalDateTime } from "../../i18n/format.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
-import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
-import {
-  deviceAccessAllowed,
-  remoteDeviceAccessPending$,
-} from "../../signals/remote-devices.ts";
-import { detach, Reason } from "../../signals/utils.ts";
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   useDeviceHost,
@@ -35,10 +23,8 @@ import {
 } from "../okou-page/remote-device-directory.tsx";
 import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
-import { permissionDurationLabel } from "../okou-page/components/settings/permissions-dialog.tsx";
 
 interface Props {
-  readonly signals: ComposerSignals["folderAccess"];
   readonly device: RemoteDirectoryDevice;
   readonly threadId: string | undefined;
   readonly deviceId: string;
@@ -84,7 +70,6 @@ export function FolderDeviceMenu({
 }
 
 function DeviceMenuContent({
-  signals,
   device,
   threadId,
   deviceId,
@@ -95,11 +80,8 @@ function DeviceMenuContent({
   accessOnly,
 }: Props) {
   const { t } = useTranslation();
-  const mount = useSet(signals.mount$);
   const open = useSet(openThreadRemote$);
   const target = { deviceId, projectId };
-  const pane = useGet(signals.pane$);
-
   const time = useDeviceAccessTime();
 
   const paired = device.connections.find((c) => {
@@ -116,7 +98,7 @@ function DeviceMenuContent({
     />
   );
   return (
-    <div ref={mount}>
+    <>
       <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">
@@ -141,13 +123,8 @@ function DeviceMenuContent({
         )}
       </div>
       {accessOnly ? (
-        <AccessChoices
-          accessOnly
-          signals={signals}
-          device={device}
-          time={time}
-        />
-      ) : pane === "actions" ? (
+        <ServiceChoices device={device} inline />
+      ) : (
         <>
           {!offline && paired && (
             <div className="mb-1 border-b border-divider pb-1 empty:hidden">
@@ -168,7 +145,16 @@ function DeviceMenuContent({
               </NodeActions>
             </div>
           )}
-          <DevicePermissions device={device} signals={signals} time={time} />
+          {Boolean(device.services?.length) && (
+            <>
+              <div className="px-2 py-1 text-xs text-muted-foreground">
+                {t(($) => {
+                  return $.remoteDevices.quickAccess;
+                })}
+              </div>
+              <ServiceChoices device={device} inline />
+            </>
+          )}
           {!offline &&
             device.software?.product === "desktop" &&
             deviceAccessAllowed(device, time) &&
@@ -184,219 +170,6 @@ function DeviceMenuContent({
             </div>
           )}
         </>
-      ) : (
-        <AccessChoices device={device} signals={signals} time={time} />
-      )}
-    </div>
-  );
-}
-
-// The clicked row is disabled or removed when the pane changes. Keep the
-// popup as the keyboard owner so Escape dismisses only this layer.
-function focusAccessPopup(button: HTMLButtonElement) {
-  button
-    .closest<HTMLElement>('[data-slot="popover-content"]')
-    ?.focus({ preventScroll: true });
-}
-
-function DevicePermissions({
-  device,
-  signals,
-  time,
-}: Pick<Props, "device" | "signals"> & {
-  readonly time: number;
-}) {
-  const { t } = useTranslation();
-  const show = useSet(signals.show$);
-  const status = useAccessSummary(device, time);
-  if (device.services) {
-    return (
-      <>
-        <div className="px-2 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.quickAccess;
-          })}
-        </div>
-        <ServiceChoices device={device} inline />
-      </>
-    );
-  }
-  return (
-    <PopoverItem
-      onClick={(event) => {
-        focusAccessPopup(event.currentTarget);
-        show("device");
-      }}
-    >
-      <Clock />
-      {t(($) => {
-        return $.remoteDevices.quickAccess;
-      })}
-      <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-        {status}
-      </span>
-      <ChevronRight />
-    </PopoverItem>
-  );
-}
-
-const durations = [
-  ["1h", 1],
-  ["2h", 2],
-  ["24h", 24],
-  ["7d", 168],
-] as const;
-function AccessChoices({
-  device,
-  signals,
-  time,
-  accessOnly,
-}: Pick<Props, "device" | "signals" | "accessOnly"> & {
-  readonly time: number;
-}) {
-  const { t } = useTranslation();
-  const show = useSet(signals.show$);
-  const page = useViewSignal();
-  const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  const [result, save] = useLoadableSet(signals.updateAccess$);
-  if (device.services) {
-    return <ServiceChoices device={device} inline />;
-  }
-  const allowed = deviceAccessAllowed(device, time);
-  const expiresAt = device.accessExpiresAt;
-  function change(duration: (typeof durations)[number] | "always" | "revoke") {
-    const body: RemoteDeviceAccess =
-      duration === "revoke"
-        ? { mode: "denied" }
-        : duration === "always"
-          ? { mode: "always" }
-          : { mode: "for", hours: duration[1] };
-    return save(device.id, body, page);
-  }
-  return (
-    <>
-      {!accessOnly && (
-        <PopoverItem
-          disabled={pending}
-          onClick={(event) => {
-            focusAccessPopup(event.currentTarget);
-            show("actions");
-          }}
-        >
-          <ArrowLeft />
-          {t(($) => {
-            return $.remoteDevices.quickAccess;
-          })}
-        </PopoverItem>
-      )}
-      <DurationOptions
-        extendFrom={accessOnly && allowed ? expiresAt : null}
-        time={time}
-        pending={pending}
-        allowed={allowed}
-        change={change}
-      />
-      {result.state === "hasError" && (
-        <p role="alert" className="px-2 py-1 text-xs text-destructive">
-          {t(($) => {
-            return $.remoteDevices.saveFailed;
-          })}
-        </p>
-      )}
-    </>
-  );
-}
-
-function useAccessSummary(device: RemoteDirectoryDevice, time: number) {
-  const { t } = useTranslation();
-  const until = device.accessExpiresAt;
-  const minutes = until ? Math.ceil((Date.parse(until) - time) / 60_000) : 0;
-  const status = !deviceAccessAllowed(device, time)
-    ? t(($) => {
-        return $.remoteDevices.off;
-      })
-    : minutes > 0 && minutes < 60
-      ? t(
-          ($) => {
-            return $.remoteDevices.minutesLeft;
-          },
-          { minutes },
-        )
-      : permissionDurationLabel({
-          expiresAt: until ?? null,
-          selected: undefined,
-        });
-  return status;
-}
-
-function DurationOptions({
-  extendFrom,
-  time,
-  pending,
-  allowed,
-  change,
-}: {
-  readonly time: number;
-  readonly pending: boolean;
-  readonly extendFrom: string | null | undefined;
-  readonly allowed: boolean;
-  readonly change: (
-    value: (typeof durations)[number] | "always" | "revoke",
-  ) => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {durations.map((duration) => {
-        const [value, hours] = duration;
-        const until = formatLocalDateTime(
-          new Date(time + hours * 3_600_000).toISOString(),
-        );
-        return (
-          <PopoverItem
-            key={value}
-            disabled={
-              pending ||
-              Boolean(
-                extendFrom &&
-                time + hours * 3_600_000 <= Date.parse(extendFrom),
-              )
-            }
-            onClick={(event) => {
-              focusAccessPopup(event.currentTarget);
-              detach(change(duration), Reason.DomCallback);
-            }}
-          >
-            {allowDurationMenuLabel(value)}
-            <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-              {until.slice(5)}
-            </span>
-          </PopoverItem>
-        );
-      })}
-      <PopoverItem
-        disabled={pending}
-        onClick={(event) => {
-          focusAccessPopup(event.currentTarget);
-          detach(change("always"), Reason.DomCallback);
-        }}
-      >
-        {allowDurationMenuLabel("always")}
-      </PopoverItem>
-      {allowed && (
-        <PopoverItem
-          className="text-destructive"
-          disabled={pending}
-          onClick={(event) => {
-            focusAccessPopup(event.currentTarget);
-            detach(change("revoke"), Reason.DomCallback);
-          }}
-        >
-          <CircleSlash />
-          {t(($) => {
-            return $.remoteDevices.revoke;
-          })}
-        </PopoverItem>
       )}
     </>
   );

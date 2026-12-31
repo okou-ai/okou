@@ -107,7 +107,7 @@ test.each([
   { reopen: false, view: "open" },
   { reopen: true, view: "reopened" },
 ])(
-  "the $view chat device panel reflects a temporary grant expiring",
+  "the $view chat device permissions menu reflects a temporary grant expiring",
   async ({ reopen }) => {
     const start = Date.parse("2026-11-27T02:00:00Z");
     const expiresAt = start + 100;
@@ -120,6 +120,13 @@ test.each([
             displayName: "Build Mac",
             accessAllowed: true,
             accessExpiresAt: new Date(expiresAt).toISOString(),
+            services: [
+              {
+                service: "exec",
+                action: "allow",
+                expiresAt: new Date(expiresAt).toISOString(),
+              },
+            ],
             connections: [],
           },
         ],
@@ -131,19 +138,23 @@ test.each([
     });
     await setupPage({ context, path: `/chats/${context.resourceId}` });
     click(await findFastControl("button", "Remote devices"));
-    click(await findFastControl("button", "Build Mac"));
-    await screen.findByRole("combobox", { name: /Build Mac access, Allow/ });
-
+    const user = userEvent.setup({ delay: null });
+    const permissions = await findFastControl(
+      "button",
+      "Build Mac permissions",
+    );
+    await user.click(permissions);
+    await findFastControl("menuitem", "Stop and ask next time");
     if (reopen) {
-      click(await findFastControl("button", "Build Mac"));
+      await user.keyboard("{Escape}");
     }
     mockNow(expiresAt, context.signal);
     if (reopen) {
-      click(await findFastControl("button", "Build Mac"));
+      await user.click(permissions);
     }
     await expect(
-      screen.findByRole("combobox", { name: /Build Mac access, Deny/ }),
-    ).resolves.toBeInTheDocument();
+      findFastControl("menuitem", "Ask every time"),
+    ).resolves.toBeVisible();
   },
 );
 

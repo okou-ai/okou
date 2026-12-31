@@ -1,7 +1,4 @@
-import {
-  chatThreadMetadataContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { teamsBotIngressResponseSchema } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -446,20 +443,7 @@ describe("Teams webhook dispatch", () => {
 });
 
 describe("Teams chat callbacks", () => {
-  it("internal-callbacks-teams-010 (1/2) enables cloud browser on the thread created by a Teams bot mention", async () => {
-    const { fixture, chatThreadId } = await createChannelMentionThread();
-
-    const metadata = await accept(
-      threadsApi(chatThreadMetadataContract).get({
-        headers: authFor(fixture),
-        params: { id: chatThreadId },
-      }),
-      [200],
-    );
-    expect(metadata.body.cloudBrowserEnabled).toBeTruthy();
-  });
-
-  it("internal-callbacks-teams-010 (2/2) preserves Teams canonical input with normalized mention text and source link", async () => {
+  it("internal-callbacks-teams-010 preserves Teams canonical input with normalized mention text and source link", async () => {
     const { fixture, chatThreadId } = await createChannelMentionThread();
 
     const events = await readProjectedChatEvents(context, {

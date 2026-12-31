@@ -7,16 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const iosNotificationsContract: ClientDescriptor<
   typeof OriginalIosNotificationsContract
 > = {
-  prefetch: {
-    method: "POST",
-    path: "/api/ios-notifications/prefetch",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-    },
-  },
   reconcile: {
     method: "POST",
     path: "/api/ios-notifications/reconcile",

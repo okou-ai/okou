@@ -41,16 +41,9 @@ import {
   matchesRemoteDevice,
   RemoteDeviceLoadError,
   SavedComputers,
-  RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
 
-function DeviceDetails({
-  device,
-  enabled,
-}: {
-  readonly device: RemoteDirectoryDevice;
-  readonly enabled: boolean;
-}) {
+function DeviceDetails({ device }: { readonly device: RemoteDirectoryDevice }) {
   const { t } = useTranslation();
   return (
     <>
@@ -101,20 +94,6 @@ function DeviceDetails({
           </div>
         );
       })}
-      {!device.services && (
-        <div className="mt-1 border-t border-divider pt-2">
-          <RemoteDevicePolicyControl
-            device={device}
-            enabled={enabled}
-            fullWidth
-          />
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t(($) => {
-              return $.remoteDevices.accessImmediateHelp;
-            })}
-          </p>
-        </div>
-      )}
     </>
   );
 }
@@ -185,7 +164,7 @@ function DeviceRow({
         )}
       </div>
       <Collapsible.Panel className="border-t border-border/50 p-2">
-        <DeviceDetails device={device} enabled={row.allowed} />
+        <DeviceDetails device={device} />
       </Collapsible.Panel>
     </Collapsible.Root>
   );

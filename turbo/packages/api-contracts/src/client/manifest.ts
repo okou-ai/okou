@@ -51,10 +51,6 @@ export const clientDescriptorManifest = [
     contracts: ["artifactLibraryPreviewsContract"],
   },
   {
-    module: "artifact-mention-candidates",
-    contracts: ["artifactMentionCandidatesContract"],
-  },
-  {
     module: "artifact-og",
     contracts: ["artifactOgContract"],
   },
@@ -144,10 +140,6 @@ export const clientDescriptorManifest = [
     contracts: ["chatRelationsContract"],
   },
   {
-    module: "chat-remote-access",
-    contracts: ["chatRemoteAccessContract"],
-  },
-  {
     module: "chat-response-feedback",
     contracts: ["chatResponseFeedbackContract"],
   },
@@ -168,10 +160,7 @@ export const clientDescriptorManifest = [
     contracts: [
       "chatSearchContract",
       "chatThreadArchiveContract",
-      "chatThreadArtifactsContract",
       "chatThreadByIdContract",
-      "chatThreadComputerUseHostContract",
-      "chatThreadConnectorSelectionContract",
       "chatThreadDraftContract",
       "chatThreadEstimatesContract",
       "chatThreadEventsContract",
@@ -519,10 +508,6 @@ export const clientDescriptorManifest = [
     ],
   },
   {
-    module: "ios-live-activities",
-    contracts: ["iosLiveActivitiesContract"],
-  },
-  {
     module: "ios-notifications",
     contracts: ["iosNotificationsContract"],
   },
@@ -823,10 +808,6 @@ export const clientDescriptorManifest = [
   {
     module: "user-templates",
     contracts: ["userTemplatesContract"],
-  },
-  {
-    module: "vnc-connections",
-    contracts: ["vncConnectionsContract"],
   },
   {
     module: "wallet",

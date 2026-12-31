@@ -217,8 +217,6 @@ interface NormalSendBody {
   };
   readonly userMessage: UserMessageDocument;
   readonly hasTextContent: boolean;
-  readonly computerUseHostId?: string | null;
-  readonly cloudBrowserEnabled?: boolean;
   readonly clientEventId?: string;
   readonly revokesEventId?: string;
 }

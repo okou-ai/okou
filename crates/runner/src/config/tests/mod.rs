@@ -530,30 +530,6 @@ async fn load_rejects_server_url_with_sensitive_components() {
 }
 
 #[tokio::test]
-async fn load_rejects_legacy_disk_mb_without_split_disk_fields() {
-    let fixture = ConfigFixture::new().await;
-    let yaml = fixture.yaml(&format!(
-        r#"
-profiles:
-  vm0/default:
-    rootfs_hash: {hash}
-    snapshot_hash: {snap_hash}
-    vcpu: 2
-    memory_mb: 4096
-    disk_mb: 12288
-"#,
-        hash = TEST_ROOTFS_HASH,
-        snap_hash = TEST_SNAPSHOT_HASH,
-    ));
-
-    let err = fixture.load_config(&yaml, true).await.unwrap_err();
-    assert!(
-        err.to_string().contains("rootfs_disk_mb") || err.to_string().contains("home_disk_mb"),
-        "unexpected error: {err}"
-    );
-}
-
-#[tokio::test]
 async fn load_defaults_for_sandbox() {
     let fixture = ConfigFixture::new().await;
     let yaml = fixture.yaml_with_default_profile("");

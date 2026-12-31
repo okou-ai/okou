@@ -143,7 +143,6 @@ describe("Thread node admission", () => {
     const { threadId } = await chat.sendChatRun(member, {
       prompt: "Assign another Runner",
       model: null,
-      computerUseHostId: null,
     });
     const execution = await runs.nextReceivedExecution(group);
     const { runId } = execution;

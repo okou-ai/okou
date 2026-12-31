@@ -3,10 +3,7 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import {
-  builtinConnectorOauthStartContract,
-  builtinConnectorsMainContract,
-} from "@okouai/api-contracts/contracts/connectors";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
   customConnector,
@@ -15,7 +12,6 @@ import {
 import {
   browserAuthMethod,
   catalogConnector,
-  connectedConnectorResponse,
 } from "./chat-capability-connector-test-helpers.ts";
 import { eventBodyPlan } from "../../../signals/chat-page/parse-body-blocks.ts";
 import {
@@ -377,13 +373,6 @@ function authorization(): ChatActionView {
 }
 test("a standalone account hint survives with formatting and cannot choose the provider or complete an attempt", async () => {
   const view = authorization();
-  context.mocks.api(builtinConnectorsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      connectors: [
-        connectedConnectorResponse({ slug: "github", authMethod: "oauth" }),
-      ],
-    });
-  });
   context.mocks.api(chatActionsContract.get, ({ respond }) => {
     return respond(200, view);
   });

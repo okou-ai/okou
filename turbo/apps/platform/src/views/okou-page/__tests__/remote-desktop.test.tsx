@@ -1747,6 +1747,13 @@ function mockDevice(
           supportsTunnelV3: true,
           accessAllowed: false,
           accessExpiresAt: null,
+          services: [
+            {
+              service: "exec" as const,
+              action: "ask" as const,
+              expiresAt: null,
+            },
+          ],
           connections: [
             {
               id,

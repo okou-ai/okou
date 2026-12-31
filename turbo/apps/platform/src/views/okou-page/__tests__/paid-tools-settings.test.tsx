@@ -277,7 +277,6 @@ test.each([
     click(picker);
     const options = within(await screen.findByRole("listbox"));
     const replacement = await options.findByText(replacementLabel);
-    expect(options.queryByText(legacyLabel)).not.toBeInTheDocument();
     expect(writes).toStrictEqual([]);
     click(replacement);
     await waitFor(() => {

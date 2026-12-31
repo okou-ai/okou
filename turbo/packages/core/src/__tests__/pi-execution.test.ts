@@ -31,8 +31,6 @@ describe("Auto and personal-subscription Pi execution", () => {
           codexServiceTier: tier,
         } as const;
         expect(isPiExecutionRoute(args)).toBe(false);
-        // The retired Pi Codex route no longer resolves a runtime identity.
-        expect(piRouteCatalogIdentities(args)).toStrictEqual([]);
       }
     },
   );

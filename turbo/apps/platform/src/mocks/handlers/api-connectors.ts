@@ -35,7 +35,6 @@ import {
   builtinConnectorManualGrantContract,
   builtinConnectorNoAuthGrantContract,
   builtinConnectorOauthDeviceAuthSessionContract,
-  builtinConnectorsMainContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import {
   connectorAccountsContract,
@@ -451,12 +450,6 @@ export const apiConnectorsHandlers = [
   mockApi(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
   }),
-  mockApi(builtinConnectorsMainContract.list, ({ respond }) => {
-    return respond(200, {
-      connectors: mockConnectors,
-    });
-  }),
-
   mockApi(connectorCatalogContract.release, ({ respond }) => {
     return respond(200, {
       catalog: {

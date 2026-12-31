@@ -7,11 +7,7 @@ import {
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
-import type {
-  HomeReuseResult,
-  SandboxReuseResult,
-  SandboxStartupPath,
-} from "@okouai/api-contracts/contracts/runner-primitives";
+import type { SandboxStartupPath } from "@okouai/api-contracts/contracts/runner-primitives";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import {
@@ -25,7 +21,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -116,10 +111,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: runnersStartupRoutes,
   })(runnersRunStartupContract);
-  const rawCompleteRequest = setupRawAppRequest({
-    context,
-    routes: webhooksAgentCompleteRoutes,
-  });
 
   function sessionHeaders(actor: ApiTestUser) {
     routeMocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
@@ -140,33 +131,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
       }),
       statuses,
     );
-  }
-
-  async function completeStartupRunWithLegacyReuseFields(
-    run: DispatchedStartupRun,
-    legacyFields: {
-      readonly sandboxReuseResult: SandboxReuseResult;
-      readonly homeReuseResult: HomeReuseResult;
-    },
-  ) {
-    const response = await rawCompleteRequest("/api/webhooks/run/complete", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${run.sandboxToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        runId: run.runId,
-        exitCode: 0,
-        sandboxReuseResult: legacyFields.sandboxReuseResult,
-        homeReuseResult: legacyFields.homeReuseResult,
-        completion: {},
-      }),
-    });
-    if (response.status === 200) {
-      run.markCompleted();
-    }
-    return response;
   }
 
   async function completeStartupRun(run: DispatchedStartupRun) {
@@ -1032,10 +996,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         );
         expect(conflictBeforeComplete.status).toBe(409);
 
-        const completed = await completeStartupRunWithLegacyReuseFields(run, {
-          sandboxReuseResult: "reused",
-          homeReuseResult: "sandboxReused",
-        });
+        const completed = await completeStartupRun(run);
         expect(completed.status).toBe(200);
         expect(completed.body).toStrictEqual({
           success: true,
@@ -1076,10 +1037,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
         );
         expect(conflictBeforeComplete.status).toBe(409);
 
-        const completed = await completeStartupRunWithLegacyReuseFields(run, {
-          sandboxReuseResult: "poolMiss",
-          homeReuseResult: "reused",
-        });
+        const completed = await completeStartupRun(run);
         expect(completed.status).toBe(200);
         expect(completed.body).toStrictEqual({
           success: true,

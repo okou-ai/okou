@@ -21,7 +21,6 @@ import {
   OfflineNode,
   useDeviceRow,
   useDeviceHost,
-  RemoteDevicePolicyControl,
 } from "./remote-device-directory.tsx";
 
 export function NodeShortcut({
@@ -114,10 +113,8 @@ export function NodeShortcut({
           </NodeActions>
         )}
       </div>
-      {device.services ? (
+      {device.services && (
         <ServicePermissionButton device={device} summary={row.summary} />
-      ) : (
-        <RemoteDevicePolicyControl device={device} enabled={row.allowed} />
       )}
     </div>
   );

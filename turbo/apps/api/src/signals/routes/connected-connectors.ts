@@ -242,17 +242,6 @@ function memberOverviewHandler(
   });
 }
 
-// Surface: old web/app -> API. Frozen iOS 0.73.0 (252) still registers these overview routes.
-// Remove once a replacement iOS build is live and the iOS client floor excludes 0.73.0 (#50170, #56017).
-const overviewHandler$ = command(({ set }) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  return { status: 200 as const, body: [] };
-});
-const overviewTargetHandler$ = command(({ set }) => {
-  set(setResHeader$, "Cache-Control", "no-store");
-  return { status: 200 as const, body: { connector: null } };
-});
-
 const directory$ = connectorSync(owner$, queryOf(connectorSyncContract.read));
 const syncHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -284,13 +273,5 @@ export const connectedConnectorsRoutes: readonly RouteEntry[] = [
       },
       list$,
     ),
-  },
-  {
-    route: chatConnectorAccessContract.overview,
-    handler: authRoute(ownerAuth, overviewHandler$),
-  },
-  {
-    route: chatConnectorAccessContract.overviewTarget,
-    handler: authRoute(ownerAuth, overviewTargetHandler$),
   },
 ];

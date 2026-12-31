@@ -7,7 +7,6 @@ import { artifact } from "../../artifacts-page/__tests__/artifact-catalog-test-h
 import { artifactSyncContract } from "@okouai/api-contracts/contracts/artifact-sync";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ArtifactCatalogCategory } from "@okouai/api-contracts/contracts/artifact-catalog";
-import { artifactMentionCandidatesContract } from "@okouai/api-contracts/contracts/artifact-mention-candidates";
 
 import type {
   ChatThreadSnapshotProjection,
@@ -378,14 +377,6 @@ test("shared computers rank alongside personal computers in the mention menu and
 test("artifact suggestions wait for the first personal directory and use visible chats", async () => {
   const pending = context.mocks.deferred<undefined>();
   const workspace = planWorkspace(956);
-  const legacy: unknown[] = [];
-  context.mocks.api(
-    artifactMentionCandidatesContract.search,
-    ({ query, respond }) => {
-      legacy.push(query);
-      return respond(200, { artifacts: [] });
-    },
-  );
   context.mocks.api(artifactSyncContract.read, async ({ query, respond }) => {
     await pending.promise;
     const photo = {
@@ -428,7 +419,6 @@ test("artifact suggestions wait for the first personal directory and use visible
     "Plan photo",
     "Team plan",
   ]);
-  expect(legacy).toHaveLength(0);
 });
 
 test.each([false, true])(
