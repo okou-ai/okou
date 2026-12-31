@@ -14,6 +14,14 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [1.5.1](https://github.com/okou-ai/okou/compare/app-v1.5.0...app-v1.5.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** show computer sharing status in the workspace sidebar menu ([#61583](https://github.com/okou-ai/okou/issues/61583)) ([9464189](https://github.com/okou-ai/okou/commit/94641895604f509955a29e716fd5f8cde67bf307))
+* **app:** use the standard new chat header for forwards ([#61582](https://github.com/okou-ai/okou/issues/61582)) ([b76662f](https://github.com/okou-ai/okou/commit/b76662f069a080e01ee09b49ee7a50f0745f72a4))
+
 ## [1.5.0](https://github.com/okou-ai/okou/compare/app-v1.4.0...app-v1.5.0) (2026-12-30)
 
 
