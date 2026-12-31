@@ -873,15 +873,18 @@ test("this Mac opens its own terminal alongside Agent and blocks its own desktop
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${localId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${localId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "My laptop" });
-  await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("tab", "Terminal", panel));
+  click(await findFastControl("button", "Dashboard", panel));
+  await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
   expect(open).not.toHaveBeenCalled();
-  expect(queryFastControl("tab", "Desktop", panel)).not.toBeInTheDocument();
+  click(await findFastControl("button", "Terminal", panel));
+  expect(queryFastControl("menuitem", "New desktop")).toBeNull();
+  await userEvent.setup().keyboard("{Escape}");
   const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
   expect(panel).toBeInTheDocument();
@@ -928,16 +931,18 @@ test("Mac dashboard keeps Agent, Terminal and Desktop in one panel until pop-out
   const { open } = thisMacWindow();
   await setupPage({
     context,
-    path: `/computers?scope=remote-control&pnl_type=dashboard&pnl_connectionId=${deviceId}`,
+    path: `/computers?scope=remote-control&pnl_type=node&pnl_connectionId=${deviceId}`,
     featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
   });
   const panel = await screen.findByRole("region", { name: "Build Mac" });
-  await findFastControl("tab", "Agent", panel);
-  click(await findFastControl("tab", "Terminal", panel));
+  click(await findFastControl("button", "Dashboard", panel));
+  await findFastControl("menuitem", "Local agents");
+  click(await findFastControl("menuitem", "New terminal"));
   await within(panel).findByRole("region", { name: "Terminal" });
-  click(await findFastControl("tab", "Desktop", panel));
+  click(await findFastControl("button", "Terminal", panel));
+  click(await findFastControl("menuitem", "New desktop"));
   await within(panel).findByRole("region", { name: "Desktop" });
-  expect(new URLSearchParams(location.search).get("pnl_type")).toBe("desktop");
+  expect(new URLSearchParams(location.search).get("pnl_tool")).toBe("desktop");
   expect(open).not.toHaveBeenCalled();
   const before = location.href;
   click(await findFastControl("button", "Open in a new window", panel));
@@ -958,7 +963,7 @@ test.each([
     });
     await setupPage({
       context,
-      path: `/computers?scope=remote-control&pnl_type=${type}&pnl_connectionId=${deviceId}`,
+      path: `/computers?scope=remote-control&pnl_type=node&pnl_tool=${type}&pnl_connectionId=${deviceId}`,
     });
     const button = await findFastControl("button", label);
     expect(verifySession).not.toHaveBeenCalled();

@@ -391,8 +391,7 @@ export const sidebarCustomConnectors$ = computed(async (get) => {
 });
 
 export type DirectoryResource =
-  | { type: "device"; deviceId: string }
-  | { type: "dashboard"; connectionId: string }
+  | { type: "node"; deviceId: string; connectionId?: string }
   | {
       type: "artifact" | "sharedThread";
       artifactId: string;
@@ -406,7 +405,7 @@ export const openDirectoryResource$ = command(
       return;
     }
     set(setSidebarDrawerOpen$, false);
-    if (resource.type === "dashboard") {
+    if (resource.type === "node" && resource.connectionId) {
       if (
         get(desktopWorkspaceMode$) &&
         get(panelSearchParams$).get("pnl_connectionId") ===
@@ -440,7 +439,5 @@ export const directoryPanel$ = computed((get) => {
   }
   const params = get(panelSearchParams$);
   const type = params.get("pnl_type");
-  return type === "device" || type === "sharedThread" || type === "skill"
-    ? type
-    : null;
+  return type === "sharedThread" || type === "skill" ? type : null;
 });

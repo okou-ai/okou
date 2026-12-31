@@ -21,13 +21,8 @@ import {
   directoryFullscreen$,
   sharedThreadPreview$,
 } from "../okou-page/workspace-directory-panel.ts";
-import {
-  isNodeTab,
-  isPanel,
-  panelPath,
-  type PanelType,
-} from "../panel-routes.ts";
-import { computerCatalog$ } from "../remote-device-directory.ts";
+import { isPanel, panelPath, type PanelType } from "../panel-routes.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { panelRouteParams$, panelRouter } from "../route.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { currentRightThread$ } from "./chat-thread-pane-state.ts";
@@ -47,7 +42,7 @@ import { toolAttachment$, toolPanel$ } from "./tool-panel.ts";
 // Fullscreen tools render their own controls outside the split frame.
 export const panelFullscreen$ = computed((get) => {
   const type = get(panelRouter.searchParams$).get("pnl_type");
-  if (isNodeTab(type)) {
+  if (type === "node") {
     return get(sidebarViewport.active$);
   }
   if (type === "image") {
@@ -62,6 +57,9 @@ export const panelFullscreen$ = computed((get) => {
 
 function panelTabId(params: URLSearchParams) {
   const path = panelPath(params);
+  if (path?.type === "node") {
+    return "node";
+  }
   // Selecting a draft can reuse the thread's mail runtime.
   const draft =
     path?.type === "mail"
@@ -92,9 +90,6 @@ export const activePanelTabId$ = computed((get) => {
 
 function panelLabel(type: PanelType) {
   return i18n.t(($) => {
-    if (isNodeTab(type)) {
-      return $.remoteDevices.usage.computer;
-    }
     switch (type) {
       case "skill": {
         return $.workflows.common.workflow;
@@ -102,7 +97,7 @@ function panelLabel(type: PanelType) {
       case "start": {
         return $.appShell.panelStart.sidebarTitle;
       }
-      case "device": {
+      case "node": {
         return $.remoteDevices.usage.computer;
       }
       case "sharedThread": {
@@ -199,9 +194,9 @@ const panelTitle$ = computed(async (get) => {
   if (type === "chat") {
     return get(chatPanelTitle$);
   }
-  if (type === "device" || isNodeTab(type)) {
+  if (type === "node") {
     const id = params.get("pnl_connectionId");
-    return (await get(computerCatalog$)).find((device) => {
+    return (await get(remoteDeviceDirectory$)).find((device) => {
       return (
         device.id === params.get("pnl_deviceId") ||
         device.connections.some((connection) => {
@@ -242,6 +237,7 @@ export const panelTabs$ = computed(async (get) => {
     // The guide is an empty state. A chat already in the main pane cannot
     // also own a second composer in this pane.
     return (
+      isPanel(tab.icon) &&
       tab.icon !== "start" &&
       !(
         main &&
@@ -290,7 +286,7 @@ export const directoryDeviceTabs$ = computed(async (get) => {
   if (get(desktopWorkspaceMode$)) {
     for (const tab of await get(savedPanelTabs$)) {
       const id = new URLSearchParams(tab.query).get("pnl_connectionId");
-      if (id && isNodeTab(tab.icon)) {
+      if (id && tab.icon === "node") {
         devices.set(id, tab);
       }
     }

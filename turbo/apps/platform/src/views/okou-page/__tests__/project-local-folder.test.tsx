@@ -790,8 +790,8 @@ test.each(["project", "chat"])(
     );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
-      findFastControl("tab", "Build Mac · Dashboard", node),
-    ).resolves.toHaveAttribute("aria-selected", "true");
+      findFastControl("button", "Dashboard", node),
+    ).resolves.toBeInTheDocument();
     expect(location.pathname).toBe(path);
   },
 );
@@ -857,7 +857,7 @@ function findPatch(text: string) {
 }
 
 function projectPanel(id: string) {
-  return `?pnl_type=project&pnl_connectionId=${CONNECTION_ID}&pnl_projectId=${id}`;
+  return `?pnl_type=node&pnl_tool=project&pnl_connectionId=${CONNECTION_ID}&pnl_projectId=${id}`;
 }
 
 async function openGitReview(
@@ -944,7 +944,7 @@ test("the project menu lists only folders on this computer and discards the prev
   click(await findFastControl("button", /README.md/u));
   await screen.findByText("Site changes");
   const user = userEvent.setup();
-  const trigger = await findFastControl("tab", "Projects · Website");
+  const trigger = await findFastControl("button", "Website");
   trigger.focus();
   await user.keyboard("{Enter}");
   const menu = await screen.findByRole("menu");
@@ -1443,6 +1443,7 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
 });
 
 test("a run finishing in an unopened chat refreshes the project panel and summary", async () => {
+  installDesktopDevice();
   showProjectRows();
   const local = {
     ...project("Docs"),
@@ -1510,6 +1511,7 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
 });
 
 test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {
+  installDesktopDevice();
   showProjectRows();
   const local = {
     ...project("Search"),

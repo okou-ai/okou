@@ -258,7 +258,10 @@ const hasGitConsumers$ = computed((get) => {
 
 export const gitProjectId$ = computed((get) => {
   const params = get(panelSearchParams$);
-  if (params.get("pnl_type") !== "project") {
+  if (
+    params.get("pnl_type") !== "node" ||
+    params.get("pnl_tool") !== "project"
+  ) {
     return null;
   }
   return params.get("pnl_projectId");

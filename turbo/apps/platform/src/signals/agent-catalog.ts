@@ -144,7 +144,10 @@ const pairDialog$ = state<(PairDialog & { signal: AbortSignal }) | null>(null);
 const requestedTarget$ = computed((get) => {
   const panel = get(panelRouteParams$);
   const page = get(searchParams$);
-  const instanceId = panel.get("pnl_agentRef") ?? page.get("agentRef");
+  const instanceId =
+    panel.get("pnl_type") === "node" && panel.get("pnl_tool") === "agent"
+      ? panel.get("pnl_agentRef")
+      : page.get("agentRef");
   if (instanceId === null) {
     return;
   }
@@ -383,7 +386,8 @@ export const openCatalogSession$ = command(({ set }, row: HostRow) => {
     set(
       navigatePanel$,
       new URLSearchParams({
-        pnl_type: "agent",
+        pnl_type: "node",
+        pnl_tool: "agent",
         pnl_connectionId: row.host,
         pnl_agentRef: row.instanceId,
       }),
