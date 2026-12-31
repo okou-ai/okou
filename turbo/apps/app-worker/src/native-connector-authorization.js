@@ -47,7 +47,7 @@ const ATTEMPT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const NATIVE_PLATFORMS = new Set(["ios", "android"]);
 
-export function nativeConnectorCallbackApiPath(url) {
+function nativeConnectorCallbackApiPath(url) {
   if (
     url.protocol !== "https:" ||
     url.port !== "" ||

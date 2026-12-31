@@ -692,9 +692,6 @@ function embeddedShellAsset(pathname, embeddedShell) {
 }
 
 function embeddedShellResponse(request, embeddedShell, env) {
-  if (!embeddedShell) {
-    return null;
-  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method not allowed", {
       status: 405,
@@ -725,11 +722,6 @@ function embeddedShellResponse(request, embeddedShell, env) {
         exactContentType ?? EMBEDDED_SHELL_CONTENT_TYPES.get("/index.html"),
     },
   });
-}
-
-function fetchShellAsset(request, embeddedShell, env) {
-  const embeddedResponse = embeddedShellResponse(request, embeddedShell, env);
-  return Promise.resolve(embeddedResponse ?? gatewayResponse(503));
 }
 
 function metaRequestOptions(requestUrl, origin) {
@@ -914,13 +906,13 @@ async function artifactPageResponse(
     globalThis.console.error("Artifact OG metadata unavailable", error);
     return null;
   }
-  const shell = await fetchShellAsset(
+  const shell = embeddedShellResponse(
     new Request(new URL("/index.html", requestUrl)),
     embeddedShell,
     env,
   );
   if (!shell.ok) return shell;
-  const html = previewAppAssetHtml(await shell.text(), requestUrl, env);
+  const html = await shell.text();
   return htmlResponse(
     artifactOgHtml(html, metadata, "replace-all"),
     shell,
@@ -1090,7 +1082,7 @@ async function handleRequest(
     let origin;
     try {
       const indexRequestUrl = new URL("/index.html", requestUrl);
-      assetResponse = await fetchShellAsset(
+      assetResponse = embeddedShellResponse(
         new Request(indexRequestUrl),
         embeddedShell,
         env,
@@ -1152,7 +1144,7 @@ async function handleRequest(
     );
   }
 
-  const assetResponse = await fetchShellAsset(request, embeddedShell, env);
+  const assetResponse = embeddedShellResponse(request, embeddedShell, env);
   if (request.method !== "GET") {
     return assetResponse;
   }
