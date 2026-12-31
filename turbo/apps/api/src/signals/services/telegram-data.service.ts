@@ -14,7 +14,6 @@ import {
   getOfficialTelegramBotConfig,
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "../external/telegram-official";
-import { safeUrlParse } from "../utils";
 
 type TelegramConnectedUser = NonNullable<TelegramBot["connectedUser"]>;
 
@@ -80,10 +79,6 @@ export const telegramAccountNotLinked = Object.freeze({
   }),
 });
 
-function telegramLoginOrigin(): string {
-  return new URL(env("APP_URL")).origin;
-}
-
 export function telegramIntegrationBots(args: {
   readonly orgId: string;
   readonly userId: string;
@@ -93,31 +88,9 @@ export function telegramIntegrationBots(args: {
   });
 }
 
-type TelegramLinkStatusResult =
-  | { readonly status: 200; readonly body: TelegramLinkStatusResponse }
-  | {
-      readonly status: 403;
-      readonly body: {
-        readonly error: { readonly message: string; readonly code: string };
-      };
-    };
-
-function resolveTelegramLoginOrigin(originParam: string | undefined): string {
-  const brandedOrigin = telegramLoginOrigin();
-  if (!originParam) {
-    return brandedOrigin;
-  }
-
-  const originUrl = safeUrlParse(originParam);
-  if (
-    originUrl &&
-    (originUrl.protocol === "http:" || originUrl.protocol === "https:") &&
-    originUrl.origin === brandedOrigin
-  ) {
-    return originUrl.origin;
-  }
-
-  return brandedOrigin;
+interface TelegramLinkStatusResult {
+  readonly status: 200;
+  readonly body: TelegramLinkStatusResponse;
 }
 
 export function telegramIntegrationLinkStatus(args: {
@@ -129,7 +102,7 @@ export function telegramIntegrationLinkStatus(args: {
   readonly clientRequestId?: string;
 }): Computed<Promise<TelegramLinkStatusResult>> {
   return computed(async (get): Promise<TelegramLinkStatusResult> => {
-    const telegramLoginOrigin = resolveTelegramLoginOrigin(args.origin);
+    const telegramLoginOrigin = new URL(env("APP_URL")).origin;
 
     if (args.botId === OFFICIAL_TELEGRAM_BOT_ID) {
       const userLink = await get(officialUserLink(args));

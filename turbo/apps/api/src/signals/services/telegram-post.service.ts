@@ -99,8 +99,6 @@ interface TelegramVideo extends TelegramDocument {
 
 interface TelegramAudio extends TelegramDocument {
   readonly duration: number;
-  readonly performer?: string;
-  readonly title?: string;
 }
 
 interface TelegramVoice extends TelegramFileBase {
@@ -120,10 +118,8 @@ interface TelegramVideoNote extends TelegramFileBase {
 }
 
 interface TelegramSticker extends TelegramFileBase {
-  readonly type?: string;
   readonly width: number;
   readonly height: number;
-  readonly emoji?: string;
 }
 
 interface TelegramMessage {
@@ -164,14 +160,12 @@ interface TelegramMessage {
 }
 
 interface TelegramWebhookUpdate {
-  readonly update_id?: number;
   readonly message?: TelegramMessage;
 }
 
 interface TelegramMessageScope {
-  readonly kind: "official";
   readonly orgId: string;
-  readonly userLinkId: string | null;
+  readonly userLinkId: string;
 }
 
 interface OfficialTelegramMessageData {
@@ -1223,7 +1217,6 @@ const handleTelegramAgentMessage$ = command(
     await sendTypingActionSafely(args.botToken, chatId);
     signal.throwIfAborted();
     const scope: TelegramMessageScope = {
-      kind: "official",
       orgId: args.orgId,
       userLinkId: args.userLink.id,
     };
@@ -1451,7 +1444,6 @@ const processOfficialWebhookMessage$ = command(
       if (userLink) {
         await set(storeTelegramMessage$, {
           scope: {
-            kind: "official",
             orgId: userLink.orgId,
             userLinkId: userLink.id,
           },
